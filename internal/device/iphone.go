@@ -1,13 +1,17 @@
 package device
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
+
+	"manina.ai/cli/internal/shot"
 
 	"manina.ai/cli/third_party/esp32agent/app"
 	"manina.ai/cli/third_party/esp32agent/config"
@@ -133,20 +137,37 @@ func (p *iphone) Frame(ctx context.Context) ([]byte, error) {
 			Stale         bool
 		} `json:"data"`
 	}
-	if err := call(p.client, daemon.Request{Cmd: "screenshot", Device: p.board, Format: "jpeg", Quality: 90}, &r); err != nil {
+	// Half size: the model sees 540 wide anyway, and a smaller JPEG is quicker to make and move. Taps and swipes
+	// are scaled back to full-size pixels, which the daemon's io commands take.
+	if err := call(p.client, daemon.Request{Cmd: "screenshot", Device: p.board, Format: "jpeg", Quality: 90, Scale: frameScale}, &r); err != nil {
 		return nil, err
 	}
 	if r.Data.Stale {
 		return nil, errors.New("the iPhone's screen mirroring is frozen: on the iPhone stop Screen Mirroring and pick the board again")
 	}
-	p.w, p.h = r.Data.Width, r.Data.Height
-	return base64.StdEncoding.DecodeString(r.Data.Data)
+	p.w, p.h = int(float64(r.Data.Width)/frameScale), int(float64(r.Data.Height)/frameScale)
+	b, err := base64.StdEncoding.DecodeString(r.Data.Data)
+	if err == nil {
+		p.debug("frame", b)
+	}
+	return b, err
+}
+
+const frameScale = 0.5
+
+func full(v int) float64 { return float64(v) / frameScale }
+
+// debug saves a frame the CLI looked at by itself (Spotlight) into MANINA_DEBUG.
+func (p *iphone) debug(name string, b []byte) {
+	if dir := os.Getenv("MANINA_DEBUG"); dir != "" && name != "frame" {
+		os.WriteFile(fmt.Sprintf("%s/%s-%s.jpg", dir, time.Now().Format("150405.000"), name), b, 0o600)
+	}
 }
 
 // Tap aims: the daemon finds the pointer on screen and corrects before it taps (calibration drifts after a
-// mirroring restart). Coordinates are pixels of the full-size screenshot.
+// mirroring restart). x, y are pixels of the frame Frame returned.
 func (p *iphone) Tap(ctx context.Context, x, y int) error {
-	return p.io("tap", daemon.Request{Pts: []float64{float64(x), float64(y)}, Aim: true})
+	return p.io("tap", daemon.Request{Pts: []float64{full(x), full(y)}, Aim: true})
 }
 
 func (p *iphone) Swipe(ctx context.Context, direction string, w, h int) error {
@@ -154,7 +175,7 @@ func (p *iphone) Swipe(ctx context.Context, direction string, w, h int) error {
 	if !ok {
 		return ErrUnsupported
 	}
-	return p.io("swipe", daemon.Request{Pts: []float64{float64(s[0]), float64(s[1]), float64(s[2]), float64(s[3])}})
+	return p.io("swipe", daemon.Request{Pts: []float64{full(s[0]), full(s[1]), full(s[2]), full(s[3])}})
 }
 
 // Back: iOS has no Back key; a flick in from the left edge works in most apps.
@@ -168,13 +189,29 @@ func (p *iphone) Back(ctx context.Context) error {
 // Home: a flick up from the home bar, the way the iOS app does it (the HOME button is not a Home key over
 // Bluetooth HID). Relative mouse moves from the top-left corner, measured on the board.
 func (p *iphone) Home(ctx context.Context) error {
+	before, _ := p.Frame(ctx)
 	for _, c := range []string{"home", "move 185 1059", "move 0 107", "flick 0 -913 20"} {
 		if err := p.send(c); err != nil {
 			return err
 		}
 	}
-	time.Sleep(600 * time.Millisecond)
+	// Wait until the screen has changed (the app closed) and settled, at most 3 s: cmd+space right after works
+	// only once the Home Screen is in front.
+	time.Sleep(700 * time.Millisecond)
+	for end := time.Now().Add(3 * time.Second); before != nil && time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		now, err := p.Frame(ctx)
+		if err != nil || !bytes.Equal(now, before) && changed(before, now) {
+			break
+		}
+	}
 	return nil
+}
+
+// changed: did two frames differ (the same check the run uses after each action)?
+func changed(a, b []byte) bool {
+	sa, err1 := shot.Make(a)
+	sb, err2 := shot.Make(b)
+	return err1 != nil || err2 != nil || shot.Changed(sa, sb)
 }
 
 // Type: ASCII; Chinese is typed as pinyin by the board.
@@ -183,12 +220,23 @@ func (p *iphone) Type(ctx context.Context, text string) error {
 }
 
 // Open: Spotlight from the Home Screen, the app's name as the phone shows it, then a tap on the app in the results,
-// found by Manina Locate. Never Enter blind: with no app in the results Enter opens a web search.
+// found by Manina Locate. Never Enter blind: with no app in the results Enter opens a web search. Tried twice.
 func (p *iphone) Open(ctx context.Context, name string) error {
 	if p.locate == nil {
 		return ErrUnsupported
 	}
 	shown := iosAppName(name)
+	var err error
+	for try := 0; try < 2; try++ {
+		if err = p.openOnce(ctx, shown); err == nil {
+			return nil
+		}
+		p.io("keys", daemon.Request{Text: "esc"})
+	}
+	return err
+}
+
+func (p *iphone) openOnce(ctx context.Context, shown string) error {
 	if err := p.Home(ctx); err != nil {
 		return err
 	}
@@ -204,18 +252,18 @@ func (p *iphone) Open(ctx context.Context, name string) error {
 	}
 	time.Sleep(800 * time.Millisecond)
 	frame, err := p.Frame(ctx)
-	if err == nil {
-		var x, y int
-		var found bool
-		if x, y, found, err = p.locate(ctx, frame, fmt.Sprintf("the %s app icon in the search results", shown)); err == nil && found {
-			return p.Tap(ctx, x, y)
-		}
-	}
-	p.io("keys", daemon.Request{Text: "esc"})
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: no app called %q in Spotlight", ErrUnsupported, shown)
+	p.debug("spotlight", frame)
+	x, y, found, err := p.locate(ctx, frame, fmt.Sprintf("the %s app icon in the search results", shown))
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("%w: no app called %q in Spotlight", ErrUnsupported, shown)
+	}
+	return p.Tap(ctx, x, y)
 }
 
 // boardHint: a lost link usually means the ESP32 Agent app (or another tool) took the board, which drops the CLI.

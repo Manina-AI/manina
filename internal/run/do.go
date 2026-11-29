@@ -22,6 +22,15 @@ func (l *loop) handBack(reason string, rec *Step) (bool, error) {
 	if msg == "" {
 		msg = reason
 	}
+	// Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
+	if l.o.Ask == nil && l.auto && !l.retried && l.cur != nil {
+		l.retried = true
+		if next := l.planner(context.Background(), l.cur, api.Ask{Kind: "replan", Plan: l.plan, History: act.HistoryText(l.history)}); next != "" {
+			l.plan, l.same = next, 0
+			l.o.Log("replanned (%s):\n%s", msg, indent(next))
+			return true, nil
+		}
+	}
 	if l.o.Ask == nil || !l.o.Ask("Needs you: "+msg+". Do it on the phone, then continue?") {
 		l.end("needs", msg)
 		return false, nil
@@ -30,7 +39,7 @@ func (l *loop) handBack(reason string, rec *Step) (bool, error) {
 	return true, nil
 }
 
-func (l *loop) record(a act.Action) { l.action = &a }
+func (l *loop) record(a act.Action) { l.action, l.retried = &a, false }
 
 // do runs what /act chose. Returns false when the run ends here.
 func (l *loop) do(ctx context.Context, d act.Decision, res act.Result, s *shot.Shot, rec *Step) (bool, error) {
@@ -66,7 +75,10 @@ func (l *loop) do(ctx context.Context, d act.Decision, res act.Result, s *shot.S
 	if d.Kind == "handback" && d.Reason == "unsure" {
 		guess := act.Decide(res, 0)
 		if guess.Kind == "tap" || guess.Kind == "swipe" || guess.Kind == "back" {
-			if l.o.Ask == nil || !l.o.Ask("Manina isn't sure: "+res.Op+" "+text+". Do it?") {
+			if l.o.Ask == nil {
+				return l.handBack("unsure", rec) // replans once, else ends as "needs"
+			}
+			if !l.o.Ask("Manina isn't sure: " + res.Op + " " + text + ". Do it?") {
 				l.end("needs", why["unsure"]+": "+res.Op+" "+text)
 				return false, nil
 			}

@@ -81,6 +81,8 @@ type loop struct {
 	last    *shot.Shot
 	action  *act.Action
 	same    int
+	cur     *shot.Shot // the screen this step looks at
+	retried bool       // a hand-back already led to a new plan, with no action since
 }
 
 // Do runs the task to its end.
@@ -156,6 +158,7 @@ func (l *loop) step(ctx context.Context, n int) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("couldn't read the screen: %w", err)
 	}
+	l.cur = s
 	if l.last != nil && l.action != nil {
 		changed := shot.Changed(l.last, s)
 		if changed {
