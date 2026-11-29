@@ -41,6 +41,7 @@ the image sent to the model into DIR.
 | `login [--env live\|sandbox] [--no-browser]`, `logout`, `whoami` | the account on this computer, its balance and free credit |
 | `devices [--iphone]` | Android phones over adb; `--iphone` also lists ESP32 Agent boards |
 | `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone[:BOARD]] [--yes] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
+| `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now (one Locate call, billed like the Playground's Find); `--tap` taps it |
 | `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents, the same ones /app shows |
 | `schedule [list]`, `schedule install\|uninstall`, `schedule run` | schedules from this computer |
 | `history [list]`, `history show ID\|latest`, `history export [--output FILE]` | runs, kept on this computer only |
@@ -48,6 +49,11 @@ the image sent to the model into DIR.
 
 A run ends as `done`, `needs` (Manina handed a step back: unsure, or the phone can't do it; in a terminal you are asked
 instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is refused.
+
+iPhone specifics: Home is a flick up from the home bar; taps aim (the daemon finds the pointer and corrects); Open
+searches Spotlight by the English name iOS shows (设置 → Settings) and taps the app only when Locate finds it in the
+results, else it presses Esc and hands the step back (Enter would open a web search); a failed board command is
+retried once; frozen mirroring is reported as such.
 
 ## Limits
 

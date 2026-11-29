@@ -38,6 +38,7 @@ manina history
 | `login [--env live\|sandbox] [--no-browser]`、`logout`、`whoami` | 这台电脑上的账号、余额和赠送额度 |
 | `devices [--iphone]` | adb 连着的 Android 手机；`--iphone` 同时列出 ESP32 Agent 板子 |
 | `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone[:板子]] [--yes] [--max-steps N] [--save 名称]` | 执行一个任务；只有结果是 `done` 才返回 0 |
+| `find "要找的" [--tap] [--phone P]` | 当前屏幕上某个东西的位置（一次 Locate 调用，和 Playground 的 Find 一样计费）；`--tap` 直接点它 |
 | `intents [list]`、`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run 名称`、`intents rm 名称` | 保存的意图，和 /app 里是同一份 |
 | `schedule [list]`、`schedule install\|uninstall`、`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`、`history show ID\|latest`、`history export [--output 文件]` | 运行记录，只存在这台电脑上 |
@@ -45,6 +46,10 @@ manina history
 
 一次运行的结果是 `done`、`needs`（Manina 把一步交还给人：没把握，或手机做不到；在终端里会改为直接问你）、`error`、
 `stopped`（Ctrl-C）或 `max_steps`。同一台手机同时只能有一个运行，第二个会被拒绝。
+
+iPhone 细节：Home 是从底部横条上滑；点按带 aim（daemon 找到指针后校正再点）；打开 App 时在 Spotlight 里搜 iOS 显示的
+英文名（设置 → Settings），只有 Locate 在结果里找到这个 App 才点，否则按 Esc 交还给人（盲按回车会打开网页搜索）；
+板子命令失败会重试一次；镜像卡住会直接报出来。
 
 ## 上限
 

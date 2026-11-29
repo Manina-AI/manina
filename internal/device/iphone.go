@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"manina.ai/cli/third_party/esp32agent/app"
@@ -27,6 +28,17 @@ type iphone struct {
 	board  string
 	client *daemon.Client
 	w, h   int
+	locate Locator
+}
+
+// Locator finds an element on a frame (Manina Locate): device pixels, and whether it is there.
+type Locator func(ctx context.Context, frame []byte, text string) (x, y int, found bool, err error)
+
+// SetLocator lets an iPhone open apps (it checks Spotlight's results before tapping one).
+func SetLocator(d Device, l Locator) {
+	if p, ok := d.(*iphone); ok {
+		p.locate = l
+	}
 }
 
 func boardClient() (*daemon.Client, error) {
@@ -95,9 +107,21 @@ func openIPhone(board string) (Device, error) {
 func (p *iphone) ID() string   { return "iphone-" + p.board }
 func (p *iphone) Name() string { return "iPhone (ESP32 Agent)" }
 
+// io runs one board command, once more after a moment when it fails (a Bluetooth HID report can fail right after
+// mirroring comes back).
 func (p *iphone) io(cmd string, req daemon.Request) error {
 	req.Cmd, req.Device = cmd, p.board
-	return call(p.client, req, nil)
+	err := call(p.client, req, nil)
+	if err != nil {
+		time.Sleep(800 * time.Millisecond)
+		err = call(p.client, req, nil)
+	}
+	return err
+}
+
+// send is one raw board command (the iOS app's own moves); the daemon forgets the pointer position afterwards.
+func (p *iphone) send(cmd string) error {
+	return call(p.client, daemon.Request{Cmd: "send", Device: p.board, Text: cmd}, nil)
 }
 
 func (p *iphone) Frame(ctx context.Context) ([]byte, error) {
@@ -105,19 +129,23 @@ func (p *iphone) Frame(ctx context.Context) ([]byte, error) {
 		Data struct {
 			Data          string
 			Width, Height int
-			Warning       string
+			Stale         bool
 		} `json:"data"`
 	}
 	if err := call(p.client, daemon.Request{Cmd: "screenshot", Device: p.board, Format: "jpeg", Quality: 90}, &r); err != nil {
 		return nil, err
 	}
+	if r.Data.Stale {
+		return nil, errors.New("the iPhone's screen mirroring is frozen: on the iPhone stop Screen Mirroring and pick the board again")
+	}
 	p.w, p.h = r.Data.Width, r.Data.Height
 	return base64.StdEncoding.DecodeString(r.Data.Data)
 }
 
-// Coordinates are pixels of the full-size screenshot, as esp32agent's io commands take them.
+// Tap aims: the daemon finds the pointer on screen and corrects before it taps (calibration drifts after a
+// mirroring restart). Coordinates are pixels of the full-size screenshot.
 func (p *iphone) Tap(ctx context.Context, x, y int) error {
-	return p.io("tap", daemon.Request{Pts: []float64{float64(x), float64(y)}})
+	return p.io("tap", daemon.Request{Pts: []float64{float64(x), float64(y)}, Aim: true})
 }
 
 func (p *iphone) Swipe(ctx context.Context, direction string, w, h int) error {
@@ -136,15 +164,30 @@ func (p *iphone) Back(ctx context.Context) error {
 	return p.io("swipe", daemon.Request{Pts: []float64{2, float64(p.h) * 0.45, float64(p.w) * 0.7, float64(p.h) * 0.45}})
 }
 
-func (p *iphone) Home(ctx context.Context) error { return p.io("button", daemon.Request{Text: "HOME"}) }
+// Home: a flick up from the home bar, the way the iOS app does it (the HOME button is not a Home key over
+// Bluetooth HID). Relative mouse moves from the top-left corner, measured on the board.
+func (p *iphone) Home(ctx context.Context) error {
+	for _, c := range []string{"home", "move 185 1059", "move 0 107", "flick 0 -913 20"} {
+		if err := p.send(c); err != nil {
+			return err
+		}
+	}
+	time.Sleep(600 * time.Millisecond)
+	return nil
+}
 
 // Type: ASCII; Chinese is typed as pinyin by the board.
 func (p *iphone) Type(ctx context.Context, text string) error {
 	return p.io("text", daemon.Request{Text: text})
 }
 
-// Open: Spotlight from the Home Screen, then the app's name and Enter.
+// Open: Spotlight from the Home Screen, the app's name as the phone shows it, then a tap on the app in the results,
+// found by Manina Locate. Never Enter blind: with no app in the results Enter opens a web search.
 func (p *iphone) Open(ctx context.Context, name string) error {
+	if p.locate == nil {
+		return ErrUnsupported
+	}
+	shown := iosAppName(name)
 	if err := p.Home(ctx); err != nil {
 		return err
 	}
@@ -155,8 +198,21 @@ func (p *iphone) Open(ctx context.Context, name string) error {
 		}
 		time.Sleep(400 * time.Millisecond)
 	}
-	if err := p.Type(ctx, name); err != nil {
+	if err := p.Type(ctx, shown); err != nil {
 		return err
 	}
-	return p.io("keys", daemon.Request{Text: "enter"})
+	time.Sleep(800 * time.Millisecond)
+	frame, err := p.Frame(ctx)
+	if err == nil {
+		var x, y int
+		var found bool
+		if x, y, found, err = p.locate(ctx, frame, fmt.Sprintf("the %s app icon in the search results", shown)); err == nil && found {
+			return p.Tap(ctx, x, y)
+		}
+	}
+	p.io("keys", daemon.Request{Text: "esc"})
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: no app called %q in Spotlight", ErrUnsupported, shown)
 }

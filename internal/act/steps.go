@@ -107,3 +107,13 @@ func TextFromStep(step string) string {
 	}
 	return ""
 }
+
+// AppNames are the names an app goes by (the package's row), for the iPhone's English names.
+func AppNames(pkg string) []string {
+	for _, row := range apps {
+		if row[0] == pkg {
+			return row[1:]
+		}
+	}
+	return nil
+}

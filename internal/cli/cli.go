@@ -30,6 +30,7 @@ const usage = `manina: let Manina AI use your phone from the terminal.
       --yes                          do the steps Manina is unsure of without asking
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
+  find "WHAT" [--tap] [--phone P]  where one thing is on the screen now (one Locate call); --tap taps it
   intents [list]                   your saved intents (shared with manina.ai/app)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents run NAME|ID [--phone P]  run one now
@@ -88,6 +89,8 @@ func Main(args []string) int {
 		err = a.devices(ctx, rest)
 	case "run":
 		return a.runCmd(ctx, rest)
+	case "find":
+		err = a.find(ctx, rest)
 	case "intents", "intent":
 		err = a.intents(ctx, rest)
 	case "schedule", "schedules":

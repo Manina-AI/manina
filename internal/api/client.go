@@ -165,3 +165,20 @@ func joinLines(lines []string) string {
 	}
 	return b.String()
 }
+
+// Located is one Manina Locate answer: where the element is on the image sent, and how sure.
+type Located struct {
+	Point       act.Point `json:"point"`
+	OnScreen    bool      `json:"on_screen"`
+	PresentProb float64   `json:"present_prob"`
+}
+
+// Locate finds one element on a screen (billed like the Playground's Find: one call).
+func (c *Client) Locate(ctx context.Context, image, text, runID string) (Located, error) {
+	var out Located
+	body := map[string]any{"image": image, "text": text}
+	if runID != "" {
+		body["run_id"] = runID
+	}
+	return out, c.do(ctx, "POST", "/api/playground/locate", body, &out)
+}

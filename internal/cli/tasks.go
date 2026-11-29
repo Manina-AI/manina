@@ -18,6 +18,7 @@ import (
 	"manina.ai/cli/internal/history"
 	"manina.ai/cli/internal/run"
 	"manina.ai/cli/internal/schedule"
+	"manina.ai/cli/internal/shot"
 )
 
 func readSteps(spec string) (string, error) {
@@ -47,6 +48,18 @@ func (a *app) execute(ctx context.Context, c *api.Client, phone, goal, steps str
 		return nil, err
 	}
 	defer lock.Unlock()
+	device.SetLocator(d, func(ctx context.Context, frame []byte, text string) (int, int, bool, error) {
+		s, err := shot.Make(frame)
+		if err != nil {
+			return 0, 0, false, err
+		}
+		hit, err := c.Locate(ctx, s.Base64, text, "")
+		if err != nil || !hit.OnScreen || hit.PresentProb < 0.5 {
+			return 0, 0, false, err
+		}
+		x, y := s.ToDevice(hit.Point.X, hit.Point.Y)
+		return x, y, true, nil
+	})
 	o := run.Options{Goal: goal, Steps: steps, MaxSteps: maxSteps}
 	if !a.json {
 		o.Log = func(f string, args ...any) { fmt.Fprintf(a.err, f+"\n", args...) }
@@ -370,5 +383,45 @@ func (a *app) history(args []string) error {
 	default:
 		return errUsage
 	}
+	return nil
+}
+
+// find is the Playground's Find: where one thing is on the phone's screen now, and --tap taps it.
+func (a *app) find(ctx context.Context, args []string) error {
+	fs := flags("find")
+	phone, tap := fs.String("phone", "", ""), fs.Bool("tap", false, "")
+	pos, err := parse(fs, args)
+	if err != nil || len(pos) == 0 {
+		return errors.New(`manina find "WHAT" [--tap] [--phone P]`)
+	}
+	c, err := client()
+	if err != nil {
+		return err
+	}
+	d, err := device.Pick(ctx, *phone)
+	if err != nil {
+		return err
+	}
+	frame, err := d.Frame(ctx)
+	if err != nil {
+		return err
+	}
+	s, err := shot.Make(frame)
+	if err != nil {
+		return err
+	}
+	hit, err := c.Locate(ctx, s.Base64, strings.Join(pos, " "), "")
+	if err != nil {
+		return err
+	}
+	x, y := s.ToDevice(hit.Point.X, hit.Point.Y)
+	text := fmt.Sprintf("(%d, %d) on screen %v, present %.2f", x, y, hit.OnScreen, hit.PresentProb)
+	if *tap && hit.OnScreen {
+		if err := d.Tap(ctx, x, y); err != nil {
+			return err
+		}
+		text += " · tapped"
+	}
+	a.print(map[string]any{"x": x, "y": y, "on_screen": hit.OnScreen, "present_prob": hit.PresentProb}, text)
 	return nil
 }
