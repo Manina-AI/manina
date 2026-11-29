@@ -34,7 +34,8 @@ func readSteps(spec string) (string, error) {
 }
 
 // execute runs one task on a phone and keeps it in the history.
-func (a *app) execute(ctx context.Context, c *api.Client, phone, goal, steps string, yes bool, maxSteps int, attended bool) (*run.Result, error) {
+// intentID (empty for a one-off run) ties the synced record to the saved intent it ran.
+func (a *app) execute(ctx context.Context, c *api.Client, phone, goal, steps, intentID string, yes bool, maxSteps int, attended bool) (*run.Result, error) {
 	d, err := device.Pick(ctx, phone)
 	if err != nil {
 		return nil, err
@@ -77,6 +78,7 @@ func (a *app) execute(ctx context.Context, c *api.Client, phone, goal, steps str
 	}
 	r := run.Do(ctx, c, d, o)
 	history.Save(r)
+	a.syncRun(c, r, device.Source(d), intentID)
 	return r, nil
 }
 
@@ -121,7 +123,7 @@ func (a *app) runCmd(ctx context.Context, args []string) int {
 			return a.fail(fmt.Errorf("saving the intent: %w", err))
 		}
 	}
-	r, err := a.execute(ctx, c, *phone, goal, steps, *yes, *maxSteps, true)
+	r, err := a.execute(ctx, c, *phone, goal, steps, "", *yes, *maxSteps, true)
 	if err != nil {
 		return a.fail(err)
 	}
@@ -230,7 +232,7 @@ func (a *app) intents(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		r, err := a.execute(ctx, c, phoneFor(*phone, in), in.Goal, deref(in.Steps), *yes, run.DefaultMaxSteps, true)
+		r, err := a.execute(ctx, c, phoneFor(*phone, in), in.Goal, deref(in.Steps), in.ID, *yes, run.DefaultMaxSteps, true)
 		if err != nil {
 			return err
 		}
@@ -292,7 +294,7 @@ func (a *app) schedule(ctx context.Context, args []string) error {
 		}
 		logf("checking schedules every 30 s; Ctrl-C stops")
 		r := &schedule.Runner{Client: c, Log: logf, Run: func(ctx context.Context, in api.Intent) (string, string) {
-			res, err := a.execute(ctx, c, phoneFor("", in), in.Goal, deref(in.Steps), false, run.DefaultMaxSteps, false)
+			res, err := a.execute(ctx, c, phoneFor("", in), in.Goal, deref(in.Steps), in.ID, false, run.DefaultMaxSteps, false)
 			if err != nil {
 				return "error", err.Error()
 			}

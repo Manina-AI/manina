@@ -74,3 +74,11 @@ func Pick(ctx context.Context, spec string) (Device, error) {
 	}
 	return nil, fmt.Errorf("unknown phone %q: use android[:SERIAL] or iphone[:BOARD]", spec)
 }
+
+// Source names the kind of phone the way run records do: "iphone" for an ESP32 Agent board, "adb" for Android.
+func Source(d Device) string {
+	if _, ok := d.(*iphone); ok {
+		return "iphone"
+	}
+	return "adb"
+}
