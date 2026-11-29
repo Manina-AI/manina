@@ -98,6 +98,11 @@ func Main(args []string) int {
 	case "history":
 		err = a.history(rest)
 	case "iphone":
+		// esp32agent's upgrade would replace this binary with esp32agent's own release.
+		if len(rest) > 0 && rest[0] == "upgrade" {
+			err = errors.New("manina iphone upgrade is not available: install the new manina release instead")
+			break
+		}
 		return esp32agent.Main(rest)
 	default:
 		err = fmt.Errorf("unknown command %q (manina help)", cmd)
