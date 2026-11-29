@@ -26,6 +26,12 @@ func Install() (string, error) {
 	logFile := filepath.Join(dir, "schedule.log")
 	home, _ := os.UserHomeDir()
 	path := os.Getenv("PATH")
+	// The service reads the same config dir as this shell (a custom MANINA_CONFIG_DIR included).
+	envXML, envUnit := "<key>PATH</key><string>"+xmlEscape(path)+"</string>", "Environment=PATH="+path+"\n"
+	if d := os.Getenv("MANINA_CONFIG_DIR"); d != "" {
+		envXML += "<key>MANINA_CONFIG_DIR</key><string>" + xmlEscape(d) + "</string>"
+		envUnit += "Environment=MANINA_CONFIG_DIR=" + d + "\n"
+	}
 	switch runtime.GOOS {
 	case "darwin":
 		plist := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
@@ -34,13 +40,13 @@ func Install() (string, error) {
 <plist version="1.0"><dict>
   <key>Label</key><string>%s</string>
   <key>ProgramArguments</key><array><string>%s</string><string>schedule</string><string>run</string></array>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string></dict>
+  <key>EnvironmentVariables</key><dict>%s</dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>%s</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict></plist>
-`, label, xmlEscape(exe), xmlEscape(path), xmlEscape(logFile), xmlEscape(logFile))
+`, label, xmlEscape(exe), envXML, xmlEscape(logFile), xmlEscape(logFile))
 		os.MkdirAll(filepath.Dir(plist), 0o755)
 		exec.Command("launchctl", "unload", plist).Run()
 		if err := os.WriteFile(plist, []byte(body), 0o644); err != nil {
@@ -52,7 +58,7 @@ func Install() (string, error) {
 		return plist, nil
 	case "linux":
 		unit := filepath.Join(home, ".config", "systemd", "user", "manina-schedule.service")
-		body := fmt.Sprintf("[Unit]\nDescription=Manina AI schedules\n\n[Service]\nExecStart=%s schedule run\nEnvironment=PATH=%s\nRestart=always\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n", exe, path)
+		body := fmt.Sprintf("[Unit]\nDescription=Manina AI schedules\n\n[Service]\nExecStart=%s schedule run\n%sRestart=always\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n", exe, envUnit)
 		os.MkdirAll(filepath.Dir(unit), 0o755)
 		if err := os.WriteFile(unit, []byte(body), 0o644); err != nil {
 			return "", err
