@@ -67,7 +67,7 @@ func (a *app) execute(ctx context.Context, c *api.Client, phone, goal, steps, in
 		fmt.Fprintf(a.err, "%s · %s\n", d.Name(), goal)
 	}
 	if yes {
-		o.Ask = func(string) bool { return true }
+		o.Yes = true // unsure steps go ahead; a step only a person can do still replans, then ends as "needs"
 	} else if attended && term.IsTerminal(int(os.Stdin.Fd())) {
 		in := bufio.NewReader(os.Stdin)
 		o.Ask = func(q string) bool {

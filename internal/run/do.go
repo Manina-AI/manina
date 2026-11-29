@@ -80,10 +80,11 @@ func (l *loop) do(ctx context.Context, d act.Decision, res act.Result, s *shot.S
 	if d.Kind == "handback" && d.Reason == "unsure" {
 		guess := act.Decide(res, 0)
 		if guess.Kind == "tap" || guess.Kind == "swipe" || guess.Kind == "back" {
-			if l.o.Ask == nil {
+			switch {
+			case l.o.Yes:
+			case l.o.Ask == nil:
 				return l.handBack("unsure", rec) // replans once, else ends as "needs"
-			}
-			if !l.o.Ask("Manina isn't sure: " + res.Op + " " + text + ". Do it?") {
+			case !l.o.Ask("Manina isn't sure: " + res.Op + " " + text + ". Do it?"):
 				l.end("needs", why["unsure"]+": "+res.Op+" "+text)
 				return false, nil
 			}

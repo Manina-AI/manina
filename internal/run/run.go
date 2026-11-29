@@ -33,6 +33,10 @@ type Options struct {
 	// Ask, when set, is asked before an action the model is unsure of, and when the phone needs the person
 	// (returns false to stop). Nil: unattended, such a run ends as "needs".
 	Ask func(question string) bool
+	// Yes (--yes) does the actions the model is unsure of without asking. It never answers for the person: with no Ask
+	// a step only a person can do replans once from the screen, then ends as "needs" (it used to "continue" as if
+	// the person had done it, and looped on a target that wasn't on screen until --max-steps).
+	Yes bool
 	// Log gets one line per event, for the terminal.
 	Log func(format string, args ...any)
 }
