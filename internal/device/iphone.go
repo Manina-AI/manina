@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"manina.ai/cli/third_party/esp32agent/app"
@@ -88,7 +89,7 @@ func call(c *daemon.Client, req daemon.Request, into any) error {
 		return errors.New("bad response from the esp32agent daemon")
 	}
 	if r.Status != "ok" {
-		return errors.New(r.Error)
+		return errors.New(boardHint(r.Error))
 	}
 	if into != nil {
 		return json.Unmarshal(line, into)
@@ -215,4 +216,14 @@ func (p *iphone) Open(ctx context.Context, name string) error {
 		return err
 	}
 	return fmt.Errorf("%w: no app called %q in Spotlight", ErrUnsupported, shown)
+}
+
+// boardHint: a lost link usually means the ESP32 Agent app (or another tool) took the board, which drops the CLI.
+func boardHint(msg string) string {
+	for _, k := range []string{"dropped the link", "session lost", "not connected"} {
+		if strings.Contains(msg, k) {
+			return msg + " (if the ESP32 Agent app or another tool is driving the board, stop it, wait a minute and try again)"
+		}
+	}
+	return msg
 }
