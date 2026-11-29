@@ -16,6 +16,10 @@ web app.
 go build -ldflags "-X manina.ai/cli/internal/api.Version=0.1.0" -o manina ./cmd/manina
 ```
 
+Release binaries: add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), commit, then `scripts/release.sh X.Y.Z`
+on a Mac. It builds macOS (arm64, x86_64) and Linux (x86_64, arm64) tarballs with `SHA256SUMS` into `dist/X.Y.Z/`
+(macOS needs cgo for Bluetooth, so it does not run in CI). No Windows build yet. `manina version` prints the version.
+
 Android needs `adb` (platform-tools) and USB debugging on the phone. Non-ASCII typing on Android needs
 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard). iPhone needs a paired ESP32 Agent board (`manina iphone pair`).
 
@@ -45,7 +49,7 @@ the image sent to the model into DIR.
 | `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents, the same ones /app shows |
 | `schedule [list]`, `schedule install\|uninstall`, `schedule run` | schedules from this computer |
 | `history [list]`, `history show ID\|latest`, `history export [--output FILE]` | runs, kept on this computer only |
-| `iphone ...` | every esp32agent command (pair, screenshot, io, net, ...) |
+| `iphone ...` | every esp32agent command (pair, screenshot, io, net, ...) except `upgrade` |
 
 A run ends as `done`, `needs` (Manina handed a step back: unsure, or the phone can't do it; in a terminal you are asked
 instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is refused.

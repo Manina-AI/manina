@@ -142,8 +142,8 @@ func (l *loop) planner(ctx context.Context, s *shot.Shot, ask api.Ask) string {
 	l.o.Log("  planning…")
 	answer, err := l.c.Plan(ctx, l.o.Goal, s.Base64, l.r.ID, ask)
 	var e *api.Error
-	if errors.As(err, &e) && e.Kind == "limit" {
-		l.auto = false // out for today: carry on with what we have
+	if errors.As(err, &e) && (e.Kind == "limit" || e.Kind == "topup") {
+		l.auto = false // out for today, or no balance for the planner: carry on with what we have, ask no more this run
 		l.o.Log("  %v", err)
 		return ""
 	}
