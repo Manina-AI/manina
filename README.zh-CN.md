@@ -14,6 +14,10 @@ Agent 板子），意图和定时与 [manina.ai/app](https://manina.ai/app) 共�
 go build -ldflags "-X manina.ai/cli/internal/api.Version=0.1.0" -o manina ./cmd/manina
 ```
 
+发布二进制：先在 [CHANGELOG.md](CHANGELOG.md) 加 `## X.Y.Z` 一节并提交，再在 Mac 上跑 `scripts/release.sh X.Y.Z`。
+它把 macOS（arm64、x86_64）和 Linux（x86_64、arm64）的 tar 包和 `SHA256SUMS` 打到 `dist/X.Y.Z/`（macOS 的蓝牙需要
+cgo，所以不在 CI 里跑）。暂时没有 Windows 版。`manina version` 显示版本号。
+
 Android 需要 `adb`（platform-tools），手机打开 USB 调试。Android 上输入中文等非 ASCII 文字需要装
 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。iPhone 需要已配对的 ESP32 Agent 板子（`manina iphone pair`）。
 
@@ -42,7 +46,7 @@ manina history
 | `intents [list]`、`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run 名称`、`intents rm 名称` | 保存的意图，和 /app 里是同一份 |
 | `schedule [list]`、`schedule install\|uninstall`、`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`、`history show ID\|latest`、`history export [--output 文件]` | 运行记录，只存在这台电脑上 |
-| `iphone ...` | esp32agent 的全部命令（pair、screenshot、io、net 等） |
+| `iphone ...` | esp32agent 的全部命令（pair、screenshot、io、net 等），`upgrade` 除外 |
 
 一次运行的结果是 `done`、`needs`（Manina 把一步交还给人：没把握，或手机做不到；在终端里会改为直接问你）、`error`、
 `stopped`（Ctrl-C）或 `max_steps`。同一台手机同时只能有一个运行，第二个会被拒绝。
