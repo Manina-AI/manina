@@ -1,3 +1,6 @@
 /manina
 *.jpg
 /dist/
+/npm/binaries/
+/npm/README.md
+/npm/*.tgz

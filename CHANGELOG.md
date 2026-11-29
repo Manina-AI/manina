@@ -14,4 +14,7 @@ First release of the Manina CLI, against the live manina.ai account.
 - `manina iphone ...`: the esp32agent commands (pair, screenshot, ...), except `upgrade`.
 - When the planner is out for the day or the wallet can't pay for it, the run carries on with the goal as its one step
   and stops asking the planner.
+- `--yes` only goes ahead with steps the model is unsure of; a step only a person can do replans once from the
+  screen, then ends as "needs" (it used to carry on as if the person had done it).
+- Install: `npm i -g manina`.
 - Builds: macOS (arm64, x86_64) and Linux (x86_64, arm64). No Windows build yet.

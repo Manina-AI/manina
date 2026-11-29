@@ -1,0 +1,13 @@
+{
+  "name": "manina",
+  "version": "0.1.0",
+  "description": "Manina AI from the terminal: say what to do and Manina does it on your Android phone or iPhone.",
+  "homepage": "https://manina.ai/llm",
+  "license": "UNLICENSED",
+  "bin": { "manina": "bin/manina.js" },
+  "files": ["bin/", "binaries/", "README.md"],
+  "os": ["darwin", "linux"],
+  "cpu": ["arm64", "x64"],
+  "engines": { "node": ">=18" },
+  "keywords": ["manina", "phone", "automation", "android", "iphone", "agent", "cli"]
+}
