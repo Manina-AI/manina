@@ -25,12 +25,15 @@ func (p *phone) Frame(context.Context) ([]byte, error) {
 	png.Encode(&b, image.NewGray(image.Rect(0, 0, 540, 1170)))
 	return b.Bytes(), nil
 }
-func (p *phone) Tap(context.Context, int, int) error            { atomic.AddInt32(&p.taps, 1); return nil }
-func (p *phone) Swipe(context.Context, string, int, int) error { atomic.AddInt32(&p.swipes, 1); return nil }
-func (p *phone) Back(context.Context) error                    { return nil }
-func (p *phone) Home(context.Context) error                    { return nil }
-func (p *phone) Type(context.Context, string) error            { return nil }
-func (p *phone) Open(context.Context, string) error            { return nil }
+func (p *phone) Tap(context.Context, int, int) error { atomic.AddInt32(&p.taps, 1); return nil }
+func (p *phone) Swipe(context.Context, string, int, int) error {
+	atomic.AddInt32(&p.swipes, 1)
+	return nil
+}
+func (p *phone) Back(context.Context) error         { return nil }
+func (p *phone) Home(context.Context) error         { return nil }
+func (p *phone) Type(context.Context, string) error { return nil }
+func (p *phone) Open(context.Context, string) error { return nil }
 
 // With --yes, a target the model says isn't on screen used to "continue" as if the person had done it, 13 times
 // in a real run (MIUI, 关于手机 below the fold), until --max-steps. Now it replans once, then ends as "needs".
