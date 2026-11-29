@@ -47,6 +47,9 @@ func TestSteps(t *testing.T) {
 	if AppFromStep("3. 打开设置") != "设置" || AppFromStep("Open Settings") != "Settings" || AppFromStep("打开 某个不存在的应用") != "" {
 		t.Fatal("app from step")
 	}
+	if AppFromStep("打开备忘录") != "备忘录" {
+		t.Fatal("iOS app from step")
+	}
 	if p := AppPackages("微信"); len(p) == 0 || p[0] != "com.tencent.mm" {
 		t.Fatal(p)
 	}

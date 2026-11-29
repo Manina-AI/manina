@@ -90,7 +90,8 @@ func AppFromStep(step string) string {
 	if m == nil {
 		return ""
 	}
-	if name := strings.TrimSpace(m[1]); len(AppPackages(name)) > 0 {
+	name := strings.TrimSpace(m[1])
+	if _, ios := IOSApps[name]; ios || len(AppPackages(name)) > 0 {
 		return name
 	}
 	return ""
@@ -116,4 +117,15 @@ func AppNames(pkg string) []string {
 		}
 	}
 	return nil
+}
+
+// iOS shows its own apps under these names in an English UI; the planner often writes the Chinese ones.
+// IOSApps maps the Chinese names to the English ones iOS shows in an English UI.
+var IOSApps = map[string]string{
+	"设置": "Settings", "计算器": "Calculator", "时钟": "Clock", "相机": "Camera", "照片": "Photos", "相册": "Photos",
+	"备忘录": "Notes", "便签": "Notes", "提醒事项": "Reminders", "日历": "Calendar", "天气": "Weather", "地图": "Maps",
+	"信息": "Messages", "短信": "Messages", "电话": "Phone", "通讯录": "Contacts", "联系人": "Contacts", "邮件": "Mail",
+	"音乐": "Music", "文件": "Files", "文件管理": "Files", "健康": "Health", "钱包": "Wallet", "快捷指令": "Shortcuts",
+	"浏览器": "Safari", "应用商店": "App Store", "翻译": "Translate", "语音备忘录": "Voice Memos", "指南针": "Compass",
+	"放大器": "Magnifier", "图书": "Books", "播客": "Podcasts", "股市": "Stocks", "家庭": "Home", "查找": "Find My",
 }

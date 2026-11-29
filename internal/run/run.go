@@ -71,18 +71,20 @@ func uuid4() string {
 }
 
 type loop struct {
-	o       Options
-	c       *api.Client
-	d       device.Device
-	r       *Result
-	plan    string
-	auto    bool
-	history []string
-	last    *shot.Shot
-	action  *act.Action
-	same    int
-	cur     *shot.Shot // the screen this step looks at
-	retried bool       // a hand-back already led to a new plan, with no action since
+	o        Options
+	c        *api.Client
+	d        device.Device
+	r        *Result
+	plan     string
+	auto     bool
+	history  []string
+	last     *shot.Shot
+	action   *act.Action
+	same     int
+	cur      *shot.Shot // the screen this step looks at
+	retried  bool       // a hand-back already led to a new plan, with no action since
+	lastOpen string     // the app the last Open opened
+	prev     string     // the last action's kind (open, tap, ...), after this step's history took it
 }
 
 // Do runs the task to its end.
@@ -167,7 +169,7 @@ func (l *loop) step(ctx context.Context, n int) (bool, error) {
 			l.same++
 		}
 		l.history = append(l.history, act.HistoryLine(*l.action, &changed))
-		l.action = nil
+		l.prev, l.action = l.action.Action, nil
 	}
 	if l.plan == "" {
 		if l.plan = l.planner(ctx, s, api.Ask{Kind: "plan"}); l.plan == "" {

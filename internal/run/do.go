@@ -48,6 +48,11 @@ func (l *loop) do(ctx context.Context, d act.Decision, res act.Result, s *shot.S
 		return false, nil
 	}
 	text := res.Text()
+	// A step "打开X" naming an app we know always goes through Open (Spotlight on iPhone, the launcher on Android),
+	// whatever op the model picked: tapping for it on the Home Screen loops. Not twice in a row for the same app.
+	if app := act.AppFromStep(text); app != "" && d.Kind != "type" && !(l.prev == "open" && l.lastOpen == app) {
+		d = act.Decision{Kind: "open"}
+	}
 	if d.Kind == "handback" && d.Reason == "unsure" {
 		// "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing, and
 		// the next frame shows that).
@@ -107,6 +112,7 @@ func (l *loop) do(ctx context.Context, d act.Decision, res act.Result, s *shot.S
 		} else {
 			err = l.d.Open(ctx, value)
 			l.record(act.Action{Action: "open", App: value})
+			l.lastOpen = value
 		}
 		rec.Value = value
 		if err != nil {
