@@ -59,6 +59,8 @@ export type RunEvent =
   | { type: "end"; result: RunResult }
 
 export interface RunOptions {
+  /** The run's id; one is made when absent. */
+  id?: string
   goal: string
   /** The person's own steps, one per line; empty: the planner writes them. */
   steps?: string
@@ -114,7 +116,7 @@ class Loop {
     this.auto = !own && Boolean(brain.planner)
     if (own) this.plan = formatPlan(planLines(o.steps!))
     this.result = {
-      id: crypto.randomUUID(),
+      id: o.id ?? crypto.randomUUID(),
       at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
       goal: o.goal,
       phone: device.name,

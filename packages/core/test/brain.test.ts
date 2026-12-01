@@ -14,7 +14,11 @@ const server = Bun.serve({
     return Response.json(reply)
   },
 })
-afterAll(() => server.stop(true))
+afterAll(() => {
+  server.stop(true)
+  delete process.env.TYPESAFE_API_KEY
+  delete process.env.MANINA_CONFIG_DIR
+})
 const base = `http://127.0.0.1:${server.port}`
 const shot = await makeShot(png(540, 1170))
 const chatReply = (content: string) => ({ choices: [{ message: { content } }] })
