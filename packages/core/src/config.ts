@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import type { ProviderConfig } from "./catalog.ts"
+import type { ProviderConfig } from "./models.ts"
 import { configDir } from "./paths.ts"
 
 /** manina.json in the config dir: which model plans, which one looks at the screen, and providers of your own. */
@@ -9,7 +9,7 @@ export interface Config {
   planner?: string
   /** "provider/model" that picks each action from the screen, "manina" or "typesafe". Default: Manina when signed in, else TypeSafe when connected. */
   actor?: string
-  /** Providers that are not in the catalogue, or changes to ones that are: an API root and its models. */
+  /** Providers that are not in the catalogue: an API root and its models. */
   provider?: Record<string, ProviderConfig>
 }
 

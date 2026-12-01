@@ -53,14 +53,14 @@ manina history
 
 ## Providers
 
-`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. The list is
-[models.dev](https://models.dev)'s, the catalogue opencode uses, kept in the config dir for a day.
+`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. The providers,
+their models and how each is reached are [pi-ai](https://github.com/earendil-works/pi)'s.
 
 | Provider | Does | Connect with |
 |---|---|---|
 | `manina` | plans and acts, billed to your account | the sign-in page in your browser |
 | `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
-| any provider in the catalogue (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) |
+| any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
 | an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
 
 A model is named `provider/model`. `manina models [PROVIDER]` lists them and marks the ones that take pictures.
@@ -72,7 +72,7 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 ```
 
 With nothing chosen, the actor is Manina when signed in, else TypeSafe when connected; the planner is the Manina
-account's when it is the actor, else DeepSeek when connected. `--planner none` plans nothing: the goal is the one
+account's when it is the actor, else DeepSeek's when it is connected. `--planner none` plans nothing: the goal is the one
 step, unless you give the steps with `--steps`. The choice is kept in `manina.json` in the config dir, where a
 provider of your own is written the way opencode's config takes one:
 
@@ -83,8 +83,9 @@ provider of your own is written the way opencode's config takes one:
 }
 ```
 
-Providers speak OpenAI's chat completions, or Anthropic's messages (`"npm": "@ai-sdk/anthropic"`). Pictures of the
-screen go to the actor, and the goal goes to the planner. How well a general vision model taps depends on how well
+An API of your own speaks OpenAI's chat completions (`api` is the root with `/chat/completions` under it), or
+Anthropic's messages (`"npm": "@ai-sdk/anthropic"`, and `api` is the root with `/v1/messages` under it). Pictures of
+the screen go to the actor, and the goal goes to the planner. How well a general vision model taps depends on how well
 it points at things on a picture.
 
 Without a Manina account everything stays on this computer. Signed in, intents are the account's and each run is

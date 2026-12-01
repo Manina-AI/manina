@@ -55,14 +55,10 @@ beforeAll(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   delete process.env.TYPESAFE_API_KEY
   delete process.env.DEEPSEEK_API_KEY
-  process.env.MANINA_MODELS_URL = "off"
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
   api = new Connection({ port: server.port!, token: "secret", pid: 0, version: "", schedules: false })
 })
-afterAll(() => {
-  server.stop(true)
-  delete process.env.MANINA_MODELS_URL
-})
+afterAll(() => server.stop(true))
 
 async function follow(id: string, onAsk?: () => Promise<void>): Promise<ServerEvent[]> {
   const events: ServerEvent[] = []
@@ -114,17 +110,18 @@ test("find says where a thing is in device pixels, and taps it when asked", asyn
 
 test("a key is saved for a provider, a provider of your own is added, and its models are listed", async () => {
   expect(api.put("/auth/nowhere", { key: "k" })).rejects.toThrow('no provider "nowhere"')
+  const connected = async () => (await api.get("/auth")).providers.filter((p: any) => p.connected).map((p: any) => p.id)
+  expect(await connected()).not.toContain("deepseek")
   await api.put("/auth/deepseek", { key: "k" })
   await api.put("/providers/mine", { api: "https://mine.test/v1", models: { seer: { vision: true } } })
   await api.put("/auth/mine", { key: "k" })
-  const listed = (await api.get("/auth")).providers.filter((p: any) => p.connected).map((p: any) => p.id)
-  expect(listed).toEqual(["deepseek", "mine"])
-  expect((await api.get("/models")).models).toEqual([
-    { id: "deepseek/deepseek-chat", name: "DeepSeek Chat", vision: false },
-    { id: "mine/seer", name: "seer", vision: true },
-  ])
+  expect(await connected()).toEqual(expect.arrayContaining(["deepseek", "mine"]))
+  expect((await api.get("/models?provider=mine")).models).toEqual([{ id: "mine/seer", name: "seer", vision: true }])
+  expect((await api.get("/models")).models.map((m: any) => m.id)).toEqual(expect.arrayContaining(["mine/seer"]))
+  expect(api.get("/models?provider=nowhere")).rejects.toThrow('no provider "nowhere"')
   expect(await api.put("/config", { actor: "mine/seer" })).toMatchObject({ actor: "mine/seer", provider: { mine: { api: "https://mine.test/v1" } } })
   expect(await api.delete("/auth/deepseek")).toEqual({ removed: true })
+  expect(await connected()).not.toContain("deepseek")
   expect(api.put("/providers/Bad Id", { api: "https://x.test" })).rejects.toThrow("provider id")
   expect(api.post("/runs", {})).rejects.toThrow("bad request")
 })

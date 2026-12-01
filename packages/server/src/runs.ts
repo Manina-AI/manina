@@ -1,5 +1,5 @@
 import { hostname } from "node:os"
-import { Client, credential, run, saveRun, Session, type Brain, type Device, type RunEvent, type RunRecord, type RunResult } from "@manina/core"
+import { account, Client, run, saveRun, Session, type Brain, type Device, type RunEvent, type RunRecord, type RunResult } from "@manina/core"
 
 /** A run's events as clients follow them: the run's own, and a question for the person. */
 export type ServerEvent = RunEvent | { type: "ask"; question: string }
@@ -137,7 +137,7 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
  * run is missing from the account's History, and the history here still has it. Returns what went wrong.
  */
 async function syncRun(result: RunResult, source: string, intentId?: string): Promise<string | undefined> {
-  if (credential("manina")?.type !== "oauth") return undefined
+  if (!account()) return undefined
   try {
     await new Client(Session.load()).saveRun(runRecord(result, source, intentId), AbortSignal.timeout(15_000))
   } catch (error) {

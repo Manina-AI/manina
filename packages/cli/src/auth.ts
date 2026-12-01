@@ -23,12 +23,13 @@ interface Model {
 
 const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser]
 manina auth login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
+    (URL: the root with /chat/completions under it; with --anthropic, the one with /v1/messages under it)
 manina auth list
 manina auth logout [PROVIDER]
 manina auth use [--actor manina|typesafe|PROVIDER/MODEL] [--planner manina|PROVIDER/MODEL|none]`
 
 /** Shown first in the picker, in this order. */
-const POPULAR = ["manina", "typesafe", "openai", "anthropic", "google", "deepseek", "openrouter", "alibaba", "moonshotai", "zhipuai"]
+const POPULAR = ["manina", "typesafe", "openai", "anthropic", "google", "deepseek", "openrouter", "moonshotai", "zai", "minimax"]
 const OWN = "\0own"
 
 const interactive = () => Boolean(process.stdin.isTTY && process.stdout.isTTY)
@@ -45,6 +46,7 @@ function answered(value: unknown): string {
 const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
 const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
 const roles = (config: AuthState["config"]) => `actor: ${config.actor ?? "(Manina when signed in, else TypeSafe)"} · planner: ${config.planner ?? "(the actor's own, else DeepSeek)"}`
+const describe = (text: string | undefined) => (!text || text === "stored credential" ? "connected" : `from ${text}`)
 
 export async function auth(api: Connection, out: Output, args: string[]): Promise<void> {
   const [sub = "list", ...rest] = args
@@ -56,7 +58,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     // The Manina account's balance, when it is signed in and reachable.
     const account = saved.some((p) => p.id === "manina") ? await api.get("/account").catch(() => undefined) : undefined
     const lines = saved.map((p) => {
-      let detail = p.detail ?? "connected"
+      let detail = p.id === "manina" ? (p.detail ?? "connected") : describe(p.detail)
       if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`
       return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
@@ -112,7 +114,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     if (!provider) {
       // Not in the catalogue: an API of your own, kept in manina.json.
       if (id === OWN) id = answered(await text({ message: "A short id for it (letters, digits, dashes)", validate: required })).trim().toLowerCase()
-      const root = await ask("api", "API root (the URL with /chat/completions under it)")
+      const root = await ask("api", a.flag("anthropic") ? "API root (the URL with /v1/messages under it)" : "API root (the URL with /chat/completions under it)")
       own = await ask("model", "Model")
       const vision = a.flag("vision") || (interactive() && !a.value("model") && answered(await select({ message: "Does it take pictures?", options: [{ value: "yes", label: "Yes: it can look at the screen" }, { value: "no", label: "No: it can only plan" }] })) === "yes")
       await api.put(`/providers/${encodeURIComponent(id)}`, { api: root, npm: a.flag("anthropic") ? "@ai-sdk/anthropic" : undefined, models: { [own]: { vision } } })
@@ -154,7 +156,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     }
     if (!provider) throw new Error(`no provider "${rest[0]}"`)
     const { removed } = await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(provider.id)}`)
-    if (!removed && provider.connected) throw new Error(`${provider.name} comes ${provider.detail ?? "from the environment"}: unset it there`)
+    if (!removed && provider.connected) throw new Error(`${provider.name} comes ${describe(provider.detail)}: unset it there`)
     out.print({ provider: provider.id, removed }, removed ? `${provider.name} is disconnected on this computer.` : `${provider.name} was not connected.`)
     return
   }

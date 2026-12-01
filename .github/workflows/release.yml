@@ -108,7 +108,6 @@ jobs:
       - name: Try the program
         env:
           MANINA_CONFIG_DIR: ${{ runner.temp }}/manina-config
-          MANINA_MODELS_URL: "off"
         run: |
           cd "dist/${{ needs.preflight.outputs.version }}"
           mkdir try
