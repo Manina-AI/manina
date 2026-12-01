@@ -195,4 +195,5 @@ jobs:
         working-directory: npm
         run: |
           cp ../README.md ../LICENSE .
-          npm publish --access public --provenance --tag ${{ needs.preflight.outputs.prerelease == 'true' && 'next' || 'latest' }}
+          # npm signs provenance only for a public repository: while this one is private, it publishes without it
+          npm publish --access public ${{ github.event.repository.private && ' ' || '--provenance' }} --tag ${{ needs.preflight.outputs.prerelease == 'true' && 'next' || 'latest' }}
