@@ -1,0 +1,84 @@
+--- a/lib/httpd.c
++++ b/lib/httpd.c
+@@ -302,6 +302,12 @@
+         logger_log(httpd->logger, LOGGER_ERR, "httpd: error in accept: %d %s",
+                    sock_err, SOCKET_ERROR_STRING(sock_err));
+         return -1;
++    }
++
++    extern int manina_peer_allowed(const struct sockaddr_storage *);
++    if (!manina_peer_allowed(&remote_saddr)) {
++        CLOSESOCKET(fd);
++        return 0;
+     }
+ 
+     local_saddrlen = sizeof(local_saddr);
+--- a/lib/raop_rtp_mirror.c
++++ b/lib/raop_rtp_mirror.c
+@@ -248,6 +248,13 @@
+                 logger_log(raop_rtp_mirror->logger, LOGGER_ERR,
+                            "raop_rtp_mirror error in accept %d %s", sock_err, SOCKET_ERROR_STRING(sock_err));
+                 break;
++            }
++
++            extern int manina_peer_allowed(const struct sockaddr_storage *);
++            if (!manina_peer_allowed(&saddr)) {
++                CLOSESOCKET(stream_fd);
++                stream_fd = -1;
++                continue;
+             }
+ 
+             // We're calling recv for a certain amount of data, so we need a timeout
+--- a/lib/httpd.c
++++ b/lib/httpd.c
+@@ -681,11 +681,9 @@
+         MUTEX_UNLOCK(httpd->run_mutex);
+         return -1;
+     }
+-    httpd->server_fd6 = netutils_init_socket(port, 1, 0);
+-        if (httpd->server_fd6 == -1) {
+-            logger_log(httpd->logger, LOGGER_WARNING, "Error initialising IPv6 socket %d", SOCKET_GET_ERROR());
+-            logger_log(httpd->logger, LOGGER_WARNING, "Continuing without IPv6 support");
+-        }
++    /* The one phone that may mirror here is admitted by its LAN IPv4 address.
++       Keep the advertised RTSP port IPv4-only so dual-stack senders retry IPv4. */
++    httpd->server_fd6 = -1;
+ 
+     if (httpd->server_fd4 != -1 && listen(httpd->server_fd4, backlog) == -1) {
+         logger_log(httpd->logger, LOGGER_ERR, "Error listening to IPv4 socket");
+--- a/lib/dns_sd/dns_sd.c
++++ b/lib/dns_sd/dns_sd.c
+@@ -258,6 +258,9 @@
+ #endif
+     free(dnssd);
+ }
++extern char manina_dns_host[];
++extern uint32_t manina_dns_interface;
++
+ int
+ dnssd_register_raop(dnssd_t *dnssd_public, unsigned short port)
+ {
+@@ -341,9 +344,9 @@
+     dnssd->TXTRecordSetValue(&dnssd->raop_record, "pk", strlen(dnssd_public->pk), dnssd_public->pk);
+ 
+     /* Register the service */
+-    DNSServiceErrorType retval = dnssd->DNSServiceRegister(&dnssd->raop_service, flags, interface_index,
++    DNSServiceErrorType retval = dnssd->DNSServiceRegister(&dnssd->raop_service, flags, manina_dns_interface ? manina_dns_interface : interface_index,
+                                                           servname, "_raop._tcp",
+-                                                          NULL, NULL,
++                                                          NULL, *manina_dns_host ? manina_dns_host : NULL,
+                                                           htons(port),
+                                                           dnssd->TXTRecordGetLength(&dnssd->raop_record),
+                                                           dnssd->TXTRecordGetBytesPtr(&dnssd->raop_record),
+@@ -420,9 +423,9 @@
+     dnssd->TXTRecordSetValue(&dnssd->airplay_record, "vv", strlen(AIRPLAY_VV), AIRPLAY_VV);
+ 
+     /* Register the service */
+-    DNSServiceErrorType retval = dnssd->DNSServiceRegister(&dnssd->airplay_service, flags, interface_index,
++    DNSServiceErrorType retval = dnssd->DNSServiceRegister(&dnssd->airplay_service, flags, manina_dns_interface ? manina_dns_interface : interface_index,
+                                                            dnssd_public->name, "_airplay._tcp",
+-                                                           NULL, NULL,
++                                                           NULL, *manina_dns_host ? manina_dns_host : NULL,
+                                                            htons(port),
+                                                            dnssd->TXTRecordGetLength(&dnssd->airplay_record),
+                                                            dnssd->TXTRecordGetBytesPtr(&dnssd->airplay_record),
