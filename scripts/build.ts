@@ -34,7 +34,9 @@ for (const target of targets) {
   const windows = target.startsWith("windows")
   const dir = join(out, name)
   rmSync(dir, { recursive: true, force: true })
-  run(["bun", "build", "--compile", "--minify", `--target=bun-${target}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
+  // the release puts in the PostHog project key for anonymous usage stats (packages/cli/src/telemetry.ts)
+  const stats = process.env.MANINA_TELEMETRY_KEY ? ["--define", `MANINA_TELEMETRY_KEY=${JSON.stringify(process.env.MANINA_TELEMETRY_KEY)}`] : []
+  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
   if (withHelpers && target === host) {
     cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))

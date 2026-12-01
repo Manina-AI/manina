@@ -153,6 +153,15 @@ are a server-sent event stream, so another client can follow and answer it. `man
 `manina auth login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
+## Usage stats
+
+Release builds send anonymous usage stats to PostHog: the command run (`run`, `iphone pair`, …) and whether it
+worked, and how each run ends (status, number of steps, seconds, Android or iPhone, planned or your own steps), with
+the version and the OS. Never goals, steps, screens, apps, accounts, keys, devices or error messages; the id is a
+random one made on this computer. The first command that sends says so. `manina telemetry off`, `DO_NOT_TRACK=1` or
+`MANINA_TELEMETRY=0` turns them off; `manina telemetry` says whether they are on. Builds from source have no key and
+send nothing.
+
 ## Development
 
 ```
@@ -172,6 +181,8 @@ runner (the two Mac archives carry the helpers in `native/`), runs the program i
 archives and `SHA256SUMS` as a GitHub release, and publishes the npm package: a launcher that fetches its version's
 archive from the release and checks it against `SHA256SUMS`. A pull request that touches the workflow, `scripts/`,
 `native/` or `npm/` runs the same builds and publishes nothing. `bun run build [TARGET...]` builds the archives here.
+A published build gets the PostHog project key of the usage stats from the repository variable
+`MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see `packages/cli/src/telemetry.ts`.
 
 ## Licence
 

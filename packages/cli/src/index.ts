@@ -6,6 +6,7 @@ import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, schedule } from "./tasks.ts"
+import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
 
@@ -32,6 +33,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   schedule run                     run schedules in this terminal
   history [list] | show ID|latest  runs on this computer
   history export [--output FILE]
+  telemetry [on | off]             anonymous usage stats (commands, how runs end): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   version
 
@@ -66,6 +68,13 @@ async function main(argv: string[]): Promise<number> {
       case "schedules":
         await schedule(out, args, connect)
         return 0
+      case "telemetry": {
+        if (args[0] === "on" || args[0] === "off") setOff(args[0] === "off")
+        else if (args[0] !== undefined) throw new UsageError("manina telemetry [on | off]")
+        const why = offBecause()
+        out.print({ sending: !why, why: why ?? null }, why ? `Usage stats are off: ${why}.` : "Usage stats are on (`manina telemetry off` turns them off).")
+        return 0
+      }
     }
     const api = await connect()
     switch (command) {
@@ -98,4 +107,19 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-process.exit(await main(process.argv.slice(2)))
+const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "find", "intents", "iphone", "history", "telemetry"])
+const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
+
+const argv = process.argv.slice(2)
+if (argv[0] === SEND) {
+  await send()
+  process.exit(0)
+}
+const code = await main(argv)
+// the command and its subcommand by name only: never the goal, a path or anything else typed
+const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
+const name = command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
+if (name !== "telemetry" || argv[1] === "on")
+  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
+flush()
+process.exit(code)
