@@ -95,7 +95,7 @@ export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
 export type Action =
   | { action: "tap"; x: number; y: number }
   | { action: "swipe"; direction: Direction }
-  | { action: "back" }
+  | { action: "back" | "home" | "wait" }
   | { action: "type"; text: string }
   | { action: "open"; app: string }
 

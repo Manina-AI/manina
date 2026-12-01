@@ -1,0 +1,106 @@
+import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent } from "../src/index.ts"
+import { png } from "./png.ts"
+
+/** A fake phone; it counts what it was asked to do, and its screen changes only when `live`. */
+function phone(live = false) {
+  const did: string[] = []
+  let screen = 0
+  const act = (what: string) => async () => {
+    did.push(what)
+    if (live) screen++
+  }
+  const device: Device = {
+    name: "test phone",
+    id: "test",
+    source: "adb",
+    frame: async () => png(540, 1170, (x, y) => (y > 100 && y < 100 + 40 * (screen % 20 + 1) && live ? 255 : 0)),
+    tap: async (x, y) => act(`tap ${x} ${y}`)(),
+    swipe: async (direction) => act("swipe " + direction)(),
+    back: act("back"),
+    home: act("home"),
+    type: async (text) => act("type " + text)(),
+    open: async (app) => act("open " + app)(),
+  }
+  return { device, did }
+}
+
+const answer = (fields: object) => readAct({ op: "TAP", op_prob: 0.95, step: "step 1", latency_ms: 1, ...fields })
+
+// With --yes, a target the actor says isn't on screen used to "continue" as if the person had done it, 13
+// times in a real run (MIUI, 关于手机 below the fold), until --max-steps. It replans once, then ends as "needs".
+test("yes never answers for the person", async () => {
+  let plans = 0
+  const planner: Planner = { id: "p", plan: async () => (plans++, "1. 打开设置\n2. 点关于手机") }
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step_text: "点关于手机", point: null, present_prob: 0.1, confidence: 0.1 }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const { device, did } = phone()
+  const result = await run({ actor, planner }, device, { goal: "Open About phone", maxSteps: 15, yes: true })
+  expect(result.status).toBe("needs")
+  expect(result.steps.length).toBeLessThanOrEqual(3)
+  expect(did).toEqual([])
+  expect(plans).toBe(2)
+  expect(result.steps.some((step) => step.by === "you")).toBe(false)
+})
+
+test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
+  const script = [
+    answer({ step_text: "打开设置" }),
+    answer({ step: "step 2", step_text: "Tap WLAN", point: { x: 270, y: 585 }, present_prob: 0.9 }),
+    answer({ op: "TYPE", step: "step 3", step_text: 'Type "hello"' }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  const asked: string[] = []
+  const planner: Planner = {
+    id: "p",
+    plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "type" ? "hello" : '1. 打开设置\n2. Tap WLAN\n3. Type "hello"'),
+  }
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true)
+  const events: RunEvent[] = []
+  const result = await run({ actor, planner }, device, { goal: "g", onEvent: (e) => events.push(e) })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["open 设置", "tap 270 585", "type hello"])
+  expect(asked).toEqual(["plan", "type"])
+  expect(result.steps.map((s) => s.op)).toEqual(["TAP", "TAP", "TYPE", "DONE"])
+  expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "step", "planning", "step", "step", "end"])
+}, 20_000)
+
+test("the person's own steps are used as written, and an unsure action is asked about", async () => {
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => answer({ op: "BACK", op_prob: 0.4, step_text: plan }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const { device, did } = phone()
+  const questions: string[] = []
+  const result = await run({ actor }, device, { goal: "g", steps: "Go back", ask: async (q) => (questions.push(q), false) })
+  expect(result).toMatchObject({ status: "needs", planner: "own", plan: "1. Go back" })
+  expect(questions).toEqual(["Manina isn't sure: BACK 1. Go back. Do it?"])
+  expect(did).toEqual([])
+})
+
+test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const stop = new AbortController()
+  const { device } = phone(true)
+  const going = run({ actor }, device, { goal: "g", steps: "Go back", signal: stop.signal })
+  setTimeout(() => stop.abort(), 200)
+  expect((await going).status).toBe("stopped")
+  expect(await run({ actor }, phone(true).device, { goal: "g", steps: "Go back", maxSteps: 2 })).toMatchObject({ status: "max_steps", steps: { length: 2 } })
+})
+
+test("runs are kept newest first", () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  const one = { id: "1", at: "", goal: "a", phone: "p", planner: "auto" as const, plan: "", status: "done" as const, seconds: 1, steps: [] }
+  saveRun(one)
+  saveRun({ ...one, id: "2" })
+  expect(listRuns().map((r) => r.id)).toEqual(["2", "1"])
+  delete process.env.MANINA_CONFIG_DIR
+})
