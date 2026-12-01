@@ -14,6 +14,8 @@ export interface RadioStatus {
   ready: boolean
   /** The last thing that happened while connecting or pairing. */
   stage: string
+  /** The Bluetooth identity of the device the reports go to, when one listens. */
+  phone?: string
 }
 
 export interface RadioOptions {
@@ -21,6 +23,8 @@ export interface RadioOptions {
   name: string
   /** The phone that paired before. */
   owner?: string
+  /** Devices that are not the phone: they never get the reports. */
+  denied?: string[]
   /** A phone finished pairing: it is the owner from now on. */
   onPaired: (id: string) => void
 }
@@ -42,7 +46,7 @@ export class Radio {
   constructor(private o: RadioOptions) {
     this.owner = o.owner
     this.child = Bun.spawn([helperPath(HELPER), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
-    this.send({ op: "init", name: o.name, owner: o.owner ?? null, accepting: false })
+    this.send({ op: "init", name: o.name, owner: o.owner ?? null, accepting: false, denied: o.denied ?? [] })
     void this.read()
     void this.watchPairing()
     // Asking for the state also asks the phone to pair again while it is connected and not bonded.
@@ -75,7 +79,10 @@ export class Radio {
           this.status.radio = m.message
           this.status.advertising = false
         } else if (m.event === "setup") this.status.stage = m.stage
-        else if (m.event === "hid") this.status.ready = m.ready
+        else if (m.event === "hid") {
+          this.status.ready = m.ready
+          this.status.phone = m.id ?? undefined
+        }
         else if (m.event === "paired") {
           this.owner = m.id
           this.o.onPaired(m.id)
@@ -135,6 +142,12 @@ export class Radio {
   accept(on: boolean): void {
     this.accepting = on
     this.send({ op: "accept", on })
+  }
+
+  /** A device that listens to the reports but is not the phone that mirrors: it gets none from now on. */
+  deny(id: string): void {
+    if (this.owner === id) this.owner = undefined
+    this.send({ op: "deny", id })
   }
 
   /** Forget the owner: the next phone to pair, while one may, becomes it. */

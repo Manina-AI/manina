@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
-import { differs, pointerAt } from "../src/iphone/pointing.ts"
+import { changedNear, differs, pointerAt } from "../src/iphone/pointing.ts"
 
 /** A 480 x 1040 screen of one gray, with discs drawn on it: [x, y, diameter] in pixels. */
 function screen(discs: [number, number, number][] = [], level = 40): Gray {
@@ -39,4 +39,15 @@ test("two screens differ when more than a pointer and a clock moved", () => {
   expect(differs(thumb(40), thumb(200, 0))).toBe(false)
   expect(differs(thumb(40), thumb(200, 1))).toBe(true)
   expect(differs(thumb(40), thumb(55, 100))).toBe(false)
+})
+
+test("a pointer arriving shows near its place; on another device's pointer nothing does", () => {
+  const disc = (480 * 0.02) ** 2
+  // the mirrored phone listens: the pointer shows up near (500, 450) and leaves again
+  expect(changedNear(screen([HOME]), screen([[250, 470, 21]]), 500, 450)).toBeGreaterThanOrEqual(disc)
+  expect(changedNear(screen([[250, 470, 21]]), screen([HOME]), 500, 450)).toBeGreaterThanOrEqual(disc)
+  // another device listens: the mirrored picture stays as it was
+  expect(changedNear(screen([HOME]), screen([HOME]), 500, 450)).toBe(0)
+  // a change far from the place does not count
+  expect(changedNear(screen([HOME]), screen([HOME, [400, 1000, 21]]), 500, 450)).toBe(0)
 })

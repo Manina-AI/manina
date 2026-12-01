@@ -43,3 +43,20 @@ export function differs(before: Gray, after: Gray): boolean {
   for (let i = 0; i < before.data.length; i++) if (Math.abs(before.data[i]! - after.data[i]!) > 24) moved++
   return moved > 60
 }
+
+/**
+ * Pixels that differ near (x, y), in thousandths of the screen, within the reach `pointerAt` searches: the
+ * pointer arriving there, or leaving, shows as about a disc's worth.
+ */
+export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
+  if (before.width !== after.width || before.height !== after.height) return 0
+  const { width: w, height: h } = before
+  const reach = Math.floor(w / 8)
+  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
+  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
+  let changed = 0
+  for (let py = top; py < Math.min(h, top + 2 * reach); py++)
+    for (let px = left; px < Math.min(w, left + 2 * reach); px++)
+      if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) > 14) changed++
+  return changed
+}

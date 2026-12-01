@@ -74,6 +74,10 @@ static int private_lan(uint32_t src) {
 // One phone mirrors here, admitted by its IPv4 address. While the owner is "any" (0.0.0.0), the first sender
 // on the local network becomes the owner and is reported, so it can be the only one from then on.
 int manina_peer_allowed(const struct sockaddr_storage *addr) {
+    if (addr->ss_family == AF_INET6) {  // a phone on a cable (USB) to this Mac mirrors over the link's IPv6
+        const struct in6_addr *a6 = &((const struct sockaddr_in6 *)addr)->sin6_addr;
+        return IN6_IS_ADDR_LINKLOCAL(a6);
+    }
     if (addr->ss_family != AF_INET) return 0;
     uint32_t src = ((const struct sockaddr_in *)addr)->sin_addr.s_addr;
     if (src == atomic_load(&owner)) return 1;
