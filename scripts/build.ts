@@ -1,0 +1,56 @@
+#!/usr/bin/env bun
+// Build the programs for a release: one archive per platform in dist/VERSION/, and SHA256SUMS over them.
+//   bun scripts/build.ts                    every target
+//   bun scripts/build.ts darwin-arm64 ...   these targets
+// The version is the one in package.json. On a Mac, the archive for that Mac's architecture also holds
+// native/: the helpers an iPhone needs (the AirPlay receiver, under GPL-3.0 with its licence beside it, and
+// Manina.app), built by native/build.sh. The release workflow runs this once per platform, on that platform.
+
+import { createHash } from "node:crypto"
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+
+const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]
+const root = resolve(import.meta.dir, "..")
+const version: string = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version
+const targets = process.argv.slice(2).length ? process.argv.slice(2) : TARGETS
+const host = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`
+const out = join(root, "dist", version)
+
+function run(command: string[], cwd = root) {
+  const done = Bun.spawnSync(command, { cwd, stdout: "inherit", stderr: "inherit" })
+  if (done.exitCode !== 0) throw new Error(`${command.join(" ")} failed (${done.exitCode})`)
+}
+
+for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`unknown target ${target}: ${TARGETS.join(", ")}`)
+const withHelpers = process.platform === "darwin" && targets.includes(host)
+if (withHelpers) run([join(root, "native", "build.sh")])
+
+mkdirSync(out, { recursive: true })
+for (const target of targets) {
+  const name = `manina-${target}`
+  const windows = target.startsWith("windows")
+  const dir = join(out, name)
+  rmSync(dir, { recursive: true, force: true })
+  run(["bun", "build", "--compile", "--minify", `--target=bun-${target}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
+  cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
+  if (withHelpers && target === host) {
+    cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))
+    cpSync(join(root, ".build", "native", "Manina.app"), join(dir, "native", "Manina.app"), { recursive: true })
+    cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
+  }
+  const archive = name + (windows ? ".zip" : ".tar.gz")
+  rmSync(join(out, archive), { force: true })
+  // bsdtar (macOS, Windows) writes a zip by its name; GNU tar does not, so zip is used there.
+  if (windows && process.platform === "linux") run(["zip", "-qr", archive, name], out)
+  else run(["tar", "-a", "-c", "-f", archive, name], out)
+  rmSync(dir, { recursive: true, force: true })
+  console.log(`built dist/${version}/${archive}`)
+}
+
+// Over every archive that is there: the release workflow writes it again over all platforms' archives.
+const sums = readdirSync(out)
+  .filter((file) => /\.(tar\.gz|zip)$/.test(file))
+  .sort()
+  .map((file) => `${createHash("sha256").update(readFileSync(join(out, file))).digest("hex")}  ${file}`)
+writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n")

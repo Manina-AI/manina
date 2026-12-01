@@ -31,7 +31,7 @@ Release binaries and the npm package come with the launch. From source, with [Bu
 ```sh
 bun install
 bun run dev version            # run from source: bun run dev <command>
-scripts/release.sh 0.2.0       # or build the programs into dist/0.2.0/
+bun run build                  # or build the programs into dist/VERSION/
 ```
 
 For an iPhone, also build the Mac helpers: `native/build.sh` (Xcode Command Line Tools, and
@@ -147,9 +147,12 @@ native/airplay    C: the AirPlay receiver, built from UxPlay (macOS)
 `bun test` and `bun run typecheck` check everything; the tests of the Mac helpers run when `native/build.sh` has
 built them.
 
-Release: add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), set the version in every `package.json`, commit,
-then `scripts/release.sh X.Y.Z`. Archives and `SHA256SUMS` land in `dist/X.Y.Z/`; `scripts/npm-pack.sh X.Y.Z` packs
-them for npm. Built on a Mac, the archive for that Mac's architecture carries the helpers in `native/`.
+Release: add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), set the version in every `package.json`, merge,
+then push the tag `vX.Y.Z`. [The release workflow](.github/workflows/release.yml) builds each platform on its own
+runner (the two Mac archives carry the helpers in `native/`), runs the program it built there, publishes the
+archives and `SHA256SUMS` as a GitHub release, and publishes the npm package: a launcher that fetches its version's
+archive from the release and checks it against `SHA256SUMS`. A pull request that touches the workflow, `scripts/`,
+`native/` or `npm/` runs the same builds and publishes nothing. `bun run build [TARGET...]` builds the archives here.
 
 ## Licence
 
