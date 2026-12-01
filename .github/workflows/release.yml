@@ -128,7 +128,7 @@ jobs:
           MANINA_INSTALL_DIR: ${{ runner.temp }}/manina-install
         run: |
           (cd "dist/${{ needs.preflight.outputs.version }}" && exec python3 -m http.server 8765 --bind 127.0.0.1) &
-          sleep 2
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/SHA256SUMS && break; sleep 1; done
           node npm/bin/manina.js version
           kill %1 || true
 
