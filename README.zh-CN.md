@@ -29,7 +29,7 @@ Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/s
 ```sh
 bun install
 bun run dev version            # 从源码运行：bun run dev <命令>
-scripts/release.sh 0.2.0       # 或者把程序构建到 dist/0.2.0/
+bun run build                  # 或者把程序构建到 dist/版本号/
 ```
 
 使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
@@ -139,7 +139,7 @@ native/airplay    C：AirPlay 接收端，基于 UxPlay 构建（macOS）
 
 `bun test` 和 `bun run typecheck` 检查全部代码；Mac 辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
 
-发布：在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`，把每个 `package.json` 的版本号改好并提交，然后运行 `scripts/release.sh X.Y.Z`。压缩包和 `SHA256SUMS` 生成在 `dist/X.Y.Z/`；`scripts/npm-pack.sh X.Y.Z` 把它们打成 npm 包。在 Mac 上构建时，对应这台 Mac 架构的压缩包会在 `native/` 里带上辅助程序。
+发布：在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`，把每个 `package.json` 的版本号改好并合并，然后推送 tag `vX.Y.Z`。[发布流程](.github/workflows/release.yml)在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序），就地运行构建出的程序，把压缩包和 `SHA256SUMS` 发布为 GitHub release，并发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。改动了流程文件、`scripts/`、`native/` 或 `npm/` 的 PR 会跑同样的构建，但不发布。`bun run build [目标...]` 在本机构建压缩包。
 
 ## 许可证
 

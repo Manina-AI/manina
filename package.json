@@ -5,11 +5,14 @@
   "type": "module",
   "license": "MIT",
   "packageManager": "bun@1.4.2",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "bun run packages/cli/src/index.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "bun scripts/build.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",

@@ -1,0 +1,196 @@
+name: release
+
+# A tag vX.Y.Z builds every platform on its own runner, publishes the archives as a GitHub release, and
+# publishes the npm launcher. A pull request that touches the release itself, and a manual run, build and
+# try the programs and publish nothing.
+on:
+  push:
+    tags: ["v*.*.*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "scripts/**", "native/**", "npm/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # What is being released, and whether the tree says the same.
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        name: Resolve the version
+        run: |
+          version="$(jq -r .version package.json)"
+          publish=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            publish=true
+            if [[ "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+              echo "::error::tag $GITHUB_REF_NAME, but package.json is at $version" >&2
+              exit 1
+            fi
+          fi
+          for manifest in packages/*/package.json npm/package.json; do
+            if [[ "$(jq -r .version "$manifest")" != "$version" ]]; then
+              echo "::error::$manifest is not at $version" >&2
+              exit 1
+            fi
+          done
+          if ! grep -q "^## $version " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $version' section" >&2
+            exit 1
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && prerelease=false || prerelease=true
+          { echo "version=$version"; echo "publish=$publish"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Typecheck and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+
+  # Each platform's archive is built on that platform, and the program in it is run there.
+  build:
+    name: Build ${{ matrix.target }}
+    needs: [preflight]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, os: macos-15 }
+          - { target: darwin-x64, os: macos-15-intel }
+          - { target: linux-x64, os: ubuntu-24.04 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: windows-x64, os: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+
+      # The Mac helpers: the AirPlay receiver links OpenSSL and libplist statically.
+      - name: Install what the Mac helpers build with
+        if: runner.os == 'macOS'
+        run: brew install cmake pkg-config openssl libplist
+
+      - name: Build
+        run: bun scripts/build.ts ${{ matrix.target }}
+
+      # The Mac helper tests (the AirPlay handshake, the decoder) run against what was just built.
+      - name: Test the Mac helpers
+        if: runner.os == 'macOS'
+        run: bun test packages/core/test/airplay.test.ts packages/core/test/video.test.ts
+
+      - name: Try the program
+        env:
+          MANINA_CONFIG_DIR: ${{ runner.temp }}/manina-config
+          MANINA_MODELS_URL: "off"
+        run: |
+          cd "dist/${{ needs.preflight.outputs.version }}"
+          mkdir try
+          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q manina-${{ matrix.target }}.zip -d try; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
+          manina="try/manina-${{ matrix.target }}/manina"
+          "$manina" version
+          # A command that needs the server: it is started, answers, and is stopped.
+          "$manina" --json history
+          "$manina" --json intents
+          "$manina" serve --stop
+          rm -rf try
+
+      # The launcher fetches the archive from a release: here, from this directory.
+      - name: Try the npm launcher
+        env:
+          MANINA_RELEASE_URL: http://127.0.0.1:8765
+          MANINA_INSTALL_DIR: ${{ runner.temp }}/manina-install
+        run: |
+          (cd "dist/${{ needs.preflight.outputs.version }}" && exec python3 -m http.server 8765 --bind 127.0.0.1) &
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/SHA256SUMS && break; sleep 1; done
+          node npm/bin/manina.js version
+          kill %1 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  release:
+    name: Publish the GitHub release
+    needs: [preflight, check, build]
+    if: needs.preflight.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: release-assets
+
+      # The npm launcher checks what it downloads against this file, so it is written from the bytes
+      # that are uploaded.
+      - name: Write the checksums
+        run: |
+          cd release-assets
+          sha256sum manina-*.tar.gz manina-*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Manina v${{ needs.preflight.outputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ needs.preflight.outputs.prerelease }}
+          make_latest: ${{ needs.preflight.outputs.prerelease == 'false' }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
+
+  # The package is a launcher that fetches its version's archive from the release above. It is published
+  # through npm's trusted publishing: register this workflow and the "production" environment for the
+  # package "manina" on npmjs.com, then set the repository variable NPM_PUBLISH to true.
+  publish_npm:
+    name: Publish the launcher to npm
+    needs: [preflight, release]
+    if: needs.preflight.outputs.publish == 'true' && vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish
+        working-directory: npm
+        run: |
+          cp ../README.md ../LICENSE .
+          npm publish --access public --provenance --tag ${{ needs.preflight.outputs.prerelease == 'true' && 'next' || 'latest' }}
