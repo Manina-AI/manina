@@ -3,7 +3,6 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Direction } from "../act.ts"
-import { IOS_APPS } from "../apps.ts"
 import type { Device } from "../device/types.ts"
 import { configDir } from "../paths.ts"
 import { grayFromPng, type Gray } from "../pixels.ts"
@@ -291,8 +290,9 @@ export class IPhone implements Device {
 
   /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
   async open(app: string): Promise<void> {
-    // Spotlight takes Latin letters from the keyboard: the English name iOS shows, or the pinyin of a Chinese one.
-    const name = IOS_APPS[app] ?? (/^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, ""))
+    // Spotlight takes Latin letters from the keyboard: a name in Latin letters as it is, a Chinese one as its
+    // pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
+    const name = /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
     if (!name) throw new InputError(`no keys for the app "${app}"`)
     // Cmd+Space brings Spotlight up on the Home Screen only, and one flick may just close a sheet.
     for (let attempt = 0; ; attempt++) {

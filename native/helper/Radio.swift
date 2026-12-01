@@ -110,6 +110,15 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     return peers?.contains { $0.identifier == c.identifier } == true
   }
   func allowed(_ id: String) -> Bool { owner == nil ? accepting : owner == id || accepting }
+  /// A phone that listens to the reports is bonded (they need an encrypted link). One that bonded with this Mac
+  /// before never pairs again, so while a new phone may pair, the one listening becomes the owner.
+  func adopt() {
+    guard accepting, let phone, subscriptions[phone.identifier]?.isEmpty == false else { return }
+    let id = phone.identifier.uuidString
+    guard owner != id else { return }
+    owner = id
+    emit(["event": "paired", "id": id])
+  }
   // The keyboard and pointer need a bonded link. iOS does not start pairing by itself with a Mac on its own
   // Apple Account (that link is encrypted by the account's keys), so it is asked for from this side, and again
   // while the phone is not bonded: iOS ignores a request that follows a failed pairing too closely.
@@ -230,6 +239,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     subscriptions[c.identifier, default: []].insert(id)
     phone = c
     emit(["event": "setup", "stage": "the iPhone subscribed to report \(id)"])
+    adopt()
     requestPairing(c)
     reportState()
   }
@@ -294,6 +304,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       cm = CBCentralManager(delegate: self, queue: .main)
     case "accept":
       accepting = m["on"] as? Bool == true
+      adopt()
       if accepting, let seen { requestPairing(seen) }
     case "identity":
       // The id bluetoothd used for a pairing request it denied: the phone under its private address.

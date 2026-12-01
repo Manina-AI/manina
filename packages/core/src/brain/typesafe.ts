@@ -32,7 +32,33 @@ interface Box {
   confidence?: number
 }
 
-/** TypeSafe's Jev with your own key: it picks the plan step, the operation and the place to tap. */
+/** The floors Jev's answers were tuned with: how sure it must be of a tap, and of anything else. */
+const TAP_FLOOR = 0.55
+const OTHER_FLOOR = 0.7
+
+/** The operation a plan step names outright, if it does. */
+export function verbOf(text: string): string | undefined {
+  const forms: [RegExp, string | undefined][] = [
+    [/^\s*(?:open|launch|打开|启动)(?![a-z])/i, "OPEN"],
+    [/^\s*(?:type|enter|input|输入)(?![a-z])/i, "TYPE"],
+    [/^\s*(?:tap|click|press|点击|轻点)(?![a-z])/i, "TAP"],
+    [/^\s*swipe (up|down|left|right)(?![a-z])/i, undefined],
+  ]
+  for (const [form, op] of forms) {
+    const found = form.exec(text)
+    if (found) return op ?? "SWIPE_" + found[1]!.toUpperCase()
+  }
+  return undefined
+}
+
+/**
+ * TypeSafe's Jev with your own key: it picks the plan step, the operation and the place to tap.
+ *
+ * Jev alone wanders: its step choice jumps between steps at low probability, and it waits on screens where
+ * the plan says outright what to do. So the plan's own order is kept: a step choice under 0.5 does not move
+ * the step that is due, a step that names its operation is done when Jev is unsure, and a tap Jev cannot
+ * place is looked for by the name the step gives it.
+ */
 export function typesafeActor(key: string, url = URL): Actor {
   const ask = async (image: string, task: string, questions: unknown, signal?: AbortSignal) => {
     const out = await postJson(
@@ -49,11 +75,26 @@ export function typesafeActor(key: string, url = URL): Actor {
     )
     return (out.answers ?? {}) as Record<string, Choice & Box>
   }
+  const find = async (image: string, what: string, signal?: AbortSignal) =>
+    (await ask(image, "Find " + what, { box: { type: "box", instructions: `In \`screenshot\`: ${what}.` } }, signal)).box
+  /** Per run: the plan it is on, and the first step of it not carried out yet. */
+  const runs = new Map<string, { plan: string; due: number }>()
   return {
     id: "typesafe",
-    async act({ goal, shot, plan, history, signal }): Promise<ActResult> {
+    async act({ goal, shot, plan, history, runId, signal }): Promise<ActResult> {
       const started = Date.now()
       const steps = planLines(plan)
+      let state = runs.get(runId)
+      if (!state || state.plan !== plan) {
+        if (runs.size > 50) runs.clear()
+        runs.set(runId, (state = { plan, due: 0 }))
+      }
+      const result = (fields: Partial<ActResult> & { op: string; opProb: number; step: string }): ActResult => ({
+        stepProb: null, stepText: null, box: null, point: null, presentProb: null, confidence: fields.opProb,
+        latencyMs: Date.now() - started, plan: null, balanceMicroUsd: null, freeCreditMicroUsd: null, ...fields,
+      })
+      // Every step of the plan was carried out.
+      if (steps.length > 0 && state.due >= steps.length) return result({ op: "DONE", opProb: 1, step: "done" })
       const task = `${goal}\nPlan:\n${plan || "(none)"}\nRecent actions:\n${history || "(none)"}`
       const criteria: Record<string, string> = Object.fromEntries(steps.map((text, i) => [`step ${i + 1}`, text]))
       criteria.done = "The goal is visibly complete."
@@ -72,28 +113,53 @@ export function typesafeActor(key: string, url = URL): Actor {
         },
         signal,
       )
-      const step = answers.step?.choice ?? "other"
-      const op = answers.operation?.choice ?? "WAIT"
-      const box = answers.box_now?.box
-      const n = /^step (\d+)$/.exec(step)
-      return {
-        op: op in OPERATIONS ? op : "WAIT",
-        opProb: clamp(answers.operation?.probabilities?.[op] ?? 0),
-        step,
-        stepProb: clamp(answers.step?.probabilities?.[step] ?? 0),
-        stepText: n ? (steps[Number(n[1]) - 1] ?? null) : null,
-        box: box ? [box.left * shot.width, box.top * shot.height, box.right * shot.width, box.bottom * shot.height] : null,
-        point: box ? { x: ((box.left + box.right) / 2) * shot.width, y: ((box.top + box.bottom) / 2) * shot.height } : null,
-        presentProb: box ? clamp(answers.box_now?.confidence ?? 0) : 0,
-        confidence: clamp(answers.box_now?.confidence ?? answers.operation?.probabilities?.[op] ?? 0),
-        latencyMs: Date.now() - started,
-        plan: null,
-        balanceMicroUsd: null,
-        freeCreditMicroUsd: null,
+      // A guess among many steps does not move the step that is due.
+      const chosen = answers.step?.choice ?? "other"
+      const chosenProb = clamp(answers.step?.probabilities?.[chosen] ?? 0)
+      const n = chosenProb >= 0.5 ? /^step (\d+)$/.exec(chosen) : null
+      if (n && Number(n[1]) <= steps.length) state.due = Number(n[1]) - 1
+      const text = steps[state.due] ?? ""
+      let op = answers.operation?.choice ?? "WAIT"
+      if (!(op in OPERATIONS)) op = "WAIT"
+      let p = clamp(answers.operation?.probabilities?.[op] ?? 0)
+      let box = answers.box_now?.box
+      let boxProb = clamp(answers.box_now?.confidence ?? 0)
+      if (op === "TAP") p = Math.min(p, boxProb)
+      let sure = op !== "WAIT" && p >= (op === "TAP" ? TAP_FLOOR : OTHER_FLOOR)
+      if ((chosen === "done" && chosenProb >= 0.5) || (op === "DONE" && sure)) return result({ op: "DONE", opProb: Math.max(p, OTHER_FLOOR), step: "done", stepProb: chosenProb })
+      const planned = verbOf(text)
+      if (!sure && planned) {
+        // Jev is unsure what to do, and the plan says it outright.
+        op = planned
+        sure = planned !== "TAP"
+        if (planned === "TAP") {
+          // One plain question finds what the three questions together did not.
+          const found = await find(shot.base64, text.replace(/^\s*(?:tap|click|press|点击|轻点)\s*/i, "").trim(), signal)
+          if (found?.box && clamp(found.confidence ?? 0) >= TAP_FLOOR) {
+            box = found.box
+            boxProb = clamp(found.confidence ?? 0)
+            sure = true
+          }
+        }
       }
+      // The step is taken as carried out when what is done is what it names.
+      if (sure && planned === op) state.due++
+      const tap = op === "TAP" && box
+      return result({
+        op,
+        // The loop's own bar is 0.7 for the operation and 0.5 for the place: what cleared Jev's floors clears them.
+        opProb: sure ? Math.max(p, OTHER_FLOOR) : Math.min(p, 0.69),
+        step: text ? `step ${state.due + (sure && planned === op ? 0 : 1)}` : "other",
+        stepProb: chosenProb,
+        stepText: text || null,
+        box: tap ? [box!.left * shot.width, box!.top * shot.height, box!.right * shot.width, box!.bottom * shot.height] : null,
+        point: tap ? { x: ((box!.left + box!.right) / 2) * shot.width, y: ((box!.top + box!.bottom) / 2) * shot.height } : null,
+        presentProb: tap ? (sure ? Math.max(boxProb, 0.5) : boxProb) : op === "TAP" ? 0 : null,
+        confidence: op === "TAP" ? boxProb : p,
+      })
     },
     async locate({ shot, text, signal }) {
-      const found = (await ask(shot.base64, "Find " + text, { box: { type: "box", instructions: `In \`screenshot\`: ${text}.` } }, signal)).box
+      const found = await find(shot.base64, text, signal)
       const box = found?.box
       return {
         point: box ? { x: ((box.left + box.right) / 2) * shot.width, y: ((box.top + box.bottom) / 2) * shot.height } : { x: 0, y: 0 },
