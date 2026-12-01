@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import type { RunResult } from "@manina/core"
-import type { Connection } from "@manina/server"
+import { describeSchedule, findIntent, parseSchedule, type Intent, type RunResult } from "@manina/core"
+import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService, type Connection } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -57,12 +57,19 @@ export function report(out: Output, result: RunResult): number {
 }
 
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
-  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--yes] [--max-steps N]'
-  const a = parse(args, { steps: "value", phone: "value", yes: true, "max-steps": "value" }, usage)
+  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--yes] [--max-steps N] [--save NAME]'
+  const a = parse(args, { steps: "value", phone: "value", yes: true, "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const maxSteps = a.value("max-steps") === undefined ? undefined : Number(a.value("max-steps"))
   if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 0)) throw new UsageError(usage)
-  const result = await follow(api, out, { goal: a.rest.join(" "), steps: readSteps(a.value("steps")), phone: a.value("phone"), yes: a.flag("yes"), maxSteps })
+  const goal = a.rest.join(" ")
+  const steps = readSteps(a.value("steps"))
+  if (a.value("save")) {
+    await api.put("/intents", { title: a.value("save"), goal, steps: steps || null }).catch((error) => {
+      throw new Error("saving the intent: " + (error as Error).message)
+    })
+  }
+  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), yes: a.flag("yes"), maxSteps })
   return report(out, result)
 }
 
@@ -101,4 +108,82 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
     writeFileSync(file, JSON.stringify({ exported: new Date().toISOString(), runs }, null, 2), { mode: 0o600 })
     out.print({ file, runs: runs.length }, `Wrote ${runs.length} runs to ${file}`)
   } else throw new UsageError("manina history [list] | show ID|latest | export [--output FILE]")
+}
+
+const INTENTS_USAGE = `manina intents [list]
+manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform android|iphone] [--off]
+manina intents run NAME|ID [--phone P] [--yes]
+manina intents rm NAME|ID`
+
+export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
+  const [sub = "list", ...rest] = args
+  const { kind, intents: list } = await api.get<{ kind: string; intents: Intent[] }>("/intents")
+  if (sub === "list" || sub === "ls") {
+    const lines = list.map((intent) => {
+      const when = intent.schedule ? ` · ${describeSchedule(intent.schedule)}${intent.enabled ? "" : " (off)"}` : ""
+      return `${intent.title.padEnd(20)} ${intent.id}\n    ${intent.goal}${when}`
+    })
+    if (lines.length === 0) lines.push('No intents yet: manina intents add NAME "GOAL"')
+    else if (kind === "local") lines.push("", "Kept on this computer. Sign in with `manina auth login manina` to share intents with your account.")
+    out.print(list, lines.join("\n"))
+  } else if (sub === "add" || sub === "save") {
+    const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true }, INTENTS_USAGE)
+    if (a.rest.length < 2) throw new UsageError(INTENTS_USAGE)
+    const title = a.rest[0]!
+    // The same name replaces the intent.
+    const old = list.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+    const { intent } = await api.put<{ intent: Intent }>("/intents", {
+      id: old?.id,
+      title,
+      goal: a.rest.slice(1).join(" "),
+      steps: readSteps(a.value("steps")) || null,
+      platform: a.value("platform") ?? "any",
+      schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),
+      enabled: !a.flag("off"),
+    })
+    out.print(intent, `Saved ${intent.title} (${intent.id})`)
+  } else if (sub === "rm" || sub === "delete") {
+    if (rest.length !== 1) throw new UsageError(INTENTS_USAGE)
+    const intent = findIntent(list, rest[0]!)
+    await api.delete(`/intents/${encodeURIComponent(intent.id!)}`)
+    out.print({ deleted: intent.id }, "Deleted " + intent.title)
+  } else if (sub === "run") {
+    const a = parse(rest, { phone: "value", yes: true }, INTENTS_USAGE)
+    if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
+    const intent = findIntent(list, a.rest[0]!)
+    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), yes: a.flag("yes"), intentId: intent.id })
+    return report(out, result)
+  } else throw new UsageError(INTENTS_USAGE)
+  return 0
+}
+
+export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>): Promise<void> {
+  const sub = args[0] ?? "list"
+  if (sub === "install") {
+    await (await connect()).get("/intents") // the intents can be read: signed in, or kept here
+    await stopServer()
+    const where = installService([...serveCommand(), "--schedules"])
+    for (let i = 0; i < 100 && !(await running()); i++) await Bun.sleep(100)
+    out.print({ service: where }, `Schedules now run in the background (${where}). Keep the phone connected and the computer awake.`)
+  } else if (sub === "uninstall") {
+    uninstallService()
+    await stopServer()
+    out.print({ removed: true }, "Background schedules removed.")
+  } else if (sub === "run") {
+    // Schedules in this terminal: this process becomes the server, with schedules on.
+    if ((await running())?.schedules) throw new Error("schedules are already running in the background (manina schedule uninstall removes them)")
+    await stopServer()
+    out.say("Ctrl-C stops")
+    await serve({ schedules: true })
+  } else if (sub === "list" || sub === "ls") {
+    const state = await (await connect()).get<{ running: boolean; schedules: { id: string; title: string; describes: string; enabled: boolean; next: string | null; schedule: unknown }[] }>("/schedule")
+    const rows = state.schedules.map((row) => {
+      const next = !row.enabled ? "off" : row.next ? "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "starts counting when schedules run"
+      return { id: row.id, title: row.title, schedule: row.schedule, describes: row.describes, next }
+    })
+    const lines = rows.map((row) => `${row.title.padEnd(20)} ${row.describes.padEnd(18)} ${row.next}`)
+    if (lines.length === 0) lines.push('No schedules: manina intents add NAME "GOAL" --daily 08:30')
+    else if (!state.running) lines.push("", "Schedules are not running: `manina schedule install` runs them in the background, `manina schedule run` in this terminal.")
+    out.print(rows.map(({ describes, ...row }) => row), lines.join("\n"))
+  } else throw new UsageError("manina schedule [list] | install | uninstall | run")
 }

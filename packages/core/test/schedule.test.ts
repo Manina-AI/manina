@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describeSchedule, findIntent, intentStore, nextRun, parseSchedule } from "../src/index.ts"
+
+test("the next run is the first one strictly after", () => {
+  const after = new Date(2026, 10, 29, 10, 0) // a Sunday
+  expect(nextRun({ kind: "daily", time: "09:00" }, after)).toEqual(new Date(2026, 10, 30, 9, 0))
+  expect(nextRun({ kind: "daily", time: "11:30" }, after)).toEqual(new Date(2026, 10, 29, 11, 30))
+  expect(nextRun({ kind: "weekly", time: "09:00", days: [3] }, after)).toEqual(new Date(2026, 11, 2, 9, 0))
+  expect(nextRun({ kind: "interval", minutes: 30 }, after)).toEqual(new Date(2026, 10, 29, 10, 30))
+})
+
+test("schedule flags are read and described", () => {
+  expect(parseSchedule({ weekly: "mon,Wednesday@09:00" })).toEqual({ kind: "weekly", time: "09:00", days: [1, 3] })
+  expect(describeSchedule(parseSchedule({ weekly: "wed,mon@09:00" }))).toBe("Mon, Wed 09:00")
+  expect(() => parseSchedule({ every: "1m" })).toThrow("5m to 168h")
+  expect(() => parseSchedule({ daily: "8:30am" })).toThrow("HH:MM")
+  expect(describeSchedule(parseSchedule({ every: "2h" }))).toBe("Every 120 min")
+  expect(parseSchedule({})).toBeNull()
+})
+
+test("with no account, intents are kept on this computer", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  const store = intentStore()
+  expect(store.kind).toBe("local")
+  const saved = await store.save({ title: "Wi-Fi", goal: "Open Wi-Fi", steps: null, platform: "", schedule: null, enabled: true })
+  expect(saved).toMatchObject({ platform: "any" })
+  await store.save({ ...saved, goal: "Open WLAN" })
+  const list = await store.list()
+  expect(list.map((i) => i.goal)).toEqual(["Open WLAN"])
+  expect(findIntent(list, "wi-fi").id).toBe(saved.id!)
+  expect(() => findIntent(list, "nope")).toThrow("no intent")
+  await store.remove(saved.id!)
+  expect(await store.list()).toEqual([])
+  delete process.env.MANINA_CONFIG_DIR
+})

@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { VERSION } from "@manina/core"
-import { connect, readServerInfo, serve, Connection } from "@manina/server"
+import { connect, serve, stopServer } from "@manina/server"
 import { UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { Output } from "./output.ts"
-import { devices, find, history, runCommand } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, schedule } from "./tasks.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
 
@@ -17,10 +17,18 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
       --phone android[:SERIAL]       which phone (default: the only Android phone)
       --yes                          do the steps Manina is unsure of without asking
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
+      --save NAME                    also save it as an intent
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
+  intents [list]                   your saved intents (your account's when signed in to Manina)
+  intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
+  intents run NAME|ID [--phone P]  run one now
+  intents rm NAME|ID
+  schedule [list]                  scheduled intents and when they run next from this computer
+  schedule install | uninstall     run schedules in the background (launchd / systemd), from login on
+  schedule run                     run schedules in this terminal
   history [list] | show ID|latest  runs on this computer
   history export [--output FILE]
-  serve [--stop]                   the server that holds the phone and does the runs (started when needed)
+  serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   version
 
   --json on any command prints JSON.
@@ -42,15 +50,18 @@ async function main(argv: string[]): Promise<number> {
         out.print({ version: VERSION }, "manina " + VERSION)
         return 0
       case "serve": {
-        if (args[0] === "--stop") {
-          const info = readServerInfo()
-          const stopped = info ? await new Connection(info).post("/shutdown").then(() => true, () => false) : false
-          out.print({ stopped }, stopped ? "The server is stopping." : "The server is not running.")
+        if (args.includes("--stop")) {
+          const stopped = await stopServer()
+          out.print({ stopped }, stopped ? "The server has stopped." : "The server is not running.")
           return 0
         }
-        await serve()
+        await serve({ schedules: args.includes("--schedules") })
         return 0
       }
+      case "schedule":
+      case "schedules":
+        await schedule(out, args, connect)
+        return 0
     }
     const api = await connect()
     switch (command) {
@@ -65,6 +76,9 @@ async function main(argv: string[]): Promise<number> {
       case "find":
         await find(api, out, args)
         return 0
+      case "intents":
+      case "intent":
+        return await intents(api, out, args)
       case "history":
         await history(api, out, args)
         return 0

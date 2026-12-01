@@ -3,10 +3,11 @@ import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import {
-  Client, connected, envNamed, listDevices, listRuns, login, makeShot, pickDevice, PROVIDERS, readConfig, removeCredential, resolveBrain,
+  Client, connected, describeSchedule, envNamed, intentStore, listDevices, listRuns, login, makeShot, pickDevice, PROVIDERS, readConfig, removeCredential, resolveBrain,
   saveCredential, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { BusyError, Runs, type RunDeps } from "./runs.ts"
+import { nextRuns } from "./scheduler.ts"
 
 const runBody = z.object({
   goal: z.string().min(1),
@@ -19,11 +20,25 @@ const runBody = z.object({
 })
 const keyBody = z.object({ key: z.string().min(1), baseURL: z.string().url().optional(), model: z.string().min(1).optional() })
 const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional() })
+const intentBody = z.object({
+  id: z.string().optional(),
+  title: z.string().min(1),
+  goal: z.string().min(1),
+  steps: z.string().nullable().default(null),
+  platform: z.string().default("any"),
+  schedule: z
+    .object({ kind: z.enum(["daily", "weekly", "interval"]), time: z.string().optional(), days: z.array(z.number().int().min(0).max(6)).optional(), minutes: z.number().int().min(5).optional() })
+    .nullable()
+    .default(null),
+  enabled: z.boolean().default(true),
+})
 const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), phone: z.string().optional() })
 
 export interface AppOptions extends Partial<RunDeps> {
   /** Every request carries it as a bearer token. */
   token: string
+  /** Whether this server runs scheduled intents. */
+  schedules?: boolean
   /** Called when a client asks the server to end. */
   shutdown?: () => void
 }
@@ -49,7 +64,7 @@ export function createApp(options: AppOptions) {
     return c.json({ error: error.message }, error instanceof BusyError ? 409 : 500)
   })
 
-  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid }))
+  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules) }))
   app.post("/shutdown", (c) => {
     setTimeout(() => options.shutdown?.(), 50)
     return c.json({ ok: true })
@@ -156,6 +171,32 @@ export function createApp(options: AppOptions) {
   })
 
   app.get("/history", (c) => c.json({ runs: listRuns() }))
+
+  // Saved intents: the account's when Manina is signed in, else this computer's own.
+  app.get("/intents", async (c) => {
+    const store = intentStore()
+    return c.json({ kind: store.kind, intents: await store.list() })
+  })
+  app.put("/intents", async (c) => c.json({ intent: await intentStore().save(intentBody.parse(await c.req.json())) }))
+  app.delete("/intents/:id", async (c) => {
+    await intentStore().remove(c.req.param("id"))
+    return c.json({ ok: true })
+  })
+  app.get("/schedule", async (c) => {
+    const intents = (await intentStore().list()).filter((intent) => intent.schedule)
+    const next = nextRuns(intents)
+    return c.json({
+      running: Boolean(options.schedules),
+      schedules: intents.map((intent) => ({
+        id: intent.id,
+        title: intent.title,
+        schedule: intent.schedule,
+        describes: describeSchedule(intent.schedule),
+        enabled: intent.enabled,
+        next: next[intent.id!]?.toISOString() ?? null,
+      })),
+    })
+  })
 
   return { app, runs }
 }

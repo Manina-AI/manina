@@ -3,6 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION } from "@manina/core"
 import { createApp } from "./app.ts"
+import { Scheduler } from "./scheduler.ts"
 
 /** Where a running server is, for the clients on this computer: server.json (0600) in the config dir. */
 export interface ServerInfo {
@@ -10,6 +11,8 @@ export interface ServerInfo {
   token: string
   pid: number
   version: string
+  /** Whether this server runs scheduled intents. */
+  schedules: boolean
 }
 
 export const serverFile = () => join(configDir(), "server.json")
@@ -26,18 +29,32 @@ export function readServerInfo(): ServerInfo | undefined {
  * Run the server until it is told to end: it holds the phones, does the runs, and answers the clients on this
  * computer. It listens on 127.0.0.1 only, and every request needs the token in server.json.
  */
-export async function serve(port = Number(process.env.MANINA_PORT) || 0): Promise<void> {
+export async function serve(options: { schedules?: boolean; port?: number } = {}): Promise<void> {
+  const port = options.port ?? (Number(process.env.MANINA_PORT) || 0)
+  const schedules = Boolean(options.schedules)
+  // One server per config dir: two would both hold the phone.
+  const other = readServerInfo()
+  if (other && other.pid !== process.pid) {
+    const up = await fetch(`http://127.0.0.1:${other.port}/health`, { headers: { Authorization: "Bearer " + other.token }, signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)
+    if (up) {
+      console.error(`manina is already serving on http://127.0.0.1:${other.port} (pid ${other.pid}): manina serve --stop ends it`)
+      return
+    }
+  }
   const token = randomBytes(24).toString("hex")
   let end!: () => void
   const ended = new Promise<void>((resolve) => (end = resolve))
-  const { app, runs } = createApp({ token, shutdown: end })
+  const { app, runs } = createApp({ token, shutdown: end, schedules })
   const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: app.fetch, idleTimeout: 0 })
-  const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION }
+  const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })
   console.error(`manina ${VERSION} serving on http://127.0.0.1:${server.port}`)
+  const scheduler = schedules ? new Scheduler(runs) : undefined
+  scheduler?.start()
   process.on("SIGINT", end)
   process.on("SIGTERM", end)
   await ended
+  scheduler?.stop()
   await runs.stopAll()
   if (readServerInfo()?.pid === process.pid) rmSync(serverFile(), { force: true })
   await server.stop(true)

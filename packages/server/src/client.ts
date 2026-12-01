@@ -52,15 +52,15 @@ export class Connection {
 async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefined> {
   if (!info) return undefined
   try {
-    const health = await new Connection(info).get<{ version: string }>("/health", AbortSignal.timeout(2000))
-    return { ...info, version: health.version }
+    const health = await new Connection(info).get<{ version: string; schedules: boolean }>("/health", AbortSignal.timeout(2000))
+    return { ...info, version: health.version, schedules: health.schedules }
   } catch {
     return undefined
   }
 }
 
 /** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
-function serveCommand(): string[] {
+export function serveCommand(): string[] {
   const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
   return compiled ? [process.execPath, "serve"] : [process.execPath, Bun.main, "serve"]
 }
@@ -72,9 +72,10 @@ function serveCommand(): string[] {
 export async function connect(): Promise<Connection> {
   let info = await alive(readServerInfo())
   if (info && info.version !== VERSION) {
-    await new Connection(info).post("/shutdown").catch(() => {})
-    for (let i = 0; i < 50 && (await alive(readServerInfo())); i++) await Bun.sleep(100)
-    info = undefined
+    await stopServer()
+    // An installed service starts the new version by itself: give it a moment before starting one here.
+    for (let i = 0; i < 20 && !(info = await alive(readServerInfo())); i++) await Bun.sleep(100)
+    if (info && info.version !== VERSION) info = undefined
   }
   if (!info) {
     const log = openSync(join(configDir(), "server.log"), "a", 0o600)
@@ -86,4 +87,18 @@ export async function connect(): Promise<Connection> {
     if (!info) throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
   }
   return new Connection(info)
+}
+
+/** The running server, if there is one. */
+export function running(): Promise<ServerInfo | undefined> {
+  return alive(readServerInfo())
+}
+
+/** Ask the running server to end, and wait until it has. False when none was running. */
+export async function stopServer(): Promise<boolean> {
+  const info = await alive(readServerInfo())
+  if (!info) return false
+  await new Connection(info).post("/shutdown").catch(() => {})
+  for (let i = 0; i < 100 && (await alive(info)); i++) await Bun.sleep(100)
+  return true
 }

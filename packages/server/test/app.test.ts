@@ -56,7 +56,7 @@ beforeAll(() => {
   delete process.env.TYPESAFE_API_KEY
   delete process.env.DEEPSEEK_API_KEY
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
-  api = new Connection({ port: server.port!, token: "secret", pid: 0, version: "" })
+  api = new Connection({ port: server.port!, token: "secret", pid: 0, version: "", schedules: false })
 })
 afterAll(() => server.stop(true))
 
