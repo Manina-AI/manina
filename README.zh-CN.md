@@ -2,74 +2,129 @@
 
 [English](README.md) · 简体中文
 
-**手机版 opencode。** 登录后说一句要做什么，Manina 就在终端里替你操作手机。不需要额外硬件：登录即可直接控制手机。
+**手机版 opencode。** 说一句要做什么，Manina 就在终端里替你操作手机。不需要额外硬件：接上一个模型，直接控制手机。
 
 <!-- 官网、文档、演示视频链接预留，发布时补上。 -->
 
 ```sh
-manina login
+manina auth login
 manina run "打开设置，进入 WLAN"
 ```
 
-每一步由规划器写计划，Manina 根据当前屏幕选下一个动作，手机执行。保存的意图和定时任务跟着账号走，定时任务在后台运行，不用开浏览器。
+每一步由规划器写计划，执行器根据当前屏幕选下一个动作，手机执行。登录 Manina 账号后两者都由账号提供；也可以用 API key 接入自己的模型。
 
 ## 支持的手机
 
-| 手机 | 连接方式 | 硬件 |
+| 手机 | 运行环境 | 连接方式 |
 |---|---|---|
-| Android | USB 调试，通过 `adb`（platform-tools） | 无 |
-| iPhone | 免硬件模式开发中；目前通过已配对的 ESP32 Agent 板子（`manina iphone pair`） | 暂时需要 ESP32 Agent 板子 |
+| Android | macOS、Linux、Windows | USB 调试，通过 `adb`（platform-tools） |
+| iPhone | macOS | 手机通过 AirPlay 把屏幕镜像到 Mac，Mac 作为它的蓝牙键盘和指针 |
 
 Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。
 
 ## 安装
 
-发布时提供预编译二进制和 npm 包。从源码构建（Go 1.26+）：
+发布时提供预编译二进制和 npm 包。从源码运行需要 [Bun](https://bun.sh) 1.4 或更新版本：
 
 ```sh
-go build -ldflags "-X manina.ai/cli/internal/api.Version=0.1.0" -o manina ./cmd/manina
+bun install
+bun run dev version            # 从源码运行：bun run dev <命令>
+scripts/release.sh 0.2.0       # 或者把程序构建到 dist/0.2.0/
 ```
 
-支持 macOS（arm64、x86_64）和 Linux（x86_64、arm64），暂无 Windows 版。`manina version` 输出版本号。
+使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
+`brew install cmake pkg-config openssl libplist`）。
 
 ## 快速上手
 
 ```sh
-manina login                      # 在浏览器打开登录页，允许这台电脑
+manina auth login                 # 选择 Manina（打开浏览器）或自己的模型服务
 manina devices
 manina run "打开设置，进入 WLAN"
-manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30
-manina schedule install           # 定时任务开始在后台运行（launchd / systemd）
+manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30
+manina schedule install           # 定时任务从此在后台运行（launchd / systemd）
 manina history
 ```
 
-所有命令加 `--json` 输出 JSON。`MANINA_CONFIG_DIR` 改配置目录（会话、历史、锁）；`MANINA_DEBUG=DIR` 把每一步记录和发给模型的图片存到 DIR。
+任何命令加 `--json` 都输出 JSON。`MANINA_CONFIG_DIR` 指定配置目录（凭据、历史、意图）；`MANINA_DEBUG=目录` 把每一步发给模型的图片存到该目录。
+
+## 模型服务
+
+`manina auth login` 列出可以接入的服务；`manina auth login 名称` 直接接入某一个。
+
+| 服务 | 作用 | 接入方式 |
+|---|---|---|
+| `manina` | 规划和执行，从账号扣费 | 浏览器里的登录页 |
+| `typesafe` | 执行（Jev） | API key，或环境变量 `TYPESAFE_API_KEY` |
+| `deepseek` | 规划 | API key，或环境变量 `DEEPSEEK_API_KEY` |
+| `openai-compatible` | 规划和执行 | API key、接口地址和模型名 |
+
+没有指定时，执行器在已登录的情况下是 Manina，否则是第一个已接入、能看屏幕的服务；规划器用执行器自带的，否则用任意一个已接入的。`manina auth use --actor 名称 --planner 名称|none` 指定，并把选择保存在配置目录的 `manina.json`。没有规划器时，目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
+
+屏幕截图会发送给执行器，目标文字会发送给规划器。OpenAI 兼容的视觉模型点得准不准，取决于它在图片上定位的能力。
+
+没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
+
+## iPhone
+
+在与手机同一 Wi-Fi 的 Mac 上：
+
+```sh
+manina iphone pair
+```
+
+接下来三分钟内允许一部手机配对，第一个开始镜像的手机成为唯一被接受的那一部：
+
+1. iPhone「设置 → 蓝牙」：选择 **Manina**（可能显示为这台 Mac 的名称），点「配对」。运行命令的终端有「辅助功能」权限时，Mac 自己弹出的请求会自动确认；否则请手动点「连接」。
+2.「控制中心 → 屏幕镜像」选择 **Manina**。
+3.「设置 → 辅助功能 → 触控 → 辅助触控」：打开，这样指针才会显示。
+
+配对只需一次。之后手机会自行重连，只要它在镜像，`manina run "..." --phone iphone` 就能用。`manina iphone status` 说明还缺什么；`manina iphone shot 文件` 保存当前屏幕；`manina iphone forget` 之后不再接受任何手机，直到下一次 `pair`。
+
+- 点击是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）。
+- 打开 App：从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称，再点搜索结果里的图标。
+- 文字可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
+- 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。
+- 配对用到了 CoreBluetooth 的一个非公开类，macOS 更新后这里可能需要调整。
 
 ## 命令
 
 | 命令 | |
 |---|---|
-| `login [--no-browser]`、`logout`、`whoami` | 这台电脑上登录的账号 |
-| `devices [--iphone]` | adb 连接的 Android 手机；`--iphone` 同时列出 ESP32 Agent 板子 |
-| `run "目标" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone[:BOARD]] [--yes] [--max-steps N] [--save NAME]` | 执行一个任务；只有以 `done` 结束才返回 0 |
-| `find "目标" [--tap] [--phone P]` | 当前屏幕上某个东西在哪；`--tap` 直接点它 |
-| `intents [list]`、`intents add NAME "目标" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run NAME`、`intents rm NAME` | 保存的意图，跟账号同步 |
+| `auth login [服务]`、`auth list`、`auth logout [服务]`、`auth use` | 这台电脑接入了什么 |
+| `devices` | 这台电脑能连到的手机 |
+| `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone] [--yes] [--max-steps N] [--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
+| `intents [list]`、`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run 名称`、`intents rm 名称` | 保存的意图 |
 | `schedule [list]`、`schedule install\|uninstall`、`schedule run` | 这台电脑上的定时任务 |
-| `history [list]`、`history show ID\|latest`、`history export [--output FILE]` | 运行记录，只存在本机 |
-| `iphone ...` | esp32agent 的全部命令（pair、screenshot、io、net 等），`upgrade` 除外 |
+| `history [list]`、`history show ID\|latest`、`history export [--output 文件]` | 这台电脑上的运行记录 |
+| `iphone pair\|status\|forget`、`iphone shot 文件`、`iphone input 命令` | iPhone（在 Mac 上） |
+| `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |
 
-一次运行以 `done`、`needs`（Manina 把某一步交还给你：不确定，或手机做不到；在终端里会直接问你）、`error`、`stopped`（Ctrl-C）或 `max_steps` 结束。每台手机同时只跑一个任务，第二个会被拒绝。
+一次运行以 `done`、`needs`（某一步交还给人：执行器没把握，或手机做不了；在终端里会直接问你）、`error`、`stopped`（Ctrl-C）或 `max_steps` 结束。每部手机同时只能有一次运行，第二次会被拒绝。
 
-## 限制
+`--max-steps` 默认 **100**：我们测试中的任务需要 3 到 10 步，100 是最长任务的 10 倍。它只用来在花费变多之前停掉原地打转的运行，并说明原因。`--max-steps 0` 取消限制。
 
-- `--max-steps` 默认 **100**：我们测试中任务需要 3 到 10 步，100 是最长任务的 10 倍。它只拦住原地打转的运行（比如模型死循环），在花掉太多之前停下并说明原因。`--max-steps 0` 取消限制。
+## 工作方式
 
-## 登录
+这台电脑上的一个服务进程持有手机并执行任务；每条命令都是它的客户端，它没在运行时会被自动启动。它只监听 `127.0.0.1`，每个请求都要带配置目录里 `server.json`（权限 0600）中的令牌。发起任务的终端关闭后任务继续执行；任务的事件（计划、步骤、提问、结束）是一条 server-sent events 流，其他客户端也可以跟随并回答。`manina serve --stop` 结束服务进程。
 
-`manina login` 在 `127.0.0.1` 起一个一次性服务并打开登录页。你允许后，页面把会话（refresh token、公开的 web key、邮箱）提交给这个服务。CLI 把它存在配置目录的 `session.json`（权限 0600），从中换取 1 小时有效的 ID token。`manina logout` 删除它。
+`manina auth login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
 ## 开发
 
-发版：在 [CHANGELOG.md](CHANGELOG.md) 加 `## X.Y.Z` 一节并提交，然后在 Mac 上运行 `scripts/release.sh X.Y.Z`（macOS 蓝牙需要 cgo）。压缩包和 `SHA256SUMS` 输出到 `dist/X.Y.Z/`。
+```
+packages/core     运行循环、模型服务、手机（Android、iPhone）、意图、定时、历史
+packages/server   HTTP 接口和事件流、调度器、后台服务
+packages/cli      命令行
+native/helper     Swift：蓝牙键盘和指针、视频解码、文字识别（macOS）
+native/airplay    C：AirPlay 接收端，基于 UxPlay 构建（macOS）
+```
 
-`third_party/esp32agent` 是开源的 esp32agent CLI（MIT，[esp32-iphone-agent](https://github.com/onehumanbeing/esp32-iphone-agent) 的 `cli/`），由 `scripts/sync-esp32agent.sh [REPO] [COMMIT]` 复制并改写 import 路径。不要在这里改：去上游改再同步。`UPSTREAM` 记录对应提交。
+`bun test` 和 `bun run typecheck` 检查全部代码；Mac 辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
+
+发布：在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`，把每个 `package.json` 的版本号改好并提交，然后运行 `scripts/release.sh X.Y.Z`。压缩包和 `SHA256SUMS` 生成在 `dist/X.Y.Z/`；`scripts/npm-pack.sh X.Y.Z` 把它们打成 npm 包。在 Mac 上构建时，对应这台 Mac 架构的压缩包会在 `native/` 里带上辅助程序。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。

@@ -2,42 +2,45 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**opencode for phone use.** Sign in, say what you want done, and Manina does it on your phone from the terminal. No
-extra hardware: log in and drive the phone directly.
+**opencode for phone use.** Say what you want done, and Manina does it on your phone from the terminal. No extra
+hardware: connect a model, and drive the phone directly.
 
 <!-- Links (site, docs, demo video) are reserved and will be added at launch. -->
 
 ```sh
-manina login
+manina auth login
 manina run "Open Settings and go to Wi-Fi"
 ```
 
-Each step, the planner writes the plan, Manina picks the next action from the current screen, and the phone does it.
-Saved intents and schedules follow your account, and schedules run in the background without a browser open.
+Each step, a planner writes the plan, an actor picks the next action from the current screen, and the phone does
+it. Sign in to Manina and both are your account's; or connect models of your own with an API key.
 
 ## Phones
 
-| Phone | How it connects | Hardware |
+| Phone | From | How it connects |
 |---|---|---|
-| Android | USB debugging over `adb` (platform-tools) | none |
-| iPhone | hardware-free mode in progress; today through a paired ESP32 Agent board (`manina iphone pair`) | ESP32 Agent board for now |
+| Android | macOS, Linux, Windows | USB debugging over `adb` (platform-tools) |
+| iPhone | macOS | the phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer |
 
 Non-ASCII typing on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard).
 
 ## Install
 
-Release binaries and the npm package are coming with the launch. To build from source (Go 1.26+):
+Release binaries and the npm package come with the launch. From source, with [Bun](https://bun.sh) 1.4 or later:
 
 ```sh
-go build -ldflags "-X manina.ai/cli/internal/api.Version=0.1.0" -o manina ./cmd/manina
+bun install
+bun run dev version            # run from source: bun run dev <command>
+scripts/release.sh 0.2.0       # or build the programs into dist/0.2.0/
 ```
 
-macOS (arm64, x86_64) and Linux (x86_64, arm64). No Windows build yet. `manina version` prints the version.
+For an iPhone, also build the Mac helpers: `native/build.sh` (Xcode Command Line Tools, and
+`brew install cmake pkg-config openssl libplist`).
 
 ## Quick start
 
 ```sh
-manina login                      # opens the sign-in page in your browser; allow this computer
+manina auth login                 # choose Manina (opens the browser) or a provider of your own
 manina devices
 manina run "打开设置，进入 WLAN"
 manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30
@@ -45,42 +48,111 @@ manina schedule install           # schedules now run in the background (launchd
 manina history
 ```
 
-`--json` on any command prints JSON. `MANINA_CONFIG_DIR` moves the config (session, history, locks);
-`MANINA_DEBUG=DIR` logs each step and saves the image sent to the model into DIR.
+`--json` on any command prints JSON. `MANINA_CONFIG_DIR` moves the config (credentials, history, intents);
+`MANINA_DEBUG=DIR` saves the picture sent to the model at each step into DIR.
+
+## Providers
+
+`manina auth login` lists what can be connected; `manina auth login NAME` goes straight to one.
+
+| Provider | Does | Connect with |
+|---|---|---|
+| `manina` | plans and acts, billed to your account | the sign-in page in your browser |
+| `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
+| `deepseek` | plans | an API key, or `DEEPSEEK_API_KEY` |
+| `openai-compatible` | plans and acts | an API key, the API's base URL and a model |
+
+With nothing chosen, the actor is Manina when signed in, else the first connected provider that can look at a
+screen; the planner is the actor's own, else any connected one. `manina auth use --actor NAME --planner NAME|none`
+chooses, and keeps the choice in `manina.json` in the config dir. With no planner the goal is the one step, unless
+you give the steps with `--steps`.
+
+Pictures of the screen go to the actor, and the goal goes to the planner. How well an OpenAI-compatible vision
+model taps depends on how well it points at things on a picture.
+
+Without a Manina account everything stays on this computer. Signed in, intents are the account's and each run is
+also listed in its History.
+
+## iPhone
+
+On a Mac on the same Wi-Fi as the phone:
+
+```sh
+manina iphone pair
+```
+
+For three minutes a phone may pair, and the first one that starts mirroring becomes the only one let in:
+
+1. On the iPhone, Settings > Bluetooth: choose **Manina** (it may show as the Mac's name) and tap Pair. The Mac's
+   own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
+2. Control Centre > Screen Mirroring > **Manina**.
+3. Settings > Accessibility > Touch > AssistiveTouch: on, so the pointer shows.
+
+Pairing is once. After that the phone reconnects by itself, and `manina run "..." --phone iphone` works whenever
+it is mirroring. `manina iphone status` says what is missing; `manina iphone shot FILE` saves the screen;
+`manina iphone forget` lets no phone in until the next `pair`.
+
+- Taps are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click. Its
+  travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
+  `MANINA_POINTER="x0 width height"` (in pointer units).
+- Open goes home with a swipe up from the home bar, brings up Spotlight with Cmd+Space, types the app's name and
+  taps its icon.
+- Text is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
+  iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
+- The phone is let in by its address on the network. When that changes, run `manina iphone pair` again and start
+  mirroring.
+- Pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change here.
 
 ## Commands
 
 | Command | |
 |---|---|
-| `login [--no-browser]`, `logout`, `whoami` | the account on this computer |
-| `devices [--iphone]` | Android phones over adb; `--iphone` also lists ESP32 Agent boards |
-| `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone[:BOARD]] [--yes] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
+| `auth login [PROVIDER]`, `auth list`, `auth logout [PROVIDER]`, `auth use` | what is connected on this computer |
+| `devices` | phones this computer reaches |
+| `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone] [--yes] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents, shared with your account |
+| `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents |
 | `schedule [list]`, `schedule install\|uninstall`, `schedule run` | schedules from this computer |
-| `history [list]`, `history show ID\|latest`, `history export [--output FILE]` | runs, kept on this computer only |
-| `iphone ...` | every esp32agent command (pair, screenshot, io, net, ...) except `upgrade` |
+| `history [list]`, `history show ID\|latest`, `history export [--output FILE]` | runs on this computer |
+| `iphone pair\|status\|forget`, `iphone shot FILE`, `iphone input COMMAND` | the iPhone, from a Mac |
+| `serve [--schedules] [--stop]` | the server (started when needed) |
 
-A run ends as `done`, `needs` (Manina handed a step back: unsure, or the phone can't do it; in a terminal you are asked
-instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is refused.
+A run ends as `done`, `needs` (a step was handed back: the actor is unsure, or the phone can't do it; in a terminal
+you are asked instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is
+refused.
 
-## Limits
+`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It only stops
+a run that goes nowhere before it spends much, and says so. `--max-steps 0` removes it.
 
-- `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It only stops a
-  run that goes nowhere (for example a model loop) before it spends much, and says so. `--max-steps 0` removes it.
+## How it works
 
-## Sign-in
+A server on this computer holds the phones and does the runs; every command is its client and starts it when it is
+not running. It listens on `127.0.0.1` only, and each request carries the token in `server.json` (0600) in the
+config dir. A run goes on when the terminal that started it closes, and its events (plan, steps, questions, end)
+are a server-sent event stream, so another client can follow and answer it. `manina serve --stop` ends the server.
 
-`manina login` starts a one-time server on `127.0.0.1` and opens the sign-in page. After you allow it, the page posts
-the session (refresh token, the public web key, your email) to that server. The CLI keeps it in `session.json` (0600)
-in the config dir and gets 1-hour ID tokens from it. `manina logout` deletes it.
+`manina auth login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
+one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
 ## Development
 
-Release: add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), commit, then `scripts/release.sh X.Y.Z` on a Mac
-(macOS needs cgo for Bluetooth). Tarballs and `SHA256SUMS` land in `dist/X.Y.Z/`.
+```
+packages/core     the run loop, providers, phones (Android, iPhone), intents, schedules, history
+packages/server   the HTTP API and event stream, the scheduler, the background service
+packages/cli      the command line
+native/helper     Swift: Bluetooth keyboard and pointer, video decoding, text recognition (macOS)
+native/airplay    C: the AirPlay receiver, built from UxPlay (macOS)
+```
 
-`third_party/esp32agent` is the open-source esp32agent CLI (MIT, `cli/` of
-[esp32-iphone-agent](https://github.com/onehumanbeing/esp32-iphone-agent)), copied by
-`scripts/sync-esp32agent.sh [REPO] [COMMIT]` with its import paths rewritten. Don't edit it here: change it upstream
-and sync. `UPSTREAM` records the commit.
+`bun test` and `bun run typecheck` check everything; the tests of the Mac helpers run when `native/build.sh` has
+built them.
+
+Release: add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), set the version in every `package.json`, commit,
+then `scripts/release.sh X.Y.Z`. Archives and `SHA256SUMS` land in `dist/X.Y.Z/`; `scripts/npm-pack.sh X.Y.Z` packs
+them for npm. Built on a Mac, the archive for that Mac's architecture carries the helpers in `native/`.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The AirPlay receiver in `native/airplay` links
+[UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see [its licence](native/airplay/LICENSE): it is
+built and shipped as its own program, which the server starts and talks to over a pipe.

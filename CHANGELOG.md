@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 · 2026-12-01 (not released yet)
+
+Manina rewritten in TypeScript, with a server on this computer that holds the phone, and an iPhone driven from a Mac
+with no extra hardware.
+
+- **iPhone from a Mac.** The phone mirrors its screen over AirPlay and the Mac is its Bluetooth keyboard and pointer:
+  `manina iphone pair`, `status`, `shot`, `input`, `forget`, and `--phone iphone`. Taps correct their aim from the
+  mirrored picture; apps open through Spotlight; text is typed in English and, through the pinyin keyboard, in Chinese.
+  It replaces the iPhone support of 0.1 and its `manina iphone` commands.
+- **Providers.** `manina auth login` connects Manina (the browser sign-in) or a model of your own with an API key:
+  TypeSafe (Jev), DeepSeek, or any OpenAI-compatible API. `auth list`, `auth logout` and `auth use` replace `login`,
+  `logout` and `whoami`. Without a Manina account, runs and intents stay on this computer.
+- **A server.** Commands are clients of a server on `127.0.0.1` that they start when needed (`manina serve`). A run goes
+  on when its terminal closes, and its events are a stream any client can follow.
+- **Schedules** are run by the server: `manina schedule install` keeps it running from login and replaces the service
+  0.1 installed.
+- The account 0.1 kept in `session.json` is still signed in.
+- Builds: macOS and Linux (arm64, x64), and Windows (x64, Android phones).
+
 ## 0.1.0 · 2026-11-29 (not released yet)
 
 First release of the Manina CLI, against the live manina.ai account.
