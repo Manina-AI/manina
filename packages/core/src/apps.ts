@@ -1,0 +1,93 @@
+// The names apps go by, for "open" steps.
+
+/** Android apps by package: the name the planner gives ("微信", "Settings") to the package `monkey` launches. */
+const apps: string[][] = [
+  ["com.android.settings", "设置", "Settings"],
+  ["com.tencent.mm", "微信", "WeChat"],
+  ["com.tencent.mobileqq", "QQ"],
+  ["com.eg.android.AlipayGphone", "支付宝", "Alipay"],
+  ["com.taobao.taobao", "淘宝", "Taobao"],
+  ["com.ss.android.ugc.aweme", "抖音", "Douyin"],
+  ["com.xingin.xhs", "小红书", "RED", "Xiaohongshu"],
+  ["com.sankuai.meituan", "美团", "Meituan"],
+  ["me.ele", "饿了么"],
+  ["com.autonavi.minimap", "高德地图", "高德", "Amap"],
+  ["com.baidu.BaiduMap", "百度地图"],
+  ["com.baidu.searchbox", "百度"],
+  ["tv.danmaku.bili", "哔哩哔哩", "B站", "bilibili"],
+  ["com.sina.weibo", "微博", "Weibo"],
+  ["com.jingdong.app.mall", "京东", "JD"],
+  ["com.xunmeng.pinduoduo", "拼多多"],
+  ["com.ximalaya.ting.android", "喜马拉雅"],
+  ["com.netease.cloudmusic", "网易云音乐"],
+  ["com.tencent.qqmusic", "QQ音乐"],
+  ["com.android.chrome", "Chrome", "谷歌浏览器"],
+  ["com.android.browser", "浏览器", "Browser"],
+  ["com.miui.calculator", "计算器", "Calculator"],
+  ["com.android.deskclock", "时钟", "Clock"],
+  ["com.miui.notes", "便签", "Notes"],
+  ["com.miui.weather2", "天气", "Weather"],
+  ["com.miui.gallery", "相册", "Gallery"],
+  ["com.android.camera", "相机", "Camera"],
+  ["com.android.contacts", "电话", "联系人", "Phone", "Contacts"],
+  ["com.android.mms", "短信", "Messages"],
+  ["com.android.fileexplorer", "文件管理", "Files"],
+  ["com.xiaomi.smarthome", "米家", "Mi Home"],
+  ["com.xiaomi.shop", "小米商城"],
+  ["com.duokan.reader", "多看阅读", "多看"],
+  ["com.google.android.youtube", "YouTube"],
+  ["com.google.android.apps.maps", "Google Maps", "谷歌地图"],
+  ["com.google.android.gm", "Gmail"],
+]
+
+/** iOS shows its own apps under these names in an English UI; the planner often writes the Chinese ones. */
+export const IOS_APPS: Record<string, string> = {
+  "设置": "Settings", "计算器": "Calculator", "时钟": "Clock", "相机": "Camera", "照片": "Photos", "相册": "Photos",
+  "备忘录": "Notes", "便签": "Notes", "提醒事项": "Reminders", "日历": "Calendar", "天气": "Weather", "地图": "Maps",
+  "信息": "Messages", "短信": "Messages", "电话": "Phone", "通讯录": "Contacts", "联系人": "Contacts", "邮件": "Mail",
+  "音乐": "Music", "文件": "Files", "文件管理": "Files", "健康": "Health", "钱包": "Wallet", "快捷指令": "Shortcuts",
+  "浏览器": "Safari", "应用商店": "App Store", "翻译": "Translate", "语音备忘录": "Voice Memos", "指南针": "Compass",
+  "放大器": "Magnifier", "图书": "Books", "播客": "Podcasts", "股市": "Stocks", "家庭": "Home", "查找": "Find My",
+}
+
+function clean(name: string): string {
+  return name
+    .trim()
+    .replace(/^(打开|启动|open)\s*/i, "")
+    .replace(/[「」"“”'‘’\s]/g, "")
+    .toLowerCase()
+}
+
+/** The packages that may be the app with this name, best first. */
+export function appPackages(name: string): string[] {
+  const wanted = clean(name)
+  if (!wanted) return []
+  const exact: string[] = []
+  const partial: string[] = []
+  for (const [pkg, ...names] of apps as [string, ...string[]][]) {
+    const forms = names.map(clean)
+    if (pkg.toLowerCase() === wanted || forms.includes(wanted)) exact.push(pkg)
+    else if (forms.some((form) => [...form].length > 1 && (wanted.includes(form) || form.includes(wanted)))) partial.push(pkg)
+  }
+  return [...exact, ...partial]
+}
+
+/** The names an app goes by (the package's row). */
+export function appNames(pkg: string): string[] {
+  return apps.find((row) => row[0] === pkg)?.slice(1) ?? []
+}
+
+/** The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". */
+export function appFromStep(step: string): string {
+  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(step.trim())
+  const name = m?.[1]?.trim() ?? ""
+  return name && (name in IOS_APPS || appPackages(name).length > 0) ? name : ""
+}
+
+/** The text a step like 输入"你好" / Type "hello" quotes; unquoted only at the start. */
+export function textFromStep(step: string): string {
+  const text = step.trim().replace(/^\d+\.\s*/, "")
+  const quoted = /(?:输入|键入|写上|type|enter)\s*[「"“'](.+?)[」"”']/i.exec(text)
+  if (quoted) return quoted[1]!
+  return /^(?:输入|键入|写上|type|enter)[:：]?\s*(\S.*)$/i.exec(text)?.[1]?.trim() ?? ""
+}

@@ -1,1 +1,8 @@
 export { VERSION } from "./version.ts"
+export { configDir } from "./paths.ts"
+export * from "./auth.ts"
+export * from "./act.ts"
+export * from "./apps.ts"
+export { envNamed } from "./manina/env.ts"
+export { login, logout } from "./manina/session.ts"
+export * from "./manina/client.ts"

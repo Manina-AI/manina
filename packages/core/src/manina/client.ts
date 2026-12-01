@@ -1,0 +1,165 @@
+import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
+import { VERSION } from "../version.ts"
+import { Session, SignedOutError } from "./session.ts"
+
+type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
+
+/** A refused call, with what the person can do about it. */
+export class ApiError extends Error {
+  constructor(readonly kind: Kind, readonly status = 0) {
+    super(
+      {
+        signin: "signed out: run `manina auth login manina`",
+        topup: "out of credit: top up at manina.ai/account",
+        limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
+        soon: "Run a task isn't open on this account yet",
+        input: "the request was refused as malformed",
+        unavailable: `Manina is unavailable right now (${status})`,
+      }[kind],
+    )
+  }
+}
+
+const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
+
+/** One planner question: plan, replan, type or open. */
+export interface Ask {
+  kind: "plan" | "replan" | "type" | "open"
+  plan?: string
+  history?: string
+  step?: string
+}
+
+/** When a saved intent runs: daily {time}, weekly {time, days 0-6 with 0 = Sunday}, or interval {minutes >= 5}. */
+export interface Schedule {
+  kind: "daily" | "weekly" | "interval"
+  time?: string
+  days?: number[]
+  minutes?: number
+}
+
+/** A saved task, shared with the account. */
+export interface Intent {
+  id?: string
+  title: string
+  goal: string
+  steps: string | null
+  platform: string
+  schedule: Schedule | null
+  enabled: boolean
+  updatedAt?: string
+}
+
+/** One step of a run record, the shape the account's History shows. */
+export interface RunStep {
+  op: string
+  text: string
+  confidence: number | null
+  ms: number
+  by?: string
+}
+
+/** One run's record, synced to the account so its History lists these runs next to browser ones. */
+export interface RunRecord {
+  id: string
+  at: string
+  goal: string
+  source: string
+  planner: string
+  plan: string | null
+  status: string
+  statusText: string
+  seconds: number
+  steps: RunStep[]
+  runner: string
+  host?: string
+  intentId?: string
+}
+
+/** Where one element is on the image sent, and how sure. */
+export interface Located {
+  point: Point
+  on_screen: boolean
+  present_prob: number
+}
+
+export class Client {
+  constructor(readonly session: Session) {}
+
+  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
+    const token = await this.session.token(signal)
+    const timeout = AbortSignal.timeout(timeoutMs)
+    let res: Response
+    try {
+      res = await fetch(this.session.env.api + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + token,
+          "User-Agent": "manina-cli/" + VERSION,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+    } catch (error) {
+      if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable")
+      throw error
+    }
+    if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)
+    return res.text()
+  }
+
+  /** The part of GET /api/account that is shown. */
+  async account(signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
+  }
+
+  /** Ask the planner: numbered steps for plan/replan, the text to type, or the app to open. */
+  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
+    const body: Record<string, unknown> = { image, goal, kind: ask.kind, run_id: runId }
+    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: ask.history || null })
+    if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
+    const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
+    if (ask.kind === "type") return out.text ?? ""
+    if (ask.kind === "open") return out.app ?? ""
+    const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")
+    const plan = formatPlan(planLines(lines.join("\n")))
+    if (!plan) throw new ApiError("unavailable")
+    return plan
+  }
+
+  /** Ask Manina for the next action on this screen. */
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
+    const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
+    return readAct(await this.call("POST", "/api/playground/act", body, 15_000, signal))
+  }
+
+  /** Find one element on a screen (billed as one call). */
+  async locate(image: string, text: string, runId = "", signal?: AbortSignal): Promise<Located> {
+    const body = { image, text, ...(runId ? { run_id: runId } : {}) }
+    return JSON.parse(await this.call("POST", "/api/playground/locate", body, 30_000, signal))
+  }
+
+  async intents(signal?: AbortSignal): Promise<Intent[]> {
+    return JSON.parse(await this.call("GET", "/api/intents", undefined, 30_000, signal)).intents ?? []
+  }
+
+  /** Create (no id) or replace an intent. */
+  async saveIntent(intent: Intent, signal?: AbortSignal): Promise<Intent> {
+    const id = intent.id || crypto.randomUUID().replaceAll("-", "")
+    const { title, goal, steps, schedule, enabled } = intent
+    const body = { title, goal, steps, platform: intent.platform || "any", schedule, enabled }
+    return JSON.parse(await this.call("PUT", "/api/intents/" + encodeURIComponent(id), body, 30_000, signal)).intent
+  }
+
+  async deleteIntent(id: string, signal?: AbortSignal): Promise<void> {
+    await this.call("DELETE", "/api/intents/" + encodeURIComponent(id), undefined, 30_000, signal)
+  }
+
+  /** Create or replace a run record. */
+  async saveRun(run: RunRecord, signal?: AbortSignal): Promise<void> {
+    await this.call("PUT", "/api/runs/" + encodeURIComponent(run.id), run, 30_000, signal)
+  }
+}
+
+export { Session, SignedOutError }

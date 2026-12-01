@@ -1,0 +1,62 @@
+import { afterAll, expect, test } from "bun:test"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { ApiError, Client, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
+
+const seen: { method: string; path: string; auth: string | null; body: any }[] = []
+const server = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    const path = new URL(req.url).pathname
+    seen.push({ method: req.method, path, auth: req.headers.get("authorization"), body: await req.json().catch(() => null) })
+    if (path === "/api/playground/plan") return Response.json({ plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings" })
+    if (path === "/api/playground/act") return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5 })
+    if (path === "/api/account") return new Response("", { status: 402 })
+    if (path.startsWith("/api/intents/")) return Response.json({ intent: { ...seen.at(-1)!.body, id: path.split("/").pop() } })
+    return Response.json({})
+  },
+})
+afterAll(() => server.stop(true))
+const client = new Client(Session.fake(`http://127.0.0.1:${server.port}`))
+
+test("the planner's lines come back numbered", async () => {
+  expect(await client.plan("goal", "img", "run1", { kind: "plan" })).toBe("1. Open Settings\n2. Tap WLAN")
+  expect(seen.at(-1)).toMatchObject({ method: "POST", auth: "Bearer test", body: { goal: "goal", kind: "plan", run_id: "run1" } })
+  expect(seen.at(-1)!.body).not.toHaveProperty("plan")
+  expect(await client.plan("goal", "img", "run1", { kind: "type", plan: "1. x", step: "Type hi" })).toBe("hi")
+  expect(seen.at(-1)!.body).toMatchObject({ plan: "1. x", history: null, step: "Type hi" })
+})
+
+test("an action is read", async () => {
+  expect((await client.act("goal", "img", "", "", "run1")).op).toBe("BACK")
+  expect(seen.at(-1)!.body).toMatchObject({ plan: null, history: null })
+})
+
+test("a refusal says what to do", async () => {
+  const error = await client.account().catch((e) => e)
+  expect(error).toBeInstanceOf(ApiError)
+  expect(error.kind).toBe("topup")
+})
+
+test("a new intent gets an id and a platform", async () => {
+  const saved = await client.saveIntent({ title: "t", goal: "g", steps: null, platform: "", schedule: null, enabled: true })
+  expect(saved.id).toMatch(/^[0-9a-f]{32}$/)
+  expect(saved.platform).toBe("any")
+})
+
+test("credentials are kept per provider, and a 0.1 session is still read", () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  writeFileSync(
+    join(process.env.MANINA_CONFIG_DIR, "session.json"),
+    JSON.stringify({ env: { name: "live", site: "s", api: "a" }, email: "a@b.c", firebase_api_key: "k", refresh_token: "r" }),
+  )
+  expect(credential("manina")).toMatchObject({ type: "account", email: "a@b.c", refreshToken: "r" })
+  saveCredential("deepseek", { type: "key", key: "sk" })
+  expect(Object.keys(credentials()).sort()).toEqual(["deepseek", "manina"])
+  expect(removeCredential("deepseek")).toBe(true)
+  expect(removeCredential("deepseek")).toBe(false)
+  expect(removeCredential("manina")).toBe(true)
+  expect(credential("manina")).toBeUndefined()
+  delete process.env.MANINA_CONFIG_DIR
+})
