@@ -6,3 +6,4 @@
 /npm/*.tgz
 node_modules/
 .build/
+/npm/LICENSE
