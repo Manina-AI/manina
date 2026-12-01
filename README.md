@@ -175,6 +175,11 @@ archive from the release and checks it against `SHA256SUMS`. A pull request that
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The AirPlay receiver in `native/airplay` links
-[UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see [its licence](native/airplay/LICENSE): it is
-built and shipped as its own program, which the server starts and talks to over a pipe.
+[Business Source License 1.1](LICENSE). You may copy, change and redistribute Manina and use it in production,
+yourself or inside your organization; what the licence does not allow is offering it to others, hosted or embedded,
+as a paid product that competes with Manina AI's own. Three years after a version is published, that version comes
+under the Apache License 2.0. The Business Source License is not an open source licence.
+
+The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
+[its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
+to over a pipe.

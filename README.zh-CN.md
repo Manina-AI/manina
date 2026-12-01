@@ -143,4 +143,6 @@ native/airplay    C：AirPlay 接收端，基于 UxPlay 构建（macOS）
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。
+[Business Source License 1.1](LICENSE)。你可以复制、修改、再分发 Manina，也可以自己或在组织内部用于生产；许可证不允许的是把它以托管或嵌入的方式作为付费产品提供给他人、与 Manina AI 自己的付费产品竞争。每个版本发布满三年后，该版本转为 Apache License 2.0。Business Source License 不是开源许可证。
+
+`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。
