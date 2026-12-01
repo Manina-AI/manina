@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 · 2026-12-01 (not released yet)
+## 0.2.0 · 2026-12-01
 
 Manina rewritten in TypeScript, with a server on this computer that holds the phone, and an iPhone driven from a Mac
 with no extra hardware.
@@ -18,6 +18,8 @@ with no extra hardware.
   0.1 installed.
 - The account 0.1 kept in `session.json` is still signed in.
 - Builds: macOS and Linux (arm64, x64), and Windows (x64, Android phones).
+- npm: `manina` holds the launcher; each platform's program is its own package (`manina-<os>-<arch>`), installed only
+  where it runs.
 
 ## 0.1.0 · 2026-11-29 (not released yet)
 
