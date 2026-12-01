@@ -1,0 +1,12 @@
+import type { Client } from "../manina/client.ts"
+import type { Actor, Planner } from "./types.ts"
+
+/** The Manina account: its planner and its /act, billed to the account. */
+export function maninaBrain(client: Client): Actor & Planner {
+  return {
+    id: "manina",
+    plan: ({ goal, shot, runId, ask, signal }) => client.plan(goal, shot.base64, runId, ask, signal),
+    act: ({ goal, shot, plan, history, runId, signal }) => client.act(goal, shot.base64, plan, history, runId, signal),
+    locate: ({ shot, text, runId, signal }) => client.locate(shot.base64, text, runId, signal),
+  }
+}

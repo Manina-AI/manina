@@ -1,0 +1,52 @@
+import type { ActResult } from "../act.ts"
+import type { Ask, Located } from "../manina/client.ts"
+import type { Shot } from "../shot.ts"
+
+export type { Ask, Located }
+
+/** Writes the numbered plan, and the text to type or the app to open for one step. "" when it has no answer. */
+export interface Planner {
+  readonly id: string
+  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal }): Promise<string>
+}
+
+/** Looks at the screen: the next action for a goal, and where one named thing is. */
+export interface Actor {
+  readonly id: string
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
+  locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
+}
+
+/** What a run thinks with. */
+export interface Brain {
+  actor: Actor
+  planner?: Planner
+}
+
+/** A call the provider refused or could not take. */
+export class ProviderError extends Error {}
+
+/** POST JSON with a bearer key; 429, 503 and 529 are tried again, three times. */
+export async function postJson(url: string, key: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<any> {
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(90_000)
+    let res: Response
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+    } catch (error) {
+      if (signal?.aborted || attempt === 3) throw new ProviderError(`${url}: ${(error as Error).message}`)
+      await Bun.sleep(2000)
+      continue
+    }
+    if (res.ok) return res.json()
+    if (![429, 503, 529].includes(res.status) || attempt === 3) {
+      throw new ProviderError(`${url}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`)
+    }
+    await Bun.sleep(2000 * (attempt + 1))
+  }
+}
