@@ -17,8 +17,6 @@ with no extra hardware.
   on when its terminal closes, and its events are a stream any client can follow.
 - **Schedules** are run by the server: `manina schedule install` keeps it running from login and replaces the service
   0.1 installed.
-- **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
-  Apache-2.0 three years after each version is published. The AirPlay receiver is GPL-3.0.
 - The account 0.1 kept in `session.json` is still signed in.
 - Builds: macOS and Linux (arm64, x64), and Windows (x64, Android phones).
 - npm: `manina` holds the launcher; each platform's program is its own package (`manina-<os>-<arch>`), installed only
