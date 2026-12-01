@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1-rc.1 · 2026-12-02 (prerelease, npm `next`)
 
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
