@@ -1,0 +1,40 @@
+import type { Direction } from "../act.ts"
+
+/** This phone can't do it; the run hands the step back. */
+export class UnsupportedError extends Error {
+  constructor() {
+    super("not supported on this phone")
+  }
+}
+
+/** The phone a task runs on. Coordinates are the frame's own pixels. */
+export interface Device {
+  readonly name: string
+  /** Stable per phone: one run at a time holds it. */
+  readonly id: string
+  /** "adb" or "iphone", the way run records name the kind of phone. */
+  readonly source: string
+  /** PNG or JPEG of the screen now. */
+  frame(signal?: AbortSignal): Promise<Uint8Array>
+  tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** "up" moves the content up. */
+  swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
+  back(signal?: AbortSignal): Promise<void>
+  home(signal?: AbortSignal): Promise<void>
+  type(text: string, signal?: AbortSignal): Promise<void>
+  open(app: string, signal?: AbortSignal): Promise<void>
+}
+
+/** One phone this computer can reach. */
+export interface DeviceInfo {
+  id: string
+  platform: "android" | "iphone"
+  name?: string
+  state?: string
+}
+
+/** Where a swipe starts and ends on a w x h screen. */
+export function swipePath(direction: Direction, w: number, h: number): [number, number, number, number] {
+  const f = { up: [0.5, 0.72, 0.5, 0.3], down: [0.5, 0.3, 0.5, 0.72], left: [0.8, 0.5, 0.2, 0.5], right: [0.2, 0.5, 0.8, 0.5] }[direction]
+  return [Math.trunc(f[0]! * w), Math.trunc(f[1]! * h), Math.trunc(f[2]! * w), Math.trunc(f[3]! * h)]
+}
