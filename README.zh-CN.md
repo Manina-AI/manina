@@ -127,6 +127,10 @@ manina iphone pair
 
 `manina auth login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
+## 使用统计
+
+正式发布的版本会向 PostHog 发送匿名使用统计：运行了哪条命令（`run`、`iphone pair` 等）、是否成功，以及每次任务怎么结束（状态、步数、秒数、Android 还是 iPhone、自动规划还是你自己的步骤），附带版本号和操作系统。从不发送任务目标、步骤内容、屏幕、App、账号、密钥、设备或错误信息；标识是本机随机生成的。第一次发送时会提示。`manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0` 可关闭；`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
+
 ## 开发
 
 ```
@@ -139,7 +143,7 @@ native/airplay    C：AirPlay 接收端，基于 UxPlay 构建（macOS）
 
 `bun test` 和 `bun run typecheck` 检查全部代码；Mac 辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
 
-发布：在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`，把每个 `package.json` 的版本号改好并合并，然后推送 tag `vX.Y.Z`。[发布流程](.github/workflows/release.yml)在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序），就地运行构建出的程序，把压缩包和 `SHA256SUMS` 发布为 GitHub release，并发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。改动了流程文件、`scripts/`、`native/` 或 `npm/` 的 PR 会跑同样的构建，但不发布。`bun run build [目标...]` 在本机构建压缩包。
+发布：在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`，把每个 `package.json` 的版本号改好并合并，然后推送 tag `vX.Y.Z`。[发布流程](.github/workflows/release.yml)在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序），就地运行构建出的程序，把压缩包和 `SHA256SUMS` 发布为 GitHub release，并发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。改动了流程文件、`scripts/`、`native/` 或 `npm/` 的 PR 会跑同样的构建，但不发布。`bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量 `MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `packages/cli/src/telemetry.ts`。
 
 ## 许可证
 

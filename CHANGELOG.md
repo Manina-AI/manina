@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
+  `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
+- iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by
+  itself and took the pointer while another phone mirrored; every device is now checked against the mirrored
+  picture before anything is tapped, and one that fails is turned away. A phone on a cable to the Mac mirrors again.
+- The npm package no longer lists the 0.2.0 platform packages: the launcher fetches the release's archive.
+
 ## 0.2.0 · 2026-12-01
 
 Manina rewritten in TypeScript, with a server on this computer that holds the phone, and an iPhone driven from a Mac
