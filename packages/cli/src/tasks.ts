@@ -77,7 +77,7 @@ export async function devices(api: Connection, out: Output): Promise<void> {
   const found = await api.get<{ devices: { id: string; platform: string; name?: string; state?: string }[]; problems: string[] }>("/devices")
   const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
-  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on.")
+  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
   out.print(found, lines.join("\n"))
 }
 

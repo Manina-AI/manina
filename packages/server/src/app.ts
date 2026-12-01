@@ -3,9 +3,10 @@ import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import {
-  Client, connected, describeSchedule, envNamed, intentStore, listDevices, listRuns, login, makeShot, pickDevice, PROVIDERS, readConfig, removeCredential, resolveBrain,
+  Client, connected, InputError, describeSchedule, envNamed, intentStore, listRuns, login, makeShot, PROVIDERS, readConfig, removeCredential, resolveBrain,
   saveCredential, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
+import { Phones } from "./phones.ts"
 import { BusyError, Runs, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
@@ -48,7 +49,9 @@ type SignIn = { state: "waiting"; url: string } | { state: "done"; email?: strin
 
 /** The server's HTTP API: what the CLI calls, and what any other client can. */
 export function createApp(options: AppOptions) {
-  const deps: RunDeps = { pickDevice: options.pickDevice ?? pickDevice, resolveBrain: options.resolveBrain ?? resolveBrain }
+  const brain = options.resolveBrain ?? resolveBrain
+  const phones = new Phones(brain)
+  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
   const runs = new Runs(deps)
   let signIn: SignIn | undefined
   const app = new Hono()
@@ -61,7 +64,7 @@ export function createApp(options: AppOptions) {
   })
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    return c.json({ error: error.message }, error instanceof BusyError ? 409 : 500)
+    return c.json({ error: error.message }, error instanceof BusyError ? 409 : error instanceof InputError ? 422 : 500)
   })
 
   app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules) }))
@@ -121,7 +124,23 @@ export function createApp(options: AppOptions) {
     return c.json({ email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null })
   })
 
-  app.get("/devices", async (c) => c.json(await listDevices()))
+  app.get("/devices", async (c) => c.json(await phones.list()))
+
+  // The iPhone this Mac holds: its screen comes over AirPlay, and this Mac is its Bluetooth keyboard and pointer.
+  app.get("/iphone", (c) => c.json(phones.iphone().status()))
+  app.post("/iphone/pair", (c) => {
+    phones.iphone().pair()
+    return c.json(phones.iphone().status())
+  })
+  app.post("/iphone/forget", (c) => {
+    phones.iphone().forget()
+    return c.json(phones.iphone().status())
+  })
+  app.get("/iphone/frame", async (c) => new Response(await phones.iphone().frame(), { headers: { "Content-Type": "image/jpeg" } }))
+  app.post("/iphone/input", async (c) => {
+    await phones.iphone().input(z.object({ line: z.string().min(1) }).parse(await c.req.json()).line)
+    return c.json({ ok: true })
+  })
 
   app.post("/runs", async (c) => {
     const live = await runs.start(runBody.parse(await c.req.json()))
@@ -198,5 +217,5 @@ export function createApp(options: AppOptions) {
     })
   })
 
-  return { app, runs }
+  return { app, runs, phones }
 }

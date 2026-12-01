@@ -34,6 +34,13 @@ export class Connection {
   put = <T = any>(path: string, body: unknown, signal?: AbortSignal) => this.json<T>("PUT", path, body, signal)
   delete = <T = any>(path: string, signal?: AbortSignal) => this.json<T>("DELETE", path, undefined, signal)
 
+  /** The body of a GET as bytes (a picture). */
+  async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const res = await this.fetch(path, { signal })
+    if (!res.ok) throw new ServerError(((await res.json().catch(() => ({}))) as any).error ?? `the server answered ${res.status}`, res.status)
+    return res.bytes()
+  }
+
   /** A run's events from its start, until it ends. */
   async *events(runId: string, signal?: AbortSignal): AsyncGenerator<ServerEvent> {
     const res = await this.fetch(`/runs/${runId}/events`, { signal })

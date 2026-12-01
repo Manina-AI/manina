@@ -44,11 +44,12 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   const token = randomBytes(24).toString("hex")
   let end!: () => void
   const ended = new Promise<void>((resolve) => (end = resolve))
-  const { app, runs } = createApp({ token, shutdown: end, schedules })
+  const { app, runs, phones } = createApp({ token, shutdown: end, schedules })
   const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: app.fetch, idleTimeout: 0 })
   const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })
   console.error(`manina ${VERSION} serving on http://127.0.0.1:${server.port}`)
+  phones.startPaired()
   const scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
   process.on("SIGINT", end)
@@ -56,6 +57,7 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   await ended
   scheduler?.stop()
   await runs.stopAll()
+  await phones.stop()
   if (readServerInfo()?.pid === process.pid) rmSync(serverFile(), { force: true })
   await server.stop(true)
 }

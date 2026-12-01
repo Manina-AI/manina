@@ -3,6 +3,7 @@ import { VERSION } from "@manina/core"
 import { connect, serve, stopServer } from "@manina/server"
 import { UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
+import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, schedule } from "./tasks.ts"
 
@@ -11,10 +12,12 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   auth login [PROVIDER]            connect Manina (opens the browser) or a model of your own (an API key)
   auth list | logout [PROVIDER]    what is connected on this computer
   auth use [--actor P] [--planner P|none]   which provider looks at the screen, and which one plans
-  devices                          phones this computer reaches (Android over adb)
+  devices                          phones this computer reaches (Android over adb; the iPhone paired with this Mac)
+  iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
+  iphone shot FILE                 the mirrored screen now
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)
-      --phone android[:SERIAL]       which phone (default: the only Android phone)
+      --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
       --yes                          do the steps Manina is unsure of without asking
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
@@ -79,6 +82,8 @@ async function main(argv: string[]): Promise<number> {
       case "intents":
       case "intent":
         return await intents(api, out, args)
+      case "iphone":
+        return await iphone(api, out, args)
       case "history":
         await history(api, out, args)
         return 0
