@@ -77,6 +77,7 @@ test("a text model plans, and names the text for a step", async () => {
   expect(await planner.plan({ goal: "g", shot, runId: "r", ask: { kind: "plan" } })).toBe('1. Open "Notes"\n2. Tap the compose button')
   expect(last.path).toBe("/chat/completions")
   expect(last.body.model).toBe("m")
+  expect(last.body).not.toHaveProperty("temperature")
   reply = chatReply('"hello mac"')
   expect(await planner.plan({ goal: "g", shot, runId: "r", ask: { kind: "type", step: "Type the note" } })).toBe("hello mac")
 })

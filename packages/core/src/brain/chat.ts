@@ -33,7 +33,10 @@ const LOCATE = `Find one element in the screenshot. Answer with one JSON object 
 {"x": 0-1000, "y": 0-1000, "present_prob": 0-1}: its centre in thousandths of the screenshot from the top
 left, and how sure you are that it is on the screen (0 when it is not there).`
 
-/** One question to a model, with or without a picture; its answer as text. Both API styles look the same from here. */
+/**
+ * One question to a model, with or without a picture; its answer as text. Both API styles look the same from
+ * here. No sampling settings are sent: some models in the catalogue refuse any but their own.
+ */
 function chat(o: ChatOptions) {
   const root = o.baseURL.replace(/\/+$/, "")
   if (o.transport === "anthropic") {
@@ -45,7 +48,7 @@ function chat(o: ChatOptions) {
       const out = await postJson(
         root + "/messages",
         "",
-        { model: o.model, max_tokens: 1024, temperature: 0, system, messages: [{ role: "user", content }] },
+        { model: o.model, max_tokens: 1024, system, messages: [{ role: "user", content }] },
         { "x-api-key": o.key, "anthropic-version": "2023-06-01" },
         signal,
       )
@@ -64,7 +67,7 @@ function chat(o: ChatOptions) {
     const out = await postJson(
       root + "/chat/completions",
       o.key,
-      { model: o.model, temperature: 0, messages: [{ role: "system", content: system }, { role: "user", content }] },
+      { model: o.model, messages: [{ role: "system", content: system }, { role: "user", content }] },
       {},
       signal,
     )
