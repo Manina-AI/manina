@@ -111,13 +111,26 @@ jobs:
           MANINA_MODELS_URL: "off"
         run: |
           cd "dist/${{ needs.preflight.outputs.version }}"
-          tar -xf manina-${{ matrix.target }}.* -C "$RUNNER_TEMP"
-          manina="$RUNNER_TEMP/manina-${{ matrix.target }}/manina"
+          mkdir try
+          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q manina-${{ matrix.target }}.zip -d try; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
+          manina="try/manina-${{ matrix.target }}/manina"
           "$manina" version
           # A command that needs the server: it is started, answers, and is stopped.
           "$manina" --json history
           "$manina" --json intents
           "$manina" serve --stop
+          rm -rf try
+
+      # The launcher fetches the archive from a release: here, from this directory.
+      - name: Try the npm launcher
+        env:
+          MANINA_RELEASE_URL: http://127.0.0.1:8765
+          MANINA_INSTALL_DIR: ${{ runner.temp }}/manina-install
+        run: |
+          (cd "dist/${{ needs.preflight.outputs.version }}" && exec python3 -m http.server 8765 --bind 127.0.0.1) &
+          sleep 2
+          node npm/bin/manina.js version
+          kill %1 || true
 
       - uses: actions/upload-artifact@v4
         with:

@@ -30,8 +30,10 @@ async function install() {
   fs.mkdirSync(home, { recursive: true });
   const file = path.join(home, archive);
   fs.writeFileSync(file, bytes);
-  // tar reads both kinds here: bsdtar on macOS and Windows opens the zip, and Linux only gets tar.gz.
-  const unpacked = spawnSync('tar', ['-xf', file, '-C', home], { stdio: 'inherit' });
+  // tar reads both kinds here: Linux and macOS get a tar.gz, and Windows' own tar.exe (bsdtar) opens the zip.
+  // Git's GNU tar, which may come first on the PATH there, does not.
+  const tar = system === 'windows' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+  const unpacked = spawnSync(tar, ['-xf', file, '-C', home], { stdio: 'inherit' });
   fs.rmSync(file, { force: true });
   if (unpacked.status !== 0 || !fs.existsSync(program)) throw new Error(`could not unpack ${archive}`);
 }

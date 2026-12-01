@@ -16,6 +16,8 @@ const version: string = JSON.parse(readFileSync(join(root, "package.json"), "utf
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : TARGETS
 const host = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`
 const out = join(root, "dist", version)
+// On Windows a shell may put GNU tar (Git's) first on the PATH: the system's own is the one that knows zip.
+const TAR = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar"
 
 function run(command: string[], cwd = root) {
   const done = Bun.spawnSync(command, { cwd, stdout: "inherit", stderr: "inherit" })
@@ -41,9 +43,9 @@ for (const target of targets) {
   }
   const archive = name + (windows ? ".zip" : ".tar.gz")
   rmSync(join(out, archive), { force: true })
-  // bsdtar (macOS, Windows) writes a zip by its name; GNU tar does not, so zip is used there.
+  // bsdtar (macOS, and Windows' own tar.exe) writes a zip by its name; GNU tar does not, so zip is used on Linux.
   if (windows && process.platform === "linux") run(["zip", "-qr", archive, name], out)
-  else run(["tar", "-a", "-c", "-f", archive, name], out)
+  else run([TAR, "-a", "-c", "-f", archive, name], out)
   rmSync(dir, { recursive: true, force: true })
   console.log(`built dist/${version}/${archive}`)
 }
