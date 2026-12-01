@@ -2,16 +2,17 @@
 import { VERSION } from "@manina/core"
 import { connect, serve, stopServer } from "@manina/server"
 import { UsageError } from "./args.ts"
-import { auth } from "./auth.ts"
+import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, schedule } from "./tasks.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
 
-  auth login [PROVIDER]            connect Manina (opens the browser) or a model of your own (an API key)
+  auth login [PROVIDER]            connect Manina (opens the browser) or any model provider (an API key)
   auth list | logout [PROVIDER]    what is connected on this computer
-  auth use [--actor P] [--planner P|none]   which provider looks at the screen, and which one plans
+  auth use [--actor M] [--planner M|none]   which model looks at the screen and which one plans, as PROVIDER/MODEL
+  models [PROVIDER]                the models of a provider, or of every connected one
   devices                          phones this computer reaches (Android over adb; the iPhone paired with this Mac)
   iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
   iphone shot FILE                 the mirrored screen now
@@ -70,6 +71,9 @@ async function main(argv: string[]): Promise<number> {
     switch (command) {
       case "auth":
         await auth(api, out, args)
+        return 0
+      case "models":
+        await models(api, out, args)
         return 0
       case "devices":
         await devices(api, out)

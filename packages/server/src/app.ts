@@ -3,8 +3,8 @@ import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import {
-  Client, connected, InputError, describeSchedule, envNamed, intentStore, listRuns, login, makeShot, PROVIDERS, readConfig, removeCredential, resolveBrain,
-  saveCredential, Session, toDevice, VERSION, writeConfig,
+  catalog, Client, connected, InputError, describeSchedule, envNamed, intentStore, listRuns, login, makeShot, MANINA, readConfig, removeCredential,
+  resolveBrain, saveCredential, Session, toDevice, TYPESAFE, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
 import { BusyError, Runs, type RunDeps } from "./runs.ts"
@@ -19,8 +19,14 @@ const runBody = z.object({
   attended: z.boolean().optional(),
   intentId: z.string().optional(),
 })
-const keyBody = z.object({ key: z.string().min(1), baseURL: z.string().url().optional(), model: z.string().min(1).optional() })
+const keyBody = z.object({ key: z.string().min(1) })
 const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional() })
+const providerBody = z.object({
+  name: z.string().optional(),
+  api: z.string().url(),
+  npm: z.string().optional(),
+  models: z.record(z.string(), z.object({ name: z.string().optional(), vision: z.boolean().optional() })).optional(),
+})
 const intentBody = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
@@ -73,32 +79,50 @@ export function createApp(options: AppOptions) {
     return c.json({ ok: true })
   })
 
-  // What is connected, and which provider does what.
-  app.get("/auth", (c) => {
-    const saved = connected()
+  // Every provider that can be connected, which ones are, and which models do what.
+  app.get("/auth", async (c) => {
+    const [saved, providers] = await Promise.all([connected(), catalog()])
+    const from = (env: string[]) => env.find((name) => process.env[name])
     return c.json({
-      providers: PROVIDERS.map((p) => {
-        const mine = saved[p.id]
-        return {
-          ...p,
-          connected: Boolean(mine),
-          detail: mine?.type === "account" ? mine.email : mine?.type === "key" ? (mine.model ?? (p.env && process.env[p.env] ? `from ${p.env}` : undefined)) : undefined,
-        }
-      }),
+      providers: [
+        { id: MANINA.id, name: MANINA.name, method: "browser", connected: saved.manina?.type === "oauth", detail: saved.manina?.type === "oauth" ? saved.manina.email : undefined },
+        { id: TYPESAFE.id, name: TYPESAFE.name, method: "key", connected: Boolean(saved.typesafe), detail: from(TYPESAFE.env) && `from ${from(TYPESAFE.env)}` },
+        ...Object.values(providers).map((p) => ({
+          id: p.id,
+          name: p.name,
+          method: "key",
+          connected: Boolean(saved[p.id]),
+          detail: from(p.env) && `from ${from(p.env)}`,
+          models: Object.keys(p.models).length,
+        })),
+      ],
       config: readConfig(),
     })
   })
   app.put("/auth/:id", async (c) => {
-    const provider = PROVIDERS.find((p) => p.id === c.req.param("id") && p.method === "key")
-    if (!provider) return c.json({ error: "no such provider" }, 404)
-    const body = keyBody.parse(await c.req.json())
-    for (const field of provider.fields ?? []) if (!body[field]) return c.json({ error: `${provider.name} needs ${field}` }, 400)
-    saveCredential(provider.id, { type: "key", ...body })
+    const id = c.req.param("id")
+    if (id !== TYPESAFE.id && !(await catalog())[id]) return c.json({ error: `no provider "${id}"` }, 404)
+    saveCredential(id, { type: "api", key: keyBody.parse(await c.req.json()).key })
     return c.json({ ok: true })
   })
   app.delete("/auth/:id", (c) => c.json({ removed: removeCredential(c.req.param("id")) }))
+  // A provider of your own: an API root and its models, kept in manina.json.
+  app.put("/providers/:id", async (c) => {
+    const id = c.req.param("id")
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || id === MANINA.id || id === TYPESAFE.id) return c.json({ error: "a provider id is lower-case letters, digits, dots and dashes" }, 400)
+    const config = readConfig()
+    writeConfig({ ...config, provider: { ...config.provider, [id]: providerBody.parse(await c.req.json()) } })
+    return c.json({ ok: true })
+  })
+  app.get("/models", async (c) => {
+    const [saved, providers] = await Promise.all([connected(), catalog()])
+    const only = c.req.query("provider")
+    if (only && !providers[only]) return c.json({ error: `no provider "${only}"` }, 404)
+    const shown = Object.values(providers).filter((p) => (only ? p.id === only : saved[p.id]))
+    return c.json({ models: shown.flatMap((p) => Object.values(p.models).map((m) => ({ id: `${p.id}/${m.id}`, name: m.name, vision: m.vision }))) })
+  })
   app.put("/config", async (c) => {
-    writeConfig(configBody.parse(await c.req.json()))
+    writeConfig({ ...readConfig(), ...configBody.parse(await c.req.json()) })
     return c.json(readConfig())
   })
   // The Manina sign-in: the page is opened by the client, and posts the session back to this computer.
@@ -182,7 +206,7 @@ export function createApp(options: AppOptions) {
     const body = findBody.parse(await c.req.json())
     const device = await deps.pickDevice(body.phone)
     const shot = await makeShot(await device.frame())
-    const hit = await deps.resolveBrain().actor.locate({ shot, text: body.what })
+    const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
     const [x, y] = toDevice(shot, hit.point.x, hit.point.y)
     const tapped = Boolean(body.tap && hit.on_screen)
     if (tapped) await device.tap(x, y)

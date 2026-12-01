@@ -26,7 +26,7 @@ export interface Brain {
 /** A call the provider refused or could not take. */
 export class ProviderError extends Error {}
 
-/** POST JSON with a bearer key; 429, 503 and 529 are tried again, three times. */
+/** POST JSON with a bearer key (none when `key` is ""); 429, 503 and 529 are tried again, three times. */
 export async function postJson(url: string, key: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     const timeout = AbortSignal.timeout(90_000)
@@ -34,7 +34,7 @@ export async function postJson(url: string, key: string, body: unknown, headers:
     try {
       res = await fetch(url, {
         method: "POST",
-        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...headers },
+        headers: { ...(key ? { Authorization: "Bearer " + key } : {}), "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })

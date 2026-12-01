@@ -2,11 +2,13 @@ import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import { postJson, ProviderError, type Actor, type Planner } from "./types.ts"
 
 export interface ChatOptions {
+  /** "provider/model", as it is named in manina.json. */
   id: string
   key: string
-  /** The API root that has /chat/completions under it. */
+  /** The API root: /chat/completions is under it, or /messages for an Anthropic-style API. */
   baseURL: string
   model: string
+  transport?: "openai" | "anthropic"
 }
 
 const PLAN = `You plan for an agent that operates a phone by tapping, swiping and typing.
@@ -31,8 +33,27 @@ const LOCATE = `Find one element in the screenshot. Answer with one JSON object 
 {"x": 0-1000, "y": 0-1000, "present_prob": 0-1}: its centre in thousandths of the screenshot from the top
 left, and how sure you are that it is on the screen (0 when it is not there).`
 
-/** Any API that speaks OpenAI's chat completions. */
+/** One question to a model, with or without a picture; its answer as text. Both API styles look the same from here. */
 function chat(o: ChatOptions) {
+  const root = o.baseURL.replace(/\/+$/, "")
+  if (o.transport === "anthropic") {
+    return async (system: string, user: string, image?: string, signal?: AbortSignal): Promise<string> => {
+      const content = [
+        ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
+        { type: "text", text: user },
+      ]
+      const out = await postJson(
+        root + "/messages",
+        "",
+        { model: o.model, max_tokens: 1024, temperature: 0, system, messages: [{ role: "user", content }] },
+        { "x-api-key": o.key, "anthropic-version": "2023-06-01" },
+        signal,
+      )
+      const text = out?.content?.find?.((part: any) => part?.type === "text")?.text
+      if (typeof text !== "string") throw new ProviderError(`${o.id}: no answer`)
+      return text.trim()
+    }
+  }
   return async (system: string, user: string, image?: string, signal?: AbortSignal): Promise<string> => {
     const content = image
       ? [
@@ -41,7 +62,7 @@ function chat(o: ChatOptions) {
         ]
       : user
     const out = await postJson(
-      o.baseURL.replace(/\/+$/, "") + "/chat/completions",
+      root + "/chat/completions",
       o.key,
       { model: o.model, temperature: 0, messages: [{ role: "system", content: system }, { role: "user", content }] },
       {},
