@@ -8,7 +8,6 @@
   },
   "files": [
     "bin/",
-    "binaries/",
     "README.md",
     "LICENSE"
   ],
@@ -38,5 +37,12 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/Manina-AI/manina"
+  },
+  "optionalDependencies": {
+    "manina-darwin-arm64": "0.2.0",
+    "manina-darwin-x64": "0.2.0",
+    "manina-linux-x64": "0.2.0",
+    "manina-linux-arm64": "0.2.0",
+    "manina-windows-x64": "0.2.0"
   }
 }
