@@ -1,4 +1,4 @@
-import { androidDevices, IPhone, iphonePaired, makeShot, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
+import { androidDevices, IPhone, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
 
 /** The phones this server reaches: Android phones over adb, and on a Mac the iPhone it holds. */
 export class Phones {
@@ -60,12 +60,14 @@ export class Phones {
     return this.ready()
   }
 
-  private ready(): IPhone {
+  private async ready(): Promise<IPhone> {
     const phone = this.iphone()
     const status = phone.status()
     if (!status.paired) throw new Error("no iPhone has paired with this Mac: run `manina iphone pair`")
     if (!status.keyboard) throw new Error(`the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
     if (!status.mirroring) throw new Error("the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > Manina")
+    // the keyboard may be on another device than the phone that mirrors: nothing is tapped before it is checked
+    if (!(await phone.verify())) throw new Error(OTHER_DEVICE)
     return phone
   }
 

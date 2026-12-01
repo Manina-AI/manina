@@ -10,7 +10,7 @@ import { AirPlay } from "./airplay.ts"
 import { helperPath } from "./helpers.ts"
 import { InputError, Pointer } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, runs, type Token } from "./pinyin.ts"
-import { differs, pointerAt } from "./pointing.ts"
+import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { HELPER, Video } from "./video.ts"
 
@@ -22,6 +22,8 @@ interface Saved {
   owner?: string
   /** The address the phone mirrors from: the only one the receiver admits. */
   phoneIp?: string
+  /** Bluetooth identities found not to be the phone that mirrors: they get no keyboard or pointer reports. */
+  denied?: string[]
 }
 
 /** Finds one thing on a picture of the screen: its place in thousandths, or undefined when it is not there. */
@@ -55,6 +57,9 @@ const PAIRING_MS = 180_000
 const POINTER = [-71, 543, 1177] as const
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
+export const OTHER_DEVICE =
+  "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
+  "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
 
 const file = () => join(configDir(), "iphone.json")
 
@@ -107,6 +112,13 @@ export class IPhone implements Device {
   private model = ""
   private pairingUntil = 0
   private pairingTimer?: ReturnType<typeof setTimeout>
+  private pairingCheck?: ReturnType<typeof setInterval>
+  /** Counts mirroring sessions: a new one may come from another phone. */
+  private session = 0
+  /** The Bluetooth device and mirroring session last found to be one phone. */
+  private checked?: string
+  private checking?: Promise<boolean>
+  private checkNote = ""
   private busy: Promise<unknown> = Promise.resolve()
   /** Presses of Ctrl+Space that went from one keyboard to another, learned while typing; "now": the one in use. */
   private hops = new Map<string, number>()
@@ -122,6 +134,7 @@ export class IPhone implements Device {
     this.radio = new Radio({
       name: NAME,
       owner: this.saved.owner,
+      denied: this.saved.denied,
       onPaired: (id) => this.save({ owner: id }),
     })
     this.pointer = new Pointer((report, data) => this.radio.report(report, data))
@@ -139,6 +152,7 @@ export class IPhone implements Device {
         else if (event.type === "model") this.model = event.model
         else if (event.type === "mirror") {
           this.mirroring = event.on
+          this.session++
           this.video.reset()
         } else if (event.type === "video") this.video.push(event.data)
         else if (event.type === "exit") this.mirroring = false
@@ -162,7 +176,7 @@ export class IPhone implements Device {
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner),
       keyboard: radio.ready,
-      stage: radio.stage,
+      stage: this.checkNote || radio.stage,
       mirroring: this.mirroring,
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
@@ -179,7 +193,15 @@ export class IPhone implements Device {
     this.pairingUntil = Date.now() + PAIRING_MS
     this.radio.accept(true)
     this.air.admit("any")
+    this.checkNote = ""
+    // A phone on this Mac's Apple Account bonds with it by itself and may listen to the keyboard while another
+    // phone mirrors: each device that listens is checked against the picture, and turned away if it is not that one
+    clearInterval(this.pairingCheck)
+    this.pairingCheck = setInterval(() => {
+      if (this.radio.status.ready && this.mirroring) void this.verify()
+    }, 2000)
     this.pairingTimer = setTimeout(() => {
+      clearInterval(this.pairingCheck)
       this.pairingUntil = 0
       this.radio.accept(false)
       if (this.saved.phoneIp) this.air.admit(this.saved.phoneIp)
@@ -192,7 +214,10 @@ export class IPhone implements Device {
   forget(): void {
     clearTimeout(this.pairingTimer)
     this.pairingUntil = 0
-    this.save({ owner: undefined, phoneIp: undefined })
+    clearInterval(this.pairingCheck)
+    this.checked = undefined
+    this.checkNote = ""
+    this.save({ owner: undefined, phoneIp: undefined, denied: undefined })
     this.radio.forget()
     this.radio.accept(false)
     this.air.close()
@@ -200,6 +225,7 @@ export class IPhone implements Device {
 
   async stop(): Promise<void> {
     clearTimeout(this.pairingTimer)
+    clearInterval(this.pairingCheck)
     await Promise.all([this.radio.stop(), this.air.stop(), this.video.stop()])
   }
 
@@ -254,6 +280,50 @@ export class IPhone implements Device {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
       await this.input(`move ${dx} ${dy} 10`)
     }
+  }
+
+  /**
+   * Whether the keyboard and pointer reach the phone that mirrors, checked once per Bluetooth device and
+   * mirroring session: the pointer goes to a place and back, and the mirrored picture must change there both
+   * times. Nothing is clicked or typed before that. A device that fails is turned away for good.
+   */
+  verify(): Promise<boolean> {
+    this.checking ??= this.check().finally(() => (this.checking = undefined))
+    return this.checking
+  }
+
+  private async check(): Promise<boolean> {
+    const device = this.radio.status.phone
+    if (!device || !this.radio.status.ready || !this.mirroring) return false
+    const key = `${device}|${this.session}`
+    if (this.checked === key) return true
+    for (const [x, y] of [[500, 450], [300, 700]] as const) {
+      await this.input("home")
+      await Bun.sleep(500)
+      const away = await this.gray(await this.frame())
+      await this.point(x, y, false)
+      await Bun.sleep(500)
+      const there = await this.gray(await this.frame())
+      await this.input("home")
+      await Bun.sleep(500)
+      const back = await this.gray(await this.frame())
+      const { width } = away
+      const disc = (width * 0.02) ** 2
+      if (changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) {
+        this.checked = key
+        this.checkNote = ""
+        return true
+      }
+    }
+    if (this.radio.status.phone === device) {
+      this.radio.deny(device)
+      this.save({
+        denied: [...new Set([...(this.saved.denied ?? []), device])],
+        owner: this.saved.owner === device ? undefined : this.saved.owner,
+      })
+      this.checkNote = `turned away Bluetooth device ${device.slice(0, 8)}: its pointer did not move the mirrored picture`
+    }
+    return false
   }
 
   /** Tap at a place given in thousandths of the screen. */
