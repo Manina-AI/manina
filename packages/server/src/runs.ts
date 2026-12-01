@@ -29,7 +29,7 @@ interface Live {
 
 export interface RunDeps {
   pickDevice: (spec?: string) => Promise<Device>
-  resolveBrain: () => Brain
+  resolveBrain: () => Brain | Promise<Brain>
 }
 
 /** Another run is driving this phone. Two at once fight over it. */
@@ -48,7 +48,7 @@ export class Runs {
 
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest): Promise<Live> {
-    const brain = this.deps.resolveBrain()
+    const brain = await this.deps.resolveBrain()
     const device = await this.deps.pickDevice(request.phone)
     if (this.busy.has(device.id)) throw new BusyError()
     this.busy.add(device.id)
@@ -137,7 +137,7 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
  * run is missing from the account's History, and the history here still has it. Returns what went wrong.
  */
 async function syncRun(result: RunResult, source: string, intentId?: string): Promise<string | undefined> {
-  if (credential("manina")?.type !== "account") return undefined
+  if (credential("manina")?.type !== "oauth") return undefined
   try {
     await new Client(Session.load()).saveRun(runRecord(result, source, intentId), AbortSignal.timeout(15_000))
   } catch (error) {

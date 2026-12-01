@@ -2,10 +2,13 @@ import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path"
 import { configDir } from "./paths.ts"
 
-/** A saved way into one provider: an API key, or the account session the sign-in page handed over. */
+/**
+ * A saved way into one provider, in the shapes opencode's auth.json has: an API key, or the session the
+ * Manina sign-in page handed over.
+ */
 export type Credential =
-  | { type: "key"; key: string; baseURL?: string; model?: string }
-  | { type: "account"; env: Env; email?: string; firebaseApiKey: string; refreshToken: string }
+  | { type: "api"; key: string }
+  | { type: "oauth"; refresh: string; env: Env; email?: string; firebaseApiKey: string }
 
 /** Where an account lives: the site (sign-in page) and the API behind it. */
 export interface Env {
@@ -61,7 +64,7 @@ function legacySession(): Credential | undefined {
   try {
     const s = JSON.parse(readFileSync(path, "utf8"))
     if (!s.refresh_token) return undefined
-    return { type: "account", env: s.env, email: s.email, firebaseApiKey: s.firebase_api_key, refreshToken: s.refresh_token }
+    return { type: "oauth", refresh: s.refresh_token, env: s.env, email: s.email, firebaseApiKey: s.firebase_api_key }
   } catch {
     return undefined
   }

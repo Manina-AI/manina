@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { credential, removeCredential, saveCredential, type Credential, type Env } from "../auth.ts"
 
-type Account = Extract<Credential, { type: "account" }>
+type Account = Extract<Credential, { type: "oauth" }>
 
 export class SignedOutError extends Error {
   constructor() {
@@ -18,13 +18,13 @@ export class Session {
 
   static load(): Session {
     const saved = credential("manina")
-    if (saved?.type !== "account" || !saved.refreshToken) throw new SignedOutError()
+    if (saved?.type !== "oauth" || !saved.refresh) throw new SignedOutError()
     return new Session(saved)
   }
 
   /** A session for tests: a fixed token against `api`, nothing read or saved. */
   static fake(api: string): Session {
-    const s = new Session({ type: "account", env: { name: "test", site: "", api }, firebaseApiKey: "", refreshToken: "" }, false)
+    const s = new Session({ type: "oauth", refresh: "", env: { name: "test", site: "", api }, firebaseApiKey: "" }, false)
     s.idToken = "test"
     s.expires = Date.now() + 3600_000
     return s
@@ -45,7 +45,7 @@ export class Session {
       "https://securetoken.googleapis.com/v1/token?key=" + encodeURIComponent(this.account.firebaseApiKey),
       {
         method: "POST",
-        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: this.account.refreshToken }),
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: this.account.refresh }),
         signal,
       },
     )
@@ -55,8 +55,8 @@ export class Session {
     if (!out.id_token) throw new Error(`sign-in refresh failed (${res.status})`)
     this.idToken = out.id_token
     this.expires = Date.now() + Number(out.expires_in || 0) * 1000
-    if (out.refresh_token && out.refresh_token !== this.account.refreshToken) {
-      this.account = { ...this.account, refreshToken: out.refresh_token }
+    if (out.refresh_token && out.refresh_token !== this.account.refresh) {
+      this.account = { ...this.account, refresh: out.refresh_token }
       if (this.persist) saveCredential("manina", this.account)
     }
     return this.idToken
@@ -81,11 +81,11 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       const field = (name: string) => String(form?.get(name) ?? "")
       if (!same(field("state"), state) || !field("refresh_token")) return refused
       const account: Account = {
-        type: "account",
+        type: "oauth",
+        refresh: field("refresh_token"),
         env,
         email: field("email") || undefined,
         firebaseApiKey: field("api_key"),
-        refreshToken: field("refresh_token"),
       }
       got(account)
       return new Response(

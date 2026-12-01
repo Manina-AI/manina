@@ -50,18 +50,33 @@ manina history
 
 ## 模型服务
 
-`manina auth login` 列出可以接入的服务；`manina auth login 名称` 直接接入某一个。
+`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。服务列表来自 [models.dev](https://models.dev)（opencode 用的同一份目录），在配置目录里缓存一天。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
 | `manina` | 规划和执行，从账号扣费 | 浏览器里的登录页 |
 | `typesafe` | 执行（Jev） | API key，或环境变量 `TYPESAFE_API_KEY` |
-| `deepseek` | 规划 | API key，或环境变量 `DEEPSEEK_API_KEY` |
-| `openai-compatible` | 规划和执行 | API key、接口地址和模型名 |
+| 目录里的任意服务（`openai`、`anthropic`、`google`、`deepseek`、`openrouter` 等） | 规划；用能看图的模型执行 | API key，或该服务自己的环境变量（`OPENAI_API_KEY` 等） |
+| 自己的接口 | 同上 | `manina auth login ID --api 地址 --model 模型 [--vision]` |
 
-没有指定时，执行器在已登录的情况下是 Manina，否则是第一个已接入、能看屏幕的服务；规划器用执行器自带的，否则用任意一个已接入的。`manina auth use --actor 名称 --planner 名称|none` 指定，并把选择保存在配置目录的 `manina.json`。没有规划器时，目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
+模型写成 `服务/模型`。`manina models [服务]` 列出模型，并标出能看图的。
 
-屏幕截图会发送给执行器，目标文字会发送给规划器。OpenAI 兼容的视觉模型点得准不准，取决于它在图片上定位的能力。
+```sh
+manina auth login deepseek
+manina auth login openrouter
+manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-chat
+```
+
+没有指定时，执行器在已登录的情况下是 Manina，否则是已接入的 TypeSafe；规划器在执行器是 Manina 时用账号的，否则用已接入的 DeepSeek。`--planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。选择保存在配置目录的 `manina.json`，自己的服务也写在这里，格式与 opencode 的配置一致：
+
+```json
+{
+  "actor": "lab/qwen-vl",
+  "provider": { "lab": { "api": "https://lab.example/v1", "models": { "qwen-vl": { "vision": true } } } }
+}
+```
+
+服务使用 OpenAI 的 chat completions 接口，或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`）。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
 
 没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
 
@@ -92,6 +107,7 @@ manina iphone pair
 | 命令 | |
 |---|---|
 | `auth login [服务]`、`auth list`、`auth logout [服务]`、`auth use` | 这台电脑接入了什么 |
+| `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone] [--yes] [--max-steps N] [--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |

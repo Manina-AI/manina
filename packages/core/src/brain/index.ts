@@ -1,4 +1,5 @@
 import { credentials, type Credential } from "../auth.ts"
+import { catalog, type ProviderEntry } from "../catalog.ts"
 import { readConfig } from "../config.ts"
 import { Client, Session } from "../manina/client.ts"
 import { chatActor, chatPlanner } from "./chat.ts"
@@ -9,73 +10,64 @@ import type { Actor, Brain, Planner } from "./types.ts"
 export * from "./types.ts"
 export { chatActor, chatPlanner, maninaBrain, typesafeActor }
 
-/** A provider that can be connected with `manina auth login`. */
-export interface ProviderInfo {
-  id: string
-  name: string
-  /** "browser": the Manina sign-in page. "key": an API key, with these extra fields. */
-  method: "browser" | "key"
-  fields?: ("baseURL" | "model")[]
-  roles: ("planner" | "actor")[]
-  /** The environment variable that also supplies the key, ahead of the saved one. */
-  env?: string
-}
+/** The two providers that are not chat models: the Manina account, and TypeSafe's Jev. */
+export const MANINA = { id: "manina", name: "Manina", env: [] as string[] }
+export const TYPESAFE = { id: "typesafe", name: "TypeSafe (Jev)", env: ["TYPESAFE_API_KEY"] }
 
-export const PROVIDERS: ProviderInfo[] = [
-  { id: "manina", name: "Manina", method: "browser", roles: ["planner", "actor"] },
-  { id: "typesafe", name: "TypeSafe (Jev)", method: "key", roles: ["actor"], env: "TYPESAFE_API_KEY" },
-  { id: "deepseek", name: "DeepSeek", method: "key", roles: ["planner"], env: "DEEPSEEK_API_KEY" },
-  { id: "openai-compatible", name: "OpenAI-compatible", method: "key", fields: ["baseURL", "model"], roles: ["planner", "actor"] },
-]
-
-/** Saved credentials, with keys from the environment ahead of them. */
-export function connected(): Record<string, Credential> {
+/** Saved credentials, with keys from the environment ahead of them: each provider's own variables. */
+export async function connected(): Promise<Record<string, Credential>> {
   const all = credentials()
-  for (const p of PROVIDERS) {
-    const key = p.env && process.env[p.env]
-    if (key) all[p.id] = { ...(all[p.id]?.type === "key" ? all[p.id] : {}), type: "key", key } as Credential
+  for (const p of [TYPESAFE, ...Object.values(await catalog())]) {
+    const key = p.env.map((name) => process.env[name]).find(Boolean)
+    if (key) all[p.id] = { type: "api", key }
   }
   return all
 }
 
-function build(id: string, saved: Credential | undefined): { actor?: Actor; planner?: Planner } {
-  if (!saved) return {}
-  if (id === "manina" && saved.type === "account") {
-    const brain = maninaBrain(new Client(Session.load()))
-    return { actor: brain, planner: brain }
-  }
-  if (saved.type !== "key") return {}
-  if (id === "typesafe") return { actor: typesafeActor(saved.key, saved.baseURL) }
-  if (id === "deepseek") {
-    return { planner: chatPlanner({ id, key: saved.key, baseURL: saved.baseURL || "https://api.deepseek.com", model: saved.model || "deepseek-chat" }) }
-  }
-  if (id === "openai-compatible" && saved.baseURL && saved.model) {
-    const options = { id, key: saved.key, baseURL: saved.baseURL, model: saved.model }
-    return { actor: chatActor(options), planner: chatPlanner(options) }
-  }
-  return {}
+/** "provider/model" split at the first slash: a model's own name may have more. */
+export function splitModel(spec: string): [provider: string, model: string] {
+  const at = spec.indexOf("/")
+  return at < 0 ? [spec, ""] : [spec.slice(0, at), spec.slice(at + 1)]
 }
 
 /**
- * What a run thinks with, from manina.json and what is connected. The actor: the configured one, else Manina,
- * else the first connected provider that can look at a screen. The planner: the configured one ("none" for
- * none), else the actor's own, else any connected one.
+ * What a run thinks with, from manina.json and what is connected.
+ *
+ * The actor: the one named ("manina", "typesafe", or "provider/model" of a model that takes pictures); with
+ * none named, Manina when signed in, else TypeSafe when connected. The planner: the one named ("none" for
+ * none); with none named, the Manina account's when it is the actor, else DeepSeek when connected.
  */
-export function resolveBrain(): Brain {
+export async function resolveBrain(): Promise<Brain> {
   const config = readConfig()
-  const saved = connected()
-  const built = Object.fromEntries(PROVIDERS.map((p) => [p.id, build(p.id, saved[p.id])]))
-  const pick = (role: "actor" | "planner", wanted?: string) => {
-    if (wanted) {
-      const found = built[wanted]?.[role]
-      if (!found) throw new Error(`manina.json names "${wanted}" as the ${role}, and it is not connected for that: manina auth login ${wanted}`)
-      return found
-    }
-    return PROVIDERS.map((p) => built[p.id]?.[role]).find(Boolean)
+  const [saved, providers] = await Promise.all([connected(), catalog()])
+  const login = (id: string) => new Error(`"${id}" is not connected: manina auth login ${id}`)
+
+  const account = () => {
+    if (saved.manina?.type !== "oauth") throw login("manina")
+    return maninaBrain(new Client(Session.load()))
   }
-  const actor = pick("actor", config.actor) as Actor | undefined
-  if (!actor) throw new Error("nothing is connected that can look at the screen: run `manina auth login`")
-  if (config.planner === "none") return { actor }
-  const planner = (config.planner ? pick("planner", config.planner) : (built[actor.id]?.planner ?? pick("planner"))) as Planner | undefined
+  const chat = (spec: string, role: "actor" | "planner") => {
+    const [id, model] = splitModel(spec)
+    const provider: ProviderEntry | undefined = providers[id]
+    if (!provider) throw new Error(`manina.json names "${spec}" as the ${role}: there is no provider "${id}" (manina models)`)
+    if (!model) throw new Error(`manina.json names "${spec}" as the ${role}: say which model, as ${id}/MODEL (manina models ${id})`)
+    const mine = saved[id]
+    if (mine?.type !== "api") throw login(id)
+    return { id: spec, key: mine.key, baseURL: provider.api, model, transport: provider.transport }
+  }
+
+  let actor: Actor
+  const wanted = config.actor ?? (saved.manina?.type === "oauth" ? "manina" : saved.typesafe ? "typesafe" : undefined)
+  if (!wanted) throw new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina auth use --actor PROVIDER/MODEL`")
+  if (wanted === "manina") actor = account()
+  else if (splitModel(wanted)[0] === "typesafe") {
+    if (saved.typesafe?.type !== "api") throw login("typesafe")
+    actor = typesafeActor(saved.typesafe.key, undefined, splitModel(wanted)[1] || undefined)
+  } else actor = chatActor(chat(wanted, "actor"))
+
+  let planner: Planner | undefined
+  const planning = config.planner ?? (actor.id === "manina" ? "manina" : saved.deepseek ? "deepseek/deepseek-chat" : "none")
+  if (planning === "manina") planner = account()
+  else if (planning !== "none") planner = chatPlanner(chat(planning, "planner"))
   return { actor, planner }
 }

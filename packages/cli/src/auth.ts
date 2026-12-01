@@ -1,4 +1,4 @@
-import { cancel, isCancel, password, select, text } from "@clack/prompts"
+import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import type { Connection } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
@@ -7,21 +7,29 @@ interface Provider {
   id: string
   name: string
   method: "browser" | "key"
-  fields?: ("baseURL" | "model")[]
-  roles: string[]
-  env?: string
   connected: boolean
   detail?: string
+  models?: number
 }
 interface AuthState {
   providers: Provider[]
   config: { planner?: string; actor?: string }
 }
+interface Model {
+  id: string
+  name: string
+  vision: boolean
+}
 
-const USAGE = `manina auth login [PROVIDER] [--key KEY] [--base-url URL] [--model MODEL] [--env live|sandbox] [--no-browser]
+const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser]
+manina auth login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
 manina auth list
 manina auth logout [PROVIDER]
-manina auth use [--actor PROVIDER] [--planner PROVIDER|none]`
+manina auth use [--actor manina|typesafe|PROVIDER/MODEL] [--planner manina|PROVIDER/MODEL|none]`
+
+/** Shown first in the picker, in this order. */
+const POPULAR = ["manina", "typesafe", "openai", "anthropic", "google", "deepseek", "openrouter", "alibaba", "moonshotai", "zhipuai"]
+const OWN = "\0own"
 
 const interactive = () => Boolean(process.stdin.isTTY && process.stdout.isTTY)
 
@@ -34,51 +42,51 @@ function answered(value: unknown): string {
   return String(value)
 }
 
-function find(providers: Provider[], name: string): Provider {
-  const wanted = name.toLowerCase()
-  const hit = providers.find((p) => p.id === wanted || p.name.toLowerCase() === wanted)
-  if (!hit) throw new Error(`no provider "${name}": ${providers.map((p) => p.id).join(", ")}`)
-  return hit
-}
-
+const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
 const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
+const roles = (config: AuthState["config"]) => `actor: ${config.actor ?? "(Manina when signed in, else TypeSafe)"} · planner: ${config.planner ?? "(the actor's own, else DeepSeek)"}`
 
 export async function auth(api: Connection, out: Output, args: string[]): Promise<void> {
   const [sub = "list", ...rest] = args
   const state = await api.get<AuthState>("/auth")
+  const find = (name: string) => state.providers.find((p) => p.id === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase())
 
   if (sub === "list" || sub === "ls") {
+    const saved = state.providers.filter((p) => p.connected)
     // The Manina account's balance, when it is signed in and reachable.
-    const account = state.providers[0]?.connected ? await api.get("/account").catch(() => undefined) : undefined
-    const lines = state.providers.map((p) => {
-      const mark = p.connected ? "●" : "○"
-      const does = p.roles.join(" + ")
-      let detail = p.connected ? (p.detail ?? "connected") : "not connected"
+    const account = saved.some((p) => p.id === "manina") ? await api.get("/account").catch(() => undefined) : undefined
+    const lines = saved.map((p) => {
+      let detail = p.detail ?? "connected"
       if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`
-      return `${mark} ${p.name.padEnd(18)} ${does.padEnd(16)} ${detail}`
+      return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
-    const { actor, planner } = state.config
-    if (actor || planner) lines.push("", `actor: ${actor ?? "(first connected)"} · planner: ${planner ?? "(the actor's, else first connected)"}`)
-    out.print({ ...state, account }, lines.join("\n"))
+    if (lines.length === 0) lines.push("Nothing is connected: manina auth login")
+    lines.push("", roles(state.config))
+    out.print({ connected: saved, config: state.config, account }, lines.join("\n"))
     return
   }
 
   if (sub === "login") {
-    const a = parse(rest, { key: "value", "base-url": "value", model: "value", env: "value", "no-browser": true }, USAGE)
-    let provider: Provider
-    if (a.rest[0]) provider = find(state.providers, a.rest[0])
-    else {
+    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true }, USAGE)
+    let id = a.rest[0]?.toLowerCase()
+    if (!id) {
       if (!interactive()) throw new UsageError("Pass a provider when running without an interactive terminal:\n" + USAGE)
-      const id = answered(
-        await select({
+      const order = (p: Provider) => (POPULAR.indexOf(p.id) + 1 || POPULAR.length + 1)
+      const sorted = state.providers.toSorted((x, y) => order(x) - order(y) || x.name.localeCompare(y.name))
+      id = answered(
+        await autocomplete({
           message: "Connect a provider",
-          options: state.providers.map((p) => ({ value: p.id, label: p.name, hint: (p.connected ? "connected · " : "") + p.roles.join(" + ") })),
+          maxItems: 12,
+          options: [
+            ...sorted.map((p) => ({ value: p.id, label: p.name, hint: p.connected ? "connected" : undefined })),
+            { value: OWN, label: "Other", hint: "an OpenAI-compatible API of your own" },
+          ],
         }),
       )
-      provider = find(state.providers, id)
     }
+    let provider = id === OWN ? undefined : find(id)
 
-    if (provider.method === "browser") {
+    if (provider?.method === "browser") {
       const started = await api.post<{ url: string }>("/auth/manina/login", { env: a.value("env") })
       out.say(`Sign in and allow this computer at:\n  ${started.url}`)
       if (!a.flag("no-browser")) openBrowser(started.url)
@@ -94,35 +102,59 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       }
     }
 
-    const ask = async (flag: "key" | "base-url" | "model", message: string, secret = false) => {
+    const ask = async (flag: "key" | "api" | "model", message: string, secret = false) => {
       const given = a.value(flag)
       if (given) return given
       if (!interactive()) throw new UsageError(`Pass --${flag} when running without an interactive terminal`)
-      const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
       return answered(secret ? await password({ message, validate: required }) : await text({ message, validate: required })).trim()
     }
-    const body: Record<string, string> = {}
-    if (provider.fields?.includes("baseURL")) body.baseURL = await ask("base-url", "API base URL (the one with /chat/completions under it)")
-    if (provider.fields?.includes("model")) body.model = await ask("model", "Model")
-    else if (a.value("model")) body.model = a.value("model")!
-    body.key = await ask("key", `${provider.name} API key`, true)
-    await api.put(`/auth/${provider.id}`, body)
-    out.print({ provider: provider.id }, `${provider.name} is connected (${provider.roles.join(" + ")}).`)
+    let own: string | undefined
+    if (!provider) {
+      // Not in the catalogue: an API of your own, kept in manina.json.
+      if (id === OWN) id = answered(await text({ message: "A short id for it (letters, digits, dashes)", validate: required })).trim().toLowerCase()
+      const root = await ask("api", "API root (the URL with /chat/completions under it)")
+      own = await ask("model", "Model")
+      const vision = a.flag("vision") || (interactive() && !a.value("model") && answered(await select({ message: "Does it take pictures?", options: [{ value: "yes", label: "Yes: it can look at the screen" }, { value: "no", label: "No: it can only plan" }] })) === "yes")
+      await api.put(`/providers/${encodeURIComponent(id)}`, { api: root, npm: a.flag("anthropic") ? "@ai-sdk/anthropic" : undefined, models: { [own]: { vision } } })
+      provider = { id, name: id, method: "key", connected: false }
+    }
+    await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name} API key`, true) })
+    const lines = [`${provider.name} is connected.`]
+    if (provider.id !== "typesafe") {
+      const { models } = await api.get<{ models: Model[] }>(`/models?provider=${encodeURIComponent(provider.id)}`)
+      if (interactive() && !a.value("key") && models.length > 0) {
+        // Choose what its models do, the way opencode asks for a model after connecting.
+        const config = { ...state.config }
+        const pick = async (message: string, list: Model[]) =>
+          answered(await autocomplete({ message, maxItems: 10, options: [{ value: "", label: "Leave as it is" }, ...list.map((m) => ({ value: m.id, label: m.name, hint: m.id }))] }))
+        const seeing = models.filter((m) => m.vision)
+        const actor = seeing.length ? await pick("Model that looks at the screen (the actor)", seeing) : ""
+        const planner = await pick("Model that writes the plan (the planner)", models)
+        if (actor) config.actor = actor
+        if (planner) config.planner = planner
+        if (actor || planner) lines.push(roles(await api.put("/config", config)))
+      } else {
+        const example = models.find((m) => m.vision)?.id ?? own ?? `${provider.id}/MODEL`
+        lines.push(`Choose what it does: manina auth use --actor ${example.includes("/") ? example : `${provider.id}/${example}`}   (manina models ${provider.id} lists its models)`)
+      }
+    }
+    out.print({ provider: provider.id }, lines.join("\n"))
     return
   }
 
   if (sub === "logout") {
     const saved = state.providers.filter((p) => p.connected)
-    let provider: Provider
-    if (rest[0]) provider = find(state.providers, rest[0])
-    else if (saved.length === 1) provider = saved[0]!
+    let provider: Provider | undefined
+    if (rest[0]) provider = find(rest[0])
+    else if (saved.length === 1) provider = saved[0]
     else if (saved.length === 0) throw new Error("nothing is connected")
     else {
       if (!interactive()) throw new UsageError("Pass a provider: " + saved.map((p) => p.id).join(", "))
-      provider = find(state.providers, answered(await select({ message: "Disconnect", options: saved.map((p) => ({ value: p.id, label: p.name })) })))
+      provider = find(answered(await select({ message: "Disconnect", options: saved.map((p) => ({ value: p.id, label: p.name })) })))
     }
-    const { removed } = await api.delete<{ removed: boolean }>(`/auth/${provider.id}`)
-    if (!removed && provider.connected && provider.env) throw new Error(`${provider.name} comes from ${provider.env} in the environment; unset it there`)
+    if (!provider) throw new Error(`no provider "${rest[0]}"`)
+    const { removed } = await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(provider.id)}`)
+    if (!removed && provider.connected) throw new Error(`${provider.name} comes ${provider.detail ?? "from the environment"}: unset it there`)
     out.print({ provider: provider.id, removed }, removed ? `${provider.name} is disconnected on this computer.` : `${provider.name} was not connected.`)
     return
   }
@@ -130,13 +162,19 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
   if (sub === "use") {
     const a = parse(rest, { actor: "value", planner: "value" }, USAGE)
     if (!a.value("actor") && !a.value("planner")) throw new UsageError(USAGE)
-    const config = { ...state.config }
-    if (a.value("actor")) config.actor = find(state.providers, a.value("actor")!).id
-    if (a.value("planner")) config.planner = a.value("planner") === "none" ? "none" : find(state.providers, a.value("planner")!).id
-    const saved = await api.put("/config", config)
-    out.print(saved, `actor: ${saved.actor ?? "(first connected)"} · planner: ${saved.planner ?? "(the actor's, else first connected)"}`)
+    const saved = await api.put("/config", { ...state.config, ...(a.value("actor") ? { actor: a.value("actor") } : {}), ...(a.value("planner") ? { planner: a.value("planner") } : {}) })
+    out.print(saved, roles(saved))
     return
   }
 
   throw new UsageError(USAGE)
+}
+
+/** The models of one provider, or of every connected one. */
+export async function models(api: Connection, out: Output, args: string[]): Promise<void> {
+  const { models: list } = await api.get<{ models: Model[] }>("/models" + (args[0] ? `?provider=${encodeURIComponent(args[0])}` : ""))
+  const lines = list.map((m) => `${m.id.padEnd(48)} ${m.vision ? "sees" : "    "}  ${m.name}`)
+  if (lines.length === 0) lines.push("No models: connect a provider with `manina auth login`, or name one: manina models PROVIDER")
+  else lines.push("", '"sees": it takes pictures, so it can be the actor (manina auth use --actor PROVIDER/MODEL).')
+  out.print(list, lines.join("\n"))
 }

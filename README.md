@@ -53,22 +53,39 @@ manina history
 
 ## Providers
 
-`manina auth login` lists what can be connected; `manina auth login NAME` goes straight to one.
+`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. The list is
+[models.dev](https://models.dev)'s, the catalogue opencode uses, kept in the config dir for a day.
 
 | Provider | Does | Connect with |
 |---|---|---|
 | `manina` | plans and acts, billed to your account | the sign-in page in your browser |
 | `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
-| `deepseek` | plans | an API key, or `DEEPSEEK_API_KEY` |
-| `openai-compatible` | plans and acts | an API key, the API's base URL and a model |
+| any provider in the catalogue (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) |
+| an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
 
-With nothing chosen, the actor is Manina when signed in, else the first connected provider that can look at a
-screen; the planner is the actor's own, else any connected one. `manina auth use --actor NAME --planner NAME|none`
-chooses, and keeps the choice in `manina.json` in the config dir. With no planner the goal is the one step, unless
-you give the steps with `--steps`.
+A model is named `provider/model`. `manina models [PROVIDER]` lists them and marks the ones that take pictures.
 
-Pictures of the screen go to the actor, and the goal goes to the planner. How well an OpenAI-compatible vision
-model taps depends on how well it points at things on a picture.
+```sh
+manina auth login deepseek
+manina auth login openrouter
+manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-chat
+```
+
+With nothing chosen, the actor is Manina when signed in, else TypeSafe when connected; the planner is the Manina
+account's when it is the actor, else DeepSeek when connected. `--planner none` plans nothing: the goal is the one
+step, unless you give the steps with `--steps`. The choice is kept in `manina.json` in the config dir, where a
+provider of your own is written the way opencode's config takes one:
+
+```json
+{
+  "actor": "lab/qwen-vl",
+  "provider": { "lab": { "api": "https://lab.example/v1", "models": { "qwen-vl": { "vision": true } } } }
+}
+```
+
+Providers speak OpenAI's chat completions, or Anthropic's messages (`"npm": "@ai-sdk/anthropic"`). Pictures of the
+screen go to the actor, and the goal goes to the planner. How well a general vision model taps depends on how well
+it points at things on a picture.
 
 Without a Manina account everything stays on this computer. Signed in, intents are the account's and each run is
 also listed in its History.
@@ -108,6 +125,7 @@ it is mirroring. `manina iphone status` says what is missing; `manina iphone sho
 | Command | |
 |---|---|
 | `auth login [PROVIDER]`, `auth list`, `auth logout [PROVIDER]`, `auth use` | what is connected on this computer |
+| `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone] [--yes] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
