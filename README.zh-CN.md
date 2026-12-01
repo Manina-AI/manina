@@ -50,13 +50,13 @@ manina history
 
 ## 模型服务
 
-`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。服务列表来自 [models.dev](https://models.dev)（opencode 用的同一份目录），在配置目录里缓存一天。
+`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。有哪些服务和模型、各自怎么调用，都由 [pi-ai](https://github.com/earendil-works/pi) 提供。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
 | `manina` | 规划和执行，从账号扣费 | 浏览器里的登录页 |
 | `typesafe` | 执行（Jev） | API key，或环境变量 `TYPESAFE_API_KEY` |
-| 目录里的任意服务（`openai`、`anthropic`、`google`、`deepseek`、`openrouter` 等） | 规划；用能看图的模型执行 | API key，或该服务自己的环境变量（`OPENAI_API_KEY` 等） |
+| 其他任意服务（`openai`、`anthropic`、`google`、`deepseek`、`openrouter` 等） | 规划；用能看图的模型执行 | API key；没有保存 key 时用该服务自己的环境变量（`OPENAI_API_KEY` 等） |
 | 自己的接口 | 同上 | `manina auth login ID --api 地址 --model 模型 [--vision]` |
 
 模型写成 `服务/模型`。`manina models [服务]` 列出模型，并标出能看图的。
@@ -76,7 +76,7 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 }
 ```
 
-服务使用 OpenAI 的 chat completions 接口，或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`）。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
+自己的服务使用 OpenAI 的 chat completions 接口（`api` 是下面有 `/chat/completions` 的那一级地址），或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`，`api` 是下面有 `/v1/messages` 的那一级地址）。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
 
 没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
 

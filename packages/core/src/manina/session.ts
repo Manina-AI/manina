@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { credential, removeCredential, saveCredential, type Credential, type Env } from "../auth.ts"
+import { account as savedAccount, removeCredential, saveCredential, type AccountCredential, type Env } from "../auth.ts"
 
-type Account = Extract<Credential, { type: "oauth" }>
+type Account = AccountCredential
 
 export class SignedOutError extends Error {
   constructor() {
@@ -17,14 +17,14 @@ export class Session {
   constructor(private account: Account, private persist = true) {}
 
   static load(): Session {
-    const saved = credential("manina")
-    if (saved?.type !== "oauth" || !saved.refresh) throw new SignedOutError()
+    const saved = savedAccount()
+    if (!saved) throw new SignedOutError()
     return new Session(saved)
   }
 
   /** A session for tests: a fixed token against `api`, nothing read or saved. */
   static fake(api: string): Session {
-    const s = new Session({ type: "oauth", refresh: "", env: { name: "test", site: "", api }, firebaseApiKey: "" }, false)
+    const s = new Session({ type: "oauth", refresh: "", access: "", expires: 0, env: { name: "test", site: "", api }, firebaseApiKey: "" }, false)
     s.idToken = "test"
     s.expires = Date.now() + 3600_000
     return s
@@ -83,6 +83,8 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       const account: Account = {
         type: "oauth",
         refresh: field("refresh_token"),
+        access: "",
+        expires: 0,
         env,
         email: field("email") || undefined,
         firebaseApiKey: field("api_key"),

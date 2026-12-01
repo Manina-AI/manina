@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "^1.7.0",
     "pinyin-pro": "^3.29.5"
   }
 }

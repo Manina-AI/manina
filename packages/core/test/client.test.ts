@@ -52,7 +52,7 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
     JSON.stringify({ env: { name: "live", site: "s", api: "a" }, email: "a@b.c", firebase_api_key: "k", refresh_token: "r" }),
   )
   expect(credential("manina")).toMatchObject({ type: "oauth", email: "a@b.c", refresh: "r" })
-  saveCredential("deepseek", { type: "api", key: "sk" })
+  saveCredential("deepseek", { type: "api_key", key: "sk" })
   expect(Object.keys(credentials()).sort()).toEqual(["deepseek", "manina"])
   expect(removeCredential("deepseek")).toBe(true)
   expect(removeCredential("deepseek")).toBe(false)

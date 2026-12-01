@@ -1,14 +1,24 @@
 import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
-import { postJson, ProviderError, type Actor, type Planner } from "./types.ts"
+import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
+import { ProviderError, type Actor, type Planner } from "./types.ts"
 
-export interface ChatOptions {
-  /** "provider/model", as it is named in manina.json. */
-  id: string
-  key: string
-  /** The API root: /chat/completions is under it, or /messages for an Anthropic-style API. */
-  baseURL: string
-  model: string
-  transport?: "openai" | "anthropic"
+/** One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. */
+export type Say = (system: string, user: string, image?: string, signal?: AbortSignal) => Promise<string>
+
+/** Ask a pi-ai chat model: the provider's own API, key and endpoint are pi-ai's business. */
+export function sayWith(models: Models, model: Model<Api>): Say {
+  return async (system, user, image, signal) => {
+    const timeout = AbortSignal.timeout(90_000)
+    const content: (TextContent | ImageContent)[] = [{ type: "text", text: user }]
+    if (image) content.push({ type: "image", data: image, mimeType: "image/jpeg" })
+    const out = await models.complete(
+      model,
+      { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
+      { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
+    )
+    if (out.stopReason === "error" || out.stopReason === "aborted") throw new ProviderError(`${model.provider}/${model.id}: ${out.errorMessage ?? out.stopReason}`)
+    return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
+  }
 }
 
 const PLAN = `You plan for an agent that operates a phone by tapping, swiping and typing.
@@ -33,55 +43,10 @@ const LOCATE = `Find one element in the screenshot. Answer with one JSON object 
 {"x": 0-1000, "y": 0-1000, "present_prob": 0-1}: its centre in thousandths of the screenshot from the top
 left, and how sure you are that it is on the screen (0 when it is not there).`
 
-/**
- * One question to a model, with or without a picture; its answer as text. Both API styles look the same from
- * here. No sampling settings are sent: some models in the catalogue refuse any but their own.
- */
-function chat(o: ChatOptions) {
-  const root = o.baseURL.replace(/\/+$/, "")
-  if (o.transport === "anthropic") {
-    return async (system: string, user: string, image?: string, signal?: AbortSignal): Promise<string> => {
-      const content = [
-        ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
-        { type: "text", text: user },
-      ]
-      const out = await postJson(
-        root + "/messages",
-        "",
-        { model: o.model, max_tokens: 1024, system, messages: [{ role: "user", content }] },
-        { "x-api-key": o.key, "anthropic-version": "2023-06-01" },
-        signal,
-      )
-      const text = out?.content?.find?.((part: any) => part?.type === "text")?.text
-      if (typeof text !== "string") throw new ProviderError(`${o.id}: no answer`)
-      return text.trim()
-    }
-  }
-  return async (system: string, user: string, image?: string, signal?: AbortSignal): Promise<string> => {
-    const content = image
-      ? [
-          { type: "text", text: user },
-          { type: "image_url", image_url: { url: "data:image/jpeg;base64," + image } },
-        ]
-      : user
-    const out = await postJson(
-      root + "/chat/completions",
-      o.key,
-      { model: o.model, messages: [{ role: "system", content: system }, { role: "user", content }] },
-      {},
-      signal,
-    )
-    const text = out?.choices?.[0]?.message?.content
-    if (typeof text !== "string") throw new ProviderError(`${o.id}: no answer`)
-    return text.trim()
-  }
-}
-
 /** A text model as the planner: the plan from the goal alone, and the text or app for one step. */
-export function chatPlanner(o: ChatOptions): Planner {
-  const say = chat(o)
+export function chatPlanner(id: string, say: Say): Planner {
   return {
-    id: o.id,
+    id,
     async plan({ goal, ask, signal }) {
       if (ask.kind === "plan") return formatPlan(planLines(await say(PLAN, goal, undefined, signal)).slice(0, 20))
       const context = `Goal: ${goal}\nPlan:\n${ask.plan || "(none)"}\nRecent actions:\n${ask.history || "(none)"}`
@@ -97,10 +62,9 @@ export function chatPlanner(o: ChatOptions): Planner {
 }
 
 /** A vision model as the actor. How well it taps depends on how well the model points at things. */
-export function chatActor(o: ChatOptions): Actor {
-  const say = chat(o)
+export function chatActor(id: string, say: Say): Actor {
   return {
-    id: o.id,
+    id,
     async act({ goal, shot, plan, history, signal }): Promise<ActResult> {
       const started = Date.now()
       const steps = planLines(plan)

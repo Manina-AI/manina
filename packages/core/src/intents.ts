@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { credential } from "./auth.ts"
+import { account } from "./auth.ts"
 import { Client, Session, type Intent } from "./manina/client.ts"
 import { configDir } from "./paths.ts"
 
@@ -39,7 +39,7 @@ export const localIntents: IntentStore = {
 
 /** The account's intents when a Manina account is signed in, else this computer's own. */
 export function intentStore(): IntentStore {
-  if (credential("manina")?.type !== "oauth") return localIntents
+  if (!account()) return localIntents
   const client = new Client(Session.load())
   return {
     kind: "account",

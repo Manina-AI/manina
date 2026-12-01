@@ -2,7 +2,8 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { chatActor, chatPlanner, connected, makeShot, readCatalog, readConfig, resolveBrain, saveCredential, splitModel, typesafeActor, writeConfig } from "../src/index.ts"
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
+import { chatActor, chatPlanner, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -18,7 +19,6 @@ afterAll(() => {
   server.stop(true)
   delete process.env.TYPESAFE_API_KEY
   delete process.env.MANINA_CONFIG_DIR
-  delete process.env.MANINA_MODELS_URL
 })
 const base = `http://127.0.0.1:${server.port}`
 const shot = await makeShot(png(540, 1170))
@@ -28,7 +28,6 @@ beforeEach(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   delete process.env.TYPESAFE_API_KEY
   delete process.env.DEEPSEEK_API_KEY
-  process.env.MANINA_MODELS_URL = "off"
 })
 
 test("Jev's answers become an action in the upload's pixels", async () => {
@@ -71,64 +70,65 @@ test("Jev with no box says the thing is not on the screen", async () => {
   expect(await typesafeActor("k", base).locate({ shot, text: "the camera" })).toMatchObject({ on_screen: false, present_prob: 0 })
 })
 
+/** A model that answers with what the test put in `answer`, and keeps what it was asked. */
+let answer = ""
+let asked: { system: string; user: string; image?: string } | undefined
+const say: Say = async (system, user, image) => ((asked = { system, user, image }), answer)
+
 test("a text model plans, and names the text for a step", async () => {
-  const planner = chatPlanner({ id: "deepseek", key: "k", baseURL: base, model: "m" })
-  reply = chatReply('1) Open "Notes"\n2) Tap the compose button\n')
+  const planner = chatPlanner("deepseek/m", say)
+  answer = '1) Open "Notes"\n2) Tap the compose button\n'
   expect(await planner.plan({ goal: "g", shot, runId: "r", ask: { kind: "plan" } })).toBe('1. Open "Notes"\n2. Tap the compose button')
-  expect(last.path).toBe("/chat/completions")
-  expect(last.body.model).toBe("m")
-  expect(last.body).not.toHaveProperty("temperature")
-  reply = chatReply('"hello mac"')
+  expect(asked).toMatchObject({ user: "g", image: undefined })
+  answer = '"hello mac"'
   expect(await planner.plan({ goal: "g", shot, runId: "r", ask: { kind: "type", step: "Type the note" } })).toBe("hello mac")
 })
 
 test("a vision model's JSON becomes an action, fenced or not", async () => {
-  reply = chatReply('```json\n{"op":"TAP","op_prob":0.8,"step":"step 1","x":500,"y":500,"present_prob":0.9}\n```')
-  const r = await chatActor({ id: "openai-compatible", key: "k", baseURL: base, model: "m" }).act({ goal: "g", shot, plan: "1. Tap OK", history: "", runId: "r" })
+  answer = '```json\n{"op":"TAP","op_prob":0.8,"step":"step 1","x":500,"y":500,"present_prob":0.9}\n```'
+  const r = await chatActor("lab/seer", say).act({ goal: "g", shot, plan: "1. Tap OK", history: "", runId: "r" })
   expect(r).toMatchObject({ op: "TAP", stepText: "Tap OK", point: { x: 270, y: 585 }, presentProb: 0.9 })
-  expect(last.body.messages[1].content[1].image_url.url).toStartWith("data:image/jpeg;base64,")
+  expect(asked!.image).toBe(shot.base64)
 })
 
-test("an Anthropic-style API is asked its own way", async () => {
-  reply = { content: [{ type: "text", text: "1. Tap OK" }] }
-  const planner = chatPlanner({ id: "anthropic/m", key: "k", baseURL: base + "/v1", model: "m", transport: "anthropic" })
-  expect(await planner.plan({ goal: "g", shot, runId: "r", ask: { kind: "plan" } })).toBe("1. Tap OK")
-  expect(last).toMatchObject({ path: "/v1/messages", auth: null, body: { model: "m", system: expect.any(String), messages: [{ role: "user" }] } })
+test("a pi-ai model is asked with the picture, and its text is the answer", async () => {
+  const faux = fauxProvider()
+  const collection = createModels()
+  collection.setProvider(faux.provider)
+  faux.setResponses([fauxAssistantMessage([fauxText(" 1. Tap OK \n")])])
+  expect(await sayWith(collection, faux.getModel())("system", "user", shot.base64)).toBe("1. Tap OK")
 })
 
-test("models.dev's list is cut down to what an API key reaches", () => {
-  const read = readCatalog({
-    acme: { name: "Acme", env: ["ACME_KEY"], npm: "@ai-sdk/openai-compatible", api: "https://acme.test/v1", models: { see: { name: "See", modalities: { input: ["text", "image"], output: ["text"] } }, draw: { modalities: { input: ["text"], output: ["image"] } } } },
-    anthropic: { name: "Anthropic", env: ["ANTHROPIC_API_KEY"], npm: "@ai-sdk/anthropic", models: { c: { modalities: { input: ["text"], output: ["text"] } } } },
-    cloud: { name: "No root", npm: "@ai-sdk/amazon-bedrock", models: { x: {} } },
-  })
-  expect(Object.keys(read)).toEqual(["acme", "anthropic"])
-  expect(read.acme).toMatchObject({ api: "https://acme.test/v1", transport: "openai", models: { see: { name: "See", vision: true } } })
-  expect(read.acme!.models.draw).toBeUndefined()
-  expect(read.anthropic).toMatchObject({ api: "https://api.anthropic.com/v1", transport: "anthropic", models: { c: { vision: false } } })
+test("providers and models are pi-ai's, and a provider of your own is added from manina.json", async () => {
+  const providers = await listProviders()
+  expect(providers.map((p) => p.id)).toEqual(expect.arrayContaining(["openai", "anthropic", "google", "deepseek", "typesafe", "openrouter"]))
+  expect(providers.find((p) => p.id === "deepseek")).toMatchObject({ connected: false })
+  await saveKey("deepseek", "d")
+  expect((await listProviders()).find((p) => p.id === "deepseek")).toMatchObject({ connected: true })
+  expect(saveKey("nowhere", "k")).rejects.toThrow('no provider "nowhere"')
+  expect((await listModels("anthropic")).every((m) => m.id.startsWith("anthropic/") && m.vision)).toBe(true)
+  writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true }, plain: {} } } } })
+  expect(await listModels("mine")).toEqual([{ id: "mine/org/seer", name: "org/seer", vision: true }, { id: "mine/plain", name: "plain", vision: false }])
+  // A model the catalogue does not have yet is still that provider's.
+  expect(findModel("deepseek", "deepseek-next")).toMatchObject({ id: "deepseek-next", provider: "deepseek", api: "openai-completions" })
+  expect(findModel("nowhere", "m")).toBeUndefined()
 })
 
 test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek when connected", async () => {
   expect(resolveBrain()).rejects.toThrow("manina auth login")
   process.env.TYPESAFE_API_KEY = "t"
   expect(await resolveBrain()).toMatchObject({ actor: { id: "typesafe" }, planner: undefined })
-  saveCredential("deepseek", { type: "api", key: "d" })
-  expect((await resolveBrain()).planner?.id).toBe("deepseek/deepseek-chat")
-  // A provider of your own, written in manina.json.
+  await saveKey("deepseek", "d")
+  expect((await resolveBrain()).planner?.id).toStartWith("deepseek/")
   writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true } } } }, actor: "mine/org/seer" })
   expect(resolveBrain()).rejects.toThrow('"mine" is not connected')
-  saveCredential("mine", { type: "api", key: "m" })
-  const brain = await resolveBrain()
-  expect(brain).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: "deepseek/deepseek-chat" } })
-  reply = chatReply('{"op":"DONE","op_prob":0.9,"step":"done"}')
-  await brain.actor.act({ goal: "g", shot, plan: "", history: "", runId: "r" })
-  expect(last).toMatchObject({ path: "/chat/completions", auth: "Bearer m", body: { model: "org/seer" } })
+  await saveKey("mine", "m")
+  expect(await resolveBrain()).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: expect.stringMatching(/^deepseek\//) } })
   writeConfig({ ...readConfig(), planner: "none" })
   expect((await resolveBrain()).planner).toBeUndefined()
   writeConfig({ actor: "nowhere/model" })
   expect(resolveBrain()).rejects.toThrow('no provider "nowhere"')
   writeConfig({ actor: "manina" })
   expect(resolveBrain()).rejects.toThrow('"manina" is not connected')
-  expect(Object.keys(await connected()).sort()).toEqual(["deepseek", "mine", "typesafe"])
   expect(splitModel("openrouter/google/gemini")).toEqual(["openrouter", "google/gemini"])
 })

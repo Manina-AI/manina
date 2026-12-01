@@ -10,7 +10,7 @@ with no extra hardware.
   mirrored picture; apps open through Spotlight; text is typed in English and, through the pinyin keyboard, in Chinese.
   It replaces the iPhone support of 0.1 and its `manina iphone` commands.
 - **Providers**, the way opencode has them. `manina auth login` connects Manina (the browser sign-in), TypeSafe (Jev), or
-  any provider in the models.dev catalogue with an API key, or an API of your own; a model is named `provider/model`
+  any provider pi-ai knows with an API key, or an API of your own; a model is named `provider/model`
   (`manina models`, `manina auth use --actor ... --planner ...`). `auth list`, `auth logout` and `auth use` replace
   `login`, `logout` and `whoami`. Without a Manina account, runs and intents stay on this computer.
 - **A server.** Commands are clients of a server on `127.0.0.1` that they start when needed (`manina serve`). A run goes

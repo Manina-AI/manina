@@ -3,12 +3,25 @@ import { join } from "node:path"
 import { configDir } from "./paths.ts"
 
 /**
- * A saved way into one provider, in the shapes opencode's auth.json has: an API key, or the session the
- * Manina sign-in page handed over.
+ * A saved way into one provider, in the shapes pi's and opencode's auth.json have: an API key, or for the
+ * Manina account the session the sign-in page handed over (ID tokens are fetched from `refresh` as needed, so
+ * `access` and `expires` stay empty).
  */
 export type Credential =
-  | { type: "api"; key: string }
-  | { type: "oauth"; refresh: string; env: Env; email?: string; firebaseApiKey: string }
+  | { type: "api_key"; key?: string; env?: Record<string, string> }
+  | { type: "oauth"; refresh: string; access: string; expires: number; [key: string]: unknown }
+
+/** The Manina account's session: an oauth credential with where the account lives. */
+export interface AccountCredential {
+  type: "oauth"
+  refresh: string
+  access: string
+  expires: number
+  env: Env
+  email?: string
+  firebaseApiKey: string
+  [key: string]: unknown
+}
 
 /** Where an account lives: the site (sign-in page) and the API behind it. */
 export interface Env {
@@ -34,6 +47,12 @@ export function credentials(): Record<string, Credential> {
 
 export function credential(provider: string): Credential | undefined {
   return credentials()[provider]
+}
+
+/** The signed-in Manina account, if there is one. */
+export function account(): AccountCredential | undefined {
+  const saved = credentials().manina
+  return saved?.type === "oauth" && saved.refresh && saved.firebaseApiKey !== undefined ? (saved as unknown as AccountCredential) : undefined
 }
 
 export function saveCredential(provider: string, value: Credential): void {
@@ -64,7 +83,8 @@ function legacySession(): Credential | undefined {
   try {
     const s = JSON.parse(readFileSync(path, "utf8"))
     if (!s.refresh_token) return undefined
-    return { type: "oauth", refresh: s.refresh_token, env: s.env, email: s.email, firebaseApiKey: s.firebase_api_key }
+    const account: AccountCredential = { type: "oauth", refresh: s.refresh_token, access: "", expires: 0, env: s.env, email: s.email, firebaseApiKey: s.firebase_api_key }
+    return account
   } catch {
     return undefined
   }
