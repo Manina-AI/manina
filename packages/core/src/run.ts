@@ -1,0 +1,378 @@
+// One task on a phone: the planner writes the steps (or the person does), the actor picks each action from the
+// screen, the phone does it. The web Playground's Run a task is the same loop
+// (site/src/scripts/playground-task.ts); keep them in step.
+
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { appFromStep, textFromStep } from "./apps.ts"
+import type { Ask, Brain } from "./brain/types.ts"
+import { UnsupportedError, type Device } from "./device/types.ts"
+import { ApiError } from "./manina/client.ts"
+import { makeShot, screenChanged, toDevice, type Shot } from "./shot.ts"
+
+/** Lets the screen settle after an action before the next frame. */
+const SETTLE_MS = 700
+
+/**
+ * Stops a run that goes nowhere before it spends much: tasks take 3-10 steps in our tests, so 100 is 10x the
+ * longest. It ends as "max_steps", never silently; 0 removes it.
+ */
+export const DEFAULT_MAX_STEPS = 100
+
+/** One action, as kept in the run's history. */
+export interface Step {
+  n: number
+  op: string
+  text?: string
+  confidence?: number
+  capture_ms: number
+  act_ms: number
+  /** "you" when the person did it. */
+  by?: string
+  value?: string
+}
+
+export type RunStatus = "done" | "needs" | "error" | "stopped" | "max_steps"
+
+/** How a run ended. */
+export interface RunResult {
+  id: string
+  at: string
+  goal: string
+  phone: string
+  /** "auto": a planner wrote the steps. "own": the person did. */
+  planner: "auto" | "own"
+  plan: string
+  status: RunStatus
+  text?: string
+  seconds: number
+  steps: Step[]
+}
+
+/** What happens during a run, as it happens: for the terminal, and for any other client of the server. */
+export type RunEvent =
+  | { type: "planning" }
+  | { type: "plan"; plan: string; why?: string }
+  | { type: "step"; step: Step }
+  | { type: "note"; text: string }
+  | { type: "end"; result: RunResult }
+
+export interface RunOptions {
+  /** The run's id; one is made when absent. */
+  id?: string
+  goal: string
+  /** The person's own steps, one per line; empty: the planner writes them. */
+  steps?: string
+  maxSteps?: number
+  /**
+   * Asked before an action the actor is unsure of, and when the phone needs the person (false stops the run).
+   * Absent: unattended, such a run ends as "needs".
+   */
+  ask?: (question: string) => Promise<boolean>
+  /**
+   * Do the actions the actor is unsure of without asking. It never answers for the person: with no `ask`, a
+   * step only a person can do replans once from the screen, then ends as "needs".
+   */
+  yes?: boolean
+  onEvent?: (event: RunEvent) => void
+  signal?: AbortSignal
+}
+
+const WHY: Record<string, string> = {
+  home: "go to the Home Screen",
+  wait: "wait for the phone",
+  unsure: "Manina isn't sure about this step",
+  offscreen: "what Manina wants to tap isn't on the screen",
+  lost: "Manina is lost on this screen",
+}
+
+/** Run the task to its end. */
+export async function run(brain: Brain, device: Device, options: RunOptions): Promise<RunResult> {
+  const loop = new Loop(brain, device, options)
+  return loop.run()
+}
+
+class Loop {
+  private result: RunResult
+  private plan = ""
+  /** Whether the planner is still asked. */
+  private auto: boolean
+  private history: string[] = []
+  private last?: Shot
+  private action?: Action
+  private same = 0
+  /** The screen this step looks at. */
+  private current?: Shot
+  /** A hand-back already led to a new plan, with no action since. */
+  private retried = false
+  /** The app the last Open opened. */
+  private lastOpen = ""
+  /** The last action's kind, after this step's history took it. */
+  private previous = ""
+
+  constructor(private brain: Brain, private device: Device, private o: RunOptions) {
+    const own = Boolean(o.steps?.trim())
+    this.auto = !own && Boolean(brain.planner)
+    if (own) this.plan = formatPlan(planLines(o.steps!))
+    this.result = {
+      id: o.id ?? crypto.randomUUID(),
+      at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+      goal: o.goal,
+      phone: device.name,
+      planner: own ? "own" : "auto",
+      plan: "",
+      status: "stopped",
+      text: "",
+      seconds: 0,
+      steps: [],
+    }
+  }
+
+  private emit(event: RunEvent) {
+    this.o.onEvent?.(event)
+  }
+  private note(text: string) {
+    this.emit({ type: "note", text })
+  }
+  private end(status: RunStatus, text: string) {
+    this.result.status = status
+    this.result.text = text
+  }
+  private get stopped() {
+    return Boolean(this.o.signal?.aborted)
+  }
+
+  async run(): Promise<RunResult> {
+    const started = Date.now()
+    const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
+    for (let n = 1; ; n++) {
+      if (max > 0 && n > max) {
+        this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
+        break
+      }
+      let more = false
+      try {
+        more = await this.step(n)
+      } catch (error) {
+        if (!this.stopped) this.end("error", (error as Error).message)
+        more = false
+        if (!this.stopped) break
+      }
+      if (this.stopped) {
+        this.end("stopped", "stopped")
+        break
+      }
+      if (!more) break
+      await Bun.sleep(SETTLE_MS)
+      if (this.stopped) {
+        this.end("stopped", "stopped")
+        break
+      }
+    }
+    this.result.plan = this.plan
+    this.result.seconds = (Date.now() - started) / 1000
+    this.emit({ type: "end", result: this.result })
+    return this.result
+  }
+
+  private async planner(shot: Shot, ask: Ask, signal = this.o.signal): Promise<string> {
+    if (!this.auto || !this.brain.planner) return ""
+    this.emit({ type: "planning" })
+    try {
+      return await this.brain.planner.plan({ goal: this.o.goal, shot, runId: this.result.id, ask, signal })
+    } catch (error) {
+      if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
+        // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
+        this.auto = false
+        this.note((error as Error).message)
+      } else this.note("planner unavailable, carrying on: " + (error as Error).message)
+      return ""
+    }
+  }
+
+  private async step(n: number): Promise<boolean> {
+    const captureStart = Date.now()
+    let shot: Shot
+    try {
+      shot = await makeShot(await this.device.frame(this.o.signal))
+    } catch (error) {
+      throw new Error("couldn't read the screen: " + (error as Error).message)
+    }
+    this.current = shot
+    if (this.last && this.action) {
+      const changed = screenChanged(this.last, shot)
+      this.same = changed ? 0 : this.same + 1
+      this.history.push(historyLine(this.action, changed))
+      this.previous = this.action.action
+      this.action = undefined
+    }
+    if (!this.plan) {
+      this.plan = await this.planner(shot, { kind: "plan" })
+      // No planner: the goal is the one step.
+      if (!this.plan) this.plan = formatPlan([this.o.goal])
+      else this.emit({ type: "plan", plan: this.plan })
+    }
+    const captureMs = Date.now() - captureStart
+    const actStart = Date.now()
+    const debug = process.env.MANINA_DEBUG
+    if (debug) {
+      this.note("history:\n" + historyText(this.history))
+      mkdirSync(debug, { recursive: true })
+      writeFileSync(join(debug, `${this.result.id.slice(0, 8)}-${String(n).padStart(2, "0")}.jpg`), Buffer.from(shot.base64, "base64"), { mode: 0o600 })
+    }
+    const answer = await this.brain.actor.act({
+      goal: this.o.goal,
+      shot,
+      plan: this.plan,
+      history: historyText(this.history),
+      runId: this.result.id,
+      signal: this.o.signal,
+    })
+    const step: Step = { n, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
+    if (answer.stepText) step.text = answer.stepText
+    if (answer.confidence != null) step.confidence = answer.confidence
+    const decision = decide(answer)
+    if (this.auto && shouldReplan(decision, this.same)) {
+      const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+      if (next) {
+        this.plan = next
+        this.same = 0
+        this.emit({ type: "plan", plan: next, why: "replanned" })
+        if (decision.kind === "handback") return true
+      }
+    }
+    let more: boolean
+    try {
+      more = await this.act(decision, answer, shot, step)
+    } finally {
+      this.result.steps.push(step)
+      this.emit({ type: "step", step })
+    }
+    if (more) this.last = shot
+    return more
+  }
+
+  /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
+  private async handBack(reason: string, step: Step): Promise<boolean> {
+    const message = WHY[reason] ?? reason
+    // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
+    if (!this.o.ask && this.auto && !this.retried && this.current) {
+      this.retried = true
+      const next = await this.planner(this.current, { kind: "replan", plan: this.plan, history: historyText(this.history) }, undefined)
+      if (next) {
+        this.plan = next
+        this.same = 0
+        this.emit({ type: "plan", plan: next, why: `replanned (${message})` })
+        return true
+      }
+    }
+    if (!this.o.ask || !(await this.o.ask(`Needs you: ${message}. Do it on the phone, then continue?`))) {
+      this.end("needs", message)
+      return false
+    }
+    step.by = "you"
+    return true
+  }
+
+  private record(action: Action) {
+    this.action = action
+    this.retried = false
+  }
+
+  /** Do what the actor chose. False when the run ends here. */
+  private async act(d: Decision, answer: ActResult, shot: Shot, step: Step): Promise<boolean> {
+    if (d.kind === "done") {
+      this.end("done", "done")
+      return false
+    }
+    const text = answer.stepText ?? ""
+    const signal = this.o.signal
+    // A step "打开X" naming an app we know always goes through Open (Spotlight on iPhone, the launcher on
+    // Android), whatever op the actor picked: tapping for it on the Home Screen loops. Not twice in a row for
+    // the same app.
+    const app = appFromStep(text)
+    if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
+    if (d.kind === "handback" && d.reason === "unsure") {
+      // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
+      // and the next frame shows that).
+      const quoted = textFromStep(text)
+      if (app) d = { kind: "open" }
+      else if (quoted) {
+        try {
+          await this.device.type(quoted, signal)
+          step.value = quoted
+          this.record({ action: "type", text: quoted })
+          return true
+        } catch {}
+      }
+    }
+    if (d.kind === "handback" && d.reason === "wait") {
+      await Bun.sleep(1000)
+      this.record({ action: "wait" })
+      return true
+    }
+    if (d.kind === "handback" && d.reason === "home") {
+      try {
+        await this.device.home(signal)
+        this.record({ action: "home" })
+        return true
+      } catch {}
+    }
+    if (d.kind === "handback" && d.reason === "unsure") {
+      const guess = decide(answer, 0)
+      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back") {
+        if (!this.o.yes) {
+          // Unattended: replans once, else ends as "needs".
+          if (!this.o.ask) return this.handBack("unsure", step)
+          if (!(await this.o.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`))) {
+            this.end("needs", `${WHY.unsure}: ${answer.op} ${text}`)
+            return false
+          }
+        }
+        d = guess
+      }
+    }
+    if (d.kind === "handback") return this.handBack(d.reason, step)
+
+    if (d.kind === "type" || d.kind === "open") {
+      const kind = d.kind
+      let value = kind === "open" ? app : ""
+      if (!value) value = await this.planner(shot, { kind, plan: this.plan, history: historyText(this.history), step: text })
+      if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
+      step.value = value
+      try {
+        if (kind === "type") {
+          this.record({ action: "type", text: value })
+          await this.device.type(value, signal)
+        } else {
+          this.record({ action: "open", app: value })
+          this.lastOpen = value
+          await this.device.open(value, signal)
+        }
+      } catch (error) {
+        if (this.stopped) throw error
+        this.note("the phone couldn't: " + (error as Error).message)
+        return this.handBack(`${kind} "${value}"`, step)
+      }
+      return true
+    }
+
+    try {
+      if (d.kind === "tap") {
+        this.record(tapAction(d.x, d.y, shot.width, shot.height))
+        await this.device.tap(...toDevice(shot, d.x, d.y), signal)
+      } else if (d.kind === "swipe") {
+        this.record({ action: "swipe", direction: d.direction })
+        await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
+      } else {
+        this.record({ action: "back" })
+        await this.device.back(signal)
+      }
+    } catch (error) {
+      if (error instanceof UnsupportedError) return this.handBack(`${answer.op} ${text}`, step)
+      throw error
+    }
+    return true
+  }
+}

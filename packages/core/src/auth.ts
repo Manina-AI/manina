@@ -1,0 +1,68 @@
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { configDir } from "./paths.ts"
+
+/** A saved way into one provider: an API key, or the account session the sign-in page handed over. */
+export type Credential =
+  | { type: "key"; key: string; baseURL?: string; model?: string }
+  | { type: "account"; env: Env; email?: string; firebaseApiKey: string; refreshToken: string }
+
+/** Where an account lives: the site (sign-in page) and the API behind it. */
+export interface Env {
+  name: string
+  site: string
+  api: string
+}
+
+const file = () => join(configDir(), "auth.json")
+
+/** Every saved credential by provider id. Kept in auth.json (0600) in the config dir. */
+export function credentials(): Record<string, Credential> {
+  let saved: Record<string, Credential> = {}
+  try {
+    saved = JSON.parse(readFileSync(file(), "utf8"))
+  } catch {}
+  if (!saved.manina) {
+    const old = legacySession()
+    if (old) saved.manina = old
+  }
+  return saved
+}
+
+export function credential(provider: string): Credential | undefined {
+  return credentials()[provider]
+}
+
+export function saveCredential(provider: string, value: Credential): void {
+  write({ ...credentials(), [provider]: value })
+}
+
+/** Forget one provider; true when there was something to forget. */
+export function removeCredential(provider: string): boolean {
+  const all = credentials()
+  if (!(provider in all)) return false
+  delete all[provider]
+  write(all)
+  if (provider === "manina") rmSync(join(configDir(), "session.json"), { force: true })
+  return true
+}
+
+function write(all: Record<string, Credential>): void {
+  const tmp = file() + ".tmp"
+  writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 })
+  chmodSync(tmp, 0o600)
+  renameSync(tmp, file())
+}
+
+/** The account 0.1 kept in session.json: read once so an upgrade stays signed in. */
+function legacySession(): Credential | undefined {
+  const path = join(configDir(), "session.json")
+  if (!existsSync(path)) return undefined
+  try {
+    const s = JSON.parse(readFileSync(path, "utf8"))
+    if (!s.refresh_token) return undefined
+    return { type: "account", env: s.env, email: s.email, firebaseApiKey: s.firebase_api_key, refreshToken: s.refresh_token }
+  } catch {
+    return undefined
+  }
+}

@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test"
+import { appFromStep, appPackages, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep } from "../src/index.ts"
+
+test("an answer is read and decided", () => {
+  const r = readAct(
+    `{"op":"TAP","op_prob":0.9,"step":"step 1","step_text":"Open Settings","point":{"x":100,"y":200},"present_prob":0.95,"confidence":0.9,"latency_ms":300,"plan":null}`,
+  )
+  expect(decide(r)).toEqual({ kind: "tap", x: 100, y: 200 })
+  expect(decide({ ...r, opProb: 0.5 })).toEqual({ kind: "handback", reason: "unsure" })
+  expect(() => readAct(`{"op":"JUMP","op_prob":0.9,"step":"x","latency_ms":1}`)).toThrow(InvalidAnswerError)
+  expect(() => readAct("not json")).toThrow(InvalidAnswerError)
+  expect(decide(readAct(`{"op":"DONE","op_prob":0.8,"step":"done","latency_ms":1}`)).kind).toBe("done")
+  expect(decide(readAct(`{"op":"SWIPE_UP","op_prob":0.8,"step":"step 2","latency_ms":1}`))).toEqual({ kind: "swipe", direction: "up" })
+})
+
+test("history lines are what the model was trained on", () => {
+  expect(historyLine(tapAction(270, 600, 540, 1200), true)).toBe(`{"action": "tap", "x": 500, "y": 500} -> screen changed`)
+  expect(historyLine({ action: "type", text: "你好" })).toBe(`{"action": "type", "text": "你好"} -> unknown`)
+})
+
+test("a plan is renumbered", () => {
+  expect(formatPlan(planLines("1. Open Settings\n\n2) Tap WLAN\n"))).toBe("1. Open Settings\n2. Tap WLAN")
+})
+
+test("steps name apps and text", () => {
+  expect(appFromStep("3. 打开设置")).toBe("设置")
+  expect(appFromStep("Open Settings")).toBe("Settings")
+  expect(appFromStep("打开 某个不存在的应用")).toBe("")
+  expect(appFromStep("打开备忘录")).toBe("备忘录")
+  expect(appPackages("微信")[0]).toBe("com.tencent.mm")
+  expect(textFromStep(`输入"你好"`)).toBe("你好")
+  expect(textFromStep("Type hello world")).toBe("hello world")
+  expect(textFromStep("点输入框")).toBe("")
+})

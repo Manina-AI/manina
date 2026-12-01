@@ -1,0 +1,160 @@
+// Decodes the mirrored screen as it arrives and keeps the current picture, so a screenshot is one request.
+// stdin: a type byte, the payload's length (4 bytes, little-endian), the payload.
+//   V  one H.264 access unit, Annex B (parameter sets come in the stream)
+//   F  the current picture: answered on stdout with a length (4 bytes, little-endian) and that many bytes
+//      of JPEG; length 0 when there is no picture
+//   R  forget the picture and the decoder (mirroring started or stopped)
+import CoreImage
+import CoreMedia
+import Foundation
+import VideoToolbox
+
+final class Decoder {
+  var sps: Data?, pps: Data?
+  var format: CMVideoFormatDescription?
+  var session: VTDecompressionSession?
+  var latest: CVPixelBuffer?
+  // A decoder starts at a keyframe: what comes before one is skipped.
+  var waitingForKey = true
+  let context = CIContext()
+
+  func reset() {
+    if let session { VTDecompressionSessionInvalidate(session) }
+    session = nil
+    format = nil
+    sps = nil
+    pps = nil
+    latest = nil
+    waitingForKey = true
+  }
+
+  /// The NAL units of an Annex B buffer, without their start codes.
+  func units(_ data: Data) -> [Data] {
+    let bytes = [UInt8](data)
+    var starts: [(code: Int, body: Int)] = []
+    var i = 0
+    while i + 3 <= bytes.count {
+      if bytes[i] == 0, bytes[i + 1] == 0, bytes[i + 2] == 1 {
+        starts.append((i > 0 && bytes[i - 1] == 0 ? i - 1 : i, i + 3))
+        i += 3
+      } else {
+        i += 1
+      }
+    }
+    var out: [Data] = []
+    for (n, start) in starts.enumerated() {
+      let end = n + 1 < starts.count ? starts[n + 1].code : bytes.count
+      if end > start.body { out.append(Data(bytes[start.body..<end])) }
+    }
+    return out
+  }
+
+  func rebuild() {
+    guard let sps, let pps else { return }
+    if let session { VTDecompressionSessionInvalidate(session) }
+    session = nil
+    format = nil
+    waitingForKey = true
+    let status = sps.withUnsafeBytes { s in
+      pps.withUnsafeBytes { p in
+        let sets = [s.bindMemory(to: UInt8.self).baseAddress!, p.bindMemory(to: UInt8.self).baseAddress!]
+        return CMVideoFormatDescriptionCreateFromH264ParameterSets(
+          allocator: nil, parameterSetCount: 2, parameterSetPointers: sets,
+          parameterSetSizes: [sps.count, pps.count], nalUnitHeaderLength: 4, formatDescriptionOut: &format)
+      }
+    }
+    guard status == noErr, let format else { return }
+    let wanted = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA] as CFDictionary
+    VTDecompressionSessionCreate(
+      allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: wanted,
+      outputCallback: nil, decompressionSessionOut: &session)
+  }
+
+  func feed(_ data: Data) {
+    var slices: [Data] = []
+    var key = false
+    var changed = false
+    for unit in units(data) {
+      switch unit[unit.startIndex] & 31 {
+      case 7: if sps != unit { sps = unit; changed = true }
+      case 8: if pps != unit { pps = unit; changed = true }
+      case 5: key = true; slices.append(unit)
+      case 1: slices.append(unit)
+      default: break
+      }
+    }
+    if changed { rebuild() }
+    guard !slices.isEmpty, let session, let format else { return }
+    if waitingForKey {
+      guard key else { return }
+      waitingForKey = false
+    }
+    // The decoder takes each unit with its length in front (AVCC), not a start code.
+    var sample = Data()
+    for slice in slices {
+      var size = UInt32(slice.count).bigEndian
+      withUnsafeBytes(of: &size) { sample.append(contentsOf: $0) }
+      sample.append(slice)
+    }
+    var block: CMBlockBuffer?
+    guard CMBlockBufferCreateWithMemoryBlock(
+      allocator: nil, memoryBlock: nil, blockLength: sample.count, blockAllocator: nil, customBlockSource: nil,
+      offsetToData: 0, dataLength: sample.count, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+      == noErr, let block
+    else { return }
+    let copied = sample.withUnsafeBytes {
+      CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: sample.count)
+    }
+    var buffer: CMSampleBuffer?
+    var size = sample.count
+    guard copied == noErr, CMSampleBufferCreateReady(
+      allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 0,
+      sampleTimingArray: nil, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &buffer) == noErr,
+      let buffer
+    else { return }
+    // No flags: the frame is decoded before this returns, and the handler has run.
+    var decoded = false
+    let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: buffer, flags: [], infoFlagsOut: nil) {
+      status, _, image, _, _ in
+      if status == noErr, let image {
+        self.latest = image
+        decoded = true
+      }
+    }
+    if status != noErr || !decoded { waitingForKey = true }
+  }
+
+  func jpeg() -> Data {
+    guard let latest, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return Data() }
+    let quality = [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.9]
+    return context.jpegRepresentation(of: CIImage(cvPixelBuffer: latest), colorSpace: space, options: quality) ?? Data()
+  }
+}
+
+func runVideo() -> Never {
+  let input = FileHandle.standardInput
+  let output = FileHandle.standardOutput
+  let decoder = Decoder()
+  func read(_ count: Int) -> Data? {
+    var data = Data()
+    while data.count < count {
+      guard let more = try? input.read(upToCount: count - data.count), !more.isEmpty else { return nil }
+      data.append(more)
+    }
+    return data
+  }
+  while let head = read(5) {
+    let size = head.subdata(in: 1..<5).withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
+    guard size <= 16 << 20, let body = size == 0 ? Data() : read(size) else { break }
+    switch head[0] {
+    case UInt8(ascii: "V"): decoder.feed(body)
+    case UInt8(ascii: "R"): decoder.reset()
+    case UInt8(ascii: "F"):
+      let picture = decoder.jpeg()
+      var length = UInt32(picture.count).littleEndian
+      output.write(withUnsafeBytes(of: &length) { Data($0) } + picture)
+    default: break
+    }
+  }
+  exit(0)
+}

@@ -1,0 +1,139 @@
+// Reads one Manina /act answer and decides what to do with it. The web Playground has the same logic in
+// site/src/lib/locate/act.ts; keep the two in step.
+
+const OPS = new Set(["TAP", "TYPE", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "HOME", "BACK", "WAIT", "DONE", "OPEN"])
+
+export interface Point {
+  x: number
+  y: number
+}
+
+/** One /act answer. Pixels are those of the image that was sent. */
+export interface ActResult {
+  op: string
+  opProb: number
+  step: string
+  stepProb: number | null
+  stepText: string | null
+  box: number[] | null
+  point: Point | null
+  presentProb: number | null
+  confidence: number | null
+  latencyMs: number
+  plan: string | null
+  balanceMicroUsd: number | null
+  freeCreditMicroUsd: number | null
+}
+
+export class InvalidAnswerError extends Error {
+  constructor() {
+    super("invalid_answer")
+  }
+}
+
+const prob = (p: unknown): p is number | null | undefined =>
+  p == null || (typeof p === "number" && p >= 0 && p <= 1)
+
+/** Parse and check one answer; anything malformed is an InvalidAnswerError. */
+export function readAct(body: string | object): ActResult {
+  let r: any
+  try {
+    r = typeof body === "string" ? JSON.parse(body) : body
+  } catch {
+    throw new InvalidAnswerError()
+  }
+  const step = typeof r?.step === "string" ? r.step : ""
+  if (!r || !OPS.has(r.op) || typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError()
+  if (!step && r.op !== "DONE") throw new InvalidAnswerError()
+  if (r.box != null && !(Array.isArray(r.box) && r.box.length === 4)) throw new InvalidAnswerError()
+  if (!prob(r.present_prob) || !prob(r.confidence) || !prob(r.step_prob)) throw new InvalidAnswerError()
+  return {
+    op: r.op,
+    opProb: r.op_prob,
+    step,
+    stepProb: r.step_prob ?? null,
+    stepText: r.step_text ?? null,
+    box: r.box ?? null,
+    point: r.point ?? null,
+    presentProb: r.present_prob ?? null,
+    confidence: r.confidence ?? null,
+    latencyMs: r.latency_ms ?? 0,
+    plan: r.plan ?? null,
+    balanceMicroUsd: r.balanceMicroUsd ?? null,
+    freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
+  }
+}
+
+export type Direction = "up" | "down" | "left" | "right"
+
+/** What the loop does with one answer. */
+export type Decision =
+  | { kind: "tap"; x: number; y: number }
+  | { kind: "swipe"; direction: Direction }
+  | { kind: "back" | "type" | "open" | "done" }
+  | { kind: "handback"; reason: "home" | "wait" | "unsure" | "offscreen" | "lost" }
+
+/** The op_prob a tap, swipe or Back needs to run without handing back (set with the model). */
+export const AUTO_MIN_OP_PROB = 0.7
+const PRESENT_THRESHOLD = 0.5
+
+export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
+  if (r.op === "DONE" || r.step === "done") return { kind: "done" }
+  if (r.step === "other") return { kind: "handback", reason: "lost" }
+  if (r.op === "TYPE") return { kind: "type" }
+  if (r.op === "OPEN") return { kind: "open" }
+  if (r.opProb < threshold) return { kind: "handback", reason: "unsure" }
+  if (r.op === "HOME") return { kind: "handback", reason: "home" }
+  if (r.op === "WAIT") return { kind: "handback", reason: "wait" }
+  if (r.op === "BACK") return { kind: "back" }
+  if (r.op.startsWith("SWIPE_")) return { kind: "swipe", direction: r.op.slice(6).toLowerCase() as Direction }
+  if (!r.point || r.presentProb == null || r.presentProb < PRESENT_THRESHOLD) return { kind: "handback", reason: "offscreen" }
+  return { kind: "tap", x: r.point.x, y: r.point.y }
+}
+
+/** An action as the model reads it in its history: taps in 0-1000 of the image. */
+export type Action =
+  | { action: "tap"; x: number; y: number }
+  | { action: "swipe"; direction: Direction }
+  | { action: "back" | "home" | "wait" }
+  | { action: "type"; text: string }
+  | { action: "open"; app: string }
+
+export function tapAction(x: number, y: number, width: number, height: number): Action {
+  const n = (v: number, size: number) => Math.min(1000, Math.max(0, Math.round((v / size) * 1000)))
+  return { action: "tap", x: n(x, width), y: n(y, height) }
+}
+
+/** One line of the model's history: the JSON action and what happened to the screen. */
+export function historyLine(a: Action, changed?: boolean): string {
+  const parts = [`"action": ${JSON.stringify(a.action)}`]
+  if (a.action === "tap") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
+  if (a.action === "swipe") parts.push(`"direction": ${JSON.stringify(a.direction)}`)
+  if (a.action === "type") parts.push(`"text": ${JSON.stringify(a.text)}`)
+  if (a.action === "open") parts.push(`"app": ${JSON.stringify(a.app)}`)
+  const outcome = changed === undefined ? "unknown" : changed ? "screen changed" : "screen did NOT change"
+  return `{${parts.join(", ")}} -> ${outcome}`
+}
+
+/** What the model gets: the last five lines, oldest first, or "" before the first action. */
+export function historyText(lines: string[]): string {
+  return lines.slice(-5).join("\n")
+}
+
+/** Split a plan into one action per line, without numbers. */
+export function planLines(plan: string): string[] {
+  return plan
+    .split("\n")
+    .map((line) => line.trim().replace(/^\d+[.)、]\s*/, "").trim())
+    .filter(Boolean)
+}
+
+/** Number the lines the way the model was trained on them. */
+export function formatPlan(lines: string[]): string {
+  return lines.map((line, i) => `${i + 1}. ${line}`).join("\n")
+}
+
+/** The model is lost, or the screen did not change twice in a row. */
+export function shouldReplan(d: Decision, unchangedInARow: number): boolean {
+  return (d.kind === "handback" && d.reason === "lost") || unchangedInARow >= 2
+}

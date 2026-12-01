@@ -1,0 +1,165 @@
+// The keyboard and pointer as the reports a phone reads: a relative mouse (report 2), a keyboard (1) and
+// consumer keys (3).
+
+/** The command cannot be carried out, with why. */
+export class InputError extends Error {}
+
+/** Sends one input report; throws an InputError when the phone does not take it. */
+export type SendReport = (report: 1 | 2 | 3, data: Uint8Array) => Promise<void>
+
+const PLAIN = "1234567890-=[]\\;'`,./"
+const SHIFTED = '!@#$%^&*()_+{}|:"~<>?'
+const USAGES = [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 45, 46, 47, 48, 49, 51, 52, 53, 54, 55, 56]
+const SPECIAL: Record<string, number> = { " ": 44, "\n": 40, "\r": 40, "\t": 43 }
+const NAMED: Record<string, number> = { enter: 40, esc: 41, backspace: 42, tab: 43, space: 44, right: 79, left: 80, down: 81, up: 82 }
+const MODIFIERS: Record<string, number> = { ctrl: 1, shift: 2, alt: 4, cmd: 8 }
+
+/** The modifier and key for one ASCII character on a US keyboard. */
+export function asciiKey(char: string): [modifier: number, key: number] {
+  if (/^[a-z]$/i.test(char)) return [char === char.toUpperCase() ? 2 : 0, char.toLowerCase().charCodeAt(0) - 93]
+  if (PLAIN.includes(char) && char) return [0, USAGES[PLAIN.indexOf(char)]!]
+  if (SHIFTED.includes(char) && char) return [2, USAGES[SHIFTED.indexOf(char)]!]
+  if (char in SPECIAL) return [0, SPECIAL[char]!]
+  throw new InputError("unsupported character")
+}
+
+/** The keyboard report for a combination like "cmd+space" or "ctrl+shift+a". */
+export function keyboardReport(combo: string): Uint8Array {
+  let modifiers = 0
+  const keys: number[] = []
+  for (const part of combo.split("+")) {
+    if (part in MODIFIERS) {
+      modifiers |= MODIFIERS[part]!
+      continue
+    }
+    let key: number
+    if (part in NAMED) key = NAMED[part]!
+    else if ([...part].length === 1) {
+      const [modifier, usage] = asciiKey(part)
+      modifiers |= modifier
+      key = usage
+    } else throw new InputError("unknown key")
+    if (!keys.includes(key)) keys.push(key)
+  }
+  if (keys.length > 6) throw new InputError("too many keys")
+  const report = new Uint8Array(8)
+  report.set([modifiers, 0, ...keys])
+  return report
+}
+
+function numbers(arg: string, low: number, high: number): number[] {
+  const parts = arg.split(/\s+/).filter(Boolean)
+  if (parts.length < low || parts.length > high) throw new InputError("wrong number of arguments")
+  return parts.map((part) => {
+    if (!/^-?\d+$/.test(part)) throw new InputError("invalid number")
+    return Number(part)
+  })
+}
+
+const int8 = (value: number) => value & 0xff
+
+/** The pointer and keyboard, one command at a time. */
+export class Pointer {
+  private held = 0
+  private timer?: ReturnType<typeof setTimeout>
+
+  constructor(private send: SendReport) {}
+
+  private mouse(dx = 0, dy = 0, wheel = 0, pan = 0) {
+    return this.send(2, Uint8Array.of(this.held, int8(dx), int8(dy), int8(wheel), int8(pan)))
+  }
+
+  private async release() {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    this.held = 0
+    await this.mouse()
+  }
+
+  /** Move by (dx, dy) in reports of at most `step` (1 to 40) each, 8 ms apart. */
+  private async move(dx: number, dy: number, step: number) {
+    const length = Math.ceil(Math.hypot(dx, dy) / Math.min(40, Math.max(1, step)))
+    if (length > 4096) throw new InputError("move exceeds 4096 reports")
+    // Half steps round away from zero.
+    const upto = (delta: number, i: number) => Math.sign(delta) * Math.floor((2 * Math.abs(delta) * i + length) / (2 * length))
+    let [x, y] = [0, 0]
+    for (let i = 1; i <= length; i++) {
+      const [nx, ny] = [upto(dx, i), upto(dy, i)]
+      await this.mouse(nx - x, ny - y)
+      ;[x, y] = [nx, ny]
+      await Bun.sleep(8)
+    }
+  }
+
+  private async stroke(report: 1 | 3, data: Uint8Array, ms: number) {
+    await this.send(report, data)
+    try {
+      await Bun.sleep(ms)
+    } finally {
+      await this.send(report, new Uint8Array(data.length))
+    }
+  }
+
+  /**
+   * One command:
+   *   move DX DY [STEP] · click · press · press_for MS · release · flick DX DY [STEP] (a drag)
+   *   home [GAP [UP]] (the pointer to the top left corner) · scroll WHEEL [PAN]
+   *   key COMBO (cmd+space, enter, a, …; "eject" shows or hides the on-screen keyboard) · type TEXT (ASCII)
+   *   reset (everything released)
+   */
+  async run(command: string, arg = ""): Promise<void> {
+    if (["press", "click", "release", "reset"].includes(command) && arg) throw new InputError("unexpected argument")
+    if (["press", "press_for", "click", "flick"].includes(command)) {
+      const delay = command === "press_for" ? numbers(arg, 1, 1)[0]! : 0
+      if (command === "press_for" && !(delay >= 1 && delay <= 60000)) throw new InputError("hold must be 1..60000 ms")
+      const [dx = 0, dy = 0, speed = 10] = command === "flick" ? numbers(arg, 2, 3) : []
+      clearTimeout(this.timer)
+      this.held = 1
+      await this.mouse()
+      if (command === "press_for") this.timer = setTimeout(() => void this.release().catch(() => {}), delay)
+      else if (command === "click" || command === "flick") {
+        try {
+          if (command === "click") await Bun.sleep(60)
+          else await this.move(dx, dy, speed)
+        } finally {
+          await this.release()
+        }
+      }
+    } else if (command === "release") await this.release()
+    else if (command === "reset") {
+      await this.release()
+      await this.send(1, new Uint8Array(8))
+      await this.send(3, new Uint8Array(2))
+    } else if (command === "move") {
+      const [dx = 0, dy = 0, speed = 10] = numbers(arg, 2, 3)
+      await this.move(dx, dy, speed)
+    } else if (command === "home") {
+      const [gap = 4, up = 10] = numbers(arg, 0, 2)
+      if (gap < 1 || gap > 30 || up < 0 || up > 60) throw new InputError("invalid home interval or count")
+      for (let i = 0; i < 25 + up; i++) {
+        await this.mouse(i < 25 ? -127 : 0, i < 25 ? 0 : -127)
+        await Bun.sleep(gap)
+      }
+    } else if (command === "scroll") {
+      const [wheel = 0, pan = 0] = numbers(arg, 1, 2)
+      const clamp = (value: number) => Math.max(-127, Math.min(value, 127))
+      await this.mouse(0, 0, clamp(wheel), clamp(pan))
+    } else if (command === "key" && arg === "eject") await this.stroke(3, Uint8Array.of(0xb8, 0), 40)
+    else if (command === "key") await this.stroke(1, keyboardReport(arg), 30)
+    else if (command === "type") {
+      const started = Date.now()
+      const chars = [...arg]
+      for (const [i, char] of chars.entries()) {
+        try {
+          // One command types for four seconds at most: longer text is sent in parts.
+          if (Date.now() - started > 4000) throw new InputError("budget")
+          const [modifier, key] = asciiKey(char)
+          await this.stroke(1, Uint8Array.of(modifier, 0, key, 0, 0, 0, 0, 0), 10)
+        } catch (error) {
+          if (error instanceof InputError) throw new InputError(`typed ${i} of ${chars.length}: ${error.message}`)
+          throw error
+        }
+      }
+    } else throw new InputError("unknown command")
+  }
+}

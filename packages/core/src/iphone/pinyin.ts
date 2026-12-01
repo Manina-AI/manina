@@ -1,0 +1,83 @@
+// Chinese through a hardware keyboard: what to key, and which candidate of the keyboard's bar to take.
+//
+// Measured on an iPhone with the system pinyin keyboard: the whole phrase keyed at once gives the best first
+// candidate; a number key does not pick one; a candidate that covers only the start of the phrase leaves the
+// rest composing with a new bar. So the rest is always read from the screen: every commit is a candidate
+// whose text is the next characters wanted, and nothing is guessed.
+
+import { pinyin } from "pinyin-pro"
+
+/** A word read on the screen, with its box in 0..1 from the top left. */
+export interface Token {
+  text: string
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+const HAN = "㐀-䶿一-鿿"
+const han = new RegExp(`[${HAN}]`)
+/** The pinyin keyboard gives ASCII punctuation from a hardware keyboard; the full-width marks are keyed as these. */
+const MARKS: Record<string, string> = Object.fromEntries([..."，。？！：；（）、“”‘’《》…—"].map((mark, i) => [mark, ",.?!:;(),\"\"''<>.-"[i]!]))
+/** Characters keyed before the bar is read: a longer run of syllables is rarely one candidate. */
+export const PIECES = 8
+
+export type Run = ["han" | "latin" | "plain", string]
+
+/**
+ * The text as runs, and the characters no keyboard here can make. "latin": a run of ASCII letters, which a
+ * pinyin keyboard would compose, so it needs the English one; "plain": other ASCII, which goes in as it is.
+ * Full-width punctuation becomes its ASCII mark.
+ */
+export function runs(text: string): { pieces: Run[]; dropped: string[] } {
+  const pieces: Run[] = []
+  const dropped: string[] = []
+  const plain = [...text].map((c) => MARKS[c] ?? c).join("")
+  for (const piece of plain.match(new RegExp(`[${HAN}]+|[A-Za-z]+|[^${HAN}A-Za-z]`, "gu")) ?? []) {
+    if (han.test(piece)) {
+      const chars = [...piece]
+      for (let i = 0; i < chars.length; i += PIECES) pieces.push(["han", chars.slice(i, i + PIECES).join("")])
+    } else if (/^[A-Za-z]+$/.test(piece)) pieces.push(["latin", piece])
+    else if (/^[\x20-\x7e\n]$/.test(piece)) {
+      const last = pieces.at(-1)
+      if (last?.[0] === "plain") last[1] += piece
+      else pieces.push(["plain", piece])
+    } else dropped.push(piece)
+  }
+  return { pieces, dropped }
+}
+
+/** The keys for Chinese characters: toneless pinyin, ü as v, syllables run together. */
+export function letters(text: string): string {
+  return pinyin(text, { toneType: "none", type: "array", v: true }).join("")
+}
+
+/** The on-screen keyboard's language from what is written on it; undefined when no keyboard is read. */
+export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
+  const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
+  if (["空格", "拼", "换行", "拼音"].some((word) => words.has(word))) return "pinyin"
+  if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
+  // The English space bar says "space" in some apps and nothing in others: letter keys with no other
+  // language's marks are English.
+  return [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length >= 5 ? "english" : undefined
+}
+
+/** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
+export function candidates(tokens: Token[]): Token[] {
+  const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
+  if (topRow.length < 4) return []
+  const keys = topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
+  return tokens
+    .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085 && han.test(t.text))
+    .sort((a, b) => a.left - b.left)
+}
+
+/** The candidate to take for the characters still wanted: the longest that starts them, with its place in the bar. */
+export function choose(bar: Token[], wanted: string): { index: number; token: Token } | undefined {
+  let best: { index: number; token: Token } | undefined
+  for (const [index, token] of bar.entries()) {
+    if (wanted.startsWith(token.text) && (!best || token.text.length > best.token.text.length)) best = { index, token }
+  }
+  return best
+}

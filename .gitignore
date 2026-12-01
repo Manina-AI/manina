@@ -1,6 +1,9 @@
-/manina
 *.jpg
 /dist/
 /npm/binaries/
 /npm/README.md
 /npm/*.tgz
+node_modules/
+.build/
+/npm/LICENSE
+*.bun-build
