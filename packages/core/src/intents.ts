@@ -39,7 +39,7 @@ export const localIntents: IntentStore = {
 
 /** The account's intents when a Manina account is signed in, else this computer's own. */
 export function intentStore(): IntentStore {
-  if (credential("manina")?.type !== "account") return localIntents
+  if (credential("manina")?.type !== "oauth") return localIntents
   const client = new Client(Session.load())
   return {
     kind: "account",

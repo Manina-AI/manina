@@ -59,13 +59,13 @@ export function verbOf(text: string): string | undefined {
  * the step that is due, a step that names its operation is done when Jev is unsure, and a tap Jev cannot
  * place is looked for by the name the step gives it.
  */
-export function typesafeActor(key: string, url = URL): Actor {
+export function typesafeActor(key: string, url = URL, model = process.env.MANINA_JEV_MODEL || "jev-latest"): Actor {
   const ask = async (image: string, task: string, questions: unknown, signal?: AbortSignal) => {
     const out = await postJson(
       url,
       key,
       {
-        model: process.env.MANINA_JEV_MODEL || "jev-latest",
+        model,
         state: { task, screenshot: "screenshot-1" },
         questions,
         assets: { "screenshot-1": { type: "image", format: "jpg", data_base64: image } },

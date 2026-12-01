@@ -1,13 +1,16 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import type { ProviderConfig } from "./catalog.ts"
 import { configDir } from "./paths.ts"
 
-/** manina.json in the config dir: which provider plans and which one looks at the screen. */
+/** manina.json in the config dir: which model plans, which one looks at the screen, and providers of your own. */
 export interface Config {
-  /** Provider id that writes the plan, or "none". Default: the actor's own planner, else any saved one. */
+  /** "provider/model" that writes the plan, "manina", or "none". Default: the actor's own planner, else DeepSeek when connected. */
   planner?: string
-  /** Provider id that picks each action from the screen. Default: Manina when signed in. */
+  /** "provider/model" that picks each action from the screen, "manina" or "typesafe". Default: Manina when signed in, else TypeSafe when connected. */
   actor?: string
+  /** Providers that are not in the catalogue, or changes to ones that are: an API root and its models. */
+  provider?: Record<string, ProviderConfig>
 }
 
 const file = () => join(configDir(), "manina.json")

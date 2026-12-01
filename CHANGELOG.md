@@ -9,9 +9,10 @@ with no extra hardware.
   `manina iphone pair`, `status`, `shot`, `input`, `forget`, and `--phone iphone`. Taps correct their aim from the
   mirrored picture; apps open through Spotlight; text is typed in English and, through the pinyin keyboard, in Chinese.
   It replaces the iPhone support of 0.1 and its `manina iphone` commands.
-- **Providers.** `manina auth login` connects Manina (the browser sign-in) or a model of your own with an API key:
-  TypeSafe (Jev), DeepSeek, or any OpenAI-compatible API. `auth list`, `auth logout` and `auth use` replace `login`,
-  `logout` and `whoami`. Without a Manina account, runs and intents stay on this computer.
+- **Providers**, the way opencode has them. `manina auth login` connects Manina (the browser sign-in), TypeSafe (Jev), or
+  any provider in the models.dev catalogue with an API key, or an API of your own; a model is named `provider/model`
+  (`manina models`, `manina auth use --actor ... --planner ...`). `auth list`, `auth logout` and `auth use` replace
+  `login`, `logout` and `whoami`. Without a Manina account, runs and intents stay on this computer.
 - **A server.** Commands are clients of a server on `127.0.0.1` that they start when needed (`manina serve`). A run goes
   on when its terminal closes, and its events are a stream any client can follow.
 - **Schedules** are run by the server: `manina schedule install` keeps it running from login and replaces the service

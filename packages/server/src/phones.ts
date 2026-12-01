@@ -4,7 +4,7 @@ import { androidDevices, IPhone, iphonePaired, makeShot, openAndroid, type Brain
 export class Phones {
   private held?: IPhone
 
-  constructor(private resolveBrain: () => Brain) {}
+  constructor(private resolveBrain: () => Brain | Promise<Brain>) {}
 
   /** The iPhone, started when first wanted: its Bluetooth and its AirPlay receiver stay up with the server. */
   iphone(): IPhone {
@@ -13,7 +13,7 @@ export class Phones {
       // Apps' icons and back arrows are found by whichever provider looks at the screen.
       this.held.locate = async (frame, text) => {
         const shot = await makeShot(frame)
-        const hit = await this.resolveBrain().actor.locate({ shot, text })
+        const hit = await (await this.resolveBrain()).actor.locate({ shot, text })
         if (!hit.on_screen || hit.present_prob < 0.5) return undefined
         return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
       }
