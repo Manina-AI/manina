@@ -74,6 +74,8 @@ async function follow(id: string, onAsk?: (ask: ServerEvent & { type: "ask" }) =
 test("a request without the token is refused", async () => {
   expect((await app.request("/health")).status).toBe(401)
   expect((await app.request("/health", { headers: { Authorization: "Bearer secret" } })).status).toBe(200)
+  // a path that is not there is refused the way everything else is: JSON with the reason
+  expect(api.get("/nothing")).rejects.toThrow("no such thing: /nothing")
 })
 
 test("a run is started, followed to its end, and kept", async () => {

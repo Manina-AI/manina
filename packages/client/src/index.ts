@@ -1,5 +1,6 @@
-// A client of the server on this computer, with nothing but fetch: it runs in Bun, in a browser and in a
-// desktop app's window. Finding or starting the server is the caller's (apps/server's `connect` in a terminal).
+// A client of the server on this computer, with nothing but fetch, so that it can be built for Bun, a browser
+// or a desktop app. Finding or starting the server is the caller's (apps/server's `connect` in a terminal). The
+// server answers no CORS preflight yet: a page from another origin cannot call it until it does.
 
 import type { ServerEvent } from "@manina/contracts"
 

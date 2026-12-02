@@ -36,6 +36,8 @@ export function createApp(options: AppOptions) {
     if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return c.json({ error: "unauthorized" }, 401)
     await next()
   })
+  // A refusal is JSON with its reason, for a path that is not there too.
+  app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
     const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500

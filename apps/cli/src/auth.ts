@@ -1,6 +1,6 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import type { Connection } from "@manina/client"
-import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model } from "@manina/contracts"
+import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
@@ -130,7 +130,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
 
   if (sub === "logout") {
     const saved = state.providers.filter((p) => p.connected)
-    const remove = async (id: string) => (await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(id)}`)).removed
+    const remove = async (id: string) => (await api.delete<Removed>(`/auth/${encodeURIComponent(id)}`)).removed
     let provider: Provider | undefined
     if (rest[0]) {
       const id = rest[0]
