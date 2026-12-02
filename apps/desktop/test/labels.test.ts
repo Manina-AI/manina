@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { scheduleLabel, whenLabel } from "../src/renderer/app.tsx"
+import { editDraft, scheduleLabel, whenLabel } from "../src/renderer/app.tsx"
 
 test("when a saved intent runs is told in a few letters", () => {
   expect(scheduleLabel({ schedule: null, enabled: true })).toBe("—")
@@ -15,4 +15,12 @@ test("when a task was run: the time today, the day within a week, else the date"
   expect(whenLabel(new Date(2026, 11, 1, 23, 59).toISOString(), now)).toBe("Tue")
   expect(whenLabel(new Date(2026, 10, 20, 9, 0).toISOString(), now)).toBe("20 Nov")
   expect(whenLabel("", now)).toBe("")
+})
+
+test("clearing or submitting the code box leaves the age of the main input intact", () => {
+  const message = editDraft({ text: "" }, "y", 10)
+  const digits = editDraft({ text: "" }, "12", 500)
+  expect(editDraft(digits, "1234", 900).since).toBe(500)
+  expect(editDraft(digits, "", 1000).since).toBeUndefined()
+  expect(editDraft(message, "yes", 1200).since).toBe(10)
 })

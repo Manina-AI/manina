@@ -5,6 +5,7 @@
 import { execFile } from "node:child_process"
 import { existsSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import { app, BrowserWindow, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from "electron"
 import { Connection, ServerError, type Endpoint } from "@manina/client"
 import { CHANNEL, isApiPath, type Answer, type Followed, type Method } from "./bridge.ts"
@@ -52,7 +53,7 @@ function server(again = false): Promise<Connection> {
 
 /** Only this app's own page may ask: not a frame inside it, and not a page it was somehow sent to. */
 function own(sender: WebContents, frame: IpcMainInvokeEvent["senderFrame"]): boolean {
-  return Boolean(frame && frame === sender.mainFrame && frame.url.startsWith("file://") && decodeURIComponent(new URL(frame.url).pathname).endsWith(join("renderer", "index.html").replaceAll("\\", "/")))
+  return Boolean(frame && frame === sender.mainFrame && frame.url === pathToFileURL(page).href)
 }
 
 async function request(method: Method, path: string, body: unknown): Promise<Answer> {

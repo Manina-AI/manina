@@ -15,6 +15,16 @@ const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", as
 const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", error: "Error", stopped: "Stopped", max_steps: "Out of steps" }
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
+/** Each box keeps the age of its own first character until it is emptied. */
+interface Draft {
+  text: string
+  since?: number
+}
+const empty: Draft = { text: "" }
+export function editDraft(previous: Draft, text: string, now: number): Draft {
+  return text ? { text, since: previous.since ?? now } : empty
+}
+
 /** When a saved intent runs, in a few letters. */
 export function scheduleLabel(intent: Pick<Intent, "schedule" | "enabled">): string {
   const s = intent.schedule
@@ -32,7 +42,7 @@ const model = (id?: string) => (id ? id.slice(id.indexOf("/") + 1) : "—")
 export function whenLabel(at: string, now = new Date()): string {
   const then = new Date(at)
   if (Number.isNaN(then.getTime())) return ""
-  const days = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(then.getFullYear(), then.getMonth(), then.getDate()).getTime()) / 86_400_000)
+  const days = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(then.getFullYear(), then.getMonth(), then.getDate())) / 86_400_000
   if (days <= 0) return `${String(then.getHours()).padStart(2, "0")}:${String(then.getMinutes()).padStart(2, "0")}`
   if (days < 7) return DAYS[then.getDay()]!.replace(/^./, (c) => c.toUpperCase())
   return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
@@ -63,9 +73,10 @@ function useFrame(read: () => Promise<string | undefined>, there: boolean, live:
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const look = async () => {
-      const seen = document.hidden ? undefined : await read().catch(() => undefined)
+      const visible = !document.hidden && window.matchMedia("(min-width: 1041px)").matches
+      const seen = visible ? await read().catch(() => undefined) : undefined
       if (!current) return
-      if (seen) setPicture(seen)
+      if (visible) setPicture(seen)
       if (live) timer = setTimeout(look, 700)
     }
     void look()
@@ -85,7 +96,7 @@ function Row({ line }: { line: Line }) {
       <div className="s">
         <span className="n">{s.n}</span>
         <span className="v">{s.verb}</span>
-        <span className="t">{s.target}</span>
+        <span className="t" title={s.target}>{s.target}</span>
         <span className="tm">{s.time}</span>
       </div>
     )
@@ -111,14 +122,12 @@ function Row({ line }: { line: Line }) {
 
 export function App({ session, api, version, frame }: { session: Session; api: Api; version: string; frame: () => Promise<string | undefined> }) {
   const view = useSyncExternalStore(session.subscribe, session.snapshot)
-  const [input, setInput] = useState("")
-  const [code, setCode] = useState("")
+  const [input, setInput] = useState(empty)
+  const [code, setCode] = useState(empty)
   /** The phone picked here for the next task; "" lets the server choose. */
   const [picked, setPicked] = useState("")
-  /** When the first character of what is in a box was typed: an answer must be younger than its question. */
-  const since = useRef<number | undefined>(undefined)
   const [, setTick] = useState(0)
-  const end = useRef<HTMLDivElement>(null)
+  const logBox = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLInputElement>(null)
   const run = view.run
   const ended = run ? undefined : view.ended
@@ -128,7 +137,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
     void session.open()
   }, [session])
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" })
+    if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight
   }, [view.lines.length, run?.asking?.id])
   useEffect(() => {
     if (!run) return
@@ -136,21 +145,14 @@ export function App({ session, api, version, frame }: { session: Session; api: A
     return () => clearInterval(timer)
   }, [Boolean(run)])
   useEffect(() => {
-    setCode("")
-  }, [run?.asking?.id])
+    setCode(empty)
+    if (!run?.asking?.code && document.activeElement === document.body) box.current?.focus()
+  }, [run?.id, run?.asking?.id, run?.asking?.code])
 
-  const typing = (set: (text: string) => void) => (text: string) => {
-    if (!text) since.current = undefined
-    else since.current ??= performance.now()
-    set(text)
-  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const typedSince = since.current
-    since.current = undefined
-    const line = input
-    setInput("")
-    void session.submit(line, typedSince)
+    setInput(empty)
+    void session.submit(input.text, input.since)
   }
   // A button is pressed now: the answer is as old as the press, and one pressed just as the question appeared
   // under the pointer is refused like a line typed before it.
@@ -161,7 +163,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
     say(`/phone ${spec}`)
   }
   const reuse = (goal: string) => {
-    typing(setInput)(goal)
+    setInput(editDraft(empty, goal, performance.now()))
     box.current?.focus()
   }
 
@@ -175,20 +177,24 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const iphone = ready.find((d) => d.platform === "iphone")
   // The picture is the iPhone's: shown for a task that runs there, and at rest when the iPhone is the phone in use.
   const pictured = Boolean(iphone) && (run ? run.phone.startsWith("iPhone") : ended ? ended.phone.startsWith("iPhone") : chosen === iphone)
-  const picture = useFrame(frame, pictured, Boolean(run), (run?.id ?? "") + (ended?.status ?? "") + view.lines.length)
+  const picture = useFrame(frame, pictured, Boolean(run), (run?.id ?? "") + (ended?.status ?? ""))
   const state = run ? (asking ? "wait" : "act") : ended ? { done: "ok", needs: "wait", error: "stop", stopped: "off", max_steps: "act" }[ended.status] : "off"
   const word = run ? DOING[run.phase] : ended ? ENDED[ended.status] : "At rest"
   const plan = planRows(run?.plan || ended?.plan || "")
   // The log is the task's: what was said since its goal. Its ending is told above, under the goal.
   const from = view.lines.findLastIndex((line) => line.kind === "goal")
   const log = view.lines.slice(from + 1).filter((line) => !line.status)
-  const goal = run?.goal ?? ended?.goal
+  const goal = run?.goal ?? ended?.goal ?? view.lines[from]?.text
 
   return (
-    <div className="app">
+    <div className="app" onKeyDown={(event) => {
+      if (event.key !== "Escape" || event.nativeEvent.isComposing) return
+      if (run?.id) void session.stop()
+      else if (!run && event.target === box.current) setInput(empty)
+    }}>
       <header className="tb">
         <span className="wm">manina</span>
-        <span className="tb-r">
+        <span className="tb-r" role="status">
           {run?.id && <span className="mono">{run.id.slice(0, 8)}</span>}
           <i className={"lamp " + state} />
           <span className="l ink">{word}</span>
@@ -233,7 +239,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               <span className="mono">click to reuse</span>
             </h2>
             {lists.history?.runs.slice(0, 8).map((r) => (
-              <button key={r.id} className="r" title={`${r.goal} — ${r.status}`} onClick={() => reuse(r.goal)}>
+              <button key={r.id} className="r" aria-label={`Reuse goal: ${r.goal} (${r.status})`} title={`${r.goal} — ${r.status}`} onClick={() => reuse(r.goal)}>
                 <i className={"om " + r.status} />
                 <span className="t">{r.goal}</span>
                 <span className="mono">{whenLabel(r.at)}</span>
@@ -248,80 +254,81 @@ export function App({ session, api, version, frame }: { session: Session; api: A
         </aside>
 
         <main className="run">
-          <div className="head">
-            <span className="l">Goal</span>
-            <h1 className={goal ? "goal" : "goal empty"}>{goal ?? "Say what you want done."}</h1>
-            <div className="reads">
-              <div>
-                <span className="l">Step</span>
-                <div className="v">{run ? String(run.steps).padStart(2, "0") : ended ? String(ended.steps).padStart(2, "0") : <i>——</i>}</div>
-              </div>
-              <div>
-                <span className="l">Elapsed</span>
-                <div className="v">{run || ended ? clock(seconds) : <i>——:——</i>}</div>
-              </div>
-              <div>
-                <span className="l">State</span>
-                <div className={"v s" + (run || ended ? "" : " rest")}>
-                  <i className={"lamp " + state} />
-                  {word}
-                </div>
-              </div>
-              <div>
-                <span className="l">Phone</span>
-                <div className="v s">{run?.phone || ended?.phone || chosen?.name || chosen?.platform || <i>none</i>}</div>
-              </div>
-            </div>
-            {ended && (
-              <div className="outcome">
+          <div className="task-content">
+            <div className="head">
+              <span className="l">Goal</span>
+              <h1 className={goal ? "goal" : "goal empty"}>{goal ?? "Say what you want done."}</h1>
+              <div className="reads">
                 <div>
-                  <span className={"l " + state}>
-                    <i className={"om " + ended.status} />
-                    {ENDED[ended.status]} · {ended.steps} steps · {clock(ended.seconds)}
-                  </span>
-                  {ended.text && <p>{ended.text}</p>}
+                  <span className="l">Step</span>
+                  <div className="v">{run ? String(run.steps).padStart(2, "0") : ended ? String(ended.steps).padStart(2, "0") : <i>——</i>}</div>
                 </div>
-                <button className="btn" onClick={() => reuse(ended.goal)}>
-                  Run again
-                </button>
+                <div>
+                  <span className="l">Elapsed</span>
+                  <div className="v">{run || ended ? clock(seconds) : <i>——:——</i>}</div>
+                </div>
+                <div>
+                  <span className="l">State</span>
+                  <div className={"v s" + (run || ended ? "" : " rest")}>
+                    <i className={"lamp " + state} />
+                    {word}
+                  </div>
+                </div>
+                <div>
+                  <span className="l">Phone</span>
+                  <div className="v s">{run?.phone || ended?.phone || chosen?.name || chosen?.platform || <i>none</i>}</div>
+                </div>
               </div>
-            )}
-          </div>
-          <div className="block plan">
-            <div className="bh">
-              <span className="l">Plan</span>
-              <span className="mono">{plan.length ? `${plan.length} steps` : "—"}</span>
-            </div>
-            {plan.length === 0 && <div className="none">{run ? "Being written." : "Written by the planner when a task starts."}</div>}
-            {plan.map((row) => (
-              <div className="p" key={row.n + row.text}>
-                <span className="mono">{row.n}</span>
-                <span>{row.text}</span>
-              </div>
-            ))}
-          </div>
-          <div className="block steps">
-            <div className="bh">
-              <span className="l">Steps</span>
-              <span className="mono">action · target · time</span>
-            </div>
-            <div className="log">
-              {log.length === 0 && <div className="none">One line per action taken on the phone.</div>}
-              {log.map((line) => (
-                <Row key={line.n} line={line} />
-              ))}
-              {run && !asking && (
-                <div className="s c">
-                  <span className="n">{String(run.steps + 1).padStart(2, "0")}</span>
-                  <span className="v">{run.phase === "acting" ? "looking" : run.phase}</span>
-                  <span className="t" />
-                  <span className="tm">
-                    <i className="lamp act" />
-                  </span>
+              {ended && (
+                <div className="outcome">
+                  <div>
+                    <span className={"l " + state}>
+                      <i className={"om " + ended.status} />
+                      {ENDED[ended.status]} · {ended.steps} steps · {clock(ended.seconds)}
+                    </span>
+                    {ended.text && <p>{ended.text}</p>}
+                  </div>
+                  <button className="btn" onClick={() => reuse(ended.goal)}>
+                    Reuse goal
+                  </button>
                 </div>
               )}
-              {view.answering > 0 && <div className="none">A model is answering…</div>}
-              <div ref={end} />
+            </div>
+            <div className="block plan">
+              <div className="bh">
+                <span className="l">Plan</span>
+                <span className="mono">{plan.length ? `${plan.length} steps` : "—"}</span>
+              </div>
+              {plan.length === 0 && <div className="none">{run ? "Waiting for the plan." : goal ? "No plan received." : "The plan appears when a task starts."}</div>}
+              {plan.map((row) => (
+                <div className="p" key={row.n + row.text}>
+                  <span className="mono">{row.n}</span>
+                  <span>{row.text}</span>
+                </div>
+              ))}
+            </div>
+            <div className="block steps">
+              <div className="bh">
+                <span className="l">Steps</span>
+                <span className="mono">action · target · time</span>
+              </div>
+              <div className="log" ref={logBox}>
+                {log.length === 0 && <div className="none">One line per action taken on the phone.</div>}
+                {log.map((line) => (
+                  <Row key={line.n} line={line} />
+                ))}
+                {run && !asking && (
+                  <div className="s c">
+                    <span className="n">{String(run.steps + 1).padStart(2, "0")}</span>
+                    <span className="v">{run.phase === "acting" ? "looking" : run.phase}</span>
+                    <span className="t" />
+                    <span className="tm">
+                      <i className="lamp act" />
+                    </span>
+                  </div>
+                )}
+                {view.answering > 0 && <div className="none">A model is answering…</div>}
+              </div>
             </div>
           </div>
 
@@ -343,10 +350,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                     className="code"
                     onSubmit={(event) => {
                       event.preventDefault()
-                      const typedSince = since.current
-                      since.current = undefined
-                      void session.submit(code, typedSince)
-                      setCode("")
+                      void session.submit(code.text, code.since)
+                      setCode(empty)
                     }}
                   >
                     <label>
@@ -356,10 +361,10 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                     <span className="arrow">→</span>
                     <label>
                       <span className="l">Type it</span>
-                      <input className="cells" value={code} onChange={(event) => typing(setCode)(event.target.value.replace(/\D/g, ""))} inputMode="numeric" maxLength={4} autoFocus aria-label="The code" />
+                      <input className="cells" value={code.text} onChange={(event) => setCode(editDraft(code, event.target.value.replace(/\D/g, ""), performance.now()))} inputMode="numeric" maxLength={4} autoFocus aria-label="The code" />
                     </label>
                     <span className="endb">
-                      <button className="btn solid" type="submit" disabled={code.length !== 4}>
+                      <button className="btn solid" type="submit" disabled={code.text.length !== 4}>
                         Do it
                       </button>
                       <button className="btn" type="button" onClick={() => say("n")}>
@@ -383,9 +388,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               <span className="pr">›</span>
               <input
                 ref={box}
-                value={input}
-                onChange={(event) => typing(setInput)(event.target.value)}
-                onKeyDown={(event) => event.key === "Escape" && (run ? void session.stop() : typing(setInput)(""))}
+                value={input.text}
+                onChange={(event) => setInput(editDraft(input, event.target.value, performance.now()))}
                 placeholder={asking ? "Start with ? to ask about the task" : run ? "Change the task, or start with ? to ask about it" : ended ? "Next goal" : "What should the phone do?"}
                 autoFocus={!asking}
                 aria-label="A goal, a message to the task, or a question about it"
@@ -396,15 +400,15 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   Stop <kbd>esc</kbd>
                 </button>
               ) : (
-                <button className="go" type="submit" disabled={!input.trim()}>
+                <button className="go" type="submit" disabled={!input.text.trim()}>
                   Run <kbd>↵</kbd>
                 </button>
               )}
             </form>
             <div className="ft">
-              <div className="sw" role="group" aria-label="How much a task does without asking">
+              <div className="sw" role="group" aria-label="How much the next task does without asking" title="Mode for the next task">
                 {MODES.map((mode) => (
-                  <button key={mode} className={mode === (setup?.mode ?? "ask") ? "on" : ""} onClick={() => say(`/mode ${mode}`)}>
+                  <button key={mode} aria-pressed={mode === (setup?.mode ?? "ask")} className={mode === (setup?.mode ?? "ask") ? "on" : ""} onClick={() => say(`/mode ${mode}`)}>
                     {mode}
                   </button>
                 ))}
@@ -412,7 +416,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               {setup && !setup.connected ? (
                 <span className="kv">
                   <span className="l">Models</span>
-                  <span className="mono">nothing is connected: run manina auth login in a terminal</span>
+                  <span className="mono" title="No model is connected. Run manina auth login in a terminal.">manina auth login in a terminal</span>
                 </span>
               ) : (
                 <>
