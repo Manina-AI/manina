@@ -143,7 +143,7 @@ refused.
 Before a step that publishes, sends, pays or deletes, you are asked, and `--yes` does not answer that for you; with
 nobody to ask (a schedule, a pipe), the run ends as `needs` with the step left for you. `--final auto` on a run, or
 `"final": "auto"` in `manina.json`, does such steps like any other. A run that does nothing on the phone for five
-steps in a row ends as `needs` too, saying it is stuck.
+steps in a row, on a screen that stays the same, ends as `needs` too, saying it is stuck.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It only stops
 a run that goes nowhere before it spends much, and says so. `--max-steps 0` removes it.

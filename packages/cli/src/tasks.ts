@@ -31,7 +31,7 @@ function finalFlag(value: string | undefined, usage: string): "ask" | "auto" | u
 
 /** Start one task on the server and follow it to its end, answering its questions from the terminal. */
 export async function follow(api: Connection, out: Output, task: Task): Promise<RunResult> {
-  const attended = !task.yes && !out.json && Boolean(process.stdin.isTTY)
+  const attended = !out.json && Boolean(process.stdin.isTTY)
   const { id, phone } = await api.post<{ id: string; phone: string }>("/runs", { ...task, attended })
   out.say(`${phone} · ${task.goal}`)
   // Ctrl-C stops the run on the server; its end still comes through.
@@ -46,9 +46,10 @@ export async function follow(api: Connection, out: Output, task: Task): Promise<
         const s = event.step
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
-        process.stderr.write(event.question + " [Y/n] ")
-        const yes = !(await readLine()).trim().toLowerCase().startsWith("n")
-        await api.post(`/runs/${id}/answer`, { yes }).catch(() => {})
+        // A final step takes a plain yes: Enter, or the end of input, is not one.
+        process.stderr.write(event.question + (event.final ? " [y/N] " : " [Y/n] "))
+        const said = (await readLine()).trim().toLowerCase()
+        await api.post(`/runs/${id}/answer`, { id: event.id, yes: event.final ? /^y(es)?$/.test(said) : !said.startsWith("n") }).catch(() => {})
       } else if (event.type === "end") return event.result
     }
   } finally {
@@ -78,6 +79,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   if (a.rest.length === 0) throw new UsageError(usage)
   const maxSteps = a.value("max-steps") === undefined ? undefined : Number(a.value("max-steps"))
   if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 0)) throw new UsageError(usage)
+  const final = finalFlag(a.value("final"), usage)
   const goal = a.rest.join(" ")
   const steps = readSteps(a.value("steps"))
   if (a.value("save")) {
@@ -85,7 +87,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
       throw new Error("saving the intent: " + (error as Error).message)
     })
   }
-  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), yes: a.flag("yes"), maxSteps, final: finalFlag(a.value("final"), usage) })
+  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), yes: a.flag("yes"), maxSteps, final })
   return report(out, result)
 }
 

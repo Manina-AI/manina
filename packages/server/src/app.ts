@@ -175,8 +175,10 @@ export function createApp(options: AppOptions) {
   })
   app.post("/runs/:id/answer", async (c) => {
     const live = runs.get(c.req.param("id"))
-    if (!live?.answer) return c.json({ error: "this run is not asking anything" }, 409)
-    live.answer(z.object({ yes: z.boolean() }).parse(await c.req.json()).yes)
+    const body = z.object({ id: z.number().optional(), yes: z.boolean() }).parse(await c.req.json())
+    // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
+    if (!live?.pending || (body.id !== undefined && body.id !== live.pending.id)) return c.json({ error: "this run is not asking that" }, 409)
+    live.pending.answer(body.yes)
     return c.json({ ok: true })
   })
   app.post("/runs/:id/stop", (c) => {

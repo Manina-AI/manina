@@ -2,7 +2,7 @@ import { hostname } from "node:os"
 import { account, Client, readConfig, run, saveRun, Session, type Brain, type Device, type RunEvent, type RunRecord, type RunResult } from "@manina/core"
 
 /** A run's events as clients follow them: the run's own, and a question for the person. */
-export type ServerEvent = RunEvent | { type: "ask"; question: string }
+export type ServerEvent = RunEvent | { type: "ask"; id: number; question: string; final?: boolean }
 
 export interface RunRequest {
   goal: string
@@ -24,7 +24,8 @@ interface Live {
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
-  answer?: (yes: boolean) => void
+  /** The question that waits for an answer. */
+  pending?: { id: number; answer: (yes: boolean) => void }
   result?: RunResult
   finished: Promise<RunResult>
 }
@@ -59,22 +60,25 @@ export class Runs {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
     }
-    const ask = (question: string) =>
+    const ask = (question: string, final?: boolean) =>
       new Promise<boolean>((resolve) => {
-        live.answer = (yes) => {
-          live.answer = undefined
+        if (live.stop.signal.aborted) return resolve(false)
+        const id = live.events.length
+        const answer = (yes: boolean) => {
+          live.pending = undefined
           resolve(yes)
         }
-        push({ type: "ask", question })
+        live.pending = { id, answer }
+        push({ type: "ask", id, question, final })
       })
-    live.stop.signal.addEventListener("abort", () => live.answer?.(false))
+    live.stop.signal.addEventListener("abort", () => live.pending?.answer(false))
     live.finished = run(brain, device, {
       id: live.id,
       goal: request.goal,
       steps: request.steps,
       maxSteps: request.maxSteps,
       yes: request.yes,
-      ask: request.attended && !request.yes ? ask : undefined,
+      ask: request.attended ? ask : undefined,
       final: request.final ?? readConfig().final ?? "ask",
       signal: live.stop.signal,
       // The end is announced below, once the run is kept: a client that sees it can read the history.

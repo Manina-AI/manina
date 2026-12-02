@@ -67,12 +67,13 @@ export interface RunOptions {
   maxSteps?: number
   /**
    * Asked before an action the actor is unsure of, and when the phone needs the person (false stops the run).
-   * Absent: unattended, such a run ends as "needs".
+   * Absent: unattended, such a run ends as "needs". `final`: the question is about a step that publishes, sends,
+   * pays or deletes, and only a plain yes should answer it.
    */
-  ask?: (question: string) => Promise<boolean>
+  ask?: (question: string, final?: boolean) => Promise<boolean>
   /**
-   * Do the actions the actor is unsure of without asking. It never answers for the person: with no `ask`, a
-   * step only a person can do replans once from the screen, then ends as "needs".
+   * Do the actions the actor is unsure of without asking. It never answers for the person: a step only a person
+   * can do replans once from the screen, then ends as "needs", and a final step is still asked about.
    */
   yes?: boolean
   /**
@@ -85,7 +86,7 @@ export interface RunOptions {
 }
 
 /** Steps that cannot be taken back: they are the person's to take unless they said otherwise. */
-const FINAL = /\b(?:publish|post|submit|send|confirm|pay|purchase|delete)\b|发布|发表|提交|发送|确认发布|删除|付款|支付|下单/i
+const FINAL = /\b(?:publish(?:es|ing)?|post(?:s|ing)?|submit(?:s|ting)?|send(?:s|ing)?|confirm(?:s|ing)?|pay(?:s|ing)?|purchas(?:es?|ing)|delet(?:es?|ing))\b|发布|发表|提交|发送|确认|删除|付款|支付(?!宝)|下单/i
 
 /** Whether a plan step publishes, sends, pays or deletes. */
 export function isFinalStep(text: string): boolean {
@@ -122,10 +123,14 @@ class Loop {
   private current?: Shot
   /** A hand-back already led to a new plan, with no action since. */
   private retried = false
-  /** Steps in a row that did nothing on the phone. */
+  /** Steps in a row with nothing done on the phone and the same screen. */
   private idle = 0
-  /** How many actions the phone was given. */
+  /** How many actions were done on the phone, by Manina or the person. */
   private acted = 0
+  /** This step's screen differs from the last one's. */
+  private changed = false
+  /** The final step the person said yes to, until it is done. */
+  private approved?: string
   /** The app the last Open opened. */
   private lastOpen = ""
   /** The last action's kind, after this step's history took it. */
@@ -175,8 +180,8 @@ class Loop {
       try {
         const before = this.acted
         more = await this.step(n)
-        // Waiting and planning again are not progress: a run that only does those is stuck.
-        this.idle = this.acted === before ? this.idle + 1 : 0
+        // Waiting and planning again on a screen that stays the same are not progress: a run that only does those is stuck.
+        this.idle = this.acted === before && !this.changed ? this.idle + 1 : 0
         if (more && this.idle >= IDLE_LIMIT) {
           this.end("needs", `nothing was done on the phone for ${IDLE_LIMIT} steps in a row: stuck on this screen`)
           more = false
@@ -227,10 +232,10 @@ class Loop {
       throw new Error("couldn't read the screen: " + (error as Error).message)
     }
     this.current = shot
+    this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     if (this.last && this.action) {
-      const changed = screenChanged(this.last, shot)
-      this.same = changed ? 0 : this.same + 1
-      this.history.push(historyLine(this.action, changed))
+      this.same = this.changed ? 0 : this.same + 1
+      this.history.push(historyLine(this.action, this.changed))
       this.previous = this.action.action
       this.action = undefined
     }
@@ -260,18 +265,20 @@ class Loop {
     if (answer.stepText) step.text = answer.stepText
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
-    if (this.auto && shouldReplan(decision, this.same)) {
-      const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
-      if (next) {
-        this.plan = next
-        this.same = 0
-        this.emit({ type: "plan", plan: next, why: "replanned" })
-        if (decision.kind === "handback") return true
-      }
-    }
-    let more: boolean
+    // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
+    const line = planLines(this.plan)[Number(/^step (\d+)$/.exec(answer.step)?.[1]) - 1] ?? ""
+    let more = false
     try {
-      more = await this.act(decision, answer, shot, step)
+      if (this.auto && shouldReplan(decision, this.same)) {
+        const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+        if (next) {
+          this.plan = next
+          this.same = 0
+          this.emit({ type: "plan", plan: next, why: "replanned" })
+          more = decision.kind === "handback"
+        }
+      }
+      more ||= await this.act(decision, answer, shot, step, line)
     } finally {
       this.result.steps.push(step)
       this.emit({ type: "step", step })
@@ -283,8 +290,9 @@ class Loop {
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
   private async handBack(reason: string, step: Step): Promise<boolean> {
     const message = WHY[reason] ?? reason
+    const ask = this.o.yes ? undefined : this.o.ask
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
-    if (!this.o.ask && this.auto && !this.retried && this.current) {
+    if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
       const next = await this.planner(this.current, { kind: "replan", plan: this.plan, history: historyText(this.history) }, undefined)
       if (next) {
@@ -294,11 +302,12 @@ class Loop {
         return true
       }
     }
-    if (!this.o.ask || !(await this.o.ask(`Needs you: ${message}. Do it on the phone, then continue?`))) {
+    if (!(await ask?.(`Needs you: ${message}. Do it on the phone, then continue?`))) {
       this.end("needs", message)
       return false
     }
     step.by = "you"
+    this.acted++
     return true
   }
 
@@ -308,19 +317,8 @@ class Loop {
     if (action.action !== "wait") this.acted++
   }
 
-  /**
-   * Before a step that publishes, sends, pays or deletes: true to go on with it. The person is asked; --yes
-   * does not answer for them, and with nobody to ask the run ends with the step left for them.
-   */
-  private async confirmFinal(text: string): Promise<boolean> {
-    if (this.o.final === "auto" || !isFinalStep(text)) return true
-    if (this.o.ask && (await this.o.ask(`This step publishes, sends, pays or deletes: ${text}. Do it?`))) return true
-    this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${text}`)
-    return false
-  }
-
-  /** Do what the actor chose. False when the run ends here. */
-  private async act(d: Decision, answer: ActResult, shot: Shot, step: Step): Promise<boolean> {
+  /** Do what the actor chose. `line` is the step in the plan's own words. False when the run ends here. */
+  private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
     if (d.kind === "done") {
       this.end("done", "done")
       return false
@@ -332,6 +330,21 @@ class Loop {
     // the same app.
     const app = appFromStep(text)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
+    // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked. --yes does
+    // not answer for them, and with nobody to ask the run ends with the step left for them.
+    if (this.o.final !== "auto" && (d.kind !== "handback" || d.reason === "unsure")) {
+      const final = [text, line].find(isFinalStep)
+      if (final && final !== this.approved) {
+        if (!(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
+          this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
+          return false
+        }
+        // The screen may have changed while the question was open: look again, then do it.
+        this.approved = final
+        return true
+      }
+      this.approved = undefined
+    }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
       // and the next frame shows that).
@@ -373,7 +386,6 @@ class Loop {
       }
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
-    if (!(await this.confirmFinal(text))) return false
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
@@ -383,12 +395,12 @@ class Loop {
       step.value = value
       try {
         if (kind === "type") {
-          this.record({ action: "type", text: value })
           await this.device.type(value, signal)
+          this.record({ action: "type", text: value })
         } else {
+          await this.device.open(value, signal)
           this.record({ action: "open", app: value })
           this.lastOpen = value
-          await this.device.open(value, signal)
         }
       } catch (error) {
         if (this.stopped) throw error
@@ -400,14 +412,14 @@ class Loop {
 
     try {
       if (d.kind === "tap") {
-        this.record(tapAction(d.x, d.y, shot.width, shot.height))
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
+        this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
-        this.record({ action: "swipe", direction: d.direction })
         await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
+        this.record({ action: "swipe", direction: d.direction })
       } else {
-        this.record({ action: "back" })
         await this.device.back(signal)
+        this.record({ action: "back" })
       }
     } catch (error) {
       if (error instanceof UnsupportedError) return this.handBack(`${answer.op} ${text}`, step)

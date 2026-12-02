@@ -97,8 +97,8 @@ test("a stopped run ends as stopped, and a run that goes nowhere ends at the lim
 })
 
 test("a step that sends, pays or deletes is the person's unless they said otherwise", async () => {
-  expect(["Tap Send", "点击 发送", "Tap 支付", "Delete the note"].every(isFinalStep)).toBe(true)
-  expect(["Tap WLAN", "Open Settings", "Type \"send me the file\" later"].map(isFinalStep)).toEqual([false, false, true])
+  expect(["Tap Send", "点击 发送", "Tap 支付", "Delete the note", "点击确认", "Tap the button that sends the draft"].every(isFinalStep)).toBe(true)
+  expect(["Tap WLAN", "Open Settings", "打开支付宝", "Type \"send me the file\" later"].map(isFinalStep)).toEqual([false, false, false, true])
   const sending = (): Actor => ({
     id: "a",
     act: async () => answer({ step_text: "Tap Send", point: { x: 270, y: 585 }, present_prob: 0.9 }),
@@ -114,6 +114,19 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
   expect((await run({ actor: sending() }, refused.device, { goal: "g", steps: "Tap Send", ask: async (q) => (asked.push(q), false) })).status).toBe("needs")
   expect(asked).toEqual(["This step publishes, sends, pays or deletes: Tap Send. Do it?"])
   expect(refused.did).toEqual([])
+  // Told yes, even with --yes: the screen is looked at again, then the step is done, once.
+  const agreed = phone(true)
+  const finals: (boolean | undefined)[] = []
+  await run({ actor: sending() }, agreed.device, { goal: "g", steps: "Tap Send", yes: true, ask: async (_, final) => (finals.push(final), true), maxSteps: 2 })
+  expect(finals).toEqual([true])
+  expect(agreed.did).toEqual(["tap 270 585"])
+  // The plan's own words count when the actor leaves the step's text out, and before a guess at an unsure step.
+  for (const reply of [{ point: { x: 270, y: 585 }, present_prob: 0.9 }, { op: "TYPE", op_prob: 0.3 }]) {
+    const quiet = phone(true)
+    const actor: Actor = { ...sending(), act: async () => answer(reply) }
+    expect((await run({ actor }, quiet.device, { goal: "g", steps: 'Type "DELETE" to confirm' })).status).toBe("needs")
+    expect(quiet.did).toEqual([])
+  }
   // Told to do such steps like any other.
   const auto = phone(true)
   await run({ actor: sending() }, auto.device, { goal: "g", steps: "Tap Send", final: "auto", maxSteps: 1 })
@@ -127,7 +140,12 @@ test("a run that only waits is stuck, and says so", async () => {
   expect(result).toMatchObject({ status: "needs", text: expect.stringContaining("stuck") })
   expect(result.steps.length).toBe(5)
   expect(did).toEqual([])
-}, 20_000)
+  // Waiting while the screen goes on changing is not being stuck.
+  let frames = 0
+  const loading: Device = { ...device, frame: async () => png(540, 1170, (_, y) => (y > 100 && y < 140 + 40 * frames ? 255 : 0)) }
+  const patient: Actor = { ...actor, act: async () => (frames++ < 6 ? answer({ op: "WAIT", step_text: "Tap OK" }) : answer({ op: "DONE", step: "done" })) }
+  expect((await run({ actor: patient }, loading, { goal: "g", steps: "Tap OK" })).status).toBe("done")
+}, 30_000)
 
 test("runs are kept newest first", () => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
