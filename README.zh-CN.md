@@ -24,7 +24,13 @@ Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/s
 
 ## 安装
 
-发布时提供预编译二进制和 npm 包。从源码运行需要 [Bun](https://bun.sh) 1.4 或更新版本：
+```sh
+npm i -g manina
+```
+
+需要 Node.js 18 或更新版本。也可以自己从 [release](https://github.com/Manina-AI/manina/releases) 下载压缩包：解压后把 `manina` 放进 `PATH`（在 Mac 上要把 `native/` 留在它旁边，驱动 iPhone 靠的就是它）。
+
+从源码运行需要 [Bun](https://bun.sh) 1.4 或更新版本：
 
 ```sh
 bun install
@@ -32,8 +38,8 @@ bun run dev version            # 从源码运行：bun run dev <命令>
 bun run build                  # 或者把程序构建到 dist/版本号/
 ```
 
-使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
-`brew install cmake pkg-config openssl libplist`）。
+从源码使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
+`brew install cmake pkg-config openssl libplist`）。在 Mac 上 `bun run build` 也会构建它们，所以需要同样的工具。
 
 ## 快速上手
 
@@ -79,6 +85,8 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 自己的服务使用 OpenAI 的 chat completions 接口（`api` 是下面有 `/chat/completions` 的那一级地址），或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`，`api` 是下面有 `/v1/messages` 的那一级地址）。像 Jev 那样回答屏幕问题的模型用 `"npm": "typesafe-system-one"` 添加（`api` 是下面有 `/systemone` 的那一级地址），之后和 `typesafe` 一样可以作为执行器。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
 
 没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
+
+一次运行的记录包括目标、计划和每一步，以及某一步键入的文字。它保存在配置目录的 `runs.jsonl` 里；登录后，账号的历史记录里有目标、计划和每一步做了什么，不含单独记录的键入文字，但计划和步骤的说明里仍可能引用要键入的内容。只有 `MANINA_DEBUG` 指定了目录时，屏幕截图才会保存到那里。
 
 ## iPhone
 
