@@ -54,8 +54,8 @@ manina history
 ## Providers
 
 `manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. Which providers
-are offered is decided in `packages/core/src/models.ts`; each one's models and how it is reached come from
-[pi-ai](https://github.com/earendil-works/pi).
+are offered is decided in `packages/core/src/models.ts`; each chat provider's models and how it is reached come from
+[pi-ai](https://github.com/earendil-works/pi), and TypeSafe is defined in that file.
 
 | Provider | Does | Connect with |
 |---|---|---|

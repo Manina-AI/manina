@@ -3,7 +3,7 @@
 // models that look at a screen the way Jev does, and whatever manina.json adds. Nothing about a chat provider's
 // endpoint is written here.
 
-import { createModels, createProvider, envApiKeyAuth, type Api, type ClassifierModel, type Credential, type CredentialStore, type Model, type Models, type Provider } from "@earendil-works/pi-ai"
+import { createModels, createProvider, envApiKeyAuth, type AnyModel, type Api, type ClassifierModel, type Credential, type CredentialStore, type Model, type Models, type Provider } from "@earendil-works/pi-ai"
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy"
@@ -60,8 +60,10 @@ function screenProvider(id: string, name: string, baseUrl: string, env: string[]
   })
 }
 
+const TYPESAFE_ROOT = "https://api.typesafe.ai/v1"
+
 /** TypeSafe, whose Jev picks the plan step, the operation and the place to tap. */
-const typesafe = () => screenProvider("typesafe", "TypeSafe (Jev)", "https://api.typesafe.ai/v1", ["TYPESAFE_API_KEY"], [["jev-latest", "Jev"]])
+const typesafe = () => screenProvider("typesafe", "TypeSafe (Jev)", TYPESAFE_ROOT, ["TYPESAFE_API_KEY"], [["jev-latest", "Jev"]])
 
 /** A provider of your own in manina.json: an API root and its models, the way opencode's config takes one. */
 export interface ProviderConfig {
@@ -90,6 +92,19 @@ const store: CredentialStore = {
   },
   delete: async (id) => void removeCredential(id),
 }
+
+/**
+ * The API root of a provider whose models look at a screen: TypeSafe, and those manina.json says are. A chat
+ * provider has none, though pi-ai lists such models under some (OpenRouter, Vercel): those are not asked here.
+ */
+function screenRoot(provider: string): string | undefined {
+  const own = readConfig().provider?.[provider]
+  if (own?.api) return own.npm === SCREEN_API ? own.api : undefined
+  return provider === "typesafe" ? TYPESAFE_ROOT : undefined
+}
+
+/** A model Manina can use: a chat model, or one that looks at a screen from a provider of those. */
+const offered = (m: AnyModel) => m.type !== "image" && (m.type !== "classifier" || screenRoot(m.provider) !== undefined)
 
 let held: { key: string; models: Models } | undefined
 
@@ -146,7 +161,7 @@ export async function listProviders(): Promise<ProviderInfo[]> {
       .filter((p) => p.auth.apiKey)
       .map(async (p) => {
         const auth = await all.checkAuth(p.id).catch(() => undefined)
-        return { id: p.id, name: p.name ?? p.id, connected: Boolean(auth), detail: auth?.source, models: all.getAllModels(p.id).filter((m) => m.type !== "image").length }
+        return { id: p.id, name: p.name ?? p.id, connected: Boolean(auth), detail: auth?.source, models: all.getAllModels(p.id).filter(offered).length }
       }),
   )
 }
@@ -157,6 +172,8 @@ export interface ModelInfo {
   name: string
   /** It takes pictures: it can be the actor. */
   vision: boolean
+  /** It answers in words: it can be the planner. */
+  chat: boolean
 }
 
 /** The models of one provider, or of every connected one: chat models, and models that look at a screen. */
@@ -164,18 +181,19 @@ export async function listModels(provider?: string): Promise<ModelInfo[]> {
   const all = models()
   if (provider && !all.getProvider(provider)) throw new Error(`no provider "${provider}"`)
   const list = provider ? all.getAllModels(provider) : await all.getAllAvailable()
-  return list.filter((m) => m.type !== "image").map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name, vision: m.input.includes("image") }))
+  return list.filter(offered).map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name, vision: m.input.includes("image"), chat: m.type !== "classifier" }))
 }
 
 /**
  * The model that looks at a screen which "provider/model" names (the provider's first when no model is named),
- * or undefined when the provider has none: then it is a chat provider.
+ * or undefined when the provider is a chat provider.
  */
-export function findScreenModel(provider: string, id: string): ClassifierModel<typeof SCREEN_API> | undefined {
-  const list = models().getModelsOfType("classifier", provider).filter((m): m is ClassifierModel<typeof SCREEN_API> => m.api === SCREEN_API)
-  if (list.length === 0) return undefined
+export function findScreenModel(provider: string, id: string): { id: string; baseUrl: string } | undefined {
+  const root = screenRoot(provider)
+  if (!root) return undefined
+  const list = models().getModelsOfType("classifier", provider)
   // A model id the provider's list does not have is still asked for by that name, as with chat models.
-  return list.find((m) => m.id === id) ?? (id ? { ...list[0]!, id, name: id } : list[0])
+  return list.find((m) => m.id === id) ?? (id ? screenModel(provider, id, root) : list[0])
 }
 
 /** Save an API key for a provider. */

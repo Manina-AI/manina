@@ -49,15 +49,15 @@ export async function resolveBrain(): Promise<Brain> {
   let actor: Actor
   const wanted = config.actor ?? (account() ? "manina" : (await key("typesafe")) ? "typesafe" : undefined)
   if (!wanted) throw new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina auth use --actor PROVIDER/MODEL`")
+  const [id, modelId] = splitModel(wanted)
+  const screen = findScreenModel(id, modelId)
   if (wanted === "manina") actor = maninaAccount()
-  else if (findScreenModel(...splitModel(wanted))) {
+  else if (screen) {
     // Asked directly: these models are asked for a box to tap, which pi-ai's classifier contract does not have.
-    const [id, modelId] = splitModel(wanted)
-    const model = findScreenModel(id, modelId)!
-    const mine = await key(id)
-    if (!mine) throw login(id)
-    const root = ((await all.getAuth(id).catch(() => undefined))?.auth.baseUrl ?? model.baseUrl).replace(/\/+$/, "")
-    actor = typesafeActor(mine, root + "/systemone", (id === "typesafe" && process.env.MANINA_JEV_MODEL) || model.id, wanted)
+    const auth = (await all.getAuth(id).catch(() => undefined))?.auth
+    if (!auth?.apiKey) throw login(id)
+    const root = (auth.baseUrl ?? screen.baseUrl).replace(/\/+$/, "")
+    actor = typesafeActor(auth.apiKey, root + "/systemone", (id === "typesafe" && process.env.MANINA_JEV_MODEL) || screen.id, wanted)
   } else actor = chatActor(wanted, await chat(wanted, "actor"))
 
   let planner: Planner | undefined

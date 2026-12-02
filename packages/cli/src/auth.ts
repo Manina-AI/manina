@@ -19,6 +19,7 @@ interface Model {
   id: string
   name: string
   vision: boolean
+  chat: boolean
 }
 
 const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser]
@@ -131,7 +132,8 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
           answered(await autocomplete({ message, maxItems: 10, options: [{ value: "", label: "Leave as it is" }, ...list.map((m) => ({ value: m.id, label: m.name, hint: m.id }))] }))
         const seeing = models.filter((m) => m.vision)
         const actor = seeing.length ? await pick("Model that looks at the screen (the actor)", seeing) : ""
-        const planner = await pick("Model that writes the plan (the planner)", models)
+        const writing = models.filter((m) => m.chat)
+        const planner = writing.length ? await pick("Model that writes the plan (the planner)", writing) : ""
         if (actor) config.actor = actor
         if (planner) config.planner = planner
         if (actor || planner) lines.push(roles(await api.put("/config", config)))
@@ -154,7 +156,8 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       if (!interactive()) throw new UsageError("Pass a provider: " + saved.map((p) => p.id).join(", "))
       provider = find(answered(await select({ message: "Disconnect", options: saved.map((p) => ({ value: p.id, label: p.name })) })))
     }
-    if (!provider) throw new Error(`no provider "${rest[0]}"`)
+    // A name that is not offered may still have a key that an earlier version saved.
+    provider ??= { id: rest[0]!.toLowerCase(), name: rest[0]!, method: "key", connected: false }
     const { removed } = await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(provider.id)}`)
     if (!removed && provider.connected) throw new Error(`${provider.name} comes ${describe(provider.detail)}: unset it there`)
     out.print({ provider: provider.id, removed }, removed ? `${provider.name} is disconnected on this computer.` : `${provider.name} was not connected.`)
