@@ -10,7 +10,7 @@
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-连接手机)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
-[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 [English](README.md) · 简体中文
 
@@ -334,4 +334,8 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。
+0.2.0 之后的 Manina 版本采用 [Business Source License 1.1](LICENSE)，包括随附此许可证的开发快照。你可以复制、修改和再分发 Manina，也可以用于生产，包括在组织内部使用。如果以托管或嵌入的方式向第三方提供 Manina，作为与 Manina AI 自身付费产品竞争的付费产品，则需另行取得许可。BUSL 允许获取源代码。Manina AI 首次按 BUSL 发布某个版本满四年后，该版本按 [Apache License 2.0](LICENSES/Apache-2.0.txt) 开源。
+
+0.2.0 版以及 0.2.1-rc.1 至 0.2.1-rc.4 这四个标签下的代码仍适用 [MIT 许可证](LICENSES/MIT.txt)。
+
+`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。
