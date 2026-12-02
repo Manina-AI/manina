@@ -100,7 +100,8 @@ function Said({ line }: { line: Line }) {
     return (
       <Text>
         {"  "}
-        <Text color={TURN}>▌</Text> {line.text.replaceAll("\n", "\n    ")}
+        {/* What to type is said under it, while it waits: here the question stays as it was asked. */}
+        <Text color={TURN}>▌</Text> <Text bold>{line.text.replace(/  (Type \d+ to do it, or n\.|y or n)$/, "").replaceAll("\n", "\n    ")}</Text>
       </Text>
     )
   if (line.kind === "problem")
@@ -228,12 +229,6 @@ export function App({ session }: { session: Session }) {
               </Text>
               <Text dimColor>{asking.code ? "  it cannot be undone" : "  not sure"}</Text>
             </Text>
-            <Text color={TURN}>{"  ▌"}</Text>
-            <Box>
-              <Text color={TURN}>{"  ▌ "}</Text>
-              <Text bold>{asking.question}</Text>
-            </Box>
-            <Text color={TURN}>{"  ▌"}</Text>
             <Text>
               {"  "}
               <Text color={TURN}>▌</Text>{" "}
