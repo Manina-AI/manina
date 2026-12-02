@@ -26,7 +26,15 @@ Non-ASCII typing on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKey
 
 ## Install
 
-Release binaries and the npm package come with the launch. From source, with [Bun](https://bun.sh) 1.4 or later:
+```sh
+npm i -g manina
+```
+
+This needs Node.js 18 or later. You can also take an archive from
+[the releases](https://github.com/Manina-AI/manina/releases) yourself: unpack it and put `manina` on your `PATH` (on a
+Mac, keep `native/` beside it: that is what drives an iPhone).
+
+From source, with [Bun](https://bun.sh) 1.4 or later:
 
 ```sh
 bun install
@@ -34,8 +42,8 @@ bun run dev version            # run from source: bun run dev <command>
 bun run build                  # or build the programs into dist/VERSION/
 ```
 
-For an iPhone, also build the Mac helpers: `native/build.sh` (Xcode Command Line Tools, and
-`brew install cmake pkg-config openssl libplist`).
+From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
+`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
 
 ## Quick start
 
@@ -90,6 +98,11 @@ it points at things on a picture.
 
 Without a Manina account everything stays on this computer. Signed in, intents are the account's and each run is
 also listed in its History.
+
+A run's record is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl` in the
+config dir. Signed in, the account's History gets the goal, the plan and what each step did, without the field of
+typed text; the plan and a step's own words may still quote what was to be typed. Pictures of the screen are kept
+only when `MANINA_DEBUG` names a directory for them.
 
 ## iPhone
 
