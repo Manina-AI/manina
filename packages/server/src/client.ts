@@ -1,4 +1,5 @@
-import { mkdirSync, openSync, rmSync, statSync } from "node:fs"
+import { Database, SQLiteError } from "bun:sqlite"
+import { openSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION } from "@manina/core"
 import type { ServerEvent } from "./runs.ts"
@@ -87,23 +88,20 @@ export async function connect(): Promise<Connection> {
   return new Connection((await current()) ?? (await alone(start)))
 }
 
-/** One client at a time starts the server: two at once would start two, each holding the phone. */
+/**
+ * One client at a time starts the server: two at once would start two, each holding the phone. The lock is a
+ * write transaction on a database in the config dir, which ends with the process that holds it.
+ */
 async function alone<T>(work: () => Promise<T>): Promise<T> {
-  const lock = join(configDir(), "server.lock")
+  using db = new Database(join(configDir(), "start.lock"))
   for (;;) {
     try {
-      mkdirSync(lock)
-      break
-    } catch {
-      // A lock older than any start takes was left by a client that was killed.
-      if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 60_000) rmSync(lock, { recursive: true, force: true })
-      else await Bun.sleep(100)
+      db.run("BEGIN IMMEDIATE")
+      return await work()
+    } catch (error) {
+      if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY") throw error
+      await Bun.sleep(100)
     }
-  }
-  try {
-    return await work()
-  } finally {
-    rmSync(lock, { recursive: true, force: true })
   }
 }
 
@@ -139,10 +137,18 @@ export function running(): Promise<ServerInfo | undefined> {
 export async function stopServer(): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
-  await new Connection(info).post("/shutdown").catch(() => {})
-  for (let i = 0; i < 100; i++) {
-    if (!(await alive(info))) return true
-    await Bun.sleep(100)
+  await new Connection(info).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
+  // Its process is what has to be gone: a server that is slow to answer is still there.
+  for (let i = 0; i < 100 && exists(info.pid); i++) await Bun.sleep(100)
+  if (exists(info.pid)) throw new Error(`the manina server did not end (pid ${info.pid})`)
+  return true
+}
+
+function exists(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH"
   }
-  throw new Error(`the manina server did not end (pid ${info.pid})`)
 }

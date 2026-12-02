@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { localIntents, VERSION } from "@manina/core"
@@ -39,19 +39,20 @@ test("the phone is the flag's, else the intent's platform", () => {
 
 test("a server of another version that ran schedules is replaced by one that runs them", async () => {
   const dir = mkdtempSync(join(tmpdir(), "manina-"))
-  // The old server: it says it runs schedules, and ends when asked.
-  const old = Bun.serve({
-    port: 0,
-    fetch(req) {
-      if (new URL(req.url).pathname === "/shutdown") setTimeout(() => old.stop(true), 10)
-      return Response.json({ version: "0.0.1", pid: 1, schedules: true })
-    },
-  })
-  writeFileSync(join(dir, "server.json"), JSON.stringify({ port: old.port, token: "t", pid: 1, version: "0.0.1", schedules: true }))
+  // The old server, a process of its own: it says it runs schedules, and ends when asked.
+  const old = Bun.spawn(["bun", "-e", `
+    const server = Bun.serve({ port: 0, fetch(req) {
+      if (new URL(req.url).pathname === "/shutdown") setTimeout(() => process.exit(0), 10)
+      return Response.json({ version: "0.0.1", pid: process.pid, schedules: true })
+    } })
+    require("node:fs").writeFileSync(${JSON.stringify(join(dir, "server.json"))}, JSON.stringify({ port: server.port, token: "t", pid: process.pid, version: "0.0.1", schedules: true }))
+  `])
+  while (!existsSync(join(dir, "server.json"))) await Bun.sleep(20)
   const cli = (...args: string[]) => Bun.spawn(["bun", join(import.meta.dir, "../../cli/src/index.ts"), ...args], { env: { ...process.env, MANINA_CONFIG_DIR: dir }, stdout: "ignore", stderr: "ignore" }).exited
   try {
     expect(await cli("history")).toBe(0)
     expect(JSON.parse(readFileSync(join(dir, "server.json"), "utf8"))).toMatchObject({ version: VERSION, schedules: true })
+    expect(await old.exited).toBe(0)
   } finally {
     await cli("serve", "--stop")
   }
