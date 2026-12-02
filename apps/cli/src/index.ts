@@ -6,6 +6,7 @@ import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
+import { skillCommand } from "./skill.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
@@ -40,6 +41,8 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   type "TEXT"                      into the field that has the keyboard
   open APP                         by the name on its icon
                                    (all take --phone; with several phones it has to be said)
+  skill install [claude] [codex]   let a coding agent use the phone with the commands above: puts the skill that tells it
+                                   how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents run NAME|ID [--phone P]  run one now
@@ -106,6 +109,9 @@ async function main(argv: string[]): Promise<number> {
       case "schedules":
         await schedule(out, args, connect)
         return 0
+      case "skill":
+        skillCommand(out, args)
+        return 0
       case "telemetry": {
         if (args[0] === "on" || args[0] === "off") setOff(args[0] === "off")
         else if (args[0] !== undefined) throw new UsageError("manina telemetry [on | off]")
@@ -170,9 +176,9 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = new Set(["tui", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", ...PHONE_COMMANDS])
+const COMMANDS = new Set(["tui", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", "skill", ...PHONE_COMMANDS])
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
-const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
+const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry", "skill"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
 
 const argv = process.argv.slice(2)

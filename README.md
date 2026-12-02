@@ -128,6 +128,22 @@ anywhere it was not already going, whatever is connected or chosen later. Manina
 in words: with only those connected, `manina ask` still prints the progress and a question is refused. A question
 and its answer are not kept.
 
+## Let a coding agent use the phone
+
+Claude Code and Codex can use the phone themselves: they look at the screen and decide, and `manina` shows them
+the screen and does what they say. Nothing of Manina's models is involved, so it needs no provider.
+
+```sh
+manina skill install      # for Claude Code and for Codex; `manina skill install claude` for one
+```
+
+Then, in a new session of the agent: "open Settings on my phone and tell me the iOS version". The phone has to be
+connected as for `run` ([Connect a phone](#2-connect-a-phone)).
+
+The skill tells the agent to stop and ask you before it sends, posts, pays or deletes anything you did not ask
+for, and at a passcode. It is a text file: `manina skill show` prints it. What the agent sees of your screen goes
+to the agent's own model, like anything else it reads.
+
 ## What it asks before doing
 
 How much a run does without asking is its **mode**. Set it with `manina mode ask|auto|always`, or `--mode` on one run.
@@ -283,6 +299,7 @@ it is mirroring.
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
 | `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
+| `skill install [claude] [codex] [--to DIR]`<br>`skill show` | [let a coding agent use the phone](#let-a-coding-agent-use-the-phone): puts the skill where the agent reads skills; prints it |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `serve [--schedules] [--stop]` | the server (started when needed) |
 | `help`<br>`version` | the commands, as text; the version |
