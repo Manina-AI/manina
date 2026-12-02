@@ -2,9 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { ServerError, type Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
-import { readLine, type Output } from "./output.ts"
+import { printable, readLine, type Output } from "./output.ts"
 import { track } from "./telemetry.ts"
 
 export function readSteps(spec?: string): string {
@@ -74,10 +74,10 @@ export interface Typing {
  * the run is asking, and else a message that changes the task from its next step on.
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
-  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(text), code: confirmCode, ...typing }
+  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, ...typing }
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
   out.say(`${phone} · ${task.goal}`)
-  if (io.attended) out.say("  (type a message and press Enter to change the task while it runs)")
+  if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
   process.once("SIGINT", stop)
@@ -118,6 +118,8 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       }
     })
   }
+  /** Questions about the run that are being answered beside it. */
+  const told = new Set<Promise<void>>()
   const typed = async () => {
     while (!over) {
       const line = await io.readLine()
@@ -128,7 +130,19 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         if (asking && !asking.sent) answer(asking, false, 3)
         return
       }
-      if (asking && !asking.sent) {
+      if (/^\s*[?？]/.test(line)) {
+        // By the way: a question about the run, at any time, also before answering one of its own. It is answered
+        // beside the run, which goes on meanwhile.
+        const question = line.trim().slice(1).trim()
+        const text = question ? api.post<QuestionAnswered>(`/runs/${id}/ask`, { question }).then((a) => a.answer) : api.get<Progress>(`/runs/${id}`).then(describeProgress)
+        const shown: Promise<void> = text
+          .then((text) => out.say(indent(text)), (error) => out.say(indent("no answer: " + (error as Error).message)))
+          .then(() => {
+            told.delete(shown)
+            if (asking && !asking.sent && !over) io.prompt(asking.ask.question + hint(asking))
+          })
+        told.add(shown)
+      } else if (asking && !asking.sent) {
         const q = asking
         const yes = q.code ? readFinal(line, q.code) : readAnswer(line)
         if (performance.now() - q.shown < TYPED_BEFORE_MS) io.prompt(`That was typed before the question: answer it now.${hint(q)}`)
@@ -164,10 +178,11 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       } else if (event.type === "end") return event.result
     }
   } finally {
+    // Nothing more is taken from the terminal; what was taken is still sent and answered, or said not to be.
     over = true
     process.off("SIGINT", stop)
-    // What was typed and taken is still sent, or said not to be.
     await sending
+    while (told.size > 0) await Promise.allSettled([...told])
   }
   throw new Error("the server went away before the run ended")
 }
@@ -200,6 +215,34 @@ export async function sendCommand(api: Connection, out: Output, args: string[]):
   const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
   const { waiting } = await api.post<MessageQueued>(`/runs/${run.id}/message`, { text })
   out.print({ run: run.id, waiting }, `Sent to ${run.id.slice(0, 8)} (${run.goal}): it takes it up before its next step.`)
+}
+
+const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
+
+/** How far a run is, for a person. */
+export function describeProgress(p: Progress): string {
+  const now = { planning: "planning", acting: "looking at the screen and acting", asking: "waiting for your answer: " + (p.asking?.question ?? ""), ended: `${p.status}${p.text && p.text !== p.status ? " · " + p.text : ""}` }[p.phase]
+  return [
+      `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
+      ...p.messages.map((text) => indent("you: " + text)),
+      ...(p.plan ? ["plan:", indent(p.plan)] : []),
+      ...p.steps.map(stepLine),
+      `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
+  ].join("\n")
+}
+
+/** Ask a running task how far it is; with a question, a model answers it from what the run did and last saw. */
+export async function askCommand(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = 'manina ask ["QUESTION"] [--run ID]   how far a running task is, or an answer about it (ID: the start of its id, from `manina runs`)'
+  const a = parse(args, { run: "value" }, usage)
+  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const question = a.rest.join(" ").trim()
+  if (!question) {
+    const progress = await api.get<Progress>(`/runs/${run.id}`)
+    return out.print(progress, describeProgress(progress))
+  }
+  const told = await api.post<QuestionAnswered>(`/runs/${run.id}/ask`, { question })
+  out.print({ run: run.id, ...told }, told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only the model that looks at the screen for this run is shown it)`))
 }
 
 /** Print how a run ended; the exit code is 0 only for "done". */

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { answerBody, messageBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
   resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
@@ -133,6 +133,22 @@ export function createApp(options: AppOptions) {
     const live = runs.get(c.req.param("id"))
     if (!live) return c.json({ error: "no such run" }, 404)
     return c.json({ waiting: runs.message(live, messageBody.parse(await c.req.json()).text) })
+  })
+  app.get("/runs/:id", (c) => {
+    const live = runs.get(c.req.param("id"))
+    if (!live) return c.json({ error: "no such run" }, 404)
+    return c.json(runs.progress(live))
+  })
+  // A question about a run, answered by a model call of its own from what the run has done and last saw. The
+  // run is not paused and gets nothing of it, and the phone is not read again: the actor may count its calls.
+  app.post("/runs/:id/ask", async (c) => {
+    const live = runs.get(c.req.param("id"))
+    if (!live) return c.json({ error: "no such run" }, 404)
+    const told = await runs.ask(live, questionBody.parse(await c.req.json()).question, c.req.raw.signal)
+    if (!told) {
+      return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina auth login`, or see the progress with `manina ask` alone" }, 422)
+    }
+    return c.json(told)
   })
   app.get("/runs/:id/events", (c) => {
     const live = runs.get(c.req.param("id"))

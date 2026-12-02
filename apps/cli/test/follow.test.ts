@@ -22,6 +22,10 @@ function scene(script: (say: (event: ServerEvent) => void, type: (line: string |
       await Bun.sleep(slow?.(path, body) ?? 0)
       posted.push([path, body])
       if (error) throw error
+      if (path.endsWith("/ask")) {
+        await Bun.sleep(60)
+        return { answer: "\u001b[2Kit says 12\r", model: "m", sawScreen: true }
+      }
       return { waiting: 1 }
     },
     async *events() {
@@ -219,5 +223,30 @@ test("one run after another in the same program: the terminal is read by the sec
       await settle()
     })
     expect(posted).toEqual([["/runs/run/message", { text: "message " + n }]])
+  }
+})
+
+test("? and a question is asked beside the run at any time, also while the run asks; it is no answer and no message, and its reply is waited for at the end", async () => {
+  const said: string[] = []
+  const real = console.error
+  console.error = (text: string) => void said.push(text)
+  try {
+    const { posted, prompts } = await scene(async (say, type) => {
+      say(ask(7))
+      await Bun.sleep(450)
+      type("？ is this the right item")
+      await Bun.sleep(100)
+      type("n")
+      await settle()
+      // asked as the run ends: the reply is still owed
+      type("? what did it cost")
+    })
+    expect(posted).toEqual([["/runs/run/ask", { question: "is this the right item" }], ["/runs/run/answer", { id: 7, yes: false }], ["/runs/run/ask", { question: "what did it cost" }]])
+    // the run's own question is shown again once the reply is out
+    expect(prompts).toEqual([QUESTION, QUESTION])
+    // printed twice, both times without the escape and the carriage return the model wrote
+    expect(said.filter((line) => line.includes("it says 12"))).toEqual(["   [2Kit says 12", "   [2Kit says 12"])
+  } finally {
+    console.error = real
   }
 })

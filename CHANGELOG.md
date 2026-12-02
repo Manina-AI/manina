@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `manina ask` says how far a running task is; `manina ask "QUESTION"` (or `? QUESTION` in the terminal of
+  `manina run`) gets an answer in words from a connected chat model, beside the run, which is not changed.
 - A task can be changed while it runs: type a message in the terminal of `manina run`, or `manina send "MESSAGE"` from
   another one. The run takes it up before its next step, and a plan that a planner wrote is written again.
   `manina runs` lists the runs going on. After a message, mode `auto` asks before every step that publishes, sends,

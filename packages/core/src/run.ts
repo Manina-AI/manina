@@ -47,6 +47,8 @@ export interface RunOptions {
    * read. Each one changes the task from that step on.
    */
   messages?: () => string[]
+  /** Each picture of the screen the run reads, as it is sent to the model. */
+  onShot?: (shot: Shot) => void
   onEvent?: (event: RunEvent) => void
   signal?: AbortSignal
 }
@@ -200,9 +202,13 @@ class Loop {
 
   private async planner(shot: Shot, ask: Ask, signal = this.o.signal): Promise<string> {
     if (!this.auto || !this.brain.planner) return ""
-    this.emit({ type: "planning" })
+    // Said when a plan is being written: the text to type or the app to open for one step is not planning.
+    if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     try {
-      return await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
+      // Said, so that whoever follows the run sees that planning is over though no plan came of it.
+      if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
+      return answer
     } catch (error) {
       if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
         // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
@@ -222,6 +228,7 @@ class Loop {
       throw new Error("couldn't read the screen: " + (error as Error).message)
     }
     this.current = shot
+    this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     if (this.last && this.action) {
       this.same = this.changed ? 0 : this.same + 1
@@ -237,8 +244,10 @@ class Loop {
       this.plan = await this.planner(shot, { kind: "plan" })
       // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
       // and stays out of the plan, which the account's History shows.
-      if (!this.plan) this.plan = formatPlan([this.o.goal])
-      else this.emit({ type: "plan", plan: this.plan })
+      const written = Boolean(this.plan)
+      if (!written) this.plan = formatPlan([this.o.goal])
+      // Said either way: it is what the actor is given, and whoever follows the run sees that planning is over.
+      this.emit({ type: "plan", plan: this.plan, ...(written ? {} : { why: "no plan was written: the goal is the plan" }) })
     }
     const captureMs = Date.now() - captureStart
     const actStart = Date.now()

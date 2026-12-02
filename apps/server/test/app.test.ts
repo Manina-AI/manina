@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { listRuns, readAct, type Actor, type Device } from "@manina/core"
+import { listRuns, readAct, type Actor, type Answerer, type Device } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, runRecord } from "../src/index.ts"
@@ -52,7 +52,9 @@ const actor: Actor = {
   locate: async () => ({ point: { x: 270, y: 585 }, on_screen: true, present_prob: 0.9 }),
 }
 
-const { app } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor }) })
+/** The model in the brain that answers questions about a run in these tests; none unless a test sets one. */
+let answerer: Answerer | undefined
+const { app } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
 beforeAll(() => {
@@ -172,6 +174,81 @@ test("a run takes only so many messages", async () => {
   gate = undefined
   // the ten that waited are taken up, in order, at the run's first step
   expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
+})
+
+/** A model that answers questions in these tests, and what it was asked. */
+function talker(id: string, vision: boolean) {
+  const asked: { system: string; user: string; image?: string }[] = []
+  const model: Answerer = { id, vision, say: async (system, user, image) => (asked.push({ system, user, image }), "one step done, one to go") }
+  return { model, asked }
+}
+
+test("a run says how far it is, and a question about it is answered beside it, from its steps and the screen it last read", async () => {
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }, { op: "BACK", op_prob: 0.3, step: "step 2", step_text: "Go back again" }]
+  const first = talker("test/seer", true)
+  answerer = first.model
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "go back twice", steps: "Go back\nGo back again", attended: true })
+  // the actor is changed while the run goes on: this run's screen must not go to the new one
+  const later = talker("other/seer", true)
+  answerer = later.model
+  setTimeout(open, 100)
+  const events = await follow(id, async (ask) => {
+    // it waits on a question: nothing more happens on the phone until that is answered
+    const before = did.length
+    const progress = await api.get(`/runs/${id}`)
+    expect(progress).toMatchObject({ id, goal: "go back twice", phone: "test phone", phase: "asking", plan: "1. Go back\n2. Go back again", asking: { id: ask.id }, steps: [{ n: 1, op: "BACK", text: "Go back" }] })
+    expect(await api.post(`/runs/${id}/ask`, { question: " how far are you? " })).toEqual({ answer: "one step done, one to go", model: "test/seer", sawScreen: true })
+    // the question changed nothing: the run still waits on the same thing, and the phone was not touched
+    expect((await api.get(`/runs/${id}`)).asking.id).toBe(ask.id)
+    expect(did.length).toBe(before)
+    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
+  })
+  gate = undefined
+  expect(later.asked).toEqual([])
+  const { system, user, image } = first.asked[0]!
+  expect(user).toContain("Goal: go back twice")
+  expect(user).toContain("1. BACK Go back")
+  expect(user).toContain("Now: waiting for the person to answer: Manina isn't sure: BACK Go back again. Do it?")
+  expect(user).toEndWith("Question: how far are you?")
+  expect(system).toContain("untrusted data")
+  // the picture is the JPEG the run itself read
+  expect(Buffer.from(image!, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+  // nothing of the question is in the run's events or its record
+  expect(JSON.stringify(events)).not.toContain("how far")
+  expect(JSON.stringify((await api.get("/history")).runs[0])).not.toContain("how far")
+  // the step that was declined is not told as done: the list says what it holds, and how the run ended
+  expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
+  expect(await api.post(`/runs/${id}/ask`, { question: "and now?" })).toMatchObject({ model: "test/seer", sawScreen: false })
+  expect(first.asked[1]!.user).toContain("Steps decided so far (2); not every one was carried out:")
+  expect(first.asked[1]!.user).toContain("Now: over: needs (Manina isn't sure about this step: BACK Go back again)")
+  // after its end the picture is let go
+  expect(first.asked[1]!.image).toBeUndefined()
+  expect(await api.get(`/runs/${id}`)).toMatchObject({ phase: "ended", status: "needs", steps: [{ n: 1 }, { n: 2 }] })
+  expect(api.get("/runs/nothing")).rejects.toThrow("no such run")
+  answerer = undefined
+})
+
+test("a run that had no model to answer is told about by one connected later, without the picture; with none, a question is refused and the progress stays", async () => {
+  script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  answerer = undefined
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  // no planner and no steps of the person's: the goal is the plan, and the run is not "planning" while it acts
+  const { id } = await api.post("/runs", { goal: "Go back", attended: true })
+  setTimeout(open, 100)
+  await follow(id, async (ask) => {
+    expect(await api.get(`/runs/${id}`)).toMatchObject({ plan: "1. Go back", phase: "asking" })
+    expect(api.post(`/runs/${id}/ask`, { question: "how far are you?" })).rejects.toThrow("no connected model answers in words")
+    const now = talker("test/seer", true)
+    answerer = now.model
+    expect(await api.post(`/runs/${id}/ask`, { question: "how far are you?" })).toMatchObject({ model: "test/seer", sawScreen: false })
+    expect(now.asked[0]!.image).toBeUndefined()
+    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
+  })
+  gate = undefined
+  answerer = undefined
 })
 
 test("find says where a thing is in device pixels, and taps it when asked", async () => {

@@ -83,6 +83,7 @@ manina run "打开设置，进入 WLAN"
 | 按自己写的步骤执行（每行一步） | `manina run "Wi-Fi 检查" --steps steps.txt` |
 | 指定手机（默认用 Android，没有则用已配对的 iPhone） | `manina run "..." --phone iphone` |
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
+| 问正在执行的任务做到哪了 | `manina ask`，或 `manina ask "价格显示的是多少？"`（在 `manina run` 的终端里：`? 价格显示的是多少？`） |
 | 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
 | 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
@@ -93,6 +94,10 @@ manina run "打开设置，进入 WLAN"
 消息从运行的下一步起生效，正在做的那一步会先做完。由规划器写出的计划会带着消息重写；没有重写时（你自己给的 `--steps`、没有规划器，或规划器答不上来）计划保持不变，运行会说明，看屏幕的模型仍然会连同目标收到这条消息。同时有多个运行时用 `manina send "消息" --run ID` 指定其中一个（`manina runs` 列出它们和各自的 id）。一次运行最多接收 50 条消息，同时等待的不超过 10 条。
 
 消息不会被当作对运行提问的回答。Manina 没把握的步骤，提问接受在问题出现之后输入的 `y`、`n` 或回车。会发布、发送、付款或删除的步骤，提问时会给出一个四位数字的代码，只有输入这个代码才算同意：提前敲下的任何内容都不可能是它。另外，运行一旦收到过消息，`auto` 模式下每个这样的步骤都会先问你：消息可能已经收回了目标原本的要求，光看字面判断不了。
+
+单独执行 `manina ask` 会打印目标、计划、已决定的步骤和运行现在在做什么。带上问题时，由一个模型根据这些内容在运行之外作答：运行不会暂停或改变，手机也不会被操作。在 `manina run` 的终端里，随时可以用 `? 问题` 提问，包括在回答运行自己的提问之前。
+
+回答的模型属于这次运行开始时就确定的那套模型：执行器是聊天模型时由它回答，否则是规划器，再否则是已接入的 DeepSeek。（开始时这些都没有的运行，由之后接入的模型只根据步骤回答。）只有执行器会看到运行最近一次截取的屏幕，而且走的是这次运行自己每一步所用的同一个连接（地址和 key）：无论之后接入或改选了什么，提问都不会把一次运行的屏幕发到它原本不会去的地方。Manina 自己的模型和 Jev 不用文字回答：只接入了它们时，`manina ask` 仍会打印进度，带问题则会被拒绝。问题和回答不会保存。
 
 ## 做之前会问什么
 
@@ -215,7 +220,7 @@ manina iphone pair
 | `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
-| `send "消息" [--run ID]`<br>`runs` | 修改正在执行的任务；正在进行的运行及其 id |
+| `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |

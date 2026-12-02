@@ -2,13 +2,13 @@ import { account } from "../auth.ts"
 import { readConfig } from "../config.ts"
 import { Client, Session } from "../manina/client.ts"
 import { findModel, findScreenModel, models } from "../models.ts"
-import { chatActor, chatPlanner, sayWith } from "./chat.ts"
+import { answerAbout, chatActor, chatPlanner, sayWith } from "./chat.ts"
 import { maninaBrain } from "./manina.ts"
 import { typesafeActor } from "./typesafe.ts"
-import type { Actor, Brain, Planner } from "./types.ts"
+import type { Actor, Answerer, Brain, Planner } from "./types.ts"
 
 export * from "./types.ts"
-export { chatActor, chatPlanner, maninaBrain, sayWith, typesafeActor }
+export { answerAbout, chatActor, chatPlanner, maninaBrain, sayWith, typesafeActor }
 export type { Say } from "./chat.ts"
 
 /** "provider/model" split at the first slash: a model's own name may have more. */
@@ -42,11 +42,19 @@ export async function resolveBrain(): Promise<Brain> {
     if (!modelId) throw new Error(`manina.json names "${spec}" as the ${role}: say which model, as ${id}/MODEL (manina models ${id})`)
     const model = findModel(id, modelId)
     if (!model) throw new Error(`manina.json names "${spec}" as the ${role}: "${id}" has no chat models`)
-    if (!(await all.checkAuth(id).catch(() => undefined))) throw login(id)
-    return sayWith(all, model)
+    const connected = await all.checkAuth(id).catch(() => undefined)
+    if (!connected) throw login(id)
+    // A key is taken now, with the address: the two stay a pair for as long as this brain is used. What a
+    // sign-in handed over is renewed as it goes, and its address is the provider's own.
+    const pinned = connected.type === "api_key" ? await key(id) : undefined
+    // A key that was there a moment ago and is gone now (changed while this was put together): not connected,
+    // rather than a brain that would take whichever key is saved later to the address it has now.
+    if (connected.type === "api_key" && !pinned) throw login(id)
+    return { say: sayWith(all, model, pinned), vision: model.input.includes("image") }
   }
 
   let actor: Actor
+  let answerer: Answerer | undefined
   const wanted = config.actor ?? (account() ? "manina" : (await key("typesafe")) ? "typesafe" : undefined)
   if (!wanted) throw new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina auth use --actor PROVIDER/MODEL`")
   const [id, modelId] = splitModel(wanted)
@@ -58,12 +66,27 @@ export async function resolveBrain(): Promise<Brain> {
     if (!auth?.apiKey) throw login(id)
     const root = (auth.baseUrl ?? screen.baseUrl).replace(/\/+$/, "")
     actor = typesafeActor(auth.apiKey, root + "/systemone", (wanted === "typesafe" && process.env.MANINA_JEV_MODEL) || screen.id, wanted)
-  } else actor = chatActor(wanted, await chat(wanted, "actor"))
+  } else {
+    const model = await chat(wanted, "actor")
+    actor = chatActor(wanted, model.say)
+    // The model the screen already goes to: a question about the run can show it the screen too.
+    answerer = { id: wanted, say: model.say, vision: model.vision }
+  }
 
   let planner: Planner | undefined
   const deepseek = async () => ((await all.checkAuth("deepseek").catch(() => undefined)) && all.getModels("deepseek")[0] ? `deepseek/${all.getModels("deepseek")[0]!.id}` : "none")
   const planning = config.planner ?? (actor.id === "manina" ? "manina" : await deepseek())
   if (planning === "manina") planner = maninaAccount()
-  else if (planning !== "none") planner = chatPlanner(planning, await chat(planning, "planner"))
-  return { actor, planner }
+  else if (planning !== "none") {
+    const model = await chat(planning, "planner")
+    planner = chatPlanner(planning, model.say)
+    // It gets the goal and what was done, never the screen: it answers from those.
+    answerer ??= { id: planning, say: model.say, vision: false }
+  }
+  // The Manina account and Jev answer about a screen in their own fixed forms, not in words: DeepSeek, when
+  // connected, answers from the steps.
+  const spare = answerer ? "none" : await deepseek()
+  if (spare !== "none") answerer = { id: spare, say: (await chat(spare, "planner")).say, vision: false }
+  return { actor, planner, answerer }
 }
+

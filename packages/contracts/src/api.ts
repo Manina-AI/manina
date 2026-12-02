@@ -2,7 +2,7 @@
 // token. For each call, what is sent (a schema the server checks) and what comes back.
 
 import { z } from "zod"
-import { MODES, type RunResult } from "./run.ts"
+import { MODES, type RunResult, type RunStatus, type Step } from "./run.ts"
 import type { Config, DeviceInfo, Intent, ModelInfo, ProviderInfo, Schedule } from "./things.ts"
 
 /** GET /health */
@@ -73,6 +73,40 @@ export interface LiveRun {
 /** GET /runs: the runs this server is doing now, oldest first. */
 export interface LiveRuns {
   runs: LiveRun[]
+}
+
+/** GET /runs/:id: how far a run is, while it goes on and for a while after its end. */
+export interface Progress {
+  id: string
+  at: string
+  goal: string
+  /** What the person sent that the run has taken up. */
+  messages: string[]
+  /** The phone's name. */
+  phone: string
+  /** The plan it is on now; "" before the first one is written. */
+  plan: string
+  steps: Step[]
+  /** What it is doing now: writing a plan, looking at the screen and acting, waiting on a question, or over. */
+  phase: "planning" | "acting" | "asking" | "ended"
+  asking?: { id: number; question: string; final?: boolean }
+  seconds: number
+  /** How it ended, once it has. */
+  status?: RunStatus
+  text?: string
+}
+
+/**
+ * POST /runs/:id/ask: a question about a run, answered in words from the goal, the plan, the steps so far and
+ * the last picture of the screen the run took. It changes nothing in the run and does not touch the phone.
+ */
+export const questionBody = z.object({ question: z.string().trim().min(1).max(2000) })
+export interface QuestionAnswered {
+  answer: string
+  /** "provider/model" that answered. */
+  model: string
+  /** Whether the model was shown the screen: only the actor is, when it takes pictures and the run had read one. */
+  sawScreen: boolean
 }
 
 /** PUT /auth/:id: a provider's key. */

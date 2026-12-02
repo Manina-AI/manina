@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
-import { chatActor, chatPlanner, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { answerAbout, chatActor, chatPlanner, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -186,4 +186,61 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   writeConfig({ actor: "manina" })
   expect(resolveBrain()).rejects.toThrow('"manina" is not connected')
   expect(splitModel("openrouter/google/gemini")).toEqual(["openrouter", "google/gemini"])
+})
+
+test("the brain names the model that answers a question about a run: the actor with the screen when it is a chat model, else the planner or DeepSeek without it; never Manina or Jev", async () => {
+  const answerer = async () => (await resolveBrain()).answerer
+  // Jev alone: nobody answers in words
+  process.env.TYPESAFE_API_KEY = "t"
+  expect(await answerer()).toBeUndefined()
+  // DeepSeek when connected, as the planner it then is: it takes pictures, but the screen does not go to it during a run, so not for this either
+  await saveKey("deepseek", "d")
+  expect(await answerer()).toMatchObject({ id: expect.stringMatching(/^deepseek\//), vision: false })
+  // with no planner, DeepSeek still answers from the steps
+  writeConfig({ planner: "none" })
+  expect(await answerer()).toMatchObject({ id: expect.stringMatching(/^deepseek\//), vision: false })
+  // the planner named answers, without the screen
+  writeConfig({ provider: { mine: { api: base, models: { seer: { vision: true }, talker: {} } } }, planner: "mine/seer" })
+  await saveKey("mine", "m")
+  expect(await answerer()).toMatchObject({ id: "mine/seer", vision: false })
+  // the actor answers first, with the screen when it takes pictures
+  writeConfig({ ...readConfig(), actor: "mine/seer", planner: "mine/talker" })
+  expect(await answerer()).toMatchObject({ id: "mine/seer", vision: true })
+  writeConfig({ ...readConfig(), actor: "mine/talker" })
+  expect(await answerer()).toMatchObject({ id: "mine/talker", vision: false })
+  // the question goes with the progress, and the picture when there is one
+  const said: unknown[][] = []
+  const say: Say = async (...args) => (said.push(args), "two steps in")
+  expect(await answerAbout(say, "Goal: g", "how far?", "abc")).toBe("two steps in")
+  expect(said[0]!.slice(1)).toEqual(["Goal: g\n\nQuestion: how far?", "abc", undefined])
+})
+
+test("a brain keeps the address and the key it was put together with: the actor and the model that answers are one connection, whatever is saved later", async () => {
+  writeConfig({ provider: { mine: { api: "https://first.test/v1", models: { seer: { vision: true } } } }, actor: "mine/seer", planner: "none" })
+  await saveKey("mine", "key-one")
+  const brain = await resolveBrain()
+  // while the run goes on, the same name is pointed elsewhere and given another key
+  writeConfig({ provider: { mine: { api: "https://second.test/v1", models: { seer: { vision: true } } } }, actor: "mine/seer", planner: "none" })
+  await saveKey("mine", "key-two")
+  const real = globalThis.fetch
+  const calls: { url: string; auth: string | null }[] = []
+  const events = [{ choices: [{ delta: { content: '{"op":"DONE","op_prob":1,"step":"done"}' } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"]
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input as any, init)
+    calls.push({ url: request.url, auth: request.headers.get("authorization") })
+    return new Response(events.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
+  }) as typeof fetch
+  try {
+    await brain.actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r" })
+    await answerAbout(brain.answerer!.say, "Goal: g", "how far?", shot.base64)
+    // a brain put together now is the new connection
+    await (await resolveBrain()).actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r2" })
+  } finally {
+    globalThis.fetch = real
+  }
+  expect(calls).toEqual([
+    { url: "https://first.test/v1/chat/completions", auth: "Bearer key-one" },
+    { url: "https://first.test/v1/chat/completions", auth: "Bearer key-one" },
+    { url: "https://second.test/v1/chat/completions", auth: "Bearer key-two" },
+  ])
 })

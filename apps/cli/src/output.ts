@@ -1,3 +1,11 @@
+/**
+ * Text for a person, made safe to print: no control characters that move the cursor or repaint the terminal.
+ * What a model wrote, what was on the phone's screen and what a provider answered all end up in what is said.
+ */
+export function printable(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
+}
+
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {
   constructor(readonly json: boolean) {}
@@ -5,18 +13,18 @@ export class Output {
   /** The command's result: `data` as JSON with --json, else the text. */
   print(data: unknown, text: string): void {
     if (this.json) console.log(JSON.stringify({ status: "ok", data }))
-    else if (text) console.log(text)
+    else if (text) console.log(printable(text))
   }
 
   /** A line for the person while the command works; nothing with --json. */
   say(text: string): void {
-    if (!this.json) console.error(text)
+    if (!this.json) console.error(printable(text))
   }
 
   fail(error: unknown): number {
     const message = error instanceof Error ? error.message : String(error)
     if (this.json) console.log(JSON.stringify({ status: "error", error: message }))
-    else console.error("manina: " + message)
+    else console.error("manina: " + printable(message))
     return 1
   }
 }

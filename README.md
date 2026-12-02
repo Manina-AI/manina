@@ -87,6 +87,7 @@ manina run "Open Settings and go to Wi-Fi"
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Choose the phone (default: the Android phone, else the paired iPhone) | `manina run "..." --phone iphone` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
+| Ask a running task how far it is | `manina ask`, or `manina ask "what did the price say?"` (in the terminal of `manina run`: `? what did the price say?`) |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
@@ -105,6 +106,18 @@ A message is never an answer to a question the run asked. A question about a ste
 four-digit code and is a yes only for that code: nothing typed ahead of it can be one. And once a run was sent a
 message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
 words alone do not tell.
+
+`manina ask` alone prints the goal, the plan, the steps decided and what the run is doing now. With a question, a
+model answers in words from those, beside the run: the run is not paused or changed, and the phone is not touched.
+In the terminal of `manina run`, `? QUESTION` asks at any time, also before you answer a question of the run's own.
+
+The model that answers is part of what the run thinks with, settled when it starts: the actor when it is a chat
+model, else the planner, else DeepSeek when connected. (A run that started with none of these is answered by one
+connected since, from the steps alone.) Only the actor is shown the last picture of the screen the
+run took, over the same connection (address and key) the run's own steps use: a question never sends a run's screen
+anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev do not answer
+in words: with only those connected, `manina ask` still prints the progress and a question is refused. A question
+and its answer are not kept.
 
 ## What it asks before doing
 
@@ -240,7 +253,7 @@ it is mirroring.
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
-| `send "MESSAGE" [--run ID]`<br>`runs` | change what a running task is doing; the runs going on now, with their ids |
+| `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
