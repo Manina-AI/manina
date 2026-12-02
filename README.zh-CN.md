@@ -50,7 +50,7 @@ manina history
 
 ## 模型服务
 
-`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。提供哪些服务由 `packages/core/src/models.ts` 决定；每个聊天服务有哪些模型、怎么调用，来自 [pi-ai](https://github.com/earendil-works/pi)，TypeSafe 则在该文件里定义。
+`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。提供哪些服务由 `packages/core/src/models.ts` 决定；每个内置聊天服务有哪些模型、怎么调用，来自 [pi-ai](https://github.com/earendil-works/pi)，TypeSafe 则在该文件里定义。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|

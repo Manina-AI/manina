@@ -215,6 +215,7 @@ export function findModel(provider: string, id: string): Model<Api> | undefined 
   const known = all.getModel(provider, id)
   if (known) return known
   if (all.getModelOfType("classifier", provider, id)) throw new Error(`"${provider}/${id}" looks at a screen the way Jev does, and "${provider}" is asked as chat: it cannot be used here`)
+  if (all.getModelOfType("image", provider, id)) throw new Error(`"${provider}/${id}" makes pictures: it cannot be used here`)
   const like = all.getModels(provider)[0]
   return like ? { ...like, id, name: id } : undefined
 }

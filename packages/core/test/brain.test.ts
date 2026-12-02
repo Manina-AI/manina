@@ -160,6 +160,8 @@ test("a chat provider's model is asked as chat, though pi-ai lists screen models
   // A model pi-ai lists there as one that looks at a screen is not taken for a chat model nobody has listed yet.
   writeConfig({ actor: "openrouter/typesafe/jev-1.14" })
   expect(resolveBrain()).rejects.toThrow("cannot be used here")
+  writeConfig({ actor: "openrouter/black-forest-labs/flux-3-image" })
+  expect(resolveBrain()).rejects.toThrow("makes pictures")
 })
 
 test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek when connected", async () => {

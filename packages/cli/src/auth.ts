@@ -114,7 +114,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     let own: string | undefined
     if (!provider) {
       // Not in the catalogue: an API of your own, kept in manina.json.
-      if (id === OWN) id = answered(await text({ message: "A short id for it (letters, digits, dashes)", validate: required })).trim().toLowerCase()
+      if (id === OWN) id = answered(await text({ message: "A short id for it (letters, digits, dashes)", validate: (v) => required(v) ?? (find(v!.trim()) ? "That id is taken" : undefined) })).trim().toLowerCase()
       const root = await ask("api", a.flag("anthropic") ? "API root (the URL with /v1/messages under it)" : "API root (the URL with /chat/completions under it)")
       own = await ask("model", "Model")
       const vision = a.flag("vision") || (interactive() && !a.value("model") && answered(await select({ message: "Does it take pictures?", options: [{ value: "yes", label: "Yes: it can look at the screen" }, { value: "no", label: "No: it can only plan" }] })) === "yes")
@@ -151,11 +151,11 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     const remove = async (id: string) => (await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(id)}`)).removed
     let provider: Provider | undefined
     if (rest[0]) {
-      const id = rest[0].toLowerCase()
+      const id = rest[0]
       provider = state.providers.find((p) => p.id === id)
-      // An id that is not offered may still have a key that an earlier version saved.
-      if (!provider && (await remove(id))) return out.print({ provider: id, removed: true }, `${id} is disconnected on this computer.`)
-      provider ??= find(rest[0])
+      // An id that is not offered, spelled as it was saved, may still have a key that an earlier version saved.
+      if (!provider && (await remove(id).catch(() => false))) return out.print({ provider: id, removed: true }, `Removed the saved key for ${id}.`)
+      provider ??= find(id)
       if (!provider) throw new Error(`no provider "${rest[0]}"`)
     } else if (saved.length === 1) provider = saved[0]!
     else if (saved.length === 0) throw new Error("nothing is connected")
@@ -166,7 +166,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     }
     const removed = await remove(provider.id)
     if (!removed && provider.connected) throw new Error(`${provider.name} comes ${describe(provider.detail)}: unset it there`)
-    out.print({ provider: provider.id, removed }, removed ? `${provider.name} is disconnected on this computer.` : `${provider.name} was not connected.`)
+    out.print({ provider: provider.id, removed }, removed ? `Removed the saved key for ${provider.name}.` : `${provider.name} was not connected.`)
     return
   }
 
