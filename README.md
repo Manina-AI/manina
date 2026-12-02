@@ -165,6 +165,7 @@ One run at a time per phone: a second one is refused.
 |---|---|---|
 | `manina` | plans and acts, billed to your account | the sign-in page in your browser |
 | `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
+| `openai-codex` | plans and acts, on the Codex allowance of a ChatGPT plan | ChatGPT's sign-in page in your browser (`--device`: a code typed on any device) |
 | any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
 | an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
 
@@ -185,6 +186,18 @@ With nothing chosen:
 
 Pictures of the screen go to the actor, and the goal goes to the planner. How well a general vision model taps
 depends on how well it points at things on a picture.
+
+`manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
+that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and
+renewed by itself. It is a sign-in of its own: the Codex CLI's is not touched, and each can be signed out without
+the other. The page sends the browser back to port 1455 on this computer, the one the Codex CLI uses: when that port
+is taken, or the browser is on another computer, `--device` signs in with a code instead. All its models take
+pictures, so any can be the actor:
+
+```sh
+manina auth login openai-codex
+manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-luna
+```
 
 <details>
 <summary>An API of your own, and <code>manina.json</code></summary>

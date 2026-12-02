@@ -136,6 +136,7 @@ manina run "打开设置，进入 WLAN"
 |---|---|---|
 | `manina` | 规划和执行，从账号扣费 | 浏览器里的登录页 |
 | `typesafe` | 执行（Jev） | API key，或环境变量 `TYPESAFE_API_KEY` |
+| `openai-codex` | 规划和执行，使用 ChatGPT 套餐里的 Codex 额度 | 浏览器里的 ChatGPT 登录页（`--device`：在任意设备上输入一个代码） |
 | 其他任意服务（`openai`、`anthropic`、`google`、`deepseek`、`openrouter` 等） | 规划；用能看图的模型执行 | API key；没有保存 key 时用该服务自己的环境变量（`OPENAI_API_KEY` 等） |
 | 自己的接口 | 同上 | `manina auth login ID --api 地址 --model 模型 [--vision]` |
 
@@ -155,6 +156,13 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 `--planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
 
 屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
+
+`manina auth login openai-codex` 用 ChatGPT 账号登录（和 Codex CLI 的登录方式一样），它的模型走这个套餐的 Codex 额度，而不是按 API key 计费。登录拿到的凭据保存在 `auth.json` 里并自动续期。这是一次独立的登录：不会动 Codex CLI 自己的登录，两边可以各自退出。登录页会让浏览器回到这台电脑的 1455 端口（Codex CLI 用的也是它）：端口被占用，或浏览器在另一台电脑上时，用 `--device` 改为输入代码登录。它的模型都能看图，所以都可以当执行器：
+
+```sh
+manina auth login openai-codex
+manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-luna
+```
 
 <details>
 <summary>自己的接口，以及 <code>manina.json</code></summary>

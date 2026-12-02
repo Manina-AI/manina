@@ -2,6 +2,13 @@ import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
 import { ProviderError, type Actor, type Planner } from "./types.ts"
 
+/**
+ * A sign-in that could not be renewed fails the call with what the provider answered, which can hold tokens: of
+ * such an error only what comes before the first colon is kept. It ends up in the run's record and the account's
+ * History. Other errors are the provider's words about the request, with nothing long enough to be a token.
+ */
+const scrubSecrets = (message: string) => (/token|oauth|credential|sign.?in/i.test(message) ? message.split(":")[0]! + " (sign in again: manina auth login)" : message).replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
+
 /** One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. */
 export type Say = (system: string, user: string, image?: string, signal?: AbortSignal) => Promise<string>
 
@@ -20,7 +27,7 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
       { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(key ? { apiKey: key } : {}) },
     )
-    if (out.stopReason === "error" || out.stopReason === "aborted") throw new ProviderError(`${model.provider}/${model.id}: ${out.errorMessage ?? out.stopReason}`)
+    if (out.stopReason === "error" || out.stopReason === "aborted") throw new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`)
     return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
   }
 }
@@ -110,12 +117,30 @@ export function chatActor(id: string, say: Say): Actor {
   }
 }
 
-/** The JSON object in an answer, with or without a code fence around it. */
-function json(text: string): any {
-  const found = /\{[\s\S]*\}/.exec(text)
-  try {
-    return JSON.parse(found?.[0] ?? "")
-  } catch {
-    throw new ProviderError("the model's answer was not JSON: " + text.slice(0, 200))
+/**
+ * The first JSON object in an answer: with or without a code fence around it, and whatever the model went on to
+ * say after it (a model asked for JSON alone sometimes explains itself, braces and all).
+ */
+export function json(text: string): any {
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    // To the brace that closes this one, not counting those inside strings.
+    let depth = 0
+    let quoted = false
+    for (let at = start; at < text.length; at++) {
+      const c = text[at]
+      if (quoted) {
+        if (c === "\\") at++
+        else if (c === '"') quoted = false
+      } else if (c === '"') quoted = true
+      else if (c === "{") depth++
+      else if (c === "}" && --depth === 0) {
+        try {
+          return JSON.parse(text.slice(start, at + 1))
+        } catch {
+          break
+        }
+      }
+    }
   }
+  throw new ProviderError("the model's answer was not JSON: " + text.slice(0, 200))
 }

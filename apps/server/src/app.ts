@@ -4,8 +4,8 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
-  resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
+  account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, forget,
+  resolveBrain, saveKey, Session, signIn, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
 import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
@@ -21,13 +21,26 @@ export interface AppOptions extends Partial<RunDeps> {
   shutdown?: () => void
 }
 
+/** A sign-in that is under way, or how it ended: which attempt it is, and how to stop it. */
+interface Going {
+  attempt: number
+  state: SignIn
+  stop: AbortController
+  /** Settled when the sign-in is over, however it ended. */
+  ended: Promise<void>
+}
+
 /** The server's HTTP API: what the CLI calls, and what any other client can. */
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
   const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
   const runs = new Runs(deps)
-  let signIn: SignIn | undefined
+  /** The sign-in under way for each provider, or how its last one ended. */
+  const signIns = new Map<string, Going>()
+  /** The start that is under way for each provider: the next one waits for it. */
+  const starting = new Map<string, Promise<void>>()
+  let attempts = 0
   const app = new Hono()
 
   app.use(async (c, next) => {
@@ -40,7 +53,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
+    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
     return c.json({ error: error.message }, status)
   })
 
@@ -56,7 +69,7 @@ export function createApp(options: AppOptions) {
     return c.json({
       providers: [
         { id: "manina", name: "Manina", method: "browser", connected: Boolean(signedIn), detail: signedIn?.email },
-        ...(await listProviders()).map((p) => ({ ...p, method: "key" })),
+        ...(await listProviders()).map(({ signIn, ...p }) => ({ ...p, method: signIn ? "browser" : "key" })),
       ],
       config: readConfig(),
     })
@@ -65,7 +78,7 @@ export function createApp(options: AppOptions) {
     await saveKey(c.req.param("id"), keyBody.parse(await c.req.json()).key)
     return c.json({ ok: true })
   })
-  app.delete("/auth/:id", (c) => c.json({ removed: removeCredential(c.req.param("id")) }))
+  app.delete("/auth/:id", async (c) => c.json({ removed: await forget(c.req.param("id")) }))
   // A provider of your own: an API root and its models, kept in manina.json.
   app.put("/providers/:id", async (c) => {
     const id = c.req.param("id")
@@ -82,23 +95,63 @@ export function createApp(options: AppOptions) {
     writeConfig({ ...readConfig(), ...body })
     return c.json(readConfig())
   })
-  // The Manina sign-in: the page is opened by the client, and posts the session back to this computer.
-  app.post("/auth/manina/login", async (c) => {
+  // A sign-in through the browser: the page is opened by the client. Manina's posts the session back to this
+  // computer; a provider's sends the browser back to a port here, and pi-ai keeps and renews what it gets.
+  app.post("/auth/:id/login", async (c) => {
+    const id = c.req.param("id")
     const body = loginBody.parse(await c.req.json().catch(() => ({})))
-    const env = envNamed(body.env)
-    const url = await new Promise<string>((resolve, reject) => {
-      login(env, resolve).then(
-        (session) => (signIn = { state: "done", email: session.email }),
-        (error) => {
-          signIn = { state: "error", error: (error as Error).message }
-          reject(error)
-        },
-      )
-    })
-    signIn = { state: "waiting", url }
-    return c.json(signIn)
+    // Refused before the sign-in that waits is touched.
+    const env = id === "manina" ? envNamed(body.env) : undefined
+    // One start at a time for a provider: two at once would each stop the same one and then both go on.
+    const turn = (starting.get(id) ?? Promise.resolve()).then(() => begin(id, body, env))
+    starting.set(id, turn.then(() => {}, () => {}))
+    return c.json(await turn)
   })
-  app.get("/auth/manina/login", (c) => c.json(signIn ?? { state: "error", error: "no sign-in was started" }))
+  const begin = async (id: string, body: z.infer<typeof loginBody>, env: ReturnType<typeof envNamed> | undefined): Promise<SignIn> => {
+    // The one that waits is stopped, and has let go of what it held (a port on this computer) before this one starts.
+    const before = signIns.get(id)
+    before?.stop.abort()
+    await before?.ended
+    const stop = new AbortController()
+    const timer = setTimeout(() => stop.abort(), 15 * 60_000)
+    timer.unref()
+    let ended!: () => void
+    const going: Going = { attempt: ++attempts, stop, state: { state: "error", error: "no sign-in was started" }, ended: new Promise((resolve) => (ended = resolve)) }
+    signIns.set(id, going)
+    const shown = new Promise<SignIn>((resolve, reject) => {
+      const show = (step: { url: string; code?: string }) => resolve((going.state = { state: "waiting", attempt: going.attempt, ...step }))
+      const done = env ? login(env, (url) => show({ url }), stop.signal).then((session) => ({ email: session.email })) : signIn(id, show, { device: body.device, signal: stop.signal }).then(() => ({}))
+      done
+        .then(
+          (who) => (going.state = { state: "done", ...who }),
+          (error) => {
+            going.state = { state: "error", error: stop.signal.aborted ? "the sign-in was stopped, or took too long" : (error as Error).message }
+            reject(error)
+          },
+        )
+        .finally(() => {
+          clearTimeout(timer)
+          ended()
+        })
+    })
+    return shown
+  }
+  /** The sign-in a client asks about: its own attempt, or the latest when it names none. */
+  const attempt = (c: { req: { param: (name: string) => string; query: (name: string) => string | undefined } }) => {
+    const going = signIns.get(c.req.param("id"))
+    const wanted = c.req.query("attempt")
+    return going && (wanted === undefined || Number(wanted) === going.attempt) ? going : undefined
+  }
+  app.get("/auth/:id/login", (c) => {
+    const going = attempt(c)
+    if (going) return c.json(going.state)
+    return c.json({ state: "error", error: signIns.has(c.req.param("id")) ? "another sign-in was started for it" : "no sign-in was started" })
+  })
+  app.delete("/auth/:id/login", (c) => {
+    const going = attempt(c)
+    going?.stop.abort()
+    return c.json({ ok: true })
+  })
   app.get("/account", async (c) => {
     const session = Session.load()
     const account = await new Client(session).account()
