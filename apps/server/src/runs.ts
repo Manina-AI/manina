@@ -14,8 +14,9 @@ interface Live {
   /** The last picture of the screen the run read (base64 JPEG): for a question about it. Let go when the run ends. */
   shot?: string
   /**
-   * The model that answers questions about this run, as it was when the run started. The picture goes to it
-   * alone: an actor chosen later, or the same name at another address, never gets this run's screen.
+   * The model that answers questions about this run: its own brain's, with the address and key the run's
+   * actor has. The picture goes to it alone: an actor chosen later, or the same name at another address, never
+   * gets this run's screen.
    */
   answerer?: Answerer
   /** How many messages the run was sent in all. */
@@ -32,8 +33,6 @@ interface Live {
 export interface RunDeps {
   pickDevice: (spec?: string) => Promise<Device>
   resolveBrain: () => Brain | Promise<Brain>
-  /** The model that answers a question about a run; undefined when none answers in words. */
-  resolveAnswerer: () => Promise<Answerer | undefined>
 }
 
 /** Another run is driving this phone. Two at once fight over it. */
@@ -74,9 +73,7 @@ export class Runs {
     const device = await this.deps.pickDevice(request.phone)
     if (this.busy.has(device.id)) throw new BusyError()
     this.busy.add(device.id)
-    // Settled with the brain, before the first picture is taken: see Live.answerer.
-    const answerer = await this.deps.resolveAnswerer().catch(() => undefined)
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -88,6 +85,8 @@ export class Runs {
         const id = live.events.length
         const answer = (yes: boolean) => {
           live.pending = undefined
+          // Every client that shows the question learns that it is closed, whoever answered.
+          push({ type: "answered", id, yes })
           resolve(yes)
         }
         live.pending = { id, answer }
@@ -180,11 +179,11 @@ export class Runs {
 
   /**
    * Answer a question about a run, beside it: the run gets nothing of it and the phone is not read again. The
-   * model is the run's own answerer, with the last picture the run read when it may see it; when the run had
-   * none, the one connected now, without the picture.
+   * model is the run's own, with the last picture the run read when it may see it; when the run had none, one
+   * that is connected now, without the picture.
    */
   async ask(live: Live, question: string, signal?: AbortSignal): Promise<QuestionAnswered | undefined> {
-    const model = live.answerer ?? (await this.deps.resolveAnswerer())
+    const model = live.answerer ?? (await Promise.resolve(this.deps.resolveBrain()).then((brain) => brain.answerer, () => undefined))
     if (!model) return undefined
     const shot = model === live.answerer && model.vision ? live.shot : undefined
     const answer = await answerAbout(model.say, progressText(this.progress(live)), question, shot, signal)
@@ -260,8 +259,8 @@ export function progressText(p: Progress): string {
     ...(p.messages.length ? ["The person changed the task while it ran:", ...p.messages.map((text) => "- " + text)] : []),
     `Phone: ${p.phone}`,
     `Plan:\n${p.plan || "(none yet)"}`,
-    // A step is listed when it was decided: the last one of a run that ended as "needs" was left for the person.
-    `Steps decided so far (${p.steps.length}), each carried out unless the run ended on it:\n${steps.join("\n") || "(none yet)"}`,
+    // A step is listed when it was decided: it may have been replaced by a new plan, or left for the person.
+    `Steps decided so far (${p.steps.length}); not every one was carried out:\n${steps.join("\n") || "(none yet)"}`,
     `Now: ${doing}`,
     `${p.phase === "ended" ? "It ran" : "Running"} for ${Math.round(p.seconds)} seconds.`,
   ].join("\n")

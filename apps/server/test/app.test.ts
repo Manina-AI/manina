@@ -52,9 +52,9 @@ const actor: Actor = {
   locate: async () => ({ point: { x: 270, y: 585 }, on_screen: true, present_prob: 0.9 }),
 }
 
-/** The model that answers questions about a run in these tests; none unless a test sets one. */
+/** The model in the brain that answers questions about a run in these tests; none unless a test sets one. */
 let answerer: Answerer | undefined
-const { app } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor }), resolveAnswerer: async () => answerer })
+const { app } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
 beforeAll(() => {
@@ -102,7 +102,10 @@ test("an attended run asks, and the answer decides", async () => {
     expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toThrow("not asking that")
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
-  expect(events.find((e) => e.type === "ask")).toMatchObject({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
+  const asked = events.find((e) => e.type === "ask") as ServerEvent & { type: "ask" }
+  expect(asked).toMatchObject({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
+  // every follower is told the question is closed, and how
+  expect(events[events.indexOf(asked) + 1]).toEqual({ type: "answered", id: asked.id, yes: false })
   expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
 })
 
@@ -218,7 +221,7 @@ test("a run says how far it is, and a question about it is answered beside it, f
   // the step that was declined is not told as done: the list says what it holds, and how the run ended
   expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
   expect(await api.post(`/runs/${id}/ask`, { question: "and now?" })).toMatchObject({ model: "test/seer", sawScreen: false })
-  expect(first.asked[1]!.user).toContain("Steps decided so far (2), each carried out unless the run ended on it:")
+  expect(first.asked[1]!.user).toContain("Steps decided so far (2); not every one was carried out:")
   expect(first.asked[1]!.user).toContain("Now: over: needs (Manina isn't sure about this step: BACK Go back again)")
   // after its end the picture is let go
   expect(first.asked[1]!.image).toBeUndefined()

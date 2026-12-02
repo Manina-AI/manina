@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { describeProgress, printable } from "../src/tasks.ts"
+import { printable } from "../src/output.ts"
+import { describeProgress } from "../src/tasks.ts"
 
 test("progress is told in a few lines: the goal, what was sent, the plan, each step, and what it is doing now", () => {
   const text = describeProgress({

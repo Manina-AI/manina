@@ -69,7 +69,8 @@ test("a plan is followed to done: open by name, tap in device pixels, type the q
   expect(did).toEqual(["open 设置", "tap 270 585", "type hello"])
   expect(asked).toEqual(["plan", "type"])
   expect(result.steps.map((s) => s.op)).toEqual(["TAP", "TAP", "TYPE", "DONE"])
-  expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "step", "planning", "step", "step", "end"])
+  // "planning" is said for the plan, not for the text one step types
+  expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "step", "step", "step", "end"])
 }, 20_000)
 
 test("the person's own steps are used as written, and an unsure action is asked about", async () => {

@@ -101,19 +101,22 @@ plan stays, the run says so, and the model that looks at the screen still gets t
 `manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
 A run takes up to 50 messages, 10 waiting at a time.
 
-A message is never an answer to a question the run asked: those take `y`, `n` or Enter, typed after the question
-appears. And once a run was sent a message, mode `auto` asks before every step that publishes, sends, pays or
-deletes: the message may have taken back what the goal asked for, and words alone do not tell.
+A message is never an answer to a question the run asked. A question about a step Manina is unsure of takes `y`,
+`n` or Enter, typed after it appears. A question before a step that publishes, sends, pays or deletes shows a
+four-digit code and is a yes only for that code: nothing typed ahead of it can be one. And once a run was sent a
+message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
+words alone do not tell.
 
 `manina ask` alone prints the goal, the plan, the steps decided and what the run is doing now. With a question, a
 model answers in words from those, beside the run: the run is not paused or changed, and the phone is not touched.
 In the terminal of `manina run`, `? QUESTION` asks at any time, also before you answer a question of the run's own.
 
-The model that answers is settled when the run starts: the first connected chat model among the actor, the planner
-and DeepSeek. Only the actor is shown the last picture of the screen the run took, so a run's screen goes to no
-provider that did not already get it, whatever is connected or chosen later. Manina's own models and Jev do not
-answer in words: with only those connected, `manina ask` still prints the progress and a question is refused. A
-question and its answer are not kept.
+The model that answers is part of what the run thinks with, settled when it starts: the actor when it is a chat
+model, else the planner, else DeepSeek when connected. Only the actor is shown the last picture of the screen the
+run took, over the same connection (address and key) the run's own steps use: a question never sends a run's screen
+anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev do not answer
+in words: with only those connected, `manina ask` still prints the progress and a question is refused. A question
+and its answer are not kept.
 
 ## What it asks before doing
 

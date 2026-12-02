@@ -51,5 +51,8 @@ export type RunEvent =
   | { type: "message"; text: string }
   | { type: "end"; result: RunResult }
 
-/** A run's events as clients follow them: the run's own, and a question for the person. */
-export type ServerEvent = RunEvent | { type: "ask"; id: number; question: string; final?: boolean }
+/**
+ * A run's events as clients follow them: the run's own, a question for the person, and what that question was
+ * answered (by any client, or with a no when nobody is left to answer or the run is stopped).
+ */
+export type ServerEvent = RunEvent | { type: "ask"; id: number; question: string; final?: boolean } | { type: "answered"; id: number; yes: boolean }
