@@ -13,6 +13,16 @@ import type { Api } from "./api.ts"
 
 const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", asking: "Your turn" }
 const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", error: "Error", stopped: "Stopped", max_steps: "Out of steps" }
+/** What each mode does without asking: in the few words there is room for under the input, and in full. */
+export const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
+  ask: ["asks when unsure or irreversible", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
+  auto: ["asks before the irreversible", "Does the steps it is unsure of. Asks before one that sends, pays, publishes or deletes, unless the goal itself asks for it."],
+  always: ["never asks", "Never asks: not before a step it is unsure of, and not before one that sends, pays, publishes or deletes."],
+}
+
+/** A phone as it is called in the window: an iPhone by that word (the server knows it by a model number like iPhone16,2). */
+export const phoneLabel = (name: string | undefined, platform?: string) => (platform === "iphone" || /^iPhone\b/.test(name ?? "") ? "iPhone" : name || platform || "")
+
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
 /** Each box keeps the age of its own first character until it is emptied. */
@@ -116,7 +126,8 @@ function Row({ line }: { line: Line }) {
   return (
     <div className={"w " + line.kind}>
       <i>{mark}</i>
-      <pre>{line.text}</pre>
+      {/* What to type is said in the strip below, while it waits: here the question stays as it was asked. */}
+      <pre>{line.kind === "ask" ? line.text.replace(/  (Type \d+ to do it, or n\.|y or n)$/, "") : line.text}</pre>
     </div>
   )
 }
@@ -184,7 +195,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const plan = planRows(run?.plan || ended?.plan || "")
   // The log is the task's: what was said since its goal. Its ending is told above, under the goal.
   const from = view.lines.findLastIndex((line) => line.kind === "goal")
-  const log = view.lines.slice(from + 1).filter((line) => !line.status)
+  // The line the session opens with says the version and how to start: the window says both elsewhere.
+  const log = view.lines.slice(from + 1).filter((line) => !line.status && !(line.n === 0 && line.kind === "info"))
   const goal = run?.goal ?? ended?.goal ?? view.lines[from]?.text
 
   return (
@@ -209,9 +221,9 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               <span className="mono">{devices.length ? `${ready.length} of ${devices.length}` : ""}</span>
             </h2>
             {devices.map((d) => (
-              <button key={d.id} className={"r" + (d === chosen ? " sel" : "") + (d.state === "device" ? "" : " offl")} title={`Use ${d.name ?? d.platform} for the next task`} onClick={() => pick(d)}>
+              <button key={d.id} className={"r" + (d === chosen ? " sel" : "") + (d.state === "device" ? "" : " offl")} title={`Use ${d.name ?? d.platform} for the next task`} aria-label={`Use ${phoneLabel(d.name, d.platform)} for the next task`} onClick={() => pick(d)}>
                 <i className={"lamp " + (d.state !== "device" ? "off" : run && d === chosen ? "act" : "ok")} />
-                <span className="t">{d.name ?? d.platform}</span>
+                <span className="t">{phoneLabel(d.name, d.platform)}</span>
                 <span className="mono">{d.state === "device" ? (d.platform === "iphone" ? "mirror" : "adb") : d.state}</span>
               </button>
             ))}
@@ -277,7 +289,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 </div>
                 <div>
                   <span className="l">Phone</span>
-                  <div className="v s">{run?.phone || ended?.phone || chosen?.name || chosen?.platform || <i>none</i>}</div>
+                  <div className="v s">{phoneLabel(run?.phone || ended?.phone || chosen?.name, run || ended ? undefined : chosen?.platform) || <i>none</i>}</div>
                 </div>
               </div>
               {ended && (
@@ -391,7 +403,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 ref={box}
                 value={input.text}
                 onChange={(event) => setInput(editDraft(input, event.target.value, performance.now()))}
-                placeholder={asking ? "Start with ? to ask about the task" : run ? "Change the task, or start with ? to ask about it" : ended ? "Next goal" : "What should the phone do?"}
+                placeholder={asking ? "Start with ? to ask about the task" : run ? "Change the task, or start with ? to ask about it" : ended ? "Next goal, or /help" : "What should the phone do?  /help lists the commands"}
                 autoFocus={!asking}
                 aria-label="A goal, a message to the task, or a question about it"
               />
@@ -414,6 +426,9 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   </button>
                 ))}
               </div>
+              <span className={"note" + (setup?.mode === "always" ? " loud" : "")} title={MODE_SAYS[setup?.mode ?? "ask"][1]}>
+                {MODE_SAYS[setup?.mode ?? "ask"][0]}
+              </span>
               {setup && !setup.connected ? (
                 <span className="kv">
                   <span className="l">Models</span>
@@ -431,14 +446,6 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   </span>
                 </>
               )}
-              <span className="keys">
-                {(asking ? [["?", "ask"], ["esc", "stop"]] : run ? [["↵", "send"], ["?", "ask"], ["esc", "stop"]] : [["↵", "run"], ["/help", "commands"]]).map(([key, does]) => (
-                  <span key={key}>
-                    <kbd>{key}</kbd>
-                    {does}
-                  </span>
-                ))}
-              </span>
             </div>
           </div>
         </main>
