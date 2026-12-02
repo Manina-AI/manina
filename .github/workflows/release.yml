@@ -1,8 +1,9 @@
 name: release
 
 # A tag vX.Y.Z builds every platform on its own runner, publishes the archives as a GitHub release, and
-# publishes the npm launcher. A pull request that touches the release itself, and a manual run, build and
-# try the programs and publish nothing.
+# publishes the npm launcher. A manual run builds and tries every platform and publishes nothing. A pull
+# request that touches the release itself builds and tries only Linux x64, and the Apple Silicon Mac too
+# when it changes native/ or scripts/: a minute on a Mac runner is charged as ten, on Windows as two.
 on:
   push:
     tags: ["v*.*.*"]
@@ -27,8 +28,12 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       publish: ${{ steps.meta.outputs.publish }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
+      targets: ${{ steps.targets.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # a pull request is checked out as its merge with the base, whose first parent is the base
+          fetch-depth: 2
       - id: meta
         name: Resolve the version
         run: |
@@ -53,9 +58,32 @@ jobs:
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && prerelease=false || prerelease=true
           { echo "version=$version"; echo "publish=$publish"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+      - id: targets
+        name: Choose the platforms
+        run: |
+          all='[
+            {"target": "darwin-arm64", "os": "macos-15"},
+            {"target": "darwin-x64", "os": "macos-15-intel"},
+            {"target": "linux-x64", "os": "ubuntu-24.04"},
+            {"target": "linux-arm64", "os": "ubuntu-24.04-arm"},
+            {"target": "windows-x64", "os": "windows-2025"}
+          ]'
+          wanted='["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            wanted='["linux-x64"]'
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+            if grep -q -E '^(native|scripts)/' <<<"$changed"; then
+              wanted='["linux-x64", "darwin-arm64"]'
+            fi
+          fi
+          targets="$(jq -c --argjson wanted "$wanted" 'map(select(.target as $t | $wanted | index($t)))' <<<"$all")"
+          echo "$targets"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
+  # The ci workflow runs the same on every pull request.
   check:
     name: Typecheck and tests
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -67,7 +95,8 @@ jobs:
       - run: bun run typecheck
       - run: bun test
 
-  # Each platform's archive is built on that platform, and the program in it is run there.
+  # Each platform's archive is built on that platform, and the program in it is run there. Which platforms:
+  # "Choose the platforms" above.
   build:
     name: Build ${{ matrix.target }}
     needs: [preflight]
@@ -76,12 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: darwin-arm64, os: macos-15 }
-          - { target: darwin-x64, os: macos-15-intel }
-          - { target: linux-x64, os: ubuntu-24.04 }
-          - { target: linux-arm64, os: ubuntu-24.04-arm }
-          - { target: windows-x64, os: windows-2025 }
+        include: ${{ fromJSON(needs.preflight.outputs.targets) }}
     defaults:
       run:
         shell: bash

@@ -335,7 +335,9 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
 - 把压缩包和 `SHA256SUMS` 发布为 GitHub release；
 - 发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
 
-改动了流程文件、`scripts/`、`native/` 或 `npm/` 的 PR 会跑同样的构建，但不发布。`bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量
+改动了流程文件、`scripts/`、`native/`、`npm/` 或 `third-party-licenses/` 的 PR 只构建并运行 Linux x64 的程序，改了 `native/` 或 `scripts/`
+时再加上 Apple Silicon Mac 的，都不发布。全部平台由 tag 构建，也可以在打 tag 前手动跑一次：`gh workflow run release --ref 分支`，同样不发布。
+`bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量
 `MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `apps/cli/src/telemetry.ts`。
 
 </details>

@@ -48,8 +48,10 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 ## A pull request
 
 - One change per pull request, with a test for what it changes when the change can be tested without a phone.
-- `bun run typecheck` and `bun test` pass. A pull request that touches `scripts/`, `native/`, `npm/` or the release
-  workflow is also built and started on every platform by CI.
+- `bun run typecheck` and `bun test` pass: CI runs them on every pull request, and not again when it is merged. A
+  pull request that touches `scripts/`, `native/`, `npm/` or the release workflow is also built and started by CI
+  on Linux x64, and on an Apple Silicon Mac when it changes `native/` or `scripts/`. The other platforms are built
+  by a tag, or by `gh workflow run release --ref BRANCH` when the change could break them.
 - Say what you ran and saw, and what you could not check: most of the iPhone path can only be checked on a phone.
 - A line in `CHANGELOG.md` under Unreleased when people who use Manina would notice the change.
 

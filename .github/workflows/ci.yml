@@ -1,8 +1,16 @@
 name: ci
+
+# Typecheck and tests for every pull request. A push to main starts nothing: the merge was checked when its
+# pull request last ran, against main as it was then. A manual run checks any branch, main included.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request ends the run of the push before it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

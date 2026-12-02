@@ -397,8 +397,10 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
-A pull request that touches the workflow, `scripts/`, `native/` or `npm/` runs the same builds and publishes
-nothing. `bun run build [TARGET...]` builds the archives here. A published build gets the PostHog project key of
+A pull request that touches the workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` builds and runs
+the Linux x64 program only, and the Apple Silicon Mac's too when it changes `native/` or `scripts/`; it publishes
+nothing. Every platform is built by a tag, or by hand before one: `gh workflow run release --ref BRANCH`, which
+publishes nothing either. `bun run build [TARGET...]` builds the archives here. A published build gets the PostHog project key of
 the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see
 `apps/cli/src/telemetry.ts`.
 
