@@ -171,6 +171,11 @@ export function createApp(options: AppOptions) {
     return c.json(phones.iphone().status())
   })
   app.get("/iphone/frame", async (c) => new Response(await phones.iphone().frame(), { headers: { "Content-Type": "image/jpeg" } }))
+  // The same picture for a client that only shows it (the desktop app): it never makes this server hold an iPhone.
+  app.get("/iphone/screen", async (c) => {
+    const picture = await phones.screen()
+    return picture ? new Response(picture, { headers: { "Content-Type": "image/jpeg" } }) : c.json({ error: "no iPhone is mirroring" }, 404)
+  })
   app.post("/iphone/input", async (c) => {
     await phones.iphone().input(inputBody.parse(await c.req.json()).line)
     return c.json({ ok: true })

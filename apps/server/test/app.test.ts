@@ -361,3 +361,7 @@ test("a run's record for the account maps the statuses it knows", () => {
   const record = runRecord({ id: "1", at: "t", goal: "g", phone: "p", planner: "own", plan: "", status: "max_steps", text: "x", seconds: 2, steps: [{ n: 1, op: "TAP", capture_ms: 10, act_ms: 20 }] }, "adb", "i1")
   expect(record).toMatchObject({ status: "error", plan: null, runner: "cli", source: "adb", intentId: "i1", steps: [{ op: "TAP", text: "", confidence: null, ms: 30 }] })
 })
+
+test("the iPhone's screen for a client that only shows it: with no iPhone held, there is none", async () => {
+  await expect(api.bytes("/iphone/screen")).rejects.toMatchObject({ status: 404, message: "no iPhone is mirroring" })
+})

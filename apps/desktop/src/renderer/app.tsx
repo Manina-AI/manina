@@ -64,7 +64,8 @@ function useLists(api: Api, when: unknown) {
 
 /**
  * The iPhone's screen: read again and again while a task goes on there, and once when things change (so the
- * last picture stays). Asked for only when the server lists an iPhone that is mirroring.
+ * last picture stays). Asked for when the server lists an iPhone that is mirroring; the list can be old, and
+ * the server then answers that there is no picture, without starting anything.
  */
 function useFrame(read: () => Promise<string | undefined>, there: boolean, live: boolean, when: unknown) {
   const [picture, setPicture] = useState<string | undefined>(undefined)

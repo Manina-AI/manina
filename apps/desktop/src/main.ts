@@ -111,12 +111,12 @@ function open(): BrowserWindow {
 
 ipcMain.handle(CHANNEL.request, (event, method: Method, path: string, body: unknown) => (own(event.sender, event.senderFrame) ? request(method, path, body) : { ok: false, error: "not this app's page", status: 403 }))
 ipcMain.handle(CHANNEL.info, () => ({ version: app.getVersion(), platform: process.platform }))
-// The iPhone's screen, for the window to show beside the task. The page asks only while the server lists an
-// iPhone that is mirroring: asking is what makes a server hold one.
+// The iPhone's screen, for the window to show beside the task: read from the route that only looks. A server that
+// holds no iPhone, or one that is not mirroring, answers that there is none, and nothing is started.
 ipcMain.handle(CHANNEL.frame, async (event) => {
   if (!own(event.sender, event.senderFrame)) return undefined
   try {
-    const picture = await (await server()).bytes("/iphone/frame")
+    const picture = await (await server()).bytes("/iphone/screen")
     return "data:image/jpeg;base64," + Buffer.from(picture).toString("base64")
   } catch {
     return undefined
