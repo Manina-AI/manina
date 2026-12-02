@@ -9,3 +9,4 @@ node_modules/
 /npm/platforms/
 /npm/*.tgz
 apps/web/dist/
+/.agent/
