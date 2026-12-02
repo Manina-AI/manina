@@ -1,7 +1,7 @@
 // What the terminal interface looks like: what has happened above, then the task that is going on, the input box
 // and one line of where things stand. Everything it knows comes from the Session.
 
-import { Box, Static, Text, useApp, useInput } from "ink"
+import { Box, Static, Text, useApp, useInput, usePaste } from "ink"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { Line, Session } from "@manina/client"
 
@@ -39,9 +39,28 @@ export function App({ session }: { session: Session }) {
   const [tick, setTick] = useState(0)
   /** When the first character of what is in the box was typed: an answer must be younger than its question. */
   const since = useRef<number | undefined>(undefined)
-  const clear = () => {
-    since.current = undefined
-    setInput("")
+  /**
+   * What is in the box, known at once: several keys can come in one piece (fast typing, a paste, keys pressed
+   * while the interface was busy), and each is judged against what the ones before it left.
+   */
+  const text = useRef("")
+  const put = (value: string) => {
+    if (!value) since.current = undefined
+    else since.current ??= performance.now()
+    text.current = value
+    setInput(value)
+  }
+  const clear = () => put("")
+  /** Enter: what is in the box is handed over. */
+  const enter = () => {
+    const line = text.current
+    const typedSince = since.current
+    clear()
+    // A line that signs in may carry a key: it is not kept to be called back.
+    if (line.trim() && !/^\s*\/login\b/.test(line)) setPast((lines) => [...lines.filter((old) => old !== line), line].slice(-50))
+    setAt(0)
+    setDraft("")
+    void session.submit(line, typedSince)
   }
 
   useEffect(() => {
@@ -62,38 +81,34 @@ export function App({ session }: { session: Session }) {
     if (key.ctrl && typed === "c") {
       // First what is under way, then what is typed, then the program.
       if (view.run) void session.stop()
-      else if (input) clear()
+      else if (text.current) clear()
       else void session.quit()
     } else if (key.escape) {
       if (view.run) void session.stop()
       else clear()
-    } else if (key.return) {
-      const line = input
-      const typedSince = since.current
-      clear()
-      // A line that signs in may carry a key: it is not kept to be called back.
-      if (line.trim() && !/^\s*\/login\b/.test(line)) setPast((lines) => [...lines.filter((old) => old !== line), line].slice(-50))
-      setAt(0)
-      setDraft("")
-      void session.submit(line, typedSince)
-    } else if (key.backspace || key.delete) {
-      const left = withoutLast(input)
-      if (!left) since.current = undefined
-      setInput(left)
-    } else if (key.ctrl && typed === "u") clear()
+    } else if (key.return) enter()
+    else if (key.backspace || key.delete) put(withoutLast(text.current))
+    else if (key.ctrl && typed === "u") clear()
     else if (key.upArrow || key.downArrow) {
       const next = Math.max(0, Math.min(past.length, at + (key.upArrow ? 1 : -1)))
       if (next === at) return
-      if (at === 0) setDraft(input)
+      if (at === 0) setDraft(text.current)
       setAt(next)
       // An earlier line called back is, for an answer, typed now.
-      since.current = performance.now()
-      setInput(next === 0 ? draft : past[past.length - next]!)
+      since.current = undefined
+      put(next === 0 ? draft : past[past.length - next]!)
     } else if (typed && !key.ctrl && !key.meta && !key.tab) {
-      since.current ??= performance.now()
-      setInput((text) => text + typed.replace(/[\r\n]+/g, " "))
+      // One piece can hold more than a key (fast typing, keys pressed while the interface was busy): every line
+      // end in it is an Enter, in its place. Pasted text does not come this way (see usePaste below).
+      const lines = typed.split(/\r\n|\r|\n/)
+      lines.forEach((piece, n) => {
+        if (piece) put(text.current + piece)
+        if (n < lines.length - 1) enter()
+      })
     }
   })
+  // What is pasted comes whole and is put in the box as one line: a paste of several lines enters nothing by itself.
+  usePaste((pasted) => put(text.current + pasted.replace(/[\r\n]+/g, " ").replace(/[\u0000-\u001f\u007f]/g, "")))
 
   const run = view.run
   const seconds = run ? Math.max(0, Math.round((performance.now() - run.since) / 1000)) : 0
