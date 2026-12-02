@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After an upgrade, the server that ran schedules in the background is started again with schedules on. It was
+  started without them, so scheduled intents stopped until the next login.
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
 - iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by

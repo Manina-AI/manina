@@ -170,7 +170,7 @@ export async function schedule(out: Output, args: string[], connect: () => Promi
   if (sub === "install") {
     await (await connect()).get("/intents") // the intents can be read: signed in, or kept here
     await stopServer()
-    const where = installService([...serveCommand(), "--schedules"])
+    const where = installService(serveCommand(true))
     for (let i = 0; i < 100 && !(await running()); i++) await Bun.sleep(100)
     out.print({ service: where }, `Schedules now run in the background (${where}). Keep the phone connected and the computer awake.`)
   } else if (sub === "uninstall") {

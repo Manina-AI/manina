@@ -1,8 +1,10 @@
+import { Database, SQLiteError } from "bun:sqlite"
 import { openSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION } from "@manina/core"
 import type { ServerEvent } from "./runs.ts"
 import { readServerInfo, type ServerInfo } from "./serve.ts"
+import { installService, servicePid } from "./service.ts"
 
 /** The server refused, with its own words. */
 export class ServerError extends Error {
@@ -67,9 +69,15 @@ async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefin
 }
 
 /** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
-export function serveCommand(): string[] {
+export function serveCommand(schedules = false): string[] {
   const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
-  return compiled ? [process.execPath, "serve"] : [process.execPath, Bun.main, "serve"]
+  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", ...(schedules ? ["--schedules"] : [])]
+}
+
+/** The running server of this version, if there is one. */
+async function current(): Promise<ServerInfo | undefined> {
+  const info = await alive(readServerInfo())
+  return info?.version === VERSION ? info : undefined
 }
 
 /**
@@ -77,23 +85,47 @@ export function serveCommand(): string[] {
  * stays up after the client leaves: it is what holds the phone.
  */
 export async function connect(): Promise<Connection> {
-  let info = await alive(readServerInfo())
-  if (info && info.version !== VERSION) {
-    await stopServer()
-    // An installed service starts the new version by itself: give it a moment before starting one here.
-    for (let i = 0; i < 20 && !(info = await alive(readServerInfo())); i++) await Bun.sleep(100)
-    if (info && info.version !== VERSION) info = undefined
-  }
-  if (!info) {
-    const log = openSync(join(configDir(), "server.log"), "a", 0o600)
-    Bun.spawn(serveCommand(), { stdio: ["ignore", log, log], detached: true }).unref()
-    for (let i = 0; i < 100 && !info; i++) {
+  return new Connection((await current()) ?? (await alone(start)))
+}
+
+/**
+ * One client at a time starts the server: two at once would start two, each holding the phone. The lock is a
+ * write transaction on a database in the config dir, which ends with the process that holds it.
+ */
+async function alone<T>(work: () => Promise<T>): Promise<T> {
+  using db = new Database(join(configDir(), "start.lock"))
+  for (;;) {
+    try {
+      db.run("BEGIN IMMEDIATE")
+      return await work()
+    } catch (error) {
+      if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY") throw error
       await Bun.sleep(100)
-      info = await alive(readServerInfo())
     }
-    if (!info) throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
   }
-  return new Connection(info)
+}
+
+/**
+ * Start the server, in place of one of another version, and wait until it answers. What the old one did in the
+ * background goes on: one that ran schedules is started with them, by the installed service when it was the
+ * service's (it ended cleanly, so the service would not start it again before the next login).
+ */
+async function start(): Promise<ServerInfo> {
+  let info = await current() // another client may have started it while this one waited
+  if (info) return info
+  const old = await alive(readServerInfo())
+  const service = old?.schedules && servicePid() === old.pid
+  if (old) await stopServer()
+  if (service) installService(serveCommand(true))
+  else {
+    const log = openSync(join(configDir(), "server.log"), "a", 0o600)
+    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true }).unref()
+  }
+  for (let i = 0; i < 100; i++) {
+    await Bun.sleep(100)
+    if ((info = await current())) return info
+  }
+  throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
 }
 
 /** The running server, if there is one. */
@@ -101,11 +133,22 @@ export function running(): Promise<ServerInfo | undefined> {
   return alive(readServerInfo())
 }
 
-/** Ask the running server to end, and wait until it has. False when none was running. */
+/** Ask the running server to end, and wait until it has. False when none was running; it throws when it stays. */
 export async function stopServer(): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
-  await new Connection(info).post("/shutdown").catch(() => {})
-  for (let i = 0; i < 100 && (await alive(info)); i++) await Bun.sleep(100)
+  await new Connection(info).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
+  // Its process is what has to be gone: a server that is slow to answer is still there.
+  for (let i = 0; i < 100 && exists(info.pid); i++) await Bun.sleep(100)
+  if (exists(info.pid)) throw new Error(`the manina server did not end (pid ${info.pid})`)
   return true
+}
+
+function exists(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH"
+  }
 }
