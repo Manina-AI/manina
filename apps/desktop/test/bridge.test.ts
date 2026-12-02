@@ -24,6 +24,7 @@ function bridge() {
       return () => void stopped++
     },
     info: async () => ({ version: "1", platform: "test" }),
+    frame: async () => undefined,
   }
   return { made, asked, tell: (said: Followed) => tell!(said), stopped: () => stopped }
 }

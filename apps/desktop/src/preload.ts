@@ -20,5 +20,6 @@ const bridge: Bridge = {
     }
   },
   info: () => ipcRenderer.invoke(CHANNEL.info),
+  frame: () => ipcRenderer.invoke(CHANNEL.frame),
 }
 contextBridge.exposeInMainWorld("manina", bridge)
