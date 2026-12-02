@@ -202,7 +202,8 @@ class Loop {
 
   private async planner(shot: Shot, ask: Ask, signal = this.o.signal): Promise<string> {
     if (!this.auto || !this.brain.planner) return ""
-    this.emit({ type: "planning" })
+    // Said when a plan is being written: the text to type or the app to open for one step is not planning.
+    if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     try {
       return await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
     } catch (error) {

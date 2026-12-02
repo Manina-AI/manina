@@ -5,7 +5,7 @@ import { z } from "zod"
 import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
-  resolveAnswerer, resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
+  resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
 import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
@@ -25,7 +25,7 @@ export interface AppOptions extends Partial<RunDeps> {
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
-  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain, resolveAnswerer: options.resolveAnswerer ?? resolveAnswerer }
+  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
   const runs = new Runs(deps)
   let signIn: SignIn | undefined
   const app = new Hono()
