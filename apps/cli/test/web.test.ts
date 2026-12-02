@@ -14,12 +14,12 @@ test("the browser is sent to a file only this account can read, and the token is
   writeFileSync(file, "old", { mode: 0o644 })
   let args: string[] = []
   const opened = await openPage(info, file, (given) => {
-    args = ["true", given]
+    args = [process.execPath, "-e", "process.exit(0)", given]
     return args
   })
   expect(opened).toBe(true)
   expect(args.join(" ")).not.toContain(info.token)
-  expect(args[1]).toBe(file)
+  expect(args.at(-1)).toBe(file)
   if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600)
   const page = readFileSync(file, "utf8")
   expect(page).toContain(`<meta http-equiv="refresh" content="0; url=${webAddress(info)}">`)
@@ -29,7 +29,7 @@ test("the browser is sent to a file only this account can read, and the token is
 test("an opener that is not there, or that fails, is said: no browser was opened", async () => {
   const file = join(dir, "web.html")
   expect(await openPage(info, file, () => ["manina-no-such-opener", file])).toBe(false)
-  expect(await openPage(info, file, () => ["false", file])).toBe(false)
+  expect(await openPage(info, file, () => [process.execPath, "-e", "process.exit(1)", file])).toBe(false)
 })
 
 test("only the address of the page is written into the file", () => {
