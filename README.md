@@ -29,6 +29,13 @@ manina run "Open Settings and go to Wi-Fi"
 Each step, a **planner** writes the plan, an **actor** picks the next action from the current screen, and the phone
 does it. Sign in to Manina and both are your account's; or connect models of your own with an API key.
 
+<p align="center">
+  <img src="assets/terminal.png" alt="The terminal interface, waiting for a code before a step that sends" width="38%">
+  &nbsp;
+  <img src="assets/desktop.png" alt="The desktop app on the same task, with the phone's screen beside it" width="59%">
+</p>
+<p align="center"><sub>The terminal interface (<code>manina</code>) and the desktop app, on the same task: goal, plan, one line per action, and a four-digit code before a step that sends. The task and the phone screen in these two pictures are made up.</sub></p>
+
 **Contents:** [Get started](#get-started) · [What you can do](#what-you-can-do) ·
 [What it asks before doing](#what-it-asks-before-doing) · [Models](#models) · [iPhone](#iphone) ·
 [Commands](#commands) · [Your data](#your-data) · [How it works](#how-it-works) · [Development](#development)

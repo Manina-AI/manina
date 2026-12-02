@@ -11,7 +11,9 @@ declare global {
 }
 
 const api = bridgeApi(window.manina)
-const { version } = await window.manina.info()
+const { version, platform } = await window.manina.info()
+// On a Mac the top bar leaves room for the window's three buttons.
+document.documentElement.dataset.platform = platform
 // Signing in asks its own questions in a terminal: here it is left to `manina auth login`.
 const session = new Session(api, { version })
-createRoot(document.getElementById("root")!).render(<App session={session} api={api} version={version} />)
+createRoot(document.getElementById("root")!).render(<App session={session} api={api} version={version} frame={() => window.manina.frame()} />)

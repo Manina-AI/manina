@@ -5,7 +5,8 @@
 import { execFile } from "node:child_process"
 import { existsSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from "electron"
+import { pathToFileURL } from "node:url"
+import { app, BrowserWindow, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from "electron"
 import { Connection, ServerError, type Endpoint } from "@manina/client"
 import { CHANNEL, isApiPath, type Answer, type Followed, type Method } from "./bridge.ts"
 
@@ -52,7 +53,7 @@ function server(again = false): Promise<Connection> {
 
 /** Only this app's own page may ask: not a frame inside it, and not a page it was somehow sent to. */
 function own(sender: WebContents, frame: IpcMainInvokeEvent["senderFrame"]): boolean {
-  return Boolean(frame && frame === sender.mainFrame && frame.url.startsWith("file://") && decodeURIComponent(new URL(frame.url).pathname).endsWith(join("renderer", "index.html").replaceAll("\\", "/")))
+  return Boolean(frame && frame === sender.mainFrame && frame.url === pathToFileURL(page).href)
 }
 
 async function request(method: Method, path: string, body: unknown): Promise<Answer> {
@@ -75,13 +76,15 @@ const following = new Map<string, AbortController>()
 
 function open(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1080,
-    height: 760,
-    minWidth: 640,
-    minHeight: 480,
+    width: 1280,
+    height: 790,
+    minWidth: 760,
+    minHeight: 560,
     title: "Manina",
     show: !process.env.MANINA_DESKTOP_SHOT,
-    backgroundColor: "#111318",
+    // On a Mac the window's own bar is the page's top bar, with the three buttons set into it.
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 15 } } : {}),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1F1F1D" : "#F2F0EA",
     webPreferences: { preload: join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   })
   // The window shows this app's page and never another: a link opens in the person's own browser.
@@ -108,6 +111,20 @@ function open(): BrowserWindow {
 
 ipcMain.handle(CHANNEL.request, (event, method: Method, path: string, body: unknown) => (own(event.sender, event.senderFrame) ? request(method, path, body) : { ok: false, error: "not this app's page", status: 403 }))
 ipcMain.handle(CHANNEL.info, () => ({ version: app.getVersion(), platform: process.platform }))
+// The iPhone's screen, for the window to show beside the task: read from the route that only looks. A server that
+// holds no iPhone, or one that is not mirroring, answers that there is none, and nothing is started.
+ipcMain.handle(CHANNEL.frame, async (event) => {
+  if (!own(event.sender, event.senderFrame)) return undefined
+  try {
+    // Only normal client requests establish the connection. A preview poll must not start a replacement server.
+    const api = await connection
+    if (!api) return undefined
+    const picture = await api.bytes("/iphone/screen")
+    return "data:image/jpeg;base64," + Buffer.from(picture).toString("base64")
+  } catch {
+    return undefined
+  }
+})
 ipcMain.on(CHANNEL.follow, (event, id: number, runId: string) => {
   if (!own(event.sender, event.senderFrame) || typeof runId !== "string" || !/^[A-Za-z0-9-]+$/.test(runId)) return
   const sender = event.sender
