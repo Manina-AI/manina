@@ -23,9 +23,9 @@ echo "built $out/receiver"
 
 app="$out/Manina.app"
 mkdir -p "$app/Contents/MacOS"
-cp native/helper/Info.plist "$app/Contents/Info.plist"
+cp native/macos/Info.plist "$app/Contents/Info.plist"
 # The plist is also inside the binary: Bluetooth permission is asked for by what it says.
-swiftc -O native/helper/*.swift -o "$app/Contents/MacOS/manina-helper" \
-    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/helper/Info.plist
+swiftc -O native/macos/*.swift -o "$app/Contents/MacOS/manina-helper" \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/macos/Info.plist
 codesign --force --sign "${SIGN:--}" "$app"
 echo "built $app"

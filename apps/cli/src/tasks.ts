@@ -93,6 +93,8 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
    */
   let sending: Promise<void> = Promise.resolve()
   const send = (work: () => Promise<void>) => void (sending = sending.then(work, work))
+  /** Every code shown in this run: one typed after its question closed is not a message to the task. */
+  const codes = new Set<string>()
   const answer = (q: NonNullable<typeof asking>, yes: boolean, tries = 1) => {
     q.sent = true
     send(async () => {
@@ -103,13 +105,14 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         } catch (error) {
           // Somebody else answered it, or the run moved on: nothing waits.
           if (error instanceof ServerError && error.status === 409) return
-          if (n < tries) {
+          // Nobody is there to be asked again (the input ended): what they answered is tried a few times.
+          if (n < (silent ? Math.max(tries, 3) : tries)) {
             await Bun.sleep(500)
             continue
           }
-          // It still waits: asked again, when it is still the one on the screen.
+          // It still waits: asked again, when it is still the one on the screen and somebody can answer.
           q.sent = false
-          if (asking === q && !over) io.prompt(`not answered (${(error as Error).message}).${hint(q)}`)
+          if (asking === q && !over && !silent) io.prompt(`not answered (${(error as Error).message}).${hint(q)}`)
           return
         }
       }
@@ -145,8 +148,9 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         if (performance.now() - q.shown < TYPED_BEFORE_MS) io.prompt(`That was typed before the question: answer it now.${hint(q)}`)
         else if (yes === undefined) io.prompt(`Answer the question first.${hint(q)}`)
         else answer(q, yes)
-      } else if (line.trim() && readAnswer(line) !== undefined) {
-        // An answer with no question open (it was typed ahead, or the question is answered): not a message either.
+      } else if (line.trim() && (readAnswer(line) !== undefined || codes.has(line.trim()))) {
+        // An answer with no question open (it was typed ahead, or the question is answered, perhaps by another
+        // client while the code was being typed): not a message either.
         out.say(indent(`no question is waiting: "${line.trim()}" was not sent`))
       } else if (line.trim()) {
         const text = line.trim()
@@ -168,6 +172,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
         asking = { ask: event, shown: performance.now(), code: event.final ? io.code() : undefined }
+        if (asking.code) codes.add(asking.code)
         io.prompt(event.question + hint(asking))
         if (silent) answer(asking, false, 3)
       } else if (event.type === "end") return event.result

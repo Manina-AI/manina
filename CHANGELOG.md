@@ -11,6 +11,7 @@
 - A question before a step that publishes, sends, pays or deletes shows a four-digit code, and the step is done only
   when that code is typed: a `y` typed ahead can no longer approve it. Other questions take only `y`, `n` or Enter,
   typed after they appear; they used to take any line that did not start with `n` as a yes.
+- `--phone android:IP:PORT` picks an Android phone reached over Wi-Fi: the port was cut off the serial before.
 - `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
   asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
   such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,
@@ -21,6 +22,14 @@
   pi-ai lists. A model that looks at a screen the way Jev does can be added in `manina.json` and used as the actor.
 - After an upgrade, the server that ran schedules in the background is started again with schedules on. It was
   started without them, so scheduled intents stopped until the next login.
+- iPhone: the keyboard and pointer come back by themselves when the server starts, also while the phone is locked.
+  The Mac asks for the link to its phone instead of waiting for the phone, which does not come back to a Mac that
+  advertises a keyboard. Keys that have gone out of date (every link then ended on an encryption timeout, and the
+  phone had to be paired again by hand) are removed here, and a phone on the Mac's Apple Account is paired again at
+  once. A phone that has forgotten the Mac can pair again from Settings > Bluetooth: it used to fail with
+  "Unknown error".
+- iPhone: with the phone on a cable to the Mac, Manina is listed under Screen Mirroring on a network that filters
+  Bonjour between its devices (a university's, for one). The picture still comes over the network.
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
 - iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by

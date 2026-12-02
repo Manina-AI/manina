@@ -3,17 +3,17 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
-import type { Direction } from "../act.ts"
-import type { Device } from "../device/types.ts"
-import { configDir } from "../paths.ts"
-import { grayFromPng, type Gray } from "../pixels.ts"
+import type { Direction } from "../../act.ts"
+import type { Device } from "../types.ts"
+import { configDir } from "../../paths.ts"
+import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
-import { helperPath } from "./helpers.ts"
+import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, runs, type Token } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
-import { HELPER, Video } from "./video.ts"
+import { Video } from "./video.ts"
 
 /** iphone.json in the config dir: this computer's identity towards the phone, and the phone it is paired with. */
 interface Saved {
@@ -67,20 +67,9 @@ export function iphonePaired(): boolean {
   }
 }
 
-/** This Mac's IPv4 address on its first network service that has one (Wi-Fi or Ethernet, not a VPN). */
-function lanAddress(): string | undefined {
-  const listing = Bun.spawnSync(["/usr/sbin/networksetup", "-listnetworkserviceorder"]).stdout.toString()
-  for (const [, device] of listing.matchAll(/Device: (en\d+)\)/g)) {
-    const found = Bun.spawnSync(["/usr/sbin/ipconfig", "getifaddr", device!])
-    const address = found.stdout.toString().trim()
-    if (found.exitCode === 0 && /^\d+\.\d+\.\d+\.\d+$/.test(address)) return address
-  }
-  return undefined
-}
-
 /**
- * An iPhone driven from this Mac with no extra hardware: the phone mirrors its screen here over AirPlay, and
- * this Mac is its Bluetooth keyboard and pointer.
+ * An iPhone driven from this computer with no extra hardware: the phone mirrors its screen here over AirPlay,
+ * and this computer is its Bluetooth keyboard and pointer. What the computer itself supplies is in host.ts.
  */
 export class IPhone implements Device {
   readonly id = "iphone"
@@ -89,6 +78,7 @@ export class IPhone implements Device {
   locate?: Locator
 
   private saved = load()
+  private helper: string
   private radio: Radio
   private air: AirPlay
   private video: Video
@@ -110,13 +100,15 @@ export class IPhone implements Device {
   private keyboardNow?: string
 
   constructor() {
-    if (process.platform !== "darwin") throw new Error("an iPhone is driven from a Mac: this computer can drive Android phones")
-    // Both helpers are there, or nothing is started.
-    helperPath(HELPER)
-    helperPath("receiver")
-    this.video = new Video()
+    const host = iphoneHost()
+    if (!host) throw new Error("an iPhone is driven from a Mac: this computer can drive Android phones")
+    // Both programs are there, or nothing is started.
+    this.helper = nativePath(host.helper)
+    const receiver = nativePath(host.receiver)
+    this.video = new Video(this.helper)
     const [width = 480, height = 1040, fps = 5] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
     this.radio = new Radio({
+      host,
       name: NAME,
       owner: this.saved.owner,
       denied: this.saved.denied,
@@ -124,13 +116,14 @@ export class IPhone implements Device {
     })
     this.pointer = new Pointer((report, data) => this.radio.report(report, data))
     this.air = new AirPlay({
+      program: receiver,
       name: NAME,
       identity: this.saved.identity,
       keyFile: join(configDir(), "airplay.pem"),
       width,
       height,
       fps,
-      lanAddress: lanAddress(),
+      lanAddress: host.lanAddress(),
       onEvent: (event) => {
         if (event.type === "ready" && this.saved.phoneIp) this.air.admit(this.pairingUntil ? "any" : this.saved.phoneIp)
         else if (event.type === "owner") this.save({ phoneIp: event.ip })
@@ -233,12 +226,12 @@ export class IPhone implements Device {
     return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())
   }
 
-  /** The text on the screen now, from this Mac's own OCR. */
+  /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
     const path = join(tmpdir(), `manina-${process.pid}-${Date.now()}.jpg`)
     writeFileSync(path, await this.frame(), { mode: 0o600 })
     try {
-      const done = Bun.spawnSync([helperPath(HELPER), "ocr", path], { timeout: 30_000 })
+      const done = Bun.spawnSync([this.helper, "ocr", path], { timeout: 30_000 })
       if (done.exitCode !== 0) throw new Error("reading the screen failed: " + done.stderr.toString().trim())
       return JSON.parse(done.stdout.toString())
     } finally {

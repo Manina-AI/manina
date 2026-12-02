@@ -1,10 +1,6 @@
 import type { Subprocess } from "bun"
-import { helperPath } from "./helpers.ts"
-
-export const HELPER = "Manina.app/Contents/MacOS/manina-helper"
-
 /**
- * The mirrored screen, decoded as it arrives by the helper (VideoToolbox), which keeps the current picture:
+ * The mirrored screen, decoded as it arrives by the helper program, which keeps the current picture:
  * a screenshot is one request, however long ago the last keyframe was.
  */
 export class Video {
@@ -13,8 +9,9 @@ export class Video {
   private buffer = Buffer.alloc(0)
   private queue: Promise<unknown> = Promise.resolve()
 
-  constructor() {
-    this.child = Bun.spawn([helperPath(HELPER), "video"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+  /** `helper`: where the host's helper program is. */
+  constructor(helper: string) {
+    this.child = Bun.spawn([helper, "video"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
     this.chunks = this.child.stdout[Symbol.asyncIterator]()
   }
 

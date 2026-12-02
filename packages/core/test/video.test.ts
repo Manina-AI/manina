@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test"
 import { grayFromPng } from "../src/pixels.ts"
-import { hasHelper } from "../src/iphone/helpers.ts"
-import { HELPER, nalUnits, Video } from "../src/iphone/video.ts"
+import { hasNative, iphoneHost, nativePath } from "../src/device/iphone/host.ts"
+import { nalUnits, Video } from "../src/device/iphone/video.ts"
 
 const ffmpeg = Bun.which("ffmpeg")
+const helper = iphoneHost()?.helper
 
 /** An H.264 stream of `colors`, one frame each, the way a phone mirrors: no B-frames, one keyframe. */
 async function stream(colors: string[]): Promise<Uint8Array[]> {
@@ -32,10 +33,10 @@ const middle = async (jpeg: Uint8Array) => {
   return { width: gray.width, height: gray.height, level: gray.data[(gray.height / 2) * gray.width + gray.width / 2]! }
 }
 
-test.skipIf(!hasHelper(HELPER) || !ffmpeg)("the helper decodes the stream and hands out the current picture", async () => {
+test.skipIf(!helper || !hasNative(helper) || !ffmpeg)("the helper decodes the stream and hands out the current picture", async () => {
   const frames = await stream(["black", "white"])
   expect(frames.length).toBe(4)
-  const video = new Video()
+  const video = new Video(nativePath(helper!))
   try {
     expect(await video.frame()).toBeUndefined()
     // A stream joined after its keyframe shows nothing until the next one.
