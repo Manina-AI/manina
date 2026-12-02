@@ -2,13 +2,13 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { answerBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, forget,
   resolveBrain, saveKey, Session, signIn, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
-import { BusyError, Runs, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
 
@@ -53,7 +53,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError ? 409 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
+    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
     return c.json({ error: error.message }, status)
   })
 
@@ -179,6 +179,29 @@ export function createApp(options: AppOptions) {
   app.post("/runs", async (c) => {
     const live = await runs.start(runBody.parse(await c.req.json()))
     return c.json({ id: live.id, phone: live.phone })
+  })
+  app.get("/runs", (c) => c.json({ runs: runs.going() }))
+  // A message changes the task from the run's next step on. It is never an answer to a question the run asked.
+  app.post("/runs/:id/message", async (c) => {
+    const live = runs.get(c.req.param("id"))
+    if (!live) return c.json({ error: "no such run" }, 404)
+    return c.json({ waiting: runs.message(live, messageBody.parse(await c.req.json()).text) })
+  })
+  app.get("/runs/:id", (c) => {
+    const live = runs.get(c.req.param("id"))
+    if (!live) return c.json({ error: "no such run" }, 404)
+    return c.json(runs.progress(live))
+  })
+  // A question about a run, answered by a model call of its own from what the run has done and last saw. The
+  // run is not paused and gets nothing of it, and the phone is not read again: the actor may count its calls.
+  app.post("/runs/:id/ask", async (c) => {
+    const live = runs.get(c.req.param("id"))
+    if (!live) return c.json({ error: "no such run" }, 404)
+    const told = await runs.ask(live, questionBody.parse(await c.req.json()).question, c.req.raw.signal)
+    if (!told) {
+      return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina auth login`, or see the progress with `manina ask` alone" }, 422)
+    }
+    return c.json(told)
   })
   app.get("/runs/:id/events", (c) => {
     const live = runs.get(c.req.param("id"))

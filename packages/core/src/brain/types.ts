@@ -21,6 +21,17 @@ export interface Actor {
 export interface Brain {
   actor: Actor
   planner?: Planner
+  /** Answers a question about a run in words, when one of its models can. */
+  answerer?: Answerer
+}
+
+/** A model that answers a question in words: one question to it, with or without a picture; its answer as text. */
+export interface Answerer {
+  /** "provider/model". */
+  id: string
+  say: (system: string, user: string, image?: string, signal?: AbortSignal) => Promise<string>
+  /** It may be shown the screen: it takes pictures, and it is the very model the run's screen goes to. */
+  vision: boolean
 }
 
 /** A call the provider refused or could not take. */

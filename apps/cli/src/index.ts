@@ -5,10 +5,12 @@ import { UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
-import { devices, find, history, intents, runCommand, schedule } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
+
+  (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
 
   auth login [PROVIDER]            connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
   auth list | logout [PROVIDER]    what is connected on this computer
@@ -23,6 +25,11 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
+  send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
+                                   (in the terminal of \`manina run\`, type the message and press Enter)
+  ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and
+                                   last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
+  runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
@@ -42,12 +49,22 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   --json on any command prints JSON.
 `
 
+/** The interface was what ran: said in the usage stats in place of a command. */
+let interfaceRan = false
+
 async function main(argv: string[]): Promise<number> {
   const out = new Output(argv.includes("--json"))
   const [command, ...args] = argv.filter((arg) => arg !== "--json")
   try {
     switch (command) {
       case undefined:
+        // In a terminal, with nothing asked for: the interface to stay in.
+        if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
+          interfaceRan = true
+          return await (await import("./tui/index.tsx")).tui(await connect())
+        }
+        process.stdout.write(USAGE)
+        return 0
       case "help":
       case "-h":
       case "--help":
@@ -91,6 +108,15 @@ async function main(argv: string[]): Promise<number> {
         return 0
       case "run":
         return await runCommand(api, out, args)
+      case "send":
+        await sendCommand(api, out, args)
+        return 0
+      case "ask":
+        await askCommand(api, out, args)
+        return 0
+      case "runs":
+        await runs(api, out)
+        return 0
       case "find":
         await find(api, out, args)
         return 0
@@ -115,7 +141,9 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "find", "intents", "iphone", "history", "mode", "telemetry"])
+const COMMANDS = new Set(["tui", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry"])
+/** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
+const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
 
 const argv = process.argv.slice(2)
@@ -126,8 +154,8 @@ if (argv[0] === SEND) {
 const code = await main(argv)
 // the command and its subcommand by name only: never the goal, a path or anything else typed
 const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
-const name = command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
+const name = interfaceRan ? "tui" : command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
 if (name !== "telemetry" || argv[1] === "on")
-  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
+  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: WITH_SUBCOMMAND.has(name) && SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
 flush()
 process.exit(code)

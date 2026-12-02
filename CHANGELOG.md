@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `manina` with no command, in a terminal, opens an interface to stay in: type a goal, follow the task, change it,
+  ask about it, answer its questions, and reach phones, models, intents and history with `/` commands. In a pipe it
+  prints the commands as before.
+- `manina ask` says how far a running task is; `manina ask "QUESTION"` (or `? QUESTION` in the terminal of
+  `manina run`) gets an answer in words from a connected chat model, beside the run, which is not changed.
+- A task can be changed while it runs: type a message in the terminal of `manina run`, or `manina send "MESSAGE"` from
+  another one. The run takes it up before its next step, and a plan that a planner wrote is written again.
+  `manina runs` lists the runs going on. After a message, mode `auto` asks before every step that publishes, sends,
+  pays or deletes.
+- A question before a step that publishes, sends, pays or deletes shows a four-digit code, and the step is done only
+  when that code is typed: a `y` typed ahead can no longer approve it. Other questions take only `y`, `n` or Enter,
+  typed after they appear; they used to take any line that did not start with `n` as a yes.
 - `manina auth login openai-codex` signs in with a ChatGPT account and runs its models on that plan's Codex allowance,
   as planner and as actor. `--device` signs in with a code typed on any device.
 - `--phone android:IP:PORT` picks an Android phone reached over Wi-Fi: the port was cut off the serial before.
