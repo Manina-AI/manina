@@ -1,5 +1,5 @@
 {
-  "name": "@manina/server",
+  "name": "@manina/contracts",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -8,8 +8,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@manina/core": "workspace:*",
-    "hono": "^4.13.23",
     "zod": "^4.6.7"
   }
 }

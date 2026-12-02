@@ -35,11 +35,11 @@ for (const target of targets) {
   const windows = target.startsWith("windows")
   const dir = join(out, name)
   rmSync(dir, { recursive: true, force: true })
-  // the release puts in the PostHog project key for anonymous usage stats (packages/cli/src/telemetry.ts)
+  // the release puts in the PostHog project key for anonymous usage stats (apps/cli/src/telemetry.ts)
   const stats = process.env.MANINA_TELEMETRY_KEY ? ["--define", `MANINA_TELEMETRY_KEY=${JSON.stringify(process.env.MANINA_TELEMETRY_KEY)}`] : []
   // The metafile says which packages have code in the program: their licences go with it.
   const metafile = join(out, name + ".meta.json")
-  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
+  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "apps/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
   writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices(metafile))
   rmSync(metafile)

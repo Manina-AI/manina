@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
+import { answerBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
   resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
@@ -10,36 +11,6 @@ import { Phones } from "./phones.ts"
 import { BusyError, Runs, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
-const runBody = z.object({
-  goal: z.string().min(1),
-  steps: z.string().optional(),
-  phone: z.string().optional(),
-  maxSteps: z.number().int().min(0).optional(),
-  attended: z.boolean().optional(),
-  mode: z.enum(MODES).optional(),
-  intentId: z.string().optional(),
-})
-const keyBody = z.object({ key: z.string().min(1) })
-const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional(), mode: z.enum(MODES).optional() })
-const providerBody = z.object({
-  name: z.string().optional(),
-  api: z.string().url(),
-  npm: z.string().optional(),
-  models: z.record(z.string(), z.object({ name: z.string().optional(), vision: z.boolean().optional() })).optional(),
-})
-const intentBody = z.object({
-  id: z.string().optional(),
-  title: z.string().min(1),
-  goal: z.string().min(1),
-  steps: z.string().nullable().default(null),
-  platform: z.string().default("any"),
-  schedule: z
-    .object({ kind: z.enum(["daily", "weekly", "interval"]), time: z.string().optional(), days: z.array(z.number().int().min(0).max(6)).optional(), minutes: z.number().int().min(5).optional() })
-    .nullable()
-    .default(null),
-  enabled: z.boolean().default(true),
-})
-const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), phone: z.string().optional() })
 
 export interface AppOptions extends Partial<RunDeps> {
   /** Every request carries it as a bearer token. */
@@ -49,9 +20,6 @@ export interface AppOptions extends Partial<RunDeps> {
   /** Called when a client asks the server to end. */
   shutdown?: () => void
 }
-
-/** A sign-in through the browser that is under way, or how the last one ended. */
-type SignIn = { state: "waiting"; url: string } | { state: "done"; email?: string } | { state: "error"; error: string }
 
 /** The server's HTTP API: what the CLI calls, and what any other client can. */
 export function createApp(options: AppOptions) {
@@ -114,7 +82,7 @@ export function createApp(options: AppOptions) {
   })
   // The Manina sign-in: the page is opened by the client, and posts the session back to this computer.
   app.post("/auth/manina/login", async (c) => {
-    const body = z.object({ env: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
+    const body = loginBody.parse(await c.req.json().catch(() => ({})))
     const env = envNamed(body.env)
     const url = await new Promise<string>((resolve, reject) => {
       login(env, resolve).then(
@@ -149,7 +117,7 @@ export function createApp(options: AppOptions) {
   })
   app.get("/iphone/frame", async (c) => new Response(await phones.iphone().frame(), { headers: { "Content-Type": "image/jpeg" } }))
   app.post("/iphone/input", async (c) => {
-    await phones.iphone().input(z.object({ line: z.string().min(1) }).parse(await c.req.json()).line)
+    await phones.iphone().input(inputBody.parse(await c.req.json()).line)
     return c.json({ ok: true })
   })
 
@@ -177,7 +145,7 @@ export function createApp(options: AppOptions) {
   })
   app.post("/runs/:id/answer", async (c) => {
     const live = runs.get(c.req.param("id"))
-    const body = z.object({ id: z.number(), yes: z.boolean() }).parse(await c.req.json())
+    const body = answerBody.parse(await c.req.json())
     // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
     const pending = live?.pending
     if (body.id !== pending?.id) return c.json({ error: "this run is not asking that" }, 409)

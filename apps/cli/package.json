@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
+    "@manina/client": "workspace:*",
+    "@manina/contracts": "workspace:*",
     "@manina/core": "workspace:*",
     "@manina/server": "workspace:*"
   }

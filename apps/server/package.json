@@ -1,0 +1,17 @@
+{
+  "name": "@manina/server",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@manina/client": "workspace:*",
+    "@manina/contracts": "workspace:*",
+    "@manina/core": "workspace:*",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  }
+}

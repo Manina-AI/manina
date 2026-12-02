@@ -4,7 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
 import { listRuns, readAct, type Actor, type Device } from "@manina/core"
-import { Connection, createApp, runRecord, type ServerEvent } from "../src/index.ts"
+import { Connection } from "@manina/client"
+import type { ServerEvent } from "@manina/contracts"
+import { createApp, runRecord } from "../src/index.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
@@ -56,7 +58,7 @@ beforeAll(() => {
   delete process.env.TYPESAFE_API_KEY
   delete process.env.DEEPSEEK_API_KEY
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
-  api = new Connection({ port: server.port!, token: "secret", pid: 0, version: "", schedules: false })
+  api = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" })
 })
 afterAll(() => server.stop(true))
 

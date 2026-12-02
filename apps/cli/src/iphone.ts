@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs"
-import type { IPhoneStatus } from "@manina/core"
-import type { Connection } from "@manina/server"
+import type { Connection } from "@manina/client"
+import type { IPhoneStatus } from "@manina/contracts"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 

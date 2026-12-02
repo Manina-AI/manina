@@ -1,21 +1,6 @@
 import { hostname } from "node:os"
-import { account, Client, readConfig, run, saveRun, Session, type Brain, type Device, type Mode, type RunEvent, type RunRecord, type RunResult } from "@manina/core"
-
-/** A run's events as clients follow them: the run's own, and a question for the person. */
-export type ServerEvent = RunEvent | { type: "ask"; id: number; question: string; final?: boolean }
-
-export interface RunRequest {
-  goal: string
-  steps?: string
-  phone?: string
-  maxSteps?: number
-  /** How much the run does without asking. Default: manina.json's, else "ask". */
-  mode?: Mode
-  /** Someone is following the run and can answer questions. */
-  attended?: boolean
-  /** The saved intent this run is of, for the synced record. */
-  intentId?: string
-}
+import type { RunRequest, ServerEvent } from "@manina/contracts"
+import { account, Client, readConfig, run, saveRun, Session, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
 
 interface Live {
   id: string

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../act.ts"
 import type { Device } from "../device/types.ts"
 import { configDir } from "../paths.ts"
@@ -29,23 +30,7 @@ interface Saved {
 /** Finds one thing on a picture of the screen: its place in thousandths, or undefined when it is not there. */
 export type Locator = (frame: Uint8Array, text: string) => Promise<[x: number, y: number] | undefined>
 
-export interface IPhoneStatus {
-  /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
-  bluetooth: string
-  advertising: boolean
-  /** A phone has paired with this computer. */
-  paired: boolean
-  /** The phone is listening to the keyboard and pointer now. */
-  keyboard: boolean
-  /** The last thing that happened while connecting or pairing. */
-  stage: string
-  /** The phone's screen is arriving. */
-  mirroring: boolean
-  model: string
-  phoneIp: string | null
-  /** Seconds left in which a new phone may pair and start mirroring; 0 when closed. */
-  pairingSeconds: number
-}
+export type { IPhoneStatus } from "@manina/contracts"
 
 const NAME = "Manina"
 const PAIRING_MS = 180_000

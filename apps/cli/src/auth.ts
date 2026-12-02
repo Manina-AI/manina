@@ -1,26 +1,8 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
-import type { Connection } from "@manina/server"
+import type { Connection } from "@manina/client"
+import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
-
-interface Provider {
-  id: string
-  name: string
-  method: "browser" | "key"
-  connected: boolean
-  detail?: string
-  models?: number
-}
-interface AuthState {
-  providers: Provider[]
-  config: { planner?: string; actor?: string }
-}
-interface Model {
-  id: string
-  name: string
-  vision: boolean
-  chat: boolean
-}
 
 const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser]
 manina auth login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
@@ -57,7 +39,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
   if (sub === "list" || sub === "ls") {
     const saved = state.providers.filter((p) => p.connected)
     // The Manina account's balance, when it is signed in and reachable.
-    const account = saved.some((p) => p.id === "manina") ? await api.get("/account").catch(() => undefined) : undefined
+    const account = saved.some((p) => p.id === "manina") ? await api.get<Account>("/account").catch(() => undefined) : undefined
     const lines = saved.map((p) => {
       let detail = p.id === "manina" ? (p.detail ?? "connected") : describe(p.detail)
       if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`

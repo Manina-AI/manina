@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
-import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService, type Connection } from "@manina/server"
+import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
+import type { Connection } from "@manina/client"
+import type { DeviceList, Found, History, IntentList, RunStarted, ScheduleState } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { track } from "./telemetry.ts"
@@ -32,7 +34,7 @@ function modeFlag(a: { value(name: string): string | undefined; flag(name: strin
 /** Start one task on the server and follow it to its end, answering its questions from the terminal. */
 export async function follow(api: Connection, out: Output, task: Task): Promise<RunResult> {
   const attended = !out.json && Boolean(process.stdin.isTTY)
-  const { id, phone } = await api.post<{ id: string; phone: string }>("/runs", { ...task, attended })
+  const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended })
   out.say(`${phone} · ${task.goal}`)
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
@@ -92,7 +94,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
 }
 
 export async function devices(api: Connection, out: Output): Promise<void> {
-  const found = await api.get<{ devices: { id: string; platform: string; name?: string; state?: string }[]; problems: string[] }>("/devices")
+  const found = await api.get<DeviceList>("/devices")
   const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
   if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
@@ -104,13 +106,13 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const usage = 'manina find "WHAT" [--tap] [--phone P]'
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
-  const hit = await api.post("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone") })
+  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone") })
   const { tapped, ...data } = hit
   out.print(data, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}`)
 }
 
 export async function history(api: Connection, out: Output, args: string[]): Promise<void> {
-  const { runs } = await api.get<{ runs: RunResult[] }>("/history")
+  const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
   if (sub === "list" || sub === "ls") {
     const lines = runs.slice(0, 30).map((r) => `${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
@@ -135,7 +137,7 @@ manina intents rm NAME|ID`
 
 export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "list", ...rest] = args
-  const { kind, intents: list } = await api.get<{ kind: string; intents: Intent[] }>("/intents")
+  const { kind, intents: list } = await api.get<IntentList>("/intents")
   if (sub === "list" || sub === "ls") {
     const lines = list.map((intent) => {
       const when = intent.schedule ? ` · ${describeSchedule(intent.schedule)}${intent.enabled ? "" : " (off)"}` : ""
@@ -194,7 +196,7 @@ export async function schedule(out: Output, args: string[], connect: () => Promi
     out.say("Ctrl-C stops")
     await serve({ schedules: true })
   } else if (sub === "list" || sub === "ls") {
-    const state = await (await connect()).get<{ running: boolean; schedules: { id: string; title: string; describes: string; enabled: boolean; next: string | null; schedule: unknown }[] }>("/schedule")
+    const state = await (await connect()).get<ScheduleState>("/schedule")
     const rows = state.schedules.map((row) => {
       const next = !row.enabled ? "off" : row.next ? "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "starts counting when schedules run"
       return { id: row.id, title: row.title, schedule: row.schedule, describes: row.describes, next }
