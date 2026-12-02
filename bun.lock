@@ -9,13 +9,40 @@
         "typescript": "^5.9.0",
       },
     },
-    "packages/cli": {
+    "apps/cli": {
       "name": "@manina/cli",
       "version": "0.2.0",
       "dependencies": {
         "@clack/prompts": "^1.9.0",
+        "@manina/client": "workspace:*",
+        "@manina/contracts": "workspace:*",
         "@manina/core": "workspace:*",
         "@manina/server": "workspace:*",
+      },
+    },
+    "apps/server": {
+      "name": "@manina/server",
+      "version": "0.2.0",
+      "dependencies": {
+        "@manina/client": "workspace:*",
+        "@manina/contracts": "workspace:*",
+        "@manina/core": "workspace:*",
+        "hono": "^4.13.23",
+        "zod": "^4.6.7",
+      },
+    },
+    "packages/client": {
+      "name": "@manina/client",
+      "version": "0.2.0",
+      "dependencies": {
+        "@manina/contracts": "workspace:*",
+      },
+    },
+    "packages/contracts": {
+      "name": "@manina/contracts",
+      "version": "0.2.0",
+      "dependencies": {
+        "zod": "^4.6.7",
       },
     },
     "packages/core": {
@@ -23,16 +50,8 @@
       "version": "0.2.0",
       "dependencies": {
         "@earendil-works/pi-ai": "^1.7.0",
+        "@manina/contracts": "workspace:*",
         "pinyin-pro": "^3.29.5",
-      },
-    },
-    "packages/server": {
-      "name": "@manina/server",
-      "version": "0.2.0",
-      "dependencies": {
-        "@manina/core": "workspace:*",
-        "hono": "^4.13.23",
-        "zod": "^4.6.7",
       },
     },
   },
@@ -91,11 +110,15 @@
 
     "@google/genai": ["@google/genai@3.6.1", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.6.5", "ws": "^8.21.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg=="],
 
-    "@manina/cli": ["@manina/cli@workspace:packages/cli"],
+    "@manina/cli": ["@manina/cli@workspace:apps/cli"],
+
+    "@manina/client": ["@manina/client@workspace:packages/client"],
+
+    "@manina/contracts": ["@manina/contracts@workspace:packages/contracts"],
 
     "@manina/core": ["@manina/core@workspace:packages/core"],
 
-    "@manina/server": ["@manina/server@workspace:packages/server"],
+    "@manina/server": ["@manina/server@workspace:apps/server"],
 
     "@protobufjs/aspromise": ["@protobufjs/aspromise@1.1.2", "", {}, "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ=="],
 

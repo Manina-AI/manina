@@ -298,11 +298,14 @@ From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcod
 The tests of the Mac helpers run when `native/build.sh` has built them.
 
 ```
-packages/core     the run loop, providers, phones (Android, iPhone), intents, schedules, history
-packages/server   the HTTP API and event stream, the scheduler, the background service
-packages/cli      the command line
-native/helper     Swift: Bluetooth keyboard and pointer, video decoding, text recognition (macOS)
-native/airplay    C: the AirPlay receiver, built from UxPlay (macOS)
+apps/cli             the command line
+apps/server          the HTTP API and event stream, the scheduler, the background service
+packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
+packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types
+packages/client      a client of the server with nothing but fetch, for a terminal, a browser or a desktop app
+native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
+native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
+docs                 for whoever changes Manina: the layout for phones and computers, the plan, the native programs
 ```
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -325,7 +328,7 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 A pull request that touches the workflow, `scripts/`, `native/` or `npm/` runs the same builds and publishes
 nothing. `bun run build [TARGET...]` builds the archives here. A published build gets the PostHog project key of
 the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see
-`packages/cli/src/telemetry.ts`.
+`apps/cli/src/telemetry.ts`.
 
 </details>
 

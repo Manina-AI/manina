@@ -41,7 +41,7 @@ jobs:
               exit 1
             fi
           fi
-          for manifest in packages/*/package.json npm/package.json; do
+          for manifest in apps/*/package.json packages/*/package.json npm/package.json; do
             if [[ "$(jq -r .version "$manifest")" != "$version" ]]; then
               echo "::error::$manifest is not at $version" >&2
               exit 1
@@ -99,7 +99,7 @@ jobs:
 
       - name: Build
         env:
-          # only a build that is published gets the stats key (packages/cli/src/telemetry.ts)
+          # only a build that is published gets the stats key (apps/cli/src/telemetry.ts)
           MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
         run: bun scripts/build.ts ${{ matrix.target }}
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { InputError, keyboardReport, Pointer } from "../src/iphone/hid.ts"
-import { candidates, choose, keyboardLanguage, letters, PIECES, runs, type Token } from "../src/iphone/pinyin.ts"
+import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
+import { candidates, choose, keyboardLanguage, letters, PIECES, runs, type Token } from "../src/device/iphone/pinyin.ts"
 
 function recorder() {
   const calls: [number, number[]][] = []

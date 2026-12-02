@@ -25,13 +25,7 @@ export interface Device {
   open(app: string, signal?: AbortSignal): Promise<void>
 }
 
-/** One phone this computer can reach. */
-export interface DeviceInfo {
-  id: string
-  platform: "android" | "iphone"
-  name?: string
-  state?: string
-}
+export type { DeviceInfo } from "@manina/contracts"
 
 /** Where a swipe starts and ends on a w x h screen. */
 export function swipePath(direction: Direction, w: number, h: number): [number, number, number, number] {

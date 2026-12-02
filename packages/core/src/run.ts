@@ -4,6 +4,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
@@ -21,43 +22,7 @@ const SETTLE_MS = 700
  */
 export const DEFAULT_MAX_STEPS = 100
 
-/** One action, as kept in the run's history. */
-export interface Step {
-  n: number
-  op: string
-  text?: string
-  confidence?: number
-  capture_ms: number
-  act_ms: number
-  /** "you" when the person did it. */
-  by?: string
-  value?: string
-}
-
-export type RunStatus = "done" | "needs" | "error" | "stopped" | "max_steps"
-
-/** How a run ended. */
-export interface RunResult {
-  id: string
-  at: string
-  goal: string
-  phone: string
-  /** "auto": a planner wrote the steps. "own": the person did. */
-  planner: "auto" | "own"
-  plan: string
-  status: RunStatus
-  text?: string
-  seconds: number
-  steps: Step[]
-}
-
-/** What happens during a run, as it happens: for the terminal, and for any other client of the server. */
-export type RunEvent =
-  | { type: "planning" }
-  | { type: "plan"; plan: string; why?: string }
-  | { type: "step"; step: Step }
-  | { type: "note"; text: string }
-  | { type: "end"; result: RunResult }
+export type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 
 export interface RunOptions {
   /** The run's id; one is made when absent. */

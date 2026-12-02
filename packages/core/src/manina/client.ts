@@ -1,3 +1,4 @@
+import type { Intent } from "@manina/contracts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { VERSION } from "../version.ts"
 import { Session, SignedOutError } from "./session.ts"
@@ -30,25 +31,7 @@ export interface Ask {
   step?: string
 }
 
-/** When a saved intent runs: daily {time}, weekly {time, days 0-6 with 0 = Sunday}, or interval {minutes >= 5}. */
-export interface Schedule {
-  kind: "daily" | "weekly" | "interval"
-  time?: string
-  days?: number[]
-  minutes?: number
-}
-
-/** A saved task, shared with the account. */
-export interface Intent {
-  id?: string
-  title: string
-  goal: string
-  steps: string | null
-  platform: string
-  schedule: Schedule | null
-  enabled: boolean
-  updatedAt?: string
-}
+export type { Intent, Schedule } from "@manina/contracts"
 
 /** One step of a run record, the shape the account's History shows. */
 export interface RunStep {

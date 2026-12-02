@@ -16,10 +16,13 @@ first keeps what you try in that shell away from your own saved credentials, his
 server. It does not hide keys set in the environment, and `manina schedule install` still changes the one login
 service of your account.
 
+If `manina schedule install` was run from a checkout made before the programs moved to `apps/`, the login service
+still names `packages/cli/src/index.ts`: run `bun run dev schedule install` once more.
+
 ## The Mac helpers
 
 An iPhone needs two helper programs, on macOS only: the AirPlay receiver (`native/airplay`, C) and Manina.app
-(`native/helper`, Swift). `native/build.sh` builds both into `.build/native`; it needs Xcode Command Line Tools and
+(`native/macos`, Swift). `native/build.sh` builds both into `.build/native`; it needs Xcode Command Line Tools and
 `brew install cmake pkg-config openssl libplist`. Their tests (`airplay.test.ts`, `video.test.ts`) run only when the
 helpers are built, and the video decoding test also needs `ffmpeg` with libx264.
 
@@ -28,10 +31,19 @@ or types, make sure it is your own phone and nothing else is driving it.
 
 ## Where things are
 
-The README's [Development](README.md#development) section says what each directory holds.
+The README's [Development](README.md#development) section says what each directory holds, and [docs/](docs/README.md)
+has the rest.
 
 Which providers are offered is decided in `packages/core/src/models.ts`. A chat provider's models and endpoint come
 from pi-ai's factory for it: do not write them here.
+
+## Phones and computers
+
+[docs/](docs/README.md) holds what to read before changing how phones are driven: how the code is laid out for
+Android and iPhone from each computer, the plan for the routes not done yet, what the native programs speak, and
+the outside work it rests on. In short: a phone is one `Device`; Android (`device/android.ts`) is the same code on
+every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` names; and nothing else asks
+`process.platform` about phones.
 
 ## A pull request
 

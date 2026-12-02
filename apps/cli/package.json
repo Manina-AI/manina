@@ -1,0 +1,17 @@
+{
+  "name": "@manina/cli",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "@manina/client": "workspace:*",
+    "@manina/contracts": "workspace:*",
+    "@manina/core": "workspace:*",
+    "@manina/server": "workspace:*"
+  }
+}

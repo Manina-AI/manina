@@ -1,0 +1,49 @@
+/**
+ * How much a run does without asking. "ask": it asks before a step the actor is unsure of, and before one that
+ * publishes, sends, pays or deletes. "auto": it does the unsure ones, and the others when the goal itself asks for
+ * such a step; else it asks. "always": it asks nothing. With nobody to ask, a step it would ask about is left for
+ * the person and the run ends as "needs".
+ */
+export const MODES = ["ask", "auto", "always"] as const
+export type Mode = (typeof MODES)[number]
+
+/** One action, as kept in the run's history. */
+export interface Step {
+  n: number
+  op: string
+  text?: string
+  confidence?: number
+  capture_ms: number
+  act_ms: number
+  /** "you" when the person did it. */
+  by?: string
+  value?: string
+}
+
+export type RunStatus = "done" | "needs" | "error" | "stopped" | "max_steps"
+
+/** How a run ended. */
+export interface RunResult {
+  id: string
+  at: string
+  goal: string
+  phone: string
+  /** "auto": a planner wrote the steps. "own": the person did. */
+  planner: "auto" | "own"
+  plan: string
+  status: RunStatus
+  text?: string
+  seconds: number
+  steps: Step[]
+}
+
+/** What happens during a run, as it happens: for the terminal, and for any other client of the server. */
+export type RunEvent =
+  | { type: "planning" }
+  | { type: "plan"; plan: string; why?: string }
+  | { type: "step"; step: Step }
+  | { type: "note"; text: string }
+  | { type: "end"; result: RunResult }
+
+/** A run's events as clients follow them: the run's own, and a question for the person. */
+export type ServerEvent = RunEvent | { type: "ask"; id: number; question: string; final?: boolean }

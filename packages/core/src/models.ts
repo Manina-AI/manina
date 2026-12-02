@@ -27,6 +27,7 @@ import { togetherProvider } from "@earendil-works/pi-ai/providers/together"
 import { vercelAIGatewayProvider } from "@earendil-works/pi-ai/providers/vercel-ai-gateway"
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai"
 import { zaiProvider } from "@earendil-works/pi-ai/providers/zai"
+import type { ModelInfo, ProviderConfig, ProviderInfo } from "@manina/contracts"
 import { credentials, removeCredential, saveCredential } from "./auth.ts"
 import { readConfig } from "./config.ts"
 import { configDir } from "./paths.ts"
@@ -65,21 +66,7 @@ const TYPESAFE_ROOT = "https://api.typesafe.ai/v1"
 /** TypeSafe, whose Jev picks the plan step, the operation and the place to tap. */
 const typesafe = () => screenProvider("typesafe", "TypeSafe (Jev)", TYPESAFE_ROOT, ["TYPESAFE_API_KEY"], [["jev-latest", "Jev"]])
 
-/** A provider of your own in manina.json: an API root and its models, the way opencode's config takes one. */
-export interface ProviderConfig {
-  name?: string
-  /** The API root: the one with /chat/completions under it, or for an Anthropic-style API the one with /v1/messages under it. */
-  api: string
-  /**
-   * "@ai-sdk/anthropic" for an Anthropic-style API; "typesafe-system-one" for one that answers questions about
-   * a screen the way Jev does (`api` is the root with /systemone under it); anything else is OpenAI-style chat
-   * completions.
-   */
-  npm?: string
-  /** Environment variables that hold its key when none is saved. */
-  env?: string[]
-  models?: Record<string, { name?: string; vision?: boolean }>
-}
+export type { ModelInfo, ProviderConfig, ProviderInfo } from "@manina/contracts"
 
 /** auth.json as pi-ai's credential store: one credential per provider id. */
 const store: CredentialStore = {
@@ -145,16 +132,6 @@ function custom(provider: string, id: string, baseUrl: string, api: "openai-comp
   return { id, name, api, provider, baseUrl, reasoning: false, input: vision ? ["text", "image"] : ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128_000, maxTokens: 8192 }
 }
 
-export interface ProviderInfo {
-  id: string
-  name: string
-  connected: boolean
-  /** Where its key comes from: "stored credential", or the environment variable's name. */
-  detail?: string
-  /** How many models it has. */
-  models: number
-}
-
 /** The providers a key connects, and which ones are connected. */
 export async function listProviders(): Promise<ProviderInfo[]> {
   const all = models()
@@ -168,16 +145,6 @@ export async function listProviders(): Promise<ProviderInfo[]> {
         return { id: p.id, name: p.name ?? p.id, connected: Boolean(auth), detail: auth?.source, models: all.getAllModels(p.id).filter(usable).length }
       }),
   )
-}
-
-export interface ModelInfo {
-  /** "provider/model". */
-  id: string
-  name: string
-  /** It takes pictures: it can be the actor. */
-  vision: boolean
-  /** It answers in words: it can be the planner. */
-  chat: boolean
 }
 
 /** The models of one provider, or of every connected one: chat models, and models that look at a screen. */
