@@ -60,6 +60,11 @@ test("when Jev is unsure, the plan's own order and words decide", async () => {
   expect(last.body.questions.box.instructions).toContain("通用")
   // Every step was carried out.
   expect(await actor.act({ goal: "g", shot, plan, history: "", runId: "r1" })).toMatchObject({ op: "DONE", step: "done" })
+  // The goal changed under the same plan (the person sent a message): Jev is asked again, from the first step.
+  last = undefined
+  reply = { answers: {} }
+  expect(await actor.act({ goal: "g\n- and the second one too", shot, plan, history: "", runId: "r1" })).toMatchObject({ op: "OPEN", step: "step 1" })
+  expect(last.body.state.task).toStartWith("g\n- and the second one too")
   // Another run starts at the first step.
   reply = { answers: {} }
   expect(await actor.act({ goal: "g", shot, plan, history: "", runId: "r2" })).toMatchObject({ op: "OPEN", step: "step 1" })

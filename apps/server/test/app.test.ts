@@ -44,9 +44,11 @@ const device: Device = {
   open: async () => {},
 }
 let script: object[] = []
+/** Held by a test that must be following before the run first acts. */
+let gate: Promise<void> | undefined
 const actor: Actor = {
   id: "fake",
-  act: async () => readAct({ op: "DONE", op_prob: 0.9, step: "done", latency_ms: 1, ...script.shift() }),
+  act: async () => (await gate, readAct({ op: "DONE", op_prob: 0.9, step: "done", latency_ms: 1, ...script.shift() })),
   locate: async () => ({ point: { x: 270, y: 585 }, on_screen: true, present_prob: 0.9 }),
 }
 
@@ -133,7 +135,11 @@ test("a message reaches a running task before its next step, a live run is liste
 
 test("a run that waits on a question says so in the list, and a message is not an answer to it", async () => {
   script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  // the run acts only once it is followed: a question nobody is there for is a no
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
+  setTimeout(open, 100)
   const events = await follow(id, async (ask) => {
     expect((await api.get("/runs")).runs[0].asking).toEqual({ id: ask.id, question: ask.question })
     expect(await api.post(`/runs/${id}/message`, { text: "yes" })).toEqual({ waiting: 1 })
@@ -142,8 +148,27 @@ test("a run that waits on a question says so in the list, and a message is not a
     expect((await api.get("/runs")).runs[0].asking?.id).toBe(ask.id)
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
+  gate = undefined
   expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: yes" })
-  expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
+  // it was acknowledged, so it is kept with the run, as one the run did nothing with
+  expect(events.at(-1)).toMatchObject({ result: { status: "needs", late: ["yes"] } })
+  expect((await api.get("/history")).runs[0]).toMatchObject({ id, late: ["yes"] })
+  expect((await api.get("/history")).runs[0].messages).toBeUndefined()
+})
+
+test("a run takes only so many messages", async () => {
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
+  for (let n = 1; n <= 10; n++) expect(await api.post(`/runs/${id}/message`, { text: "m" + n })).toEqual({ waiting: n })
+  const refused = await api.post(`/runs/${id}/message`, { text: "one too many" }).catch((error) => error)
+  expect(refused.status).toBe(429)
+  expect(refused.message).toStartWith("too many messages for one run")
+  open()
+  gate = undefined
+  // the ten that waited are taken up, in order, at the run's first step
+  expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
 })
 
 test("find says where a thing is in device pixels, and taps it when asked", async () => {

@@ -37,6 +37,8 @@ export interface RunResult {
   steps: Step[]
   /** What the person sent while it ran, in the order the run took it up. */
   messages?: string[]
+  /** What the person sent too late: the run ended before its next step, and did nothing with these. */
+  late?: string[]
 }
 
 /** What happens during a run, as it happens: for the terminal, and for any other client of the server. */

@@ -8,7 +8,7 @@ import {
   resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
-import { BusyError, EndedError, Runs, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
 
@@ -40,7 +40,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
+    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
     return c.json({ error: error.message }, status)
   })
 

@@ -94,10 +94,15 @@ manina run "Open Settings and go to Wi-Fi"
 
 `--json` makes a command print its result as JSON. Every command is in [Commands](#commands).
 
-A message changes the task from the run's next step on; the step in flight finishes first. The plan is written
-again with it, and when it cannot be (your own `--steps`, or no planner) the run says so and the model that looks at
-the screen still gets the message with the goal. `manina send RUN "MESSAGE"` names one run when several are going on
-(`manina runs` lists them). A message is never an answer to a question the run asked: those take `y`, `n` or Enter.
+A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
+wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
+plan stays, the run says so, and the model that looks at the screen still gets the message with the goal.
+`manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
+A run takes up to 50 messages, 10 waiting at a time.
+
+A message is never an answer to a question the run asked: those take `y`, `n` or Enter, typed after the question
+appears. And once a run was sent a message, mode `auto` asks before every step that publishes, sends, pays or
+deletes: the message may have taken back what the goal asked for, and words alone do not tell.
 
 ## What it asks before doing
 
@@ -233,7 +238,7 @@ it is mirroring.
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
-| `send [RUN] "MESSAGE"`<br>`runs` | change what a running task is doing; the runs going on now |
+| `send "MESSAGE" [--run ID]`<br>`runs` | change what a running task is doing; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
@@ -256,9 +261,9 @@ it is mirroring.
   models you connect is said under [Models](#models). Signed in, intents are the account's and each
   run is also listed in its History.
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
-  while it ran. It is kept in `runs.jsonl` in the config dir.
+  while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
 - **Signed in,** the account's History gets the goal, the plan and what each step did, without the field of typed
-  text and without the messages; the plan and a step's own words may still quote what was to be typed.
+  text and without the messages; a plan written again for a message may still reflect it, and the plan and a step's own words may still quote what was to be typed.
 - **Pictures of the screen** are kept only when `MANINA_DEBUG` names a directory for them.
 
 ### Usage stats

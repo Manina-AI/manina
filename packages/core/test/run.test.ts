@@ -208,7 +208,7 @@ test("a message sent while it runs is taken up before the next step: the plan is
   expect(result.messages).toEqual(["not that one, the second result"])
 }, 20_000)
 
-test("a message with no planner, or with the person's own steps, still reaches the actor, and the run says what it did with the plan", async () => {
+test("with no planner, or with the person's own steps, the plan stays and the run says so: the message goes to the actor with the goal, and not into the plan", async () => {
   for (const steps of [undefined, "Tap the first result"]) {
     const seen: { goal: string; plan: string }[] = []
     let waiting: string[] = []
@@ -216,23 +216,22 @@ test("a message with no planner, or with the person's own steps, still reaches t
       id: "a",
       act: async ({ goal, plan }) => {
         seen.push({ goal, plan })
-        if (seen.length === 1) waiting.push("the second one")
+        if (seen.length === 1) waiting.push("the second one, booking ref 12345")
         return seen.length < 2 ? answer({ step_text: "Tap", point: { x: 100, y: 100 }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })
       },
       locate: nowhere,
     }
     const events: RunEvent[] = []
-    const result = await run({ actor }, phone(true).device, { goal: "open a result", steps, messages: () => waiting.splice(0), onEvent: (e) => events.push(e) })
+    // a goal of two lines is two steps, as it was before messages
+    const result = await run({ actor }, phone(true).device, { goal: "Tap Settings\nTap Wi-Fi", steps, messages: () => waiting.splice(0), onEvent: (e) => events.push(e) })
     expect(result.status).toBe("done")
-    expect(seen[1]!.goal).toEndWith("- the second one")
-    if (steps) {
-      expect(seen[1]!.plan).toBe("1. Tap the first result")
-      expect(events.some((e) => e.type === "note" && e.text.startsWith("your own steps stay"))).toBe(true)
-    } else {
-      expect(seen[0]!.plan).toBe("1. open a result")
-      expect(seen[1]!.plan).toStartWith("1. open a result The person changed the task")
-      expect(seen[1]!.plan).not.toContain("\n")
-    }
+    expect(seen[1]!.goal).toEndWith("- the second one, booking ref 12345")
+    const plan = steps ? "1. Tap the first result" : "1. Tap Settings\nTap Wi-Fi"
+    expect(seen.map((s) => s.plan)).toEqual([plan, plan])
+    // the plan is what the account's History is sent: nothing of the message is in it
+    expect(result.plan).toBe(plan)
+    const said = steps ? "your own steps are kept as you wrote them: they stay, and the message goes to each step with the goal" : "there is no planner to write the plan again: it stays, and the message goes to each step with the goal"
+    expect(events.filter((e) => e.type === "note").map((e) => e.type === "note" && e.text)).toEqual([said])
   }
 }, 20_000)
 
@@ -245,31 +244,55 @@ test("a plan that cannot be written again for a message stays, and the run says 
       return "1. Tap the first result"
     },
   }
-  let n = 0
+  const plansSeen: string[] = []
   let waiting: string[] = []
   const actor: Actor = {
     id: "a",
-    act: async () => (++n === 1 ? (waiting.push("the second one"), answer({ step_text: "Tap", point: { x: 100, y: 100 }, present_prob: 0.9 })) : answer({ op: "DONE", step: "done" })),
+    act: async ({ plan }) => (plansSeen.push(plan) === 1 ? (waiting.push("the second one"), answer({ step_text: "Tap", point: { x: 100, y: 100 }, present_prob: 0.9 })) : answer({ op: "DONE", step: "done" })),
     locate: nowhere,
   }
   const events: RunEvent[] = []
   await run({ actor, planner }, phone(true).device, { goal: "g", messages: () => waiting.splice(0), onEvent: (e) => events.push(e) })
+  expect(plansSeen).toEqual(["1. Tap the first result", "1. Tap the first result"])
   const texts = events.map((e) => (e.type === "note" ? e.text : e.type))
   expect(texts.indexOf("message")).toBeLessThan(texts.findIndex((t) => t.startsWith("the plan could not be written again")))
   expect(texts.findIndex((t) => t.startsWith("the plan could not be written again"))).toBeLessThan(texts.lastIndexOf("step"))
 }, 20_000)
 
-test("a message does not make a step that sends something the goal's own: the run still asks", async () => {
-  const asked: string[] = []
-  let waiting = ["and send it"]
-  const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap Send", point: { x: 100, y: 100 }, present_prob: 0.9 }), locate: nowhere }
-  const result = await run({ actor }, phone(true).device, {
-    goal: "write hello to Ann, do not send anything",
-    steps: "Tap Send",
-    mode: "auto",
-    messages: () => waiting.splice(0),
-    ask: async (question) => (asked.push(question), false),
-  })
-  expect(result.status).toBe("needs")
-  expect(asked).toEqual(["This step publishes, sends, pays or deletes: Tap Send. Do it?"])
-})
+test("once a message was sent, a step that sends something is asked about in auto mode, whatever the goal and the message say", async () => {
+  // the goal asked for it and the message took it back; the goal did not and the message names it; and one that asks for it outright
+  for (const [goal, message] of [["Send the reply", "Actually, keep it as a draft instead"], ["Prepare a draft", "Where is the Send button?"], ["Write the reply", "and send it"]]) {
+    const asked: string[] = []
+    const { device, did } = phone(true)
+    let waiting = [message!]
+    const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap Send", point: { x: 100, y: 100 }, present_prob: 0.9 }), locate: nowhere }
+    const result = await run({ actor }, device, { goal: goal!, steps: "Tap Send", mode: "auto", messages: () => waiting.splice(0), ask: async (question) => (asked.push(question), false) })
+    expect(result.status).toBe("needs")
+    expect(asked).toEqual(["This step publishes, sends, pays or deletes: Tap Send. Do it?"])
+    expect(did).toEqual([])
+  }
+  // with no message, the goal's own asking stands, as before
+  const { device, did } = phone(true)
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (n++ ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap Send", point: { x: 100, y: 100 }, present_prob: 0.9 })), locate: nowhere }
+  expect((await run({ actor }, device, { goal: "Send the reply", steps: "Tap Send", mode: "auto", messages: () => [] })).status).toBe("done")
+  expect(did.length).toBe(1)
+}, 20_000)
+
+test("a message starts the count of idle steps over: the changed task is not stuck because the one before it was", async () => {
+  let n = 0
+  let waiting: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async () => {
+      // four waits on a screen that stays the same, a message, one more wait, then the tap
+      if (++n === 4) waiting.push("tap the other one")
+      return n <= 5 ? answer({ op: "WAIT", step_text: "Wait" }) : n === 6 ? answer({ step_text: "Tap", point: { x: 100, y: 100 }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })
+    },
+    locate: nowhere,
+  }
+  const { device, did } = phone()
+  const result = await run({ actor }, device, { goal: "g", steps: "Wait\nTap", messages: () => waiting.splice(0) })
+  expect(did.length).toBe(1)
+  expect(result.status).toBe("done")
+}, 40_000)

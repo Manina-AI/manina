@@ -23,9 +23,9 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
-  send [RUN] "MESSAGE"             change what a running task is doing: it takes the message up before its next step
+  send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
-  runs                             the runs going on now
+  runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]

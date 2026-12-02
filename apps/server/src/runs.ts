@@ -9,6 +9,8 @@ interface Live {
   phone: string
   /** What the person sent that the run has not taken up yet. */
   messages: string[]
+  /** How many messages the run was sent in all. */
+  sent: number
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
@@ -27,6 +29,17 @@ export interface RunDeps {
 export class BusyError extends Error {
   constructor() {
     super("another manina run is using this phone; wait for it or stop it")
+  }
+}
+
+/** Messages that may wait for a run's next step, and that one run takes in all. */
+const MAX_WAITING = 10
+const MAX_MESSAGES = 50
+
+/** A run was sent more than it takes. */
+export class TooManyError extends Error {
+  constructor() {
+    super(`too many messages for one run (${MAX_WAITING} waiting, ${MAX_MESSAGES} in all): stop it and start again with the goal as it now is`)
   }
 }
 
@@ -50,7 +63,7 @@ export class Runs {
     const device = await this.deps.pickDevice(request.phone)
     if (this.busy.has(device.id)) throw new BusyError()
     this.busy.add(device.id)
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, messages: [], events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, messages: [], sent: 0, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -82,11 +95,13 @@ export class Runs {
     })
       .then(async (result) => {
         live.result = result
+        // Sent too late: the run ended before its next step. They are kept with it all the same.
+        const late = live.messages.splice(0)
+        if (late.length > 0) result.late = late
         saveRun(result)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
-        // Sent too late: the run ended before its next step.
-        for (const text of live.messages.splice(0)) push({ type: "note", text: "the run ended before it took up your message: " + text })
+        for (const text of late) push({ type: "note", text: "the run ended before it took up your message: " + text })
         push({ type: "end", result })
         return result
       })
@@ -122,6 +137,9 @@ export class Runs {
   /** Give a run a message for its next step; how many now wait. An error when the run has ended. */
   message(live: Live, text: string): number {
     if (live.result || live.stop.signal.aborted) throw new EndedError()
+    // Every message goes to the model with the goal at every step from then on.
+    if (live.messages.length >= MAX_WAITING || live.sent >= MAX_MESSAGES) throw new TooManyError()
+    live.sent++
     return live.messages.push(text)
   }
 
