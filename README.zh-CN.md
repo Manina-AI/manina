@@ -284,8 +284,9 @@ apps/server          HTTP 接口和事件流、调度器、后台服务
 packages/core        运行循环、模型服务、手机（Android、iPhone）、意图、定时、历史
 packages/contracts   服务端和各客户端之间的约定：请求的 schema 和返回的类型
 packages/client      只用 fetch 的服务端客户端，终端、浏览器、桌面应用都能用
-native/helper        Swift：蓝牙键盘和指针、视频解码、文字识别（macOS）
-native/airplay       C：AirPlay 接收端，基于 UxPlay 构建（macOS）
+native/macos         Swift：Mac 上的蓝牙键盘和指针、视频解码、文字识别
+native/airplay       C：AirPlay 接收端，基于 UxPlay 构建（目前为 macOS 构建）
+docs                 给改动 Manina 的人和 Agent：手机与电脑的代码布局、开发计划、原生程序的协议
 ```
 
 更多见 [CONTRIBUTING.md](CONTRIBUTING.md)。

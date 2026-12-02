@@ -1,0 +1,64 @@
+import { existsSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
+import { macos } from "./macos.ts"
+
+/**
+ * What driving an iPhone needs from the computer it is driven from. Everything else in this directory is the
+ * same on every computer: it talks to two native programs through pipes, and those programs are the computer's.
+ *
+ * Another operating system is one more file like macos.ts, a line in HOSTS, and its two programs in native/
+ * speaking what radio.ts, video.ts, airplay.ts and `ocr` in phone.ts read and write.
+ */
+export interface Host {
+  /** The helper program, under the native directory. Its commands are `radio`, `video` and `ocr PICTURE`. */
+  helper: string
+  /** The AirPlay receiver, under the native directory. */
+  receiver: string
+  /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
+  lanAddress(): string | undefined
+  /**
+   * Follow the operating system's own part in Bluetooth pairing, when it has one the helper cannot do from
+   * inside. Returns what stops it.
+   */
+  followPairing?(pairing: Pairing): () => void
+}
+
+/** What a host's pairing follower may ask of the radio. */
+export interface Pairing {
+  /** The operating system knows the phone under this identity too: the helper attaches to it. */
+  identity(id: string): void
+  /** Whether a pairing is wanted now: a phone has paired before, or a new one may. */
+  wanted(): boolean
+  /** Say what happened, for `manina iphone status`. */
+  note(stage: string): void
+}
+
+const HOSTS: Partial<Record<NodeJS.Platform, Host>> = { darwin: macos }
+
+/** This computer as an iPhone's host; undefined when an iPhone cannot be driven from it. */
+export function iphoneHost(): Host | undefined {
+  return HOSTS[process.platform]
+}
+
+/**
+ * Where a native program is: MANINA_NATIVE, else `native` beside the installed program, else this checkout's
+ * .build/native (./native/build.sh puts them there).
+ */
+export function nativePath(name: string): string {
+  const places = [
+    process.env.MANINA_NATIVE,
+    join(dirname(process.execPath), "native"),
+    resolve(import.meta.dir, "../../../../../.build/native"),
+  ].filter((place): place is string => Boolean(place))
+  for (const place of places) if (existsSync(join(place, name))) return join(place, name)
+  throw new Error(`the ${name.split("/").pop()} helper is missing (looked in ${places.join(", ")}): build it with ./native/build.sh`)
+}
+
+export function hasNative(name: string): boolean {
+  try {
+    nativePath(name)
+    return true
+  } catch {
+    return false
+  }
+}
