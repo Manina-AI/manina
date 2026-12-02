@@ -58,7 +58,7 @@ export function verbOf(text: string): string | undefined {
  * the step that is due, a step that names its operation is done when Jev is unsure, and a tap Jev cannot
  * place is looked for by the name the step gives it.
  */
-export function typesafeActor(key: string, url: string, model = "jev-latest"): Actor {
+export function typesafeActor(key: string, url: string, model = "jev-latest", id = "typesafe"): Actor {
   const ask = async (image: string, task: string, questions: unknown, signal?: AbortSignal) => {
     const out = await postJson(
       url,
@@ -79,7 +79,7 @@ export function typesafeActor(key: string, url: string, model = "jev-latest"): A
   /** Per run: the plan it is on, and the first step of it not carried out yet. */
   const runs = new Map<string, { plan: string; due: number }>()
   return {
-    id: "typesafe",
+    id,
     async act({ goal, shot, plan, history, runId, signal }): Promise<ActResult> {
       const started = Date.now()
       const steps = planLines(plan)

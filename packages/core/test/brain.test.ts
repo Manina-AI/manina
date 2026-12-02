@@ -114,6 +114,23 @@ test("providers and models are pi-ai's, and a provider of your own is added from
   expect(findModel("nowhere", "m")).toBeUndefined()
 })
 
+test("the providers offered are the ones chosen here, and Jev-style models can be added in manina.json", async () => {
+  const ids = (await listProviders()).map((p) => p.id)
+  expect(ids).toEqual(expect.arrayContaining(["typesafe", "openai", "moonshotai-cn", "vercel-ai-gateway"]))
+  expect(ids).not.toContain("amazon-bedrock")
+  expect(ids).not.toContain("github-copilot")
+  expect(await listModels("typesafe")).toEqual([{ id: "typesafe/jev-latest", name: "Jev", vision: true }])
+  // A model of your own that looks at a screen the way Jev does: asked at its own root, by its own name.
+  writeConfig({ provider: { lab: { api: base + "/v9", npm: "typesafe-system-one", models: { "seer-2": {} } } }, actor: "lab/seer-2" })
+  expect(await listModels("lab")).toEqual([{ id: "lab/seer-2", name: "seer-2", vision: true }])
+  await saveKey("lab", "L")
+  const brain = await resolveBrain()
+  expect(brain.actor.id).toBe("lab/seer-2")
+  reply = { answers: { box: { box: { left: 0, top: 0, right: 0.2, bottom: 0.2 }, confidence: 0.9 } } }
+  expect(await brain.actor.locate({ shot, text: "the button" })).toMatchObject({ on_screen: true, present_prob: 0.9 })
+  expect(last).toMatchObject({ path: "/v9/systemone", auth: "Bearer L", body: { model: "seer-2" } })
+})
+
 test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek when connected", async () => {
   expect(resolveBrain()).rejects.toThrow("manina auth login")
   process.env.TYPESAFE_API_KEY = "t"

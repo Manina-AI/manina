@@ -1,7 +1,7 @@
 import { account } from "../auth.ts"
 import { readConfig } from "../config.ts"
 import { Client, Session } from "../manina/client.ts"
-import { findModel, models } from "../models.ts"
+import { findModel, findScreenModel, models } from "../models.ts"
 import { chatActor, chatPlanner, sayWith } from "./chat.ts"
 import { maninaBrain } from "./manina.ts"
 import { typesafeActor } from "./typesafe.ts"
@@ -20,7 +20,8 @@ export function splitModel(spec: string): [provider: string, model: string] {
 /**
  * What a run thinks with, from manina.json and what is connected.
  *
- * The actor: the one named ("manina", "typesafe", or "provider/model" of a model that takes pictures); with
+ * The actor: the one named ("manina", "typesafe", or "provider/model" of a model that takes pictures or looks
+ * at a screen the way Jev does); with
  * none named, Manina when signed in, else TypeSafe when connected. The planner: the one named ("none" for
  * none); with none named, the Manina account's when it is the actor, else DeepSeek's first model when
  * DeepSeek is connected.
@@ -49,12 +50,14 @@ export async function resolveBrain(): Promise<Brain> {
   const wanted = config.actor ?? (account() ? "manina" : (await key("typesafe")) ? "typesafe" : undefined)
   if (!wanted) throw new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina auth use --actor PROVIDER/MODEL`")
   if (wanted === "manina") actor = maninaAccount()
-  else if (splitModel(wanted)[0] === "typesafe") {
-    // Jev is asked directly: its questions include a box to tap, which pi-ai's classifier contract does not have.
-    const jev = all.getModelOfType("classifier", "typesafe", splitModel(wanted)[1] || "jev-latest") ?? all.getModelsOfType("classifier", "typesafe")[0]
-    const mine = await key("typesafe")
-    if (!mine || !jev) throw login("typesafe")
-    actor = typesafeActor(mine, jev.baseUrl.replace(/\/+$/, "") + "/systemone", process.env.MANINA_JEV_MODEL || jev.id)
+  else if (findScreenModel(...splitModel(wanted))) {
+    // Asked directly: these models are asked for a box to tap, which pi-ai's classifier contract does not have.
+    const [id, modelId] = splitModel(wanted)
+    const model = findScreenModel(id, modelId)!
+    const mine = await key(id)
+    if (!mine) throw login(id)
+    const root = ((await all.getAuth(id).catch(() => undefined))?.auth.baseUrl ?? model.baseUrl).replace(/\/+$/, "")
+    actor = typesafeActor(mine, root + "/systemone", (id === "typesafe" && process.env.MANINA_JEV_MODEL) || model.id, wanted)
   } else actor = chatActor(wanted, await chat(wanted, "actor"))
 
   let planner: Planner | undefined

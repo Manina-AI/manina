@@ -50,7 +50,7 @@ manina history
 
 ## 模型服务
 
-`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。有哪些服务和模型、各自怎么调用，都由 [pi-ai](https://github.com/earendil-works/pi) 提供。
+`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。提供哪些服务由 `packages/core/src/models.ts` 决定；每个服务有哪些模型、怎么调用，来自 [pi-ai](https://github.com/earendil-works/pi)。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
@@ -76,7 +76,7 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 }
 ```
 
-自己的服务使用 OpenAI 的 chat completions 接口（`api` 是下面有 `/chat/completions` 的那一级地址），或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`，`api` 是下面有 `/v1/messages` 的那一级地址）。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
+自己的服务使用 OpenAI 的 chat completions 接口（`api` 是下面有 `/chat/completions` 的那一级地址），或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`，`api` 是下面有 `/v1/messages` 的那一级地址）。像 Jev 那样回答屏幕问题的模型用 `"npm": "typesafe-system-one"` 添加（`api` 是下面有 `/systemone` 的那一级地址），之后和 `typesafe` 一样可以作为执行器。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
 
 没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
 

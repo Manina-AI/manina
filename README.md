@@ -53,8 +53,9 @@ manina history
 
 ## Providers
 
-`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. The providers,
-their models and how each is reached are [pi-ai](https://github.com/earendil-works/pi)'s.
+`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. Which providers
+are offered is decided in `packages/core/src/models.ts`; each one's models and how it is reached come from
+[pi-ai](https://github.com/earendil-works/pi).
 
 | Provider | Does | Connect with |
 |---|---|---|
@@ -84,7 +85,9 @@ provider of your own is written the way opencode's config takes one:
 ```
 
 An API of your own speaks OpenAI's chat completions (`api` is the root with `/chat/completions` under it), or
-Anthropic's messages (`"npm": "@ai-sdk/anthropic"`, and `api` is the root with `/v1/messages` under it). Pictures of
+Anthropic's messages (`"npm": "@ai-sdk/anthropic"`, and `api` is the root with `/v1/messages` under it). A model
+that answers questions about a screen the way Jev does is added with `"npm": "typesafe-system-one"` (`api` is the root
+with `/systemone` under it), and is then an actor like `typesafe`. Pictures of
 the screen go to the actor, and the goal goes to the planner. How well a general vision model taps depends on how well
 it points at things on a picture.
 
