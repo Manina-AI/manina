@@ -335,15 +335,14 @@ key and send nothing.
 A server on this computer holds the phones and does the runs; every command is its client and starts it when it is
 not running.
 
-- It listens on `127.0.0.1` only, and each request carries the token in `server.json` (0600) in the config dir.
+- It listens on `127.0.0.1` only. Each API request carries the token from `server.json` (0600) in the config dir.
 - A run goes on when the terminal that started it closes.
 - A run's events (plan, steps, questions, end) are a server-sent event stream, so another client can follow and
   answer it.
 - `manina serve --stop` ends the server.
-- The page of `manina web` is sent by the same server, under `/web/`. Its files need no token, and everything the
-  page then asks does: the address `manina web` opens carries the token after the `#`, which a browser sends to
-  nobody, and the page keeps it for that tab only. Whoever has that address can use the server until it is started
-  again, when the token changes.
+- The same server serves the page and its files under `/web/` without a token. The address `manina web` opens
+  carries the token after the `#`. The browser omits this part when it requests the page. The page keeps the token
+  for the tab and uses it for API requests. Whoever has that address can use the server until it restarts.
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
 
@@ -357,7 +356,7 @@ With [Bun](https://bun.sh) 1.4 or later:
 ```sh
 bun install
 bun run dev version            # run from source: bun run dev <command>
-bun run web                    # the page in a browser, from source (built when the server starts)
+bun run web                    # open the page from source (built on the first request for a page file)
 bun run build                  # or build the programs into dist/VERSION/
 bun test && bun run typecheck  # check everything
 ```

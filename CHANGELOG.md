@@ -7,7 +7,8 @@
   answer, the code and Stop; and on the right the iPhone's screen while a task runs there. It has the look of the
   terminal interface, in the system's own fonts, light or dark with the system, and the mode switch explains what
   the next task may do without asking. The page is part of `manina` and nothing more is installed for it. This
-  takes the place of the desktop app, which ran from source only and is gone.
+  takes the place of the desktop app, which ran from source only and is gone. If you used `MANINA_BIN` to select
+  its executable, run that executable with the `web` command.
 - The server refuses a request that names this computer anything but `127.0.0.1` or `localhost`.
 - The terminal interface has a new look: the plan as numbered rows, one line per action with its verb, target and
   time, each ending with a mark of its own (`■ DONE`, `◆ NEEDS`, `✕ ERROR`, `□ STOPPED`, `▲ MAX_STEPS`), the input as

@@ -17,7 +17,7 @@ const HERE = new Set(["127.0.0.1", "localhost"])
 
 
 export interface AppOptions extends Partial<RunDeps> {
-  /** Every request carries it as a bearer token. */
+  /** Every API request carries it as a bearer token. */
   token: string
   /** Whether this server runs scheduled intents. */
   schedules?: boolean
@@ -54,7 +54,7 @@ export function createApp(options: AppOptions) {
     await next()
   })
   // The page for a browser (`manina web` opens it). Its files are the same for everyone and say nothing about
-  // this computer, so they need no token; everything the page then asks does, like any other client's requests.
+  // this computer, so they need no token. The page authenticates its API requests like any other client.
   app.get("/", (c) => c.redirect("/web/"))
   app.get("/web", (c) => c.redirect("/web/"))
   app.get("/web/", async (c) => (await webFile("index.html"))!)

@@ -9,7 +9,7 @@ export type Api = SessionApi & Pick<Connection, "delete">
 const KEPT = "manina.token"
 
 /**
- * The server's token: from the address the page was opened with (`#token=…`, which a browser sends to nobody),
+ * The server's token: from the address the page was opened with (`#token=…`, omitted from the page request),
  * else the one this tab was given before. It is kept for the tab only, so that a reload goes on working, and the
  * caller takes it out of the address bar.
  */
