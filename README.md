@@ -100,8 +100,9 @@ Without a Manina account everything stays on this computer. Signed in, intents a
 also listed in its History.
 
 A run's record is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl` in the
-config dir. Signed in, the account's History gets the goal, the plan and what each step did, without the typed
-text. Pictures of the screen are not kept.
+config dir. Signed in, the account's History gets the goal, the plan and what each step did, without the field of
+typed text; the plan and a step's own words may still quote what was to be typed. Pictures of the screen are kept
+only when `MANINA_DEBUG` names a directory for them.
 
 ## iPhone
 
