@@ -11,7 +11,8 @@ where they are, under the native directory (`MANINA_NATIVE`, else `native/` besi
 | the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts` |
 | the receiver | `receiver` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
 
-Both write diagnostics to stderr, which the server passes through. Both end when their stdin closes.
+Both write diagnostics to stderr, which the server passes through. The receiver and the helper's long-running
+commands (`radio`, `video`) end when their stdin closes; `ocr` reads one file and exits.
 
 The source files' own header comments are the authority; when this page and they disagree, fix this page.
 
@@ -114,7 +115,7 @@ only. It admits one sender by IPv4 address, and nobody until told. H.264 only; a
 |---|---|
 | `owner IP` | Admit this address only, and drop other connections. |
 | `owner any` | Admit the next sender on the local network; it becomes the only one (and `P` reports it). |
-| `owner 127.0.0.1` | Admit nobody. |
+| `owner 127.0.0.1` | Admit nobody from the network: only this computer itself, and a phone on a cable (below). |
 | `display W H FPS` | The size and rate offered to the next mirroring session. |
 
 **Out:** binary events: a type byte, the payload's length (4 bytes, little-endian), a number (4 bytes,
