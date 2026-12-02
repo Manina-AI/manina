@@ -1,0 +1,170 @@
+import { expect, test } from "bun:test"
+import { ServerError, type Connection } from "@manina/client"
+import type { RunResult, ServerEvent } from "@manina/contracts"
+import { withoutLast } from "../src/tui/app.tsx"
+import { Session } from "../src/tui/session.ts"
+
+const result = (status: RunResult["status"] = "done"): RunResult => ({ id: "run-1", at: "", goal: "g", phone: "Pixel", planner: "auto", plan: "", status, text: status, seconds: 12, steps: [{ n: 1, op: "TAP", capture_ms: 1, act_ms: 1 }] })
+
+/** A server the interface talks to, scripted: what it holds, and what the task says and when. */
+function server(live: { id: string; goal: string; phone: string; at: string; steps: number }[] = []) {
+  const calls: [string, string, any?][] = []
+  const events: ServerEvent[] = []
+  let wake = () => {}
+  let config: Record<string, unknown> = { actor: "mine/seer" }
+  let clock = 0
+  const api = {
+    async get(path: string) {
+      calls.push(["GET", path])
+      if (path === "/auth") return { providers: [{ id: "mine", name: "Mine", method: "key", connected: true }], config }
+      if (path === "/devices") return { devices: [{ id: "abc", platform: "android", name: "Pixel", state: "device" }], problems: [] }
+      if (path === "/runs") return { runs: live }
+      if (path === "/runs/run-1") return { id: "run-1", at: "", goal: "g", messages: [], phone: "Pixel", plan: "1. Tap", steps: [], phase: "acting", seconds: 3 }
+      if (path === "/intents") return { kind: "local", intents: [{ id: "i1", title: "Wi-Fi check", goal: "Open Wi-Fi", steps: "Open Settings", platform: "android", schedule: null, enabled: true }] }
+      if (path === "/history") return { runs: [result()] }
+      if (path.startsWith("/models")) return { models: [{ id: "mine/seer", name: "Seer", vision: true, chat: true }] }
+      throw new ServerError("no such thing: " + path, 404)
+    },
+    async post(path: string, body?: unknown) {
+      calls.push(["POST", path, body])
+      if (path === "/runs") return { id: "run-1", phone: "Pixel" }
+      if (path.endsWith("/ask")) return { answer: "\u001b[2Jone step in", model: "mine/seer", sawScreen: false }
+      if (path.endsWith("/message") && (body as any).text === "refuse me") throw new ServerError("this run has ended", 409)
+      return { ok: true }
+    },
+    async put(path: string, body: any) {
+      calls.push(["PUT", path, body])
+      return (config = { ...config, ...body })
+    },
+    async *events() {
+      for (;;) {
+        while (events.length === 0) await new Promise<void>((resolve) => (wake = resolve))
+        const event = events.shift()!
+        yield event
+        if (event.type === "end") return
+      }
+    },
+  } as unknown as Connection
+  const suspended: string[][] = []
+  const session = new Session(api, { version: "1.2.3", now: () => clock, code: () => "4821", login: async (args) => void suspended.push(args) })
+  session.suspend = (work) => work()
+  const say = async (event: ServerEvent) => {
+    events.push(event)
+    wake()
+    await Bun.sleep(5)
+  }
+  const texts = () => session.view.lines.map((line) => `${line.kind}: ${line.text}`)
+  const posts = () => calls.filter(([method]) => method !== "GET")
+  return { session, say, texts, posts, calls, suspended, wait: (ms: number) => (clock += ms) }
+}
+
+test("a goal starts a task, its events become lines, and what is typed while it runs is a message, a question about it, or an answer", async () => {
+  const { session, say, texts, posts, wait } = server()
+  await session.open()
+  expect(session.view.status).toBe("Pixel · actor mine/seer · planner default · mode ask")
+  await session.submit("  Open Settings and go to Wi-Fi ")
+  expect(posts()[0]).toEqual(["POST", "/runs", { goal: "Open Settings and go to Wi-Fi", phone: undefined, attended: true }])
+  expect(session.view.run).toMatchObject({ id: "run-1", phone: "Pixel", phase: "starting" })
+  await say({ type: "planning" })
+  expect(session.view.run!.phase).toBe("planning")
+  await say({ type: "plan", plan: "1. Open Settings\n2. Tap Wi-Fi" })
+  await say({ type: "step", step: { n: 1, op: "OPEN", text: "Open Settings", value: "Settings", capture_ms: 1, act_ms: 1 } })
+  expect(session.view.run).toMatchObject({ phase: "acting", steps: 1 })
+  // a message, then a question about the task and its progress
+  await session.submit("the 5 GHz one")
+  await session.submit("? how far")
+  await session.submit("?")
+  expect(posts().slice(1)).toEqual([["POST", "/runs/run-1/message", { text: "the 5 GHz one" }], ["POST", "/runs/run-1/ask", { question: "how far" }]])
+  await say({ type: "message", text: "the 5 GHz one" })
+  // a question before a step that sends: only the code is a yes, and only once it can have been read
+  await say({ type: "ask", id: 7, question: "This step sends: Tap Send. Do it?", final: true })
+  expect(session.view.run!.asking).toMatchObject({ id: 7, code: "4821" })
+  await session.submit("4821")
+  wait(500)
+  await session.submit("y")
+  await session.submit("tap the other one")
+  await session.submit("？ which one")
+  expect(posts().slice(3)).toEqual([["POST", "/runs/run-1/ask", { question: "which one" }]])
+  await session.submit("4821")
+  expect(posts().at(-1)).toEqual(["POST", "/runs/run-1/answer", { id: 7, yes: true }])
+  await say({ type: "answered", id: 7, yes: true })
+  expect(session.view.run!.asking).toBeUndefined()
+  await say({ type: "end", result: result() })
+  expect(session.view.run).toBeUndefined()
+  expect(texts()).toEqual([
+    "info: manina 1.2.3 · type a goal, or /help",
+    "goal: Open Settings and go to Wi-Fi",
+    "plan: plan:\n   1. Open Settings\n   2. Tap Wi-Fi",
+    'step:  1 OPEN        Open Settings "Settings"',
+    // what the model wrote is shown without the escape that would clear the screen
+    "answer: [2Jone step in\n(mine/seer answered from the steps alone)",
+    expect.stringContaining("answer: run-1 · Pixel · g"),
+    "you: the 5 GHz one",
+    "ask: This step sends: Tap Send. Do it?  Type 4821 to do it, or n.",
+    "problem: That was typed before the question: answer it now.",
+    "problem: Answer the question first: type 4821 to do it, or n.",
+    "problem: Answer the question first: type 4821 to do it, or n.",
+    "answer: [2Jone step in\n(mine/seer answered from the steps alone)",
+    "you: yes",
+    "done: done · 1 steps · 12s",
+  ])
+  // with no task: a stray answer is not a goal, and a question has nothing to be about
+  await session.submit("y")
+  await session.submit("? how far")
+  expect(texts().slice(-2)).toEqual(['problem: no question is waiting: "y" was not sent', "problem: no task is going on to ask about"])
+  expect(posts().length).toBe(5)
+})
+
+test("a task that is going on when the interface opens is followed, and can be stopped; a refusal is said, not thrown", async () => {
+  const { session, say, texts, posts } = server([{ id: "run-1", goal: "g", phone: "Pixel", at: "", steps: 2 }])
+  await session.open()
+  expect(session.view.run).toMatchObject({ id: "run-1", goal: "g" })
+  expect(texts().at(-1)).toBe("goal: g  (going on since before, on Pixel)")
+  await session.submit("another goal while one runs is a message to it")
+  await session.submit("refuse me")
+  expect(texts().at(-1)).toBe("problem: this run has ended")
+  await session.submit("/stop")
+  expect(posts().at(-1)).toEqual(["POST", "/runs/run-1/stop", undefined])
+  await say({ type: "end", result: result("stopped") })
+  expect(texts().at(-1)).toBe("problem: stopped · 1 steps · 12s")
+  expect(session.view.run).toBeUndefined()
+})
+
+test("the commands: phone, mode, models, intents, history, sign-in with the terminal handed over, and leaving", async () => {
+  const { session, texts, posts, calls, suspended } = server()
+  await session.open()
+  await session.submit("/phone")
+  expect(texts().at(-1)).toContain("android  abc")
+  await session.submit("/phone iphone")
+  expect(session.view.status).toStartWith("iphone · ")
+  await session.submit("/phone tablet")
+  expect(texts().at(-1)).toBe("problem: /phone android[:SERIAL] | iphone | auto")
+  await session.submit("/mode auto")
+  expect(posts().at(-1)).toEqual(["PUT", "/config", { mode: "auto" }])
+  expect(session.view.status).toEndWith("mode auto")
+  await session.submit("/mode sometimes")
+  expect(texts().at(-1)).toBe("problem: /mode ask | auto | always")
+  await session.submit("/use planner mine/seer")
+  expect(posts().at(-1)).toEqual(["PUT", "/config", { actor: "mine/seer", mode: "auto", planner: "mine/seer" }])
+  await session.submit("/models mine")
+  expect(calls.at(-1)).toEqual(["GET", "/models?provider=mine"])
+  expect(texts().at(-1)).toContain("mine/seer")
+  await session.submit("/history")
+  expect(texts().at(-1)).toContain("done")
+  await session.submit("/login openai-codex")
+  expect(suspended).toEqual([["openai-codex"]])
+  // an intent runs with its own steps, on the phone chosen here
+  await session.submit("/run wi-fi check")
+  expect(posts().at(-1)).toEqual(["POST", "/runs", { goal: "Open Wi-Fi", steps: "Open Settings", phone: "iphone", intentId: "i1", attended: true }])
+  await session.submit("/nothing")
+  expect(texts().at(-1)).toBe("problem: no command /nothing: /help")
+  await session.submit("/quit")
+  expect(session.view.quit).toBe(true)
+})
+
+test("backspace takes one whole character", () => {
+  expect(withoutLast("abc")).toBe("ab")
+  expect(withoutLast("打开设置")).toBe("打开设")
+  expect(withoutLast("ok 👍🏽")).toBe("ok ")
+  expect(withoutLast("")).toBe("")
+})

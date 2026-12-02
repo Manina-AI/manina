@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `manina` with no command, in a terminal, opens an interface to stay in: type a goal, follow the task, change it,
+  ask about it, answer its questions, and reach phones, models, intents and history with `/` commands. In a pipe it
+  prints the commands as before.
 - `manina ask` says how far a running task is; `manina ask "QUESTION"` (or `? QUESTION` in the terminal of
   `manina run`) gets an answer in words from a connected chat model, beside the run, which is not changed.
 - A task can be changed while it runs: type a message in the terminal of `manina run`, or `manina send "MESSAGE"` from

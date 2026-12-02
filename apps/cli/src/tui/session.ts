@@ -4,7 +4,8 @@
 import type { Connection } from "@manina/client"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ServerEvent } from "@manina/contracts"
 import { MODES, type Mode } from "@manina/contracts"
-import { describeProgress, printable, readAnswer, TYPED_BEFORE_MS } from "../tasks.ts"
+import { printable } from "../output.ts"
+import { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS } from "../tasks.ts"
 
 /** One line of what has happened, kept above the input box. */
 export interface Line {
@@ -21,8 +22,11 @@ export interface Following {
   phase: "starting" | "planning" | "acting" | "asking"
   steps: number
   since: number
-  /** The question it waits on, and when it was shown. */
-  asking?: { id: number; question: string; final?: boolean; shown: number }
+  /**
+   * The question it waits on, and when it was shown. `code`: it is before a step that publishes, sends, pays or
+   * deletes, and only that code typed back is a yes.
+   */
+  asking?: { id: number; question: string; code?: string; shown: number }
 }
 
 export interface View {
@@ -38,16 +42,17 @@ export interface View {
 
 export interface SessionOptions {
   version: string
-  /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. */
-  suspend?: (work: () => Promise<void>) => Promise<void>
   /** `manina auth login ...`, with the terminal to itself. */
   login?: (args: string[]) => Promise<void>
   now?: () => number
+  /** The code to type for a final step. */
+  code?: () => string
 }
 
 export const HELP = `Type a goal and press Enter to start a task on the phone.
 While it runs:  type a message to change it · ? QUESTION to ask about it · ? alone for how far it is
-                y / n answer its questions · Esc or /stop stops it
+                y / n answer its questions (a step that sends, pays, publishes or deletes: the code shown)
+                Esc or /stop stops it
 /phone [android[:SERIAL]|iphone|auto]   the phones, or which one the next task uses
 /mode [ask|auto|always]                 how much a task does without asking
 /models [PROVIDER]  /use actor|planner PROVIDER/MODEL   the models, and which one looks at the screen or plans
@@ -68,6 +73,8 @@ export class Session {
   /** Stops following the run that is followed (not the run). */
   private unfollow?: AbortController
   private now: () => number
+  /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
+  suspend?: (work: () => Promise<void>) => Promise<void>
 
   constructor(private api: Connection, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
@@ -129,8 +136,8 @@ export class Session {
     // A question about the task, at any time it runs: also before answering one of its own.
     if (/^[?？]/.test(line)) return this.ask(line.slice(1).trim())
     if (run?.asking) {
-      const yes = readAnswer(line, run.asking.final)
-      if (yes === undefined) return this.say("problem", "Answer the question first: y or n.")
+      const yes = run.asking.code ? readFinal(line, run.asking.code) : readAnswer(line)
+      if (yes === undefined) return this.say("problem", run.asking.code ? `Answer the question first: type ${run.asking.code} to do it, or n.` : "Answer the question first: y or n.")
       return this.answer(yes)
     }
     if (run) return this.attempt(async () => void (await this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line })))
@@ -145,8 +152,8 @@ export class Session {
     if (!run || !asking) return
     if (this.now() - asking.shown < TYPED_BEFORE_MS) return this.say("problem", "That was typed before the question: answer it now.")
     try {
+      // What was answered comes back as an event, to this client as to any other that follows the task.
       await this.api.post(`/runs/${run.id}/answer`, { id: asking.id, yes })
-      this.say("you", yes ? "yes" : "no")
     } catch (error) {
       this.say("problem", `not answered: ${(error as Error).message}`)
     }
@@ -204,8 +211,12 @@ export class Session {
       this.say("step", `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.value ? ` "${s.value}"` : ""}${s.by === "you" ? "  (you)" : ""}`)
       this.run({ phase: "acting", steps: s.n })
     } else if (event.type === "ask") {
-      this.say("ask", event.question)
-      this.run({ phase: "asking", asking: { id: event.id, question: event.question, final: event.final, shown: this.now() } })
+      const code = event.final ? (this.options.code ?? confirmCode)() : undefined
+      this.say("ask", event.question + (code ? `  Type ${code} to do it, or n.` : "  [Y/n]"))
+      this.run({ phase: "asking", asking: { id: event.id, question: event.question, code, shown: this.now() } })
+    } else if (event.type === "answered") {
+      this.say("you", event.yes ? "yes" : "no")
+      this.run({ phase: "acting" })
     } else if (event.type === "end") this.ended(event.result)
   }
 
@@ -284,11 +295,11 @@ export class Session {
         return this.say("info", lines.join("\n") || "Nothing is connected: /login")
       }
       case "login": {
-        if (!this.options.login || !this.options.suspend) return this.say("problem", "run `manina auth login` in a terminal")
-        if (this.view.run?.asking) return this.say("problem", "answer the task's question first")
         const login = this.options.login
+        if (!login || !this.suspend) return this.say("problem", "run `manina auth login` in a terminal")
+        if (this.view.run?.asking) return this.say("problem", "answer the task's question first")
         // The sign-in asks its own questions: it gets the terminal to itself, and gives it back.
-        await this.options.suspend(() => login(args))
+        await this.suspend(() => login(args))
         return this.refresh()
       }
       case "intents": {

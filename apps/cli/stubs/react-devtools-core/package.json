@@ -1,7 +1,8 @@
 {
-  "name": "react-devtools-core",
-  "version": "7.0.0",
-  "description": "Nothing: Ink imports React's devtools when DEV=true, and the compiled program has no use for them.",
+  "name": "@manina/no-devtools",
+  "version": "0.2.0",
+  "description": "Stands in for react-devtools-core, which Ink imports when DEV=true: the compiled program has no use for React's devtools, and the bundler needs something to import.",
+  "private": true,
   "type": "module",
   "main": "index.js",
   "license": "MIT"
