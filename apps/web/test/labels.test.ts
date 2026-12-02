@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { editDraft, phoneLabel, scheduleLabel, whenLabel } from "../src/renderer/app.tsx"
+import { editDraft, phoneLabel, scheduleLabel, whenLabel } from "../src/app.tsx"
 
 test("the phone label uses its platform in the rail and the server's device name on a task", () => {
   expect(phoneLabel("iPhone16,2", "iphone")).toBe("iPhone")

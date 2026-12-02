@@ -29,9 +29,9 @@ manina run "打开设置，进入 WLAN"
 <p align="center">
   <img src="assets/terminal.png" alt="终端界面：发送前等待输入确认码" width="38%">
   &nbsp;
-  <img src="assets/desktop.png" alt="桌面应用里的同一个任务，旁边是手机画面" width="59%">
+  <img src="assets/web.png" alt="浏览器页面里的同一个任务，旁边是手机画面" width="59%">
 </p>
-<p align="center"><sub>终端界面（<code>manina</code>）和桌面应用里的同一个任务：目标、计划、每个动作一行，发送前要输入四位确认码。图中的任务和手机画面是示意。</sub></p>
+<p align="center"><sub>终端界面（<code>manina</code>）和浏览器页面（<code>manina web</code>）里的同一个任务：目标、计划、每个动作一行，发送前要输入四位确认码。图中的任务和手机画面是示意。</sub></p>
 
 **目录：** [快速上手](#快速上手) · [能做什么](#能做什么) · [做之前会问什么](#做之前会问什么) · [模型服务](#模型服务) ·
 [iPhone](#iphone) · [命令](#命令) · [你的数据](#你的数据) · [工作方式](#工作方式) · [开发](#开发)
@@ -84,11 +84,14 @@ manina run "打开设置，进入 WLAN"
 
 也可以一直待在里面：在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/models`、`/use`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；在别处用 `manina run` 发起的任务，打开时会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
 
+也可以用浏览器：`manina web` 打开一个页面，同一个任务以窗口的形式展开；任务在 iPhone 上执行时，旁边显示手机画面。不用另外安装：页面是 `manina` 的一部分，由这台电脑上的服务进程发出。它同样只是又一个客户端，终端和页面可以跟随同一个任务。
+
 ## 能做什么
 
 | 想做的事 | 命令 |
 |---|---|
 | 执行一个任务 | `manina run "打开设置，进入 WLAN"` |
+| 在浏览器里发起、跟随、回答任务，旁边看手机画面 | `manina web` |
 | 按自己写的步骤执行（每行一步） | `manina run "Wi-Fi 检查" --steps steps.txt` |
 | 指定手机（默认用 Android，没有则用已配对的 iPhone） | `manina run "..." --phone iphone` |
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
@@ -245,6 +248,7 @@ manina iphone pair
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
 | `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上） |
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
+| `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |
 | `help`<br>`version` | 命令列表（文本）；版本号 |
 
@@ -278,10 +282,13 @@ manina iphone pair
 
 这台电脑上的一个服务进程持有手机并执行任务；每条命令都是它的客户端，它没在运行时会被自动启动。
 
-- 它只监听 `127.0.0.1`，每个请求都要带配置目录里 `server.json`（权限 0600）中的令牌。
+- 它只监听 `127.0.0.1`，每个 API 请求都要带配置目录里 `server.json`（权限 0600）中的令牌。
 - 发起任务的终端关闭后，任务继续执行。
 - 任务的事件（计划、步骤、提问、结束）是一条 server-sent events 流，其他客户端也可以跟随并回答。
 - `manina serve --stop` 结束服务进程。
+- 同一个服务进程在 `/web/` 下提供页面及其文件，读取它们无需令牌。`manina web` 打开的地址在 `#` 后带着令牌。浏览器请求页面时会省略这部分。页面在当前标签页里保存令牌，用它发起 API 请求。拿到这个地址的人可以使用服务进程，直到它重启。
+- `manina web` 不把这个地址交给启动浏览器的程序（程序的参数可能被这台电脑上的其他账号读到）：它让浏览器打开配置目录里的 `web.html`（权限 0600），再由这个文件跳转过去。服务进程结束时删除该文件。服务进程的所有响应都不允许浏览器缓存。
+- 请求里对这台电脑的称呼不是 `127.0.0.1` 或 `localhost` 的，一律拒绝：别处的网页没法把自己的域名指向这台电脑来访问服务进程。
 
 `manina auth login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
@@ -292,6 +299,7 @@ manina iphone pair
 ```sh
 bun install
 bun run dev version            # 从源码运行：bun run dev <命令>
+bun run web                    # 从源码打开浏览器页面（首次请求页面文件时构建）
 bun run build                  # 或者把程序构建到 dist/版本号/
 bun test && bun run typecheck  # 检查全部代码
 ```
@@ -305,7 +313,7 @@ apps/cli             命令行，以及不带命令时打开的界面（`src/tui
 apps/server          HTTP 接口和事件流、调度器、后台服务
 packages/core        运行循环、模型服务、手机（Android、iPhone）、意图、定时、历史
 packages/contracts   服务端和各客户端之间的约定：请求的 schema 和返回的类型
-apps/desktop         桌面应用（Electron）：和终端界面共用同一个会话的窗口；从源码运行用 `bun run desktop`
+apps/web             `manina web` 打开的页面（React）：和终端界面共用同一个会话；由服务进程发出，编译后的程序里自带
 packages/client      各客户端共用的部分：连接（只用 fetch）、回答的判定规则，以及界面所依据的会话
 native/macos         Swift：Mac 上的蓝牙键盘和指针、视频解码、文字识别
 native/airplay       C：AirPlay 接收端，基于 UxPlay 构建（目前为 macOS 构建）

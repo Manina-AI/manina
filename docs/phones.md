@@ -187,5 +187,6 @@ real gestures. It is a change to the report map in the helper (`Radio.swift`) an
 
 ## Out of scope here
 
-A desktop app or a browser as a client of the server is a different axis (which program the person uses, not
-which phone is driven): `packages/client` and `packages/contracts` are for that.
+A browser as a client of the server (`apps/web`, the page `manina web` opens) is a different axis (which program
+the person uses, not which phone is driven): `packages/client` and `packages/contracts` are for that. There is no
+desktop app: the page does what one would.

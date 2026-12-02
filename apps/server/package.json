@@ -11,6 +11,7 @@
     "@manina/client": "workspace:*",
     "@manina/contracts": "workspace:*",
     "@manina/core": "workspace:*",
+    "@manina/web": "workspace:*",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   }

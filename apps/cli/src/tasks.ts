@@ -6,7 +6,7 @@ import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, Mes
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
-// The rules for answers are the client package's: the interface and the desktop app go by the same ones.
+// The rules for answers are the client package's: the interface and the page in a browser go by the same ones.
 export { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS }
 import { track } from "./telemetry.ts"
 
