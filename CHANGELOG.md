@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `--phone android:IP:PORT` picks an Android phone reached over Wi-Fi: the port was cut off the serial before.
 - `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
   asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
   such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,

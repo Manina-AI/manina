@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
-import { changedNear, differs, pointerAt } from "../src/iphone/pointing.ts"
+import { changedNear, differs, pointerAt } from "../src/device/iphone/pointing.ts"
 
 /** A 480 x 1040 screen of one gray, with discs drawn on it: [x, y, diameter] in pixels. */
 function screen(discs: [number, number, number][] = [], level = 40): Gray {
