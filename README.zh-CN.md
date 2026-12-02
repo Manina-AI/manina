@@ -1,69 +1,124 @@
-# manina
+<div align="center">
 
-[English](README.md) · 简体中文
+<h1>manina</h1>
 
-**手机版 opencode。** 说一句要做什么，Manina 就在终端里替你操作手机。不需要额外硬件：接上一个模型，直接控制手机。
+说一句要做什么，Manina 就在终端里替你操作手机。<br>
+不需要额外硬件：接上一个模型，直接控制手机。
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
-[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#支持的手机)
+[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-连接手机)
+[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
 [![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+
+[English](README.md) · 简体中文
+
+</div>
 
 <!-- 官网、文档、演示视频链接预留，发布时补上。 -->
 
 ```sh
+npm i -g manina
 manina auth login
 manina run "打开设置，进入 WLAN"
 ```
 
-每一步由规划器写计划，执行器根据当前屏幕选下一个动作，手机执行。登录 Manina 账号后两者都由账号提供；也可以用 API key 接入自己的模型。
+每一步由**规划器**写计划，**执行器**根据当前屏幕选下一个动作，手机执行。登录 Manina 账号后两者都由账号提供；也可以用 API key 接入自己的模型。
 
-## 支持的手机
+**目录：** [快速上手](#快速上手) · [能做什么](#能做什么) · [做之前会问什么](#做之前会问什么) · [模型服务](#模型服务) ·
+[iPhone](#iphone) · [命令](#命令) · [你的数据](#你的数据) · [工作方式](#工作方式) · [开发](#开发)
 
-| 手机 | 运行环境 | 连接方式 |
-|---|---|---|
-| Android | macOS、Linux、Windows | USB 调试，通过 `adb`（platform-tools） |
-| iPhone | macOS | 手机通过 AirPlay 把屏幕镜像到 Mac，Mac 作为它的蓝牙键盘和指针 |
+## 快速上手
 
-Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。
-
-## 安装
+### 1. 安装
 
 ```sh
 npm i -g manina
 ```
 
-需要 Node.js 18 或更新版本。也可以自己从 [release](https://github.com/Manina-AI/manina/releases) 下载压缩包：解压后把 `manina` 放进 `PATH`（在 Mac 上要把 `native/` 留在它旁边，驱动 iPhone 靠的就是它）。
+需要 Node.js 18 或更新版本。
 
-从源码运行需要 [Bun](https://bun.sh) 1.4 或更新版本：
+<details>
+<summary>不用 npm，或从源码运行</summary>
+
+- **压缩包：** 从 [release](https://github.com/Manina-AI/manina/releases) 下载，解压后把 `manina` 放进 `PATH`。在 Mac
+  上要把 `native/` 留在它旁边，驱动 iPhone 靠的就是它。
+- **源码：** 见[开发](#开发)。
+
+</details>
+
+### 2. 连接手机
+
+| 手机 | 运行环境 | 连接方式 | 怎么准备 |
+|---|---|---|---|
+| Android | macOS、Linux、Windows | USB 调试，通过 `adb` | 安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机 |
+| iPhone | macOS | 手机通过 AirPlay 把屏幕镜像到 Mac，Mac 作为它的蓝牙键盘和指针 | `manina iphone pair`，见 [iPhone](#iphone) |
 
 ```sh
-bun install
-bun run dev version            # 从源码运行：bun run dev <命令>
-bun run build                  # 或者把程序构建到 dist/版本号/
+manina devices        # 这台电脑能连到的手机
 ```
 
-从源码使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
-`brew install cmake pkg-config openssl libplist`）。在 Mac 上 `bun run build` 也会构建它们，所以需要同样的工具。
+Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。
 
-## 快速上手
+### 3. 接入模型
 
 ```sh
-manina auth login                 # 选择 Manina（打开浏览器）或自己的模型服务
-manina devices
+manina auth login     # 选择 Manina（打开浏览器）或自己的模型服务
+```
+
+用 Manina 账号就能规划和执行，不用再配置别的。用自己的 API key 见[模型服务](#模型服务)。
+
+### 4. 执行任务
+
+```sh
 manina run "打开设置，进入 WLAN"
-manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30
-manina schedule install           # 定时任务从此在后台运行（launchd / systemd）
-manina history
 ```
 
-任何命令加 `--json` 都输出 JSON。`MANINA_CONFIG_DIR` 指定配置目录（凭据、历史、意图）；`MANINA_DEBUG=目录` 把每一步发给模型的图片存到该目录。
+## 能做什么
+
+| 想做的事 | 命令 |
+|---|---|
+| 执行一个任务 | `manina run "打开设置，进入 WLAN"` |
+| 按自己写的步骤执行（每行一步） | `manina run "Wi-Fi 检查" --steps steps.txt` |
+| 指定手机（默认用 Android，没有则用已配对的 iPhone） | `manina run "..." --phone iphone` |
+| 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
+| 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
+| 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
+| 查看运行记录 | `manina history` |
+
+命令加 `--json`，结果以 JSON 输出。全部命令见[命令](#命令)。
+
+## 做之前会问什么
+
+一次运行不问你能做多少，由**模式**决定。用 `manina mode ask|auto|always` 设置，或在一次运行上加 `--mode`。
+
+| 模式 | Manina 不确定的步骤 | 会发布、发送、付款或删除的步骤 |
+|---|---|---|
+| `ask`（默认） | 问你 | 问你 |
+| `auto` | 直接做 | 目标本身要求这类操作时直接做，否则问你 |
+| `always` | 直接做 | 直接做 |
+
+- 会发布、发送、付款或删除的步骤，按计划步骤的用词识别。
+- 没有人可问时（定时任务、管道、`--json`），本该问你的步骤会留给你，运行以 `needs` 结束。
+
+一次运行有这几种结束状态：
+
+| 状态 | 含义 |
+|---|---|
+| `done` | 任务完成；只有它的退出码为 0 |
+| `needs` | 某一步交还给人：执行器没把握，或手机做不了（`ask` 模式下，有人可问时会直接问你）。卡住的运行也是这个状态，并会说明卡住了：连续五步没有在手机上做任何操作，屏幕也没有变化 |
+| `error` | 出错了 |
+| `stopped` | 你按了 Ctrl-C |
+| `max_steps` | 在 `--max-steps` 步之内没有做完 |
+
+`--max-steps` 默认 **100**：我们测试中的任务需要 3 到 10 步，100 是最长任务的 10 倍。它是为了在花费变多之前停掉原地打转的运行：在这么多步之内没有做完的运行会结束，并说明原因。`--max-steps 0` 取消限制。
+
+每部手机同时只能有一次运行，第二次会被拒绝。
 
 ## 模型服务
 
-`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。提供哪些服务由 `packages/core/src/models.ts` 决定；每个内置聊天服务有哪些模型、怎么调用，来自 [pi-ai](https://github.com/earendil-works/pi)，TypeSafe 则在该文件里定义。
+`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
@@ -80,7 +135,19 @@ manina auth login openrouter
 manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-chat
 ```
 
-没有指定时，执行器在已登录的情况下是 Manina，否则是已接入的 TypeSafe；规划器在执行器是 Manina 时用账号的，否则用已接入的 DeepSeek。`--planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。选择保存在配置目录的 `manina.json`，自己的服务也写在这里，格式与 opencode 的配置一致：
+没有指定时：
+
+- **执行器**在已登录的情况下是 Manina，否则是已接入的 TypeSafe；
+- **规划器**在执行器是 Manina 时用账号的，否则用已接入的 DeepSeek。
+
+`--planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
+
+屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
+
+<details>
+<summary>自己的接口，以及 <code>manina.json</code></summary>
+
+选择保存在配置目录的 `manina.json`，自己的服务也写在这里，格式与 opencode 的配置一致：
 
 ```json
 {
@@ -89,11 +156,18 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 }
 ```
 
-自己的服务使用 OpenAI 的 chat completions 接口（`api` 是下面有 `/chat/completions` 的那一级地址），或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`，`api` 是下面有 `/v1/messages` 的那一级地址）。像 Jev 那样回答屏幕问题的模型用 `"npm": "typesafe-system-one"` 添加（`api` 是下面有 `/systemone` 的那一级地址），之后和 `typesafe` 一样可以作为执行器。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
+| 你的接口是 | `"npm"` | `api` 是下面有这个路径的那一级地址 |
+|---|---|---|
+| OpenAI 的 chat completions | （不填） | `/chat/completions` |
+| Anthropic 的 messages | `"@ai-sdk/anthropic"` | `/v1/messages` |
+| 像 Jev 那样回答屏幕问题 | `"typesafe-system-one"` | `/systemone` |
 
-没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
+最后一种之后和 `typesafe` 一样可以作为执行器。
 
-一次运行的记录包括目标、计划和每一步，以及某一步键入的文字。它保存在配置目录的 `runs.jsonl` 里；登录后，账号的历史记录里有目标、计划和每一步做了什么，不含单独记录的键入文字，但计划和步骤的说明里仍可能引用要键入的内容。只有 `MANINA_DEBUG` 指定了目录时，屏幕截图才会保存到那里。
+提供哪些服务由 `packages/core/src/models.ts` 决定；每个内置聊天服务有哪些模型、怎么调用，来自
+[pi-ai](https://github.com/earendil-works/pi)，TypeSafe 则在该文件里定义。
+
+</details>
 
 ## iPhone
 
@@ -105,58 +179,98 @@ manina iphone pair
 
 接下来三分钟内允许一部手机配对，第一个开始镜像的手机成为唯一被接受的那一部：
 
-1. iPhone「设置 → 蓝牙」：选择 **Manina**（可能显示为这台 Mac 的名称），点「配对」。运行命令的终端有「辅助功能」权限时，Mac 自己弹出的请求会自动确认；否则请手动点「连接」。
-2.「控制中心 → 屏幕镜像」选择 **Manina**。
-3.「设置 → 辅助功能 → 触控 → 辅助触控」：打开，这样指针才会显示。
+1. iPhone **「设置 → 蓝牙」**：选择 **Manina**（可能显示为这台 Mac 的名称），点「配对」。运行命令的终端有「辅助功能」权限时，Mac 自己弹出的请求会自动确认；否则请手动点「连接」。
+2. **「控制中心 → 屏幕镜像」**：选择 **Manina**。
+3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。
 
-配对只需一次。之后手机会自行重连，只要它在镜像，`manina run "..." --phone iphone` 就能用。`manina iphone status` 说明还缺什么；`manina iphone shot 文件` 保存当前屏幕；`manina iphone forget` 之后不再接受任何手机，直到下一次 `pair`。
+配对只需一次。之后手机会自行重连，只要它在镜像，`manina run "..." --phone iphone` 就能用。
 
-- 点击是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）。
-- 打开 App：从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称，再点搜索结果里的图标。
-- 文字可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
-- 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。
-- 配对用到了 CoreBluetooth 的一个非公开类，macOS 更新后这里可能需要调整。
+| 命令 | |
+|---|---|
+| `manina iphone status` | 说明还缺什么 |
+| `manina iphone shot 文件` | 保存当前屏幕 |
+| `manina iphone forget` | 之后不再接受任何手机，直到下一次 `pair` |
+
+<details>
+<summary>iPhone 是怎么被操作的，以及限制</summary>
+
+- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）。
+- **打开 App：** 从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称，再点搜索结果里的图标。
+- **文字**可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
+- **网络：** 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。
+- **macOS 更新：** 配对用到了 CoreBluetooth 的一个非公开类，macOS 更新后这里可能需要调整。
+
+</details>
 
 ## 命令
 
 | 命令 | |
 |---|---|
-| `auth login [服务]`、`auth list`、`auth logout [服务]`、`auth use` | 这台电脑接入了什么 |
+| `auth login [服务]`<br>`auth list`<br>`auth logout [服务]`<br>`auth use [--actor M] [--planner M\|none]` | 这台电脑接入了什么，以及哪个模型执行、哪个规划（`auth use` 至少要给两者之一） |
 | `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
-| `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone] [--mode ask\|auto\|always] [--max-steps N] [--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
-| `intents [list]`、`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run 名称`、`intents rm 名称` | 保存的意图 |
-| `schedule [list]`、`schedule install\|uninstall`、`schedule run` | 这台电脑上的定时任务 |
-| `history [list]`、`history show ID\|latest`、`history export [--output 文件]` | 这台电脑上的运行记录 |
-| `iphone pair\|status\|forget`、`iphone shot 文件`、`iphone input 命令` | iPhone（在 Mac 上） |
+| `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
+| `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
+| `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
+| `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
+| `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上） |
+| `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |
+| `help`<br>`version` | 命令列表（文本）；版本号 |
 
-一次运行以 `done`、`needs`（某一步交还给人：执行器没把握，或手机做不了；在终端里会直接问你）、`error`、`stopped`（Ctrl-C）或 `max_steps` 结束。每部手机同时只能有一次运行，第二次会被拒绝。
+| 设置 | |
+|---|---|
+| `--json` | 让命令把结果以 JSON 输出（`help` 始终是文本，`serve` 运行时的提示也是） |
+| `MANINA_CONFIG_DIR` | 指定配置目录（凭据、历史、意图） |
+| `MANINA_DEBUG=目录` | 把每一步发给模型的图片存到该目录 |
 
-一次运行不问你能做多少，由模式决定，用 `manina mode ask|auto|always` 设置（或在一次运行上加 `--mode`）：
+## 你的数据
 
-| 模式 | Manina 不确定的步骤 | 会发布、发送、付款或删除的步骤 |
-|---|---|---|
-| `ask`（默认） | 问你 | 问你 |
-| `auto` | 直接做 | 目标本身要求这类操作时直接做，否则问你 |
-| `always` | 直接做 | 直接做 |
+- **没有 Manina 账号时**，意图和运行记录只保存在这台电脑上；哪些内容会发给你接入的模型，见[模型服务](#模型服务)。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
+- **一次运行的记录**包括目标、计划和每一步，以及某一步键入的文字。它保存在配置目录的 `runs.jsonl` 里。
+- **登录后**，账号的历史记录里有目标、计划和每一步做了什么，不含单独记录的键入文字，但计划和步骤的说明里仍可能引用要键入的内容。
+- **屏幕截图**只有在 `MANINA_DEBUG` 指定了目录时才会保存到那里。
 
-这类步骤按计划步骤的用词识别。没有人可问时（定时任务、管道、`--json`），本该问你的步骤会留给你，运行以 `needs` 结束。连续五步没有在手机上做任何操作、屏幕也没有变化的运行也会以 `needs` 结束，并说明卡住了。
+### 使用统计
 
-`--max-steps` 默认 **100**：我们测试中的任务需要 3 到 10 步，100 是最长任务的 10 倍。它只用来在花费变多之前停掉原地打转的运行，并说明原因。`--max-steps 0` 取消限制。
+正式发布的版本会向 PostHog 发送匿名使用统计。
+
+| | |
+|---|---|
+| 发送 | 运行了哪条命令（`run`、`iphone pair` 等）、是否成功；每次任务怎么结束（状态、步数、秒数、Android 还是 iPhone、自动规划还是你自己的步骤）；版本号和操作系统 |
+| 从不发送 | 任务目标、步骤内容、屏幕、App、账号、密钥、设备或错误信息 |
+| 标识 | 本机随机生成 |
+| 关闭 | `manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0` |
+
+第一次发送时会提示，`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
 
 ## 工作方式
 
-这台电脑上的一个服务进程持有手机并执行任务；每条命令都是它的客户端，它没在运行时会被自动启动。它只监听 `127.0.0.1`，每个请求都要带配置目录里 `server.json`（权限 0600）中的令牌。发起任务的终端关闭后任务继续执行；任务的事件（计划、步骤、提问、结束）是一条 server-sent events 流，其他客户端也可以跟随并回答。`manina serve --stop` 结束服务进程。
+这台电脑上的一个服务进程持有手机并执行任务；每条命令都是它的客户端，它没在运行时会被自动启动。
+
+- 它只监听 `127.0.0.1`，每个请求都要带配置目录里 `server.json`（权限 0600）中的令牌。
+- 发起任务的终端关闭后，任务继续执行。
+- 任务的事件（计划、步骤、提问、结束）是一条 server-sent events 流，其他客户端也可以跟随并回答。
+- `manina serve --stop` 结束服务进程。
 
 `manina auth login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
-## 使用统计
-
-正式发布的版本会向 PostHog 发送匿名使用统计：运行了哪条命令（`run`、`iphone pair` 等）、是否成功，以及每次任务怎么结束（状态、步数、秒数、Android 还是 iPhone、自动规划还是你自己的步骤），附带版本号和操作系统。从不发送任务目标、步骤内容、屏幕、App、账号、密钥、设备或错误信息；标识是本机随机生成的。第一次发送时会提示。`manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0` 可关闭；`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
-
 ## 开发
+
+需要 [Bun](https://bun.sh) 1.4 或更新版本：
+
+```sh
+bun install
+bun run dev version            # 从源码运行：bun run dev <命令>
+bun run build                  # 或者把程序构建到 dist/版本号/
+bun test && bun run typecheck  # 检查全部代码
+```
+
+从源码使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
+`brew install cmake pkg-config openssl libplist`）。在 Mac 上 `bun run build` 也会构建它们，所以需要同样的工具。Mac
+辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
 
 ```
 packages/core     运行循环、模型服务、手机（Android、iPhone）、意图、定时、历史
@@ -166,9 +280,25 @@ native/helper     Swift：蓝牙键盘和指针、视频解码、文字识别（
 native/airplay    C：AirPlay 接收端，基于 UxPlay 构建（macOS）
 ```
 
-`bun test` 和 `bun run typecheck` 检查全部代码；Mac 辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
+更多见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-发布：在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`，把每个 `package.json` 的版本号改好并合并，然后推送 tag `vX.Y.Z`。[发布流程](.github/workflows/release.yml)在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序），就地运行构建出的程序，把压缩包和 `SHA256SUMS` 发布为 GitHub release，并发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。改动了流程文件、`scripts/`、`native/` 或 `npm/` 的 PR 会跑同样的构建，但不发布。`bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量 `MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `packages/cli/src/telemetry.ts`。
+<details>
+<summary>发布</summary>
+
+1. 在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`。
+2. 把每个 `package.json` 的版本号改好并合并。
+3. 推送 tag `vX.Y.Z`。
+
+之后[发布流程](.github/workflows/release.yml)会：
+
+- 在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序），并就地运行构建出的程序；
+- 把压缩包和 `SHA256SUMS` 发布为 GitHub release；
+- 发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
+
+改动了流程文件、`scripts/`、`native/` 或 `npm/` 的 PR 会跑同样的构建，但不发布。`bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量
+`MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `packages/cli/src/telemetry.ts`。
+
+</details>
 
 ## 许可证
 
