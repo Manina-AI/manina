@@ -343,6 +343,9 @@ not running.
 - The same server serves the page and its files under `/web/` without a token. The address `manina web` opens
   carries the token after the `#`. The browser omits this part when it requests the page. The page keeps the token
   for the tab and uses it for API requests. Whoever has that address can use the server until it restarts.
+- `manina web` does not give that address to the program that starts the browser, whose arguments other accounts
+  on the computer could read: it sends the browser to `web.html` (0600) in the config dir, which sends it on. The
+  file is removed when the server ends. Nothing the server answers is kept in a browser's cache.
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
 

@@ -12,7 +12,8 @@
   the next task may do without asking. The page is part of `manina` and nothing more is installed for it. This
   takes the place of the desktop app, which ran from source only and is gone. If you used `MANINA_BIN` to select
   its executable, run that executable with the `web` command.
-- The server refuses a request that names this computer anything but `127.0.0.1` or `localhost`.
+- The server refuses a request that names this computer anything but `127.0.0.1` or `localhost`, and tells a
+  browser to keep nothing it answers.
 - The terminal interface has a new look: the plan as numbered rows, one line per action with its verb, target and
   time, each ending with a mark of its own (`■ DONE`, `◆ NEEDS`, `✕ ERROR`, `□ STOPPED`, `▲ MAX_STEPS`), the input as
   a slot between two rules, and under it the mode, the phone, the models and the keys that work now. Orange means

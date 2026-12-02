@@ -52,6 +52,9 @@ export function createApp(options: AppOptions) {
   app.use(async (c, next) => {
     if (!HERE.has(new URL(c.req.url).hostname)) return c.json({ error: "this server answers on 127.0.0.1 only" }, 403)
     await next()
+    // A browser is a client now, and keeps what it is sent unless told not to: nothing this server says (a
+    // picture of the phone's screen, the history, a refusal) is to stay in a browser's cache.
+    c.res.headers.set("Cache-Control", "no-store")
   })
   // The page for a browser (`manina web` opens it). Its files are the same for everyone and say nothing about
   // this computer, so they need no token. The page authenticates its API requests like any other client.

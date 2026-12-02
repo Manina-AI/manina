@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { browserApi, takeToken } from "../src/api.ts"
+import { browserApi, takeToken, tokenIn } from "../src/api.ts"
 
 function storage(kept: Record<string, string> = {}) {
   return { kept, getItem: (key: string) => kept[key] ?? null, setItem: (key: string, value: string) => void (kept[key] = value) }
@@ -7,14 +7,40 @@ function storage(kept: Record<string, string> = {}) {
 
 test("the token comes with the address, is kept for the tab, and a new address replaces it", () => {
   const tab = storage()
-  expect(takeToken("", tab)).toBeUndefined()
-  expect(takeToken("#token=abc", tab)).toBe("abc")
+  let scrubbed = 0
+  const take = (hash: string) => takeToken(hash, () => void scrubbed++, () => tab)
+  expect(take("")).toBeUndefined()
+  expect(scrubbed).toBe(0)
+  expect(take("#token=abc")).toBe("abc")
+  expect(scrubbed).toBe(1)
   // a reload: the address no longer has it
-  expect(takeToken("", tab)).toBe("abc")
-  expect(takeToken("#other=1", tab)).toBe("abc")
+  expect(take("")).toBe("abc")
+  expect(take("#other=1")).toBe("abc")
   // `manina web` after the server was started again
-  expect(takeToken("#token=def", tab)).toBe("def")
-  expect(takeToken("#token=", tab)).toBe("def")
+  expect(take("#token=def")).toBe("def")
+  expect(take("#token=")).toBe("def")
+  expect(tokenIn("#token=abc")).toBe("abc")
+  expect(tokenIn("#token=")).toBeUndefined()
+  expect(tokenIn("")).toBeUndefined()
+})
+
+test("where a page is allowed no storage, the address is still cleared and the token still used", () => {
+  for (const storage of [
+    () => {
+      throw new DOMException("denied", "SecurityError")
+    },
+    () => ({
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("full", "QuotaExceededError")
+      },
+    }),
+  ]) {
+    let scrubbed = 0
+    expect(takeToken("#token=abc", () => void scrubbed++, storage)).toBe("abc")
+    expect(scrubbed).toBe(1)
+    expect(takeToken("", () => void scrubbed++, storage)).toBeUndefined()
+  }
 })
 
 const real = globalThis.fetch
@@ -47,24 +73,70 @@ test("the page asks its own origin with the token, like any client", async () =>
   expect(lost).toBe(0)
 })
 
-test("a refusal is the server's own and the page goes on; a token no longer taken, or no answer at all, is the end of the page", async () => {
+test("a refusal is the server's own and the page goes on; a token no longer taken is the end of the page", async () => {
   let lost = 0
   const api = browserApi("http://127.0.0.1:4096", "abc", () => void lost++)
   answers(() => Response.json({ error: "no such run" }, { status: 404 }))
   expect(api.get("/runs/x")).rejects.toThrow("no such run")
-  await Bun.sleep(1)
+  await Bun.sleep(5)
   expect(lost).toBe(0)
   answers(() => Response.json({ error: "unauthorized" }, { status: 401 }))
   expect(api.get("/runs")).rejects.toThrow("unauthorized")
-  await Bun.sleep(1)
+  await Bun.sleep(5)
   expect(lost).toBe(1)
-  answers(() => {
-    throw new TypeError("Failed to fetch")
-  })
-  expect(api.post("/runs", {})).rejects.toThrow("Failed to fetch")
-  await Bun.sleep(1)
-  expect(lost).toBe(2)
-  // following a run that the page itself stopped following is not the server going away
+  // it is said once, and nothing more is asked of the server
+  const asked = answers(() => Response.json({ error: "unauthorized" }, { status: 401 }))
+  await api.get("/runs").catch(() => {})
+  await Bun.sleep(5)
+  expect(lost).toBe(1)
+  expect(asked.length).toBeLessThanOrEqual(1)
+})
+
+test("one request that got no answer is not the end: the server is asked how it is, and only its silence is", async () => {
+  {
+    let lost = 0
+    const api = browserApi("http://127.0.0.1:4096", "abc", () => void lost++)
+    // the picture fails once; the server is well
+    const asked = answers((path) => {
+      if (path === "/iphone/screen") throw new TypeError("Failed to fetch")
+      return Response.json({ version: "1" })
+    })
+    expect(await api.frame()).toBeUndefined()
+    await Bun.sleep(5)
+    expect(asked.map((a) => a.path)).toEqual(["/iphone/screen", "/health"])
+    expect(lost).toBe(0)
+    // and the page goes on working
+    expect(await api.get("/runs")).toEqual({ version: "1" })
+  }
+  {
+    let lost = 0
+    const api = browserApi("http://127.0.0.1:4096", "abc", () => void lost++)
+    // nothing answers: several requests fail together, the server is asked once, and the page ends once
+    const asked = answers(() => {
+      throw new TypeError("Failed to fetch")
+    })
+    await Promise.allSettled([api.post("/runs", {}), api.get("/devices"), api.frame()])
+    await Bun.sleep(5)
+    expect(asked.filter((a) => a.path === "/health").length).toBe(1)
+    expect(lost).toBe(1)
+  }
+  {
+    let lost = 0
+    const api = browserApi("http://127.0.0.1:4096", "abc", () => void lost++)
+    // another server is there now: it does not take this page's token
+    answers((path) => {
+      if (path === "/health") return Response.json({ error: "unauthorized" }, { status: 401 })
+      throw new TypeError("Failed to fetch")
+    })
+    await api.get("/devices").catch(() => {})
+    await Bun.sleep(5)
+    expect(lost).toBe(1)
+  }
+})
+
+test("what the page itself stopped waiting for is not the server going away, and leaving lets go of everything", async () => {
+  let lost = 0
+  const api = browserApi("http://127.0.0.1:4096", "abc", () => void lost++)
   const stop = new AbortController()
   answers(() => {
     stop.abort()
@@ -74,8 +146,21 @@ test("a refusal is the server's own and the page goes on; a token no longer take
     for await (const _ of api.events("run-1", stop.signal)) void _
   })()
   expect(reading).rejects.toThrow("aborted")
-  await Bun.sleep(1)
-  expect(lost).toBe(2)
+  await Bun.sleep(5)
+  expect(lost).toBe(0)
+  // a request that is waiting when the page leaves is given up, and nobody is told the server is gone
+  const signals: AbortSignal[] = []
+  answers((_path, init) => {
+    signals.push(init.signal!)
+    return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
+  })
+  const waiting = api.get("/runs").catch((error) => error)
+  await Bun.sleep(5)
+  api.close()
+  expect((await waiting).name).toBe("AbortError")
+  expect(signals[0]!.aborted).toBe(true)
+  await Bun.sleep(5)
+  expect(lost).toBe(0)
 })
 
 test("the phone's screen is a picture the page can show, and no picture is nothing", async () => {

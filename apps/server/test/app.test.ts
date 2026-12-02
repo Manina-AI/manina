@@ -112,6 +112,19 @@ test("the page for a browser is sent without the token, and what it then asks st
   expect((await app.request("/devices")).status).toBe(401)
 }, 30_000)
 
+test("nothing the server says is kept by a browser: a picture, a list, a refusal", async () => {
+  const auth = { headers: { Authorization: "Bearer secret" } }
+  for (const path of ["/health", "/history", "/devices", "/iphone/screen", "/nothing"]) expect([path, (await app.request(path, auth)).headers.get("cache-control")]).toEqual([path, "no-store"])
+  expect((await app.request("/health")).headers.get("cache-control")).toBe("no-store")
+  expect((await app.request("/")).headers.get("cache-control")).toBe("no-store")
+  // a run's event stream too
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back" })
+  const stream = await app.request(`/runs/${id}/events`, auth)
+  expect(stream.headers.get("cache-control")).toBe("no-store")
+  await stream.text()
+})
+
 test("a request that names this computer by another name is refused, with the token or without", async () => {
   for (const host of ["evil.test", "127.0.0.1.evil.test", "192.168.1.20"]) {
     expect((await app.request(`http://${host}/web/`)).status).toBe(403)

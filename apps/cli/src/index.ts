@@ -4,8 +4,9 @@ import { connect, running, serve, stopServer, webAddress } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
-import { openBrowser, Output } from "./output.ts"
+import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { openPage, servesPage } from "./web.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -102,10 +103,14 @@ async function main(argv: string[]): Promise<number> {
         await connect()
         const info = await running()
         if (!info) throw new Error("the manina server did not start")
+        // A server of this version from before it had the page is taken for the one to use: it is not ended
+        // here, because a task may be going on in it.
+        if (!(await servesPage(info))) throw new Error("the Manina server that is running was started before it had the page: `manina serve --stop` ends it (and any task going on in it: `manina runs` lists them), then run `manina web` again")
         const url = webAddress(info)
-        if (!flag("no-open")) openBrowser(url)
+        const opened = !flag("no-open") && (await openPage(info))
         // The address is what lets a browser in: it is said as the result, for a person and with --json alike.
-        out.print({ url, opened: !flag("no-open") }, `${flag("no-open") ? "Manina is at" : "Opened"} ${url}\nThis address lets a browser use Manina on this computer until Manina is started again: keep it to yourself.`)
+        const said = flag("no-open") ? `Manina is at ${url}` : opened ? `Opened ${url}` : `No browser could be opened. Open this address yourself: ${url}`
+        out.print({ url, opened }, `${said}\nThis address lets a browser use Manina on this computer until Manina is started again: keep it to yourself.`)
         return 0
       }
       case "schedule":

@@ -23,6 +23,12 @@ export const serverFile = () => join(configDir(), "server.json")
  */
 export const webAddress = (info: Pick<ServerInfo, "port" | "token">) => `http://127.0.0.1:${info.port}/web/#token=${info.token}`
 
+/**
+ * The file `manina web` sends a browser to, which sends it on to the page with the token: only this account can
+ * read it, like server.json. It is gone with the server whose token it holds.
+ */
+export const webDoor = () => join(configDir(), "web.html")
+
 export function readServerInfo(): ServerInfo | undefined {
   try {
     return JSON.parse(readFileSync(serverFile(), "utf8"))
@@ -64,6 +70,9 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   scheduler?.stop()
   await runs.stopAll()
   await phones.stop()
-  if (readServerInfo()?.pid === process.pid) rmSync(serverFile(), { force: true })
+  if (readServerInfo()?.pid === process.pid) {
+    rmSync(serverFile(), { force: true })
+    rmSync(webDoor(), { force: true })
+  }
   await server.stop(true)
 }
