@@ -316,8 +316,9 @@ apps/server          the HTTP API and event stream, the scheduler, the backgroun
 packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
 packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types
 packages/client      a client of the server with nothing but fetch, for a terminal, a browser or a desktop app
-native/helper        Swift: Bluetooth keyboard and pointer, video decoding, text recognition (macOS)
-native/airplay       C: the AirPlay receiver, built from UxPlay (macOS)
+native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
+native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
+docs                 for whoever changes Manina: the layout for phones and computers, the plan, the native programs
 ```
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md).

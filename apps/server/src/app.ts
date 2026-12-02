@@ -38,6 +38,8 @@ export function createApp(options: AppOptions) {
   const runs = new Runs(deps)
   /** The sign-in under way for each provider, or how its last one ended. */
   const signIns = new Map<string, Going>()
+  /** The start that is under way for each provider: the next one waits for it. */
+  const starting = new Map<string, Promise<void>>()
   let attempts = 0
   const app = new Hono()
 
@@ -100,6 +102,12 @@ export function createApp(options: AppOptions) {
     const body = loginBody.parse(await c.req.json().catch(() => ({})))
     // Refused before the sign-in that waits is touched.
     const env = id === "manina" ? envNamed(body.env) : undefined
+    // One start at a time for a provider: two at once would each stop the same one and then both go on.
+    const turn = (starting.get(id) ?? Promise.resolve()).then(() => begin(id, body, env))
+    starting.set(id, turn.then(() => {}, () => {}))
+    return c.json(await turn)
+  })
+  const begin = async (id: string, body: z.infer<typeof loginBody>, env: ReturnType<typeof envNamed> | undefined): Promise<SignIn> => {
     // The one that waits is stopped, and has let go of what it held (a port on this computer) before this one starts.
     const before = signIns.get(id)
     before?.stop.abort()
@@ -126,8 +134,8 @@ export function createApp(options: AppOptions) {
           ended()
         })
     })
-    return c.json(await shown)
-  })
+    return shown
+  }
   /** The sign-in a client asks about: its own attempt, or the latest when it names none. */
   const attempt = (c: { req: { param: (name: string) => string; query: (name: string) => string | undefined } }) => {
     const going = signIns.get(c.req.param("id"))

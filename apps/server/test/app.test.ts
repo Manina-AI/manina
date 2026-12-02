@@ -198,6 +198,17 @@ test("a sign-in can be stopped, which frees the port the browser was to come bac
   }
 })
 
+test("two sign-ins started at once: one is stopped and the other waits, and only that one holds the port", async () => {
+  const [one, two] = await Promise.all([api.post("/auth/openai-codex/login", {}), api.post("/auth/openai-codex/login", {})])
+  const [first, last] = one.attempt < two.attempt ? [one, two] : [two, one]
+  expect(await api.get(`/auth/openai-codex/login?attempt=${first.attempt}`)).toEqual({ state: "error", error: "another sign-in was started for it" })
+  expect((await api.get(`/auth/openai-codex/login?attempt=${last.attempt}`)).state).toBe("waiting")
+  await api.delete(`/auth/openai-codex/login?attempt=${last.attempt}`)
+  for (let i = 0; i < 50 && (await api.get(`/auth/openai-codex/login?attempt=${last.attempt}`)).state === "waiting"; i++) await Bun.sleep(20)
+  // nothing of either is left listening
+  Bun.listen({ hostname: "127.0.0.1", port: 1455, socket: { data() {} } }).stop(true)
+})
+
 test("a Manina sign-in that waits is not cancelled by a second one that is refused", async () => {
   const started = await api.post("/auth/manina/login", {})
   expect(started).toMatchObject({ state: "waiting", url: expect.stringContaining("/cli/login?port=") })

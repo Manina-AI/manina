@@ -66,11 +66,13 @@ const signedInTo = new Set(SIGN_IN.map((provider) => provider().id))
 /** The port on this computer a provider's sign-in page sends the browser back to. */
 const CALLBACK_PORT: Record<string, number> = { "openai-codex": 1455 }
 
-/** What a provider or a sign-in said went wrong, without anything in it that could be a token or a key. */
+/**
+ * What went wrong with a sign-in or a renewal, without what the provider answered. pi-ai's errors for these are
+ * "what failed (status): the answer's body" or "what is missing: the answer", and the answer can hold tokens
+ * of any shape. Only what comes before the first colon is kept, and of that nothing long enough to be a token.
+ */
 export function scrub(message: string): string {
-  // A body that came back whole (a token answer missing one field has the tokens in it), and any long run of
-  // the characters tokens are made of.
-  return message.replace(/\{[\s\S]*\}/g, "{…}").replace(/[A-Za-z0-9_\-.]{24,}/g, "…")
+  return message.split(":")[0]!.replace(/[A-Za-z0-9_\-.]{24,}/g, "…").trim()
 }
 
 /** The API style of models that answer questions about a screen, a box to tap among them: TypeSafe's System One. */
@@ -129,12 +131,18 @@ async function alone<T>(id: string, work: () => T | Promise<T>): Promise<T> {
 }
 
 /** auth.json as pi-ai's credential store: one credential per provider id. */
-const store: CredentialStore = {
+export const credentialStore: CredentialStore = {
   read: async (id) => credentials()[id],
   list: async () => Object.entries(credentials()).map(([providerId, c]) => ({ providerId, type: c.type })),
-  modify: (id, fn) =>
+  modify: (id, fn, options) =>
     alone(id, async () => {
+      // Its turn may come long after it was asked for: nothing is kept for a sign-in that was stopped meanwhile.
+      const stopped = () => {
+        if (options?.signal?.aborted) throw new Error("stopped")
+      }
+      stopped()
       const next = await fn(credentials()[id])
+      stopped()
       if (next) saveCredential(id, next)
       return next ?? credentials()[id]
     }),
@@ -169,7 +177,7 @@ export function models(): Models {
   const own = readConfig().provider ?? {}
   const key = configDir() + "\0" + JSON.stringify(own)
   if (held?.key === key) return held.models
-  const all = createModels({ credentials: store })
+  const all = createModels({ credentials: credentialStore })
   for (const provider of [...CHAT, ...SIGN_IN, typesafe]) all.setProvider(provider())
   for (const [id, p] of Object.entries(own)) {
     if (!p?.api) continue
@@ -259,7 +267,12 @@ export async function signIn(provider: string, show: (step: SignInStep) => void,
     })
   } catch (error) {
     // The flow's own errors quote what the provider answered, tokens and all.
-    throw new Error(scrub((error as Error).message))
+    throw new Error(scrub((error as Error).message) || "the sign-in did not complete")
+  }
+  // Stopped just as it finished: what it kept is taken back.
+  if (options.signal?.aborted) {
+    await forget(provider)
+    throw new Error("stopped")
   }
 }
 

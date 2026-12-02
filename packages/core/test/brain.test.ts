@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
-import { chatActor, chatPlanner, credential, findModel, forget, listModels, listProviders, makeShot, models, readConfig, resolveBrain, saveCredential, saveKey, sayWith, scrub, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { chatActor, chatPlanner, credential, credentialStore, findModel, forget, listModels, listProviders, makeShot, models, readConfig, resolveBrain, saveCredential, saveKey, sayWith, scrub, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -269,9 +269,38 @@ test("a credential changes one turn at a time: two calls renew once, and a sign-
   }
 })
 
-test("what went wrong with a sign-in is told without the tokens the provider's answer had in it", () => {
-  const answer = `OpenAI Codex token exchange response missing fields: {"access_token":"${chatgptToken("acct", "x")}","refresh_token":"rt_abcdefghijklmnopqrstuvwxyz0123456789"}`
-  expect(scrub(answer)).toBe("OpenAI Codex token exchange response missing fields: {…}")
-  expect(scrub("failed (401): bearer sk-proj-abcdefghijklmnopqrstuvwxyz012345 refused")).toBe("failed (401): bearer … refused")
+test("what went wrong with a sign-in or a renewal is told without what the provider answered, tokens of any shape with it", async () => {
+  expect(scrub(`OpenAI Codex token exchange response missing fields: {"access_token":"${chatgptToken("acct", "x")}","refresh_token":"rt_short"}`)).toBe("OpenAI Codex token exchange response missing fields")
+  expect(scrub("OpenAI Codex token refresh failed (401): refresh token rt_short was revoked")).toBe("OpenAI Codex token refresh failed (401)")
   expect(scrub("port 1455 on this computer is in use")).toBe("port 1455 on this computer is in use")
+  expect(scrub("sk-proj-abcdefghijklmnopqrstuvwxyz012345")).toBe("…")
+  // a renewal that fails in the middle of a run: the run's error has nothing of the answer in it
+  expired()
+  const [first] = await listModels("openai-codex")
+  writeConfig({ actor: first!.id, planner: "none" })
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => new Response("refresh token rt_short was revoked", { status: 401 })) as unknown as typeof fetch
+  try {
+    const error = await (await resolveBrain()).actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r" }).catch((e) => e)
+    expect(error.message).not.toContain("rt_short")
+    expect(error.message).toContain("sign in again: manina auth login")
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+test("a sign-in that was stopped while it waited its turn to be kept is not kept", async () => {
+  expired()
+  const stop = new AbortController()
+  using net = chatgpt(150)
+  // a renewal holds the provider's turn
+  const renewing = models().getAuth("openai-codex")
+  await Bun.sleep(20)
+  // what a sign-in would keep waits behind it, and the sign-in is stopped before its turn comes
+  const kept = credentialStore.modify("openai-codex", async () => ({ type: "oauth", access: "a", refresh: "from-the-stopped-sign-in", expires: Date.now() + 3600_000 }), { signal: stop.signal }).catch((e) => e)
+  stop.abort()
+  await renewing
+  expect(await kept).toMatchObject({ message: "stopped" })
+  expect(net.renewals()).toBe(1)
+  expect(credential("openai-codex")).toMatchObject({ refresh: "refresh-2" })
 })

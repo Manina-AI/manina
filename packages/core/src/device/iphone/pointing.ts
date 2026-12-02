@@ -1,4 +1,4 @@
-import type { Gray } from "../pixels.ts"
+import type { Gray } from "../../pixels.ts"
 
 /**
  * Where the pointer shows near (x, y), in thousandths of the screen: what differs there between a picture
