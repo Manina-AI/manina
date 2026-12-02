@@ -1,6 +1,18 @@
-import { androidDevices, IPhone, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
+import { androidDevices, IPhone, iphoneHost, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
 
-/** The phones this server reaches: Android phones over adb, and on a Mac the iPhone it holds. */
+/** Whether this computer can hold an iPhone, and one has paired with it. */
+const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
+
+/**
+ * A --phone value as its kind and id. A phone reached over Wi-Fi has a serial with a colon in it
+ * (192.168.1.5:5555): everything after the first colon is the id.
+ */
+export function phoneSpec(spec: string): [kind: string, id: string] {
+  const at = spec.indexOf(":")
+  return at < 0 ? [spec, ""] : [spec.slice(0, at), spec.slice(at + 1)]
+}
+
+/** The phones this server reaches: Android phones over adb, and the iPhone it holds where this computer can host one. */
 export class Phones {
   private held?: IPhone
 
@@ -23,7 +35,7 @@ export class Phones {
 
   /** Hold the iPhone from the start when one has paired: it reconnects by itself. */
   startPaired(): void {
-    if (process.platform !== "darwin" || !iphonePaired()) return
+    if (!hostsIphone()) return
     try {
       this.iphone()
     } catch (error) {
@@ -37,7 +49,7 @@ export class Phones {
       problems.push("android: " + (error as Error).message)
       return [] as DeviceInfo[]
     })
-    if (this.held || (process.platform === "darwin" && iphonePaired())) {
+    if (this.held || hostsIphone()) {
       try {
         const status = this.iphone().status()
         const state = !status.keyboard ? "not connected" : !status.mirroring ? "not mirroring" : "device"
@@ -51,12 +63,12 @@ export class Phones {
 
   /** Pick the phone: "android[:SERIAL]", "iphone", or "" for the only Android phone, else the paired iPhone. */
   async pick(spec = ""): Promise<Device> {
-    const [kind, id = ""] = spec.split(":", 2)
+    const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
     if (kind === "iphone") return this.ready()
     if (kind !== "") throw new Error(`unknown phone "${spec}": use android[:SERIAL] or iphone`)
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
-    if (android.some((phone) => phone.state === "device") || process.platform !== "darwin" || !iphonePaired()) return openAndroid("")
+    if (android.some((phone) => phone.state === "device") || !hostsIphone()) return openAndroid("")
     return this.ready()
   }
 

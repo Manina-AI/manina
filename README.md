@@ -119,7 +119,8 @@ model answers in words from those, beside the run: the run is not paused or chan
 In the terminal of `manina run`, `? QUESTION` asks at any time, also before you answer a question of the run's own.
 
 The model that answers is part of what the run thinks with, settled when it starts: the actor when it is a chat
-model, else the planner, else DeepSeek when connected. Only the actor is shown the last picture of the screen the
+model, else the planner, else DeepSeek when connected. (A run that started with none of these is answered by one
+connected since, from the steps alone.) Only the actor is shown the last picture of the screen the
 run took, over the same connection (address and key) the run's own steps use: a question never sends a run's screen
 anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev do not answer
 in words: with only those connected, `manina ask` still prints the progress and a question is refused. A question
@@ -337,8 +338,9 @@ apps/server          the HTTP API and event stream, the scheduler, the backgroun
 packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
 packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types
 packages/client      a client of the server with nothing but fetch, for a terminal, a browser or a desktop app
-native/helper        Swift: Bluetooth keyboard and pointer, video decoding, text recognition (macOS)
-native/airplay       C: the AirPlay receiver, built from UxPlay (macOS)
+native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
+native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
+docs                 for whoever changes Manina: the layout for phones and computers, the plan, the native programs
 ```
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -149,6 +149,39 @@ test("a question another client answered is closed here at once: the next line i
   expect(posted).toEqual([["/runs/run/message", { text: "then stop" }]])
 })
 
+test("a code typed after another client answered its question is not sent to the task as a message", async () => {
+  const { posted } = await scene(async (say, type) => {
+    say(ask(7))
+    await read()
+    say({ type: "answered", id: 7, yes: false })
+    say(step)
+    await settle()
+    // the person was still typing the code when the question closed
+    type("4821")
+    await settle()
+    type("carry on with the next one")
+    await settle()
+  })
+  expect(posted).toEqual([["/runs/run/message", { text: "carry on with the next one" }]])
+})
+
+test("the end of input while an answer is on its way: when that answer does not arrive it is sent again, and nobody is asked again", async () => {
+  let failed = false
+  const { posted, prompts } = await scene(
+    async (say, type) => {
+      say(ask(7, false))
+      await read()
+      type("y")
+      type(undefined)
+      await Bun.sleep(900)
+    },
+    (path) => (path.endsWith("/answer") && !failed ? ((failed = true), new ServerError("the server answered 500", 500)) : undefined),
+    (path) => (path.endsWith("/answer") ? 100 : 0),
+  )
+  expect(posted).toEqual([["/runs/run/answer", { id: 7, yes: true }], ["/runs/run/answer", { id: 7, yes: true }]])
+  expect(prompts).toEqual(["This step sends: Tap Send. Do it? [Y/n] "])
+})
+
 test("an answer that did not arrive leaves the question open: the retry is an answer, not a message", async () => {
   let failed = false
   const { posted, prompts } = await scene(

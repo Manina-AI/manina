@@ -1,5 +1,4 @@
 import type { Subprocess } from "bun"
-import { helperPath } from "./helpers.ts"
 
 /** What the receiver reports. */
 export type AirPlayEvent =
@@ -15,6 +14,8 @@ export type AirPlayEvent =
   | { type: "exit"; code: number | null }
 
 export interface AirPlayOptions {
+  /** Where the receiver program is. */
+  program: string
   /** The name shown under Screen Mirroring. */
   name: string
   /** A MAC-like identity, "02:xx:xx:xx:xx:xx", stable for this computer. */
@@ -39,7 +40,7 @@ export class AirPlay {
   constructor(o: AirPlayOptions) {
     const args = [o.name, o.identity, o.keyFile, String(o.width), String(o.height), String(o.fps)]
     if (o.lanAddress) args.push(o.lanAddress)
-    this.child = Bun.spawn([helperPath("receiver"), ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+    this.child = Bun.spawn([o.program, ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
     void this.read(o.onEvent)
   }
 
