@@ -5,6 +5,13 @@ English · [简体中文](README.zh-CN.md)
 **opencode for phone use.** Say what you want done, and Manina does it on your phone from the terminal. No extra
 hardware: connect a model, and drive the phone directly.
 
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
+[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#phones)
+[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+
 <!-- Links (site, docs, demo video) are reserved and will be added at launch. -->
 
 ```sh
@@ -26,7 +33,15 @@ Non-ASCII typing on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKey
 
 ## Install
 
-Release binaries and the npm package come with the launch. From source, with [Bun](https://bun.sh) 1.4 or later:
+```sh
+npm i -g manina
+```
+
+This needs Node.js 18 or later. You can also take an archive from
+[the releases](https://github.com/Manina-AI/manina/releases) yourself: unpack it and put `manina` on your `PATH` (on a
+Mac, keep `native/` beside it: that is what drives an iPhone).
+
+From source, with [Bun](https://bun.sh) 1.4 or later:
 
 ```sh
 bun install
@@ -34,8 +49,8 @@ bun run dev version            # run from source: bun run dev <command>
 bun run build                  # or build the programs into dist/VERSION/
 ```
 
-For an iPhone, also build the Mac helpers: `native/build.sh` (Xcode Command Line Tools, and
-`brew install cmake pkg-config openssl libplist`).
+From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
+`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
 
 ## Quick start
 
@@ -53,8 +68,9 @@ manina history
 
 ## Providers
 
-`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. The providers,
-their models and how each is reached are [pi-ai](https://github.com/earendil-works/pi)'s.
+`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. Which providers
+are offered is decided in `packages/core/src/models.ts`; each built-in chat provider's models and how it is reached come from
+[pi-ai](https://github.com/earendil-works/pi), and TypeSafe is defined in that file.
 
 | Provider | Does | Connect with |
 |---|---|---|
@@ -84,12 +100,19 @@ provider of your own is written the way opencode's config takes one:
 ```
 
 An API of your own speaks OpenAI's chat completions (`api` is the root with `/chat/completions` under it), or
-Anthropic's messages (`"npm": "@ai-sdk/anthropic"`, and `api` is the root with `/v1/messages` under it). Pictures of
+Anthropic's messages (`"npm": "@ai-sdk/anthropic"`, and `api` is the root with `/v1/messages` under it). A model
+that answers questions about a screen the way Jev does is added with `"npm": "typesafe-system-one"` (`api` is the root
+with `/systemone` under it), and is then an actor like `typesafe`. Pictures of
 the screen go to the actor, and the goal goes to the planner. How well a general vision model taps depends on how well
 it points at things on a picture.
 
 Without a Manina account everything stays on this computer. Signed in, intents are the account's and each run is
 also listed in its History.
+
+A run's record is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl` in the
+config dir. Signed in, the account's History gets the goal, the plan and what each step did, without the field of
+typed text; the plan and a step's own words may still quote what was to be typed. Pictures of the screen are kept
+only when `MANINA_DEBUG` names a directory for them.
 
 ## iPhone
 

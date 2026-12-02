@@ -7,7 +7,7 @@ on:
   push:
     tags: ["v*.*.*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "scripts/**", "native/**", "npm/**"]
+    paths: [".github/workflows/release.yml", "scripts/**", "third-party-licenses/**", "native/**", "npm/**"]
   workflow_dispatch:
 
 concurrency:
@@ -115,6 +115,7 @@ jobs:
           cd "dist/${{ needs.preflight.outputs.version }}"
           mkdir try
           if [[ "$RUNNER_OS" == Windows ]]; then unzip -q manina-${{ matrix.target }}.zip -d try; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
+          test -s "try/manina-${{ matrix.target }}/THIRD_PARTY_LICENSES.txt"
           manina="try/manina-${{ matrix.target }}/manina"
           "$manina" version
           # A command that needs the server: it is started, answers, and is stopped.

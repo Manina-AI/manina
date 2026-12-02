@@ -62,6 +62,17 @@ export function installService(command: string[]): string {
   throw new Error("background schedules need macOS or Linux; run `manina schedule run` in a terminal instead")
 }
 
+/** The pid of the server the installed service runs, when it runs one. */
+export function servicePid(): number | undefined {
+  const pid =
+    process.platform === "darwin"
+      ? /"PID" = (\d+)/.exec(sh(["launchctl", "list", LABEL]).output)?.[1]
+      : process.platform === "linux" && Bun.which("systemctl")
+        ? sh(["systemctl", "--user", "show", "--property", "MainPID", "--value", "manina.service"]).output
+        : undefined
+  return Number(pid) || undefined
+}
+
 export function uninstallService(): void {
   if (process.platform === "darwin") {
     sh(["launchctl", "unload", "-w", plist()])

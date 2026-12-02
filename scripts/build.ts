@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { notices } from "./notices.ts"
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]
 const root = resolve(import.meta.dir, "..")
@@ -36,8 +37,12 @@ for (const target of targets) {
   rmSync(dir, { recursive: true, force: true })
   // the release puts in the PostHog project key for anonymous usage stats (packages/cli/src/telemetry.ts)
   const stats = process.env.MANINA_TELEMETRY_KEY ? ["--define", `MANINA_TELEMETRY_KEY=${JSON.stringify(process.env.MANINA_TELEMETRY_KEY)}`] : []
-  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
+  // The metafile says which packages have code in the program: their licences go with it.
+  const metafile = join(out, name + ".meta.json")
+  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
+  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices(metafile))
+  rmSync(metafile)
   if (withHelpers && target === host) {
     cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))
     cpSync(join(root, ".build", "native", "Manina.app"), join(dir, "native", "Manina.app"), { recursive: true })

@@ -108,10 +108,60 @@ test("providers and models are pi-ai's, and a provider of your own is added from
   expect(saveKey("nowhere", "k")).rejects.toThrow('no provider "nowhere"')
   expect((await listModels("anthropic")).every((m) => m.id.startsWith("anthropic/") && m.vision)).toBe(true)
   writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true }, plain: {} } } } })
-  expect(await listModels("mine")).toEqual([{ id: "mine/org/seer", name: "org/seer", vision: true }, { id: "mine/plain", name: "plain", vision: false }])
+  expect(await listModels("mine")).toEqual([{ id: "mine/org/seer", name: "org/seer", vision: true, chat: true }, { id: "mine/plain", name: "plain", vision: false, chat: true }])
   // A model the catalogue does not have yet is still that provider's.
   expect(findModel("deepseek", "deepseek-next")).toMatchObject({ id: "deepseek-next", provider: "deepseek", api: "openai-completions" })
   expect(findModel("nowhere", "m")).toBeUndefined()
+})
+
+test("the providers offered are the ones chosen here, and Jev-style models can be added in manina.json", async () => {
+  const ids = (await listProviders()).map((p) => p.id)
+  expect(ids).toEqual(expect.arrayContaining(["typesafe", "openai", "moonshotai-cn", "vercel-ai-gateway"]))
+  expect(ids).not.toContain("amazon-bedrock")
+  expect(ids).not.toContain("github-copilot")
+  expect(await listModels("typesafe")).toEqual([{ id: "typesafe/jev-latest", name: "Jev", vision: true, chat: false }])
+  // A model of your own that looks at a screen the way Jev does: asked at its own root, by its own name.
+  writeConfig({ provider: { lab: { api: base + "/v9", npm: "typesafe-system-one", models: { "seer-2": {} } } }, actor: "lab/seer-2" })
+  expect(await listModels("lab")).toEqual([{ id: "lab/seer-2", name: "seer-2", vision: true, chat: false }])
+  await saveKey("lab", "L")
+  const brain = await resolveBrain()
+  expect(brain.actor.id).toBe("lab/seer-2")
+  reply = { answers: { box: { box: { left: 0, top: 0, right: 0.2, bottom: 0.2 }, confidence: 0.9 } } }
+  expect(await brain.actor.locate({ shot, text: "the button" })).toMatchObject({ on_screen: true, present_prob: 0.9 })
+  expect(last).toMatchObject({ path: "/v9/systemone", auth: "Bearer L", body: { model: "seer-2" } })
+  // A model its list does not have, or with no list at all, is asked for by the name given.
+  writeConfig({ provider: { lab: { api: base + "/v9", npm: "typesafe-system-one" } }, actor: "lab/next" })
+  await (await resolveBrain()).actor.locate({ shot, text: "the button" })
+  expect(last).toMatchObject({ path: "/v9/systemone", body: { model: "next" } })
+})
+
+test("a chat provider's model is asked as chat, though pi-ai lists screen models under that provider", async () => {
+  const qwen = "openrouter/qwen/qwen3-vl-235b-a22b-instruct"
+  const listed = await listModels("openrouter")
+  expect(listed.map((m) => m.id)).toContain(qwen)
+  expect(listed.every((m) => m.chat)).toBe(true)
+  expect((await listProviders()).find((p) => p.id === "openrouter")!.models).toBe(listed.length)
+  writeConfig({ actor: qwen, planner: "none" })
+  await saveKey("openrouter", "o")
+  const real = globalThis.fetch
+  let asked: { url: string; body: any } | undefined
+  const events = [{ choices: [{ delta: { content: '{"x":500,"y":500,"present_prob":0.9}' } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"]
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    asked = { url: String(input instanceof Request ? input.url : input), body: JSON.parse(String(init?.body ?? (await (input as Request).text()))) }
+    return new Response(events.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
+  }) as typeof fetch
+  try {
+    expect(await (await resolveBrain()).actor.locate({ shot, text: "the button" })).toMatchObject({ on_screen: true, point: { x: 270, y: 585 } })
+  } finally {
+    globalThis.fetch = real
+  }
+  expect(asked!.url).toEndWith("/chat/completions")
+  expect(asked!.body).toMatchObject({ model: "qwen/qwen3-vl-235b-a22b-instruct", messages: expect.any(Array) })
+  // A model pi-ai lists there as one that looks at a screen is not taken for a chat model nobody has listed yet.
+  writeConfig({ actor: "openrouter/typesafe/jev-1.14" })
+  expect(resolveBrain()).rejects.toThrow("cannot be used here")
+  writeConfig({ actor: "openrouter/black-forest-labs/flux-3-image" })
+  expect(resolveBrain()).rejects.toThrow("makes pictures")
 })
 
 test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek when connected", async () => {

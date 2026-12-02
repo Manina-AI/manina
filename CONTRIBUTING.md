@@ -1,0 +1,47 @@
+# Contributing
+
+## Run it from source
+
+With [Bun](https://bun.sh) 1.4 or later:
+
+```sh
+bun install
+bun run dev version
+bun run typecheck
+bun test
+```
+
+`bun run dev` is the command line from source, and takes any of its commands. `export MANINA_CONFIG_DIR=$(mktemp -d)`
+first keeps what you try in that shell away from your own saved credentials, history, paired phone and running
+server. It does not hide keys set in the environment, and `manina schedule install` still changes the one login
+service of your account.
+
+## The Mac helpers
+
+An iPhone needs two helper programs, on macOS only: the AirPlay receiver (`native/airplay`, C) and Manina.app
+(`native/helper`, Swift). `native/build.sh` builds both into `.build/native`; it needs Xcode Command Line Tools and
+`brew install cmake pkg-config openssl libplist`. Their tests (`airplay.test.ts`, `video.test.ts`) run only when the
+helpers are built, and the video decoding test also needs `ffmpeg` with libx264.
+
+Starting the server with a paired phone nearby connects to that phone. Before trying anything that moves the pointer
+or types, make sure it is your own phone and nothing else is driving it.
+
+## Where things are
+
+The README's [Development](README.md#development) section says what each directory holds.
+
+Which providers are offered is decided in `packages/core/src/models.ts`. A chat provider's models and endpoint come
+from pi-ai's factory for it: do not write them here.
+
+## A pull request
+
+- One change per pull request, with a test for what it changes when the change can be tested without a phone.
+- `bun run typecheck` and `bun test` pass. A pull request that touches `scripts/`, `native/`, `npm/` or the release
+  workflow is also built and started on every platform by CI.
+- Say what you ran and saw, and what you could not check: most of the iPhone path can only be checked on a phone.
+- A line in `CHANGELOG.md` under Unreleased when people who use Manina would notice the change.
+
+## Licence
+
+Contributions are under the repository's [MIT licence](LICENSE). `native/airplay` links UxPlay and is under
+[GPL-3.0](native/airplay/LICENSE); changes there are under that licence.
