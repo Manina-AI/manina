@@ -115,7 +115,7 @@ only. It admits one sender by IPv4 address, and nobody until told. H.264 only; a
 |---|---|
 | `owner IP` | Admit this address only, and drop other connections. |
 | `owner any` | Admit the next sender on the local network; it becomes the only one (and `P` reports it). |
-| `owner 127.0.0.1` | Admit nobody from the network: only this computer itself, and a phone on a cable (below). |
+| `owner 127.0.0.1` | Admit no IPv4 sender but this computer itself. A sender with a link-local IPv6 address is still admitted (below). |
 | `display W H FPS` | The size and rate offered to the next mirroring session. |
 
 **Out:** binary events: a type byte, the payload's length (4 bytes, little-endian), a number (4 bytes,
@@ -130,6 +130,8 @@ little-endian), the payload.
 | `B` / `E` | — | — | Mirroring began / ended. |
 | `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
 
-A phone on a cable to the computer mirrors over the link's IPv6 and is admitted by that
-(`manina_peer_allowed`). `packages/core/test/airplay.test.ts` tests the handshake and the admission against
+The owner is an IPv4 address and is checked for IPv4 senders only. A sender whose source address is link-local
+IPv6 is admitted whatever the owner is (`manina_peer_allowed`): that is how a phone on a cable to the computer
+mirrors, but the check looks at neither the owner nor the interface, so any device on the same link that connects
+over link-local IPv6 passes it too. `packages/core/test/airplay.test.ts` tests the handshake and the admission against
 whatever receiver is built.
