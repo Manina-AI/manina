@@ -1,4 +1,4 @@
-// How a task is set out for a person, the same in the terminal interface and in the desktop app: the plan as
+// How a task is set out for a person, the same in the terminal interface and in the page in a browser: the plan as
 // numbered rows, one action as verb, target and time, the ending as a mark and a word.
 
 import type { RunStatus, Step } from "@manina/contracts"

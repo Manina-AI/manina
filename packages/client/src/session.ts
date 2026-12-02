@@ -1,5 +1,5 @@
 // An interface's state and what it does, with nothing of the screen in it: a view draws `view` and hands over
-// what was typed. The terminal interface (apps/cli/src/tui) and the desktop app (apps/desktop) are views of it.
+// what was typed. The terminal interface (apps/cli/src/tui) and the page in a browser (apps/web) are views of it.
 
 import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
@@ -98,7 +98,7 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
 
 const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
-/** What a session needs of the server: a Connection, or anything that reaches one (the desktop app's window asks its main process). */
+/** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
 export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">
 
 export class Session {

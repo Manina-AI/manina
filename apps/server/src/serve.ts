@@ -17,6 +17,12 @@ export interface ServerInfo {
 
 export const serverFile = () => join(configDir(), "server.json")
 
+/**
+ * The address that opens the page in a browser. The token is after the #, which a browser keeps to itself: it
+ * is in no request and no log. Whoever has this address can use the server until it is started again.
+ */
+export const webAddress = (info: Pick<ServerInfo, "port" | "token">) => `http://127.0.0.1:${info.port}/web/#token=${info.token}`
+
 export function readServerInfo(): ServerInfo | undefined {
   try {
     return JSON.parse(readFileSync(serverFile(), "utf8"))

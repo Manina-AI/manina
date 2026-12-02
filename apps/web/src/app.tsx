@@ -1,4 +1,4 @@
-// The window, set out like the face of an instrument. Left: what can be picked (phones, saved intents, the last
+// The page, set out like the face of an instrument. Left: what can be picked (phones, saved intents, the last
 // tasks). Centre: the task, in the order the terminal interface tells it (goal, plan, one line per action, how it
 // ended), and along the bottom the one place to act: goal, message, answer, code, stop. Right: the phone's screen.
 // Everything about a task comes from the same Session the terminal interface draws.
@@ -132,6 +132,28 @@ function Row({ line }: { line: Line }) {
       <i>{mark}</i>
       {/* What to type is said in the strip below, while it waits: here the question stays as it was asked. */}
       <pre>{line.question ?? line.text}</pre>
+    </div>
+  )
+}
+
+/** What the page says when it has no server to talk to: opened without its address, or the server it had is gone. */
+export function Closed() {
+  return (
+    <div className="app">
+      <header className="tb">
+        <span className="wm">manina</span>
+        <span className="tb-r" role="status">
+          <i className="lamp off" />
+          <span className="l ink">Not connected</span>
+        </span>
+      </header>
+      <div className="closed">
+        <p>
+          <b>This page is not connected to Manina on this computer.</b>
+          Run <code className="mono">manina web</code> in a terminal: it starts Manina when it is not running and opens this page with its key. The key is new
+          each time Manina starts.
+        </p>
+      </div>
     </div>
   )
 }
