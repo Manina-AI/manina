@@ -1,76 +1,131 @@
-# manina
+<div align="center">
 
-English · [简体中文](README.zh-CN.md)
+<h1>manina</h1>
 
-**opencode for phone use.** Say what you want done, and Manina does it on your phone from the terminal. No extra
-hardware: connect a model, and drive the phone directly.
+**opencode for phone use.**
+
+Say what you want done, and Manina does it on your phone, from the terminal.<br>
+No extra hardware: connect a model, and drive the phone directly.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
-[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#phones)
+[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-connect-a-phone)
+[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
 [![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+
+English · [简体中文](README.zh-CN.md)
+
+</div>
 
 <!-- Links (site, docs, demo video) are reserved and will be added at launch. -->
 
 ```sh
+npm i -g manina
 manina auth login
 manina run "Open Settings and go to Wi-Fi"
 ```
 
-Each step, a planner writes the plan, an actor picks the next action from the current screen, and the phone does
-it. Sign in to Manina and both are your account's; or connect models of your own with an API key.
+Each step, a **planner** writes the plan, an **actor** picks the next action from the current screen, and the phone
+does it. Sign in to Manina and both are your account's; or connect models of your own with an API key.
 
-## Phones
+**Contents:** [Get started](#get-started) · [What you can do](#what-you-can-do) ·
+[What it asks before doing](#what-it-asks-before-doing) · [Models](#models) · [iPhone](#iphone) ·
+[Commands](#commands) · [Your data](#your-data) · [How it works](#how-it-works) · [Development](#development)
 
-| Phone | From | How it connects |
-|---|---|---|
-| Android | macOS, Linux, Windows | USB debugging over `adb` (platform-tools) |
-| iPhone | macOS | the phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer |
+## Get started
 
-Non-ASCII typing on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard).
-
-## Install
+### 1. Install
 
 ```sh
 npm i -g manina
 ```
 
-This needs Node.js 18 or later. You can also take an archive from
-[the releases](https://github.com/Manina-AI/manina/releases) yourself: unpack it and put `manina` on your `PATH` (on a
-Mac, keep `native/` beside it: that is what drives an iPhone).
+This needs Node.js 18 or later.
 
-From source, with [Bun](https://bun.sh) 1.4 or later:
+<details>
+<summary>Without npm, or from source</summary>
+
+- **An archive:** take one from [the releases](https://github.com/Manina-AI/manina/releases), unpack it and put
+  `manina` on your `PATH`. On a Mac, keep `native/` beside it: that is what drives an iPhone.
+- **From source:** see [Development](#development).
+
+</details>
+
+### 2. Connect a phone
+
+| Phone | From | How it connects | To set it up |
+|---|---|---|---|
+| Android | macOS, Linux, Windows | USB debugging over `adb` | install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging, plug the phone in |
+| iPhone | macOS | the phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer | `manina iphone pair`, see [iPhone](#iphone) |
 
 ```sh
-bun install
-bun run dev version            # run from source: bun run dev <command>
-bun run build                  # or build the programs into dist/VERSION/
+manina devices        # the phones this computer reaches
 ```
 
-From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
-`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
+Typing non-ASCII text (Chinese, for one) on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard).
 
-## Quick start
+### 3. Connect a model
 
 ```sh
-manina auth login                 # choose Manina (opens the browser) or a provider of your own
-manina devices
-manina run "打开设置，进入 WLAN"
-manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30
-manina schedule install           # schedules now run in the background (launchd / systemd)
-manina history
+manina auth login     # choose Manina (opens the browser) or a provider of your own
 ```
 
-`--json` on any command prints JSON. `MANINA_CONFIG_DIR` moves the config (credentials, history, intents);
-`MANINA_DEBUG=DIR` saves the picture sent to the model at each step into DIR.
+A Manina account plans and acts with nothing more to set up. For your own API keys, see [Models](#models).
 
-## Providers
+### 4. Run a task
 
-`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one. Which providers
-are offered is decided in `packages/core/src/models.ts`; each built-in chat provider's models and how it is reached come from
-[pi-ai](https://github.com/earendil-works/pi), and TypeSafe is defined in that file.
+```sh
+manina run "Open Settings and go to Wi-Fi"
+```
+
+## What you can do
+
+| To | Run |
+|---|---|
+| Do one task | `manina run "Open Settings and go to Wi-Fi"` |
+| Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
+| Choose the phone (default: the Android phone, else the paired iPhone) | `manina run "..." --phone iphone` |
+| Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
+| Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
+| Run schedules in the background (launchd / systemd) | `manina schedule install` |
+| See what was run | `manina history` |
+
+`--json` makes a command print its result as JSON. Every command is in [Commands](#commands).
+
+## What it asks before doing
+
+How much a run does without asking is its **mode**. Set it with `manina mode ask|auto|always`, or `--mode` on one run.
+
+| Mode | A step Manina is unsure of | A step that publishes, sends, pays or deletes |
+|---|---|---|
+| `ask` (default) | asks you | asks you |
+| `auto` | does it | does it when the goal itself asks for one; else asks you |
+| `always` | does it | does it |
+
+- A step that publishes, sends, pays or deletes is known by the words of the plan step.
+- With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
+  ends as `needs`.
+
+A run ends as one of:
+
+| Ends as | Means |
+|---|---|
+| `done` | the task is finished; the only one that exits 0 |
+| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same |
+| `error` | something failed |
+| `stopped` | you pressed Ctrl-C |
+| `max_steps` | it was not done within `--max-steps` steps |
+
+`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
+to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
+says so. `--max-steps 0` removes it.
+
+One run at a time per phone: a second one is refused.
+
+## Models
+
+`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one.
 
 | Provider | Does | Connect with |
 |---|---|---|
@@ -87,10 +142,21 @@ manina auth login openrouter
 manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-chat
 ```
 
-With nothing chosen, the actor is Manina when signed in, else TypeSafe when connected; the planner is the Manina
-account's when it is the actor, else DeepSeek's when it is connected. `--planner none` plans nothing: the goal is the one
-step, unless you give the steps with `--steps`. The choice is kept in `manina.json` in the config dir, where a
-provider of your own is written the way opencode's config takes one:
+With nothing chosen:
+
+- **the actor** is Manina when signed in, else TypeSafe when connected;
+- **the planner** is the Manina account's when it is the actor, else DeepSeek's when it is connected.
+
+`--planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
+
+Pictures of the screen go to the actor, and the goal goes to the planner. How well a general vision model taps
+depends on how well it points at things on a picture.
+
+<details>
+<summary>An API of your own, and <code>manina.json</code></summary>
+
+The choice is kept in `manina.json` in the config dir, where a provider of your own is written the way opencode's
+config takes one:
 
 ```json
 {
@@ -99,20 +165,18 @@ provider of your own is written the way opencode's config takes one:
 }
 ```
 
-An API of your own speaks OpenAI's chat completions (`api` is the root with `/chat/completions` under it), or
-Anthropic's messages (`"npm": "@ai-sdk/anthropic"`, and `api` is the root with `/v1/messages` under it). A model
-that answers questions about a screen the way Jev does is added with `"npm": "typesafe-system-one"` (`api` is the root
-with `/systemone` under it), and is then an actor like `typesafe`. Pictures of
-the screen go to the actor, and the goal goes to the planner. How well a general vision model taps depends on how well
-it points at things on a picture.
+| Your API speaks | `"npm"` | `api` is the root with this under it |
+|---|---|---|
+| OpenAI's chat completions | (none) | `/chat/completions` |
+| Anthropic's messages | `"@ai-sdk/anthropic"` | `/v1/messages` |
+| answers about a screen, the way Jev does | `"typesafe-system-one"` | `/systemone` |
 
-Without a Manina account everything stays on this computer. Signed in, intents are the account's and each run is
-also listed in its History.
+The last is then an actor like `typesafe`.
 
-A run's record is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl` in the
-config dir. Signed in, the account's History gets the goal, the plan and what each step did, without the field of
-typed text; the plan and a step's own words may still quote what was to be typed. Pictures of the screen are kept
-only when `MANINA_DEBUG` names a directory for them.
+Which providers are offered is decided in `packages/core/src/models.ts`; each built-in chat provider's models and
+how it is reached come from [pi-ai](https://github.com/earendil-works/pi), and TypeSafe is defined in that file.
+
+</details>
 
 ## iPhone
 
@@ -124,80 +188,114 @@ manina iphone pair
 
 For three minutes a phone may pair, and the first one that starts mirroring becomes the only one let in:
 
-1. On the iPhone, Settings > Bluetooth: choose **Manina** (it may show as the Mac's name) and tap Pair. The Mac's
-   own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
-2. Control Centre > Screen Mirroring > **Manina**.
-3. Settings > Accessibility > Touch > AssistiveTouch: on, so the pointer shows.
+1. On the iPhone, **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair. The
+   Mac's own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
+2. **Control Centre > Screen Mirroring > Manina**.
+3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows.
 
 Pairing is once. After that the phone reconnects by itself, and `manina run "..." --phone iphone` works whenever
-it is mirroring. `manina iphone status` says what is missing; `manina iphone shot FILE` saves the screen;
-`manina iphone forget` lets no phone in until the next `pair`.
+it is mirroring.
 
-- Taps are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click. Its
-  travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
+| Command | |
+|---|---|
+| `manina iphone status` | says what is missing |
+| `manina iphone shot FILE` | saves the screen |
+| `manina iphone forget` | lets no phone in until the next `pair` |
+
+<details>
+<summary>How the iPhone is driven, and its limits</summary>
+
+- **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
+  Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
   `MANINA_POINTER="x0 width height"` (in pointer units).
-- Open goes home with a swipe up from the home bar, brings up Spotlight with Cmd+Space, types the app's name and
-  taps its icon.
-- Text is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
+- **Opening an app** goes home with a swipe up from the home bar, brings up Spotlight with Cmd+Space, types the
+  app's name and taps its icon.
+- **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
-- The phone is let in by its address on the network. When that changes, run `manina iphone pair` again and start
-  mirroring.
-- Pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change here.
+- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
+  again and start mirroring.
+- **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
+  here.
+
+</details>
 
 ## Commands
 
 | Command | |
 |---|---|
-| `auth login [PROVIDER]`, `auth list`, `auth logout [PROVIDER]`, `auth use` | what is connected on this computer |
+| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]`<br>`auth use [--actor M] [--planner M\|none]` | what is connected on this computer, and which model acts and which plans (`auth use` takes at least one of the two) |
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
-| `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone] [--mode ask\|auto\|always] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
+| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents |
-| `schedule [list]`, `schedule install\|uninstall`, `schedule run` | schedules from this computer |
-| `history [list]`, `history show ID\|latest`, `history export [--output FILE]` | runs on this computer |
-| `iphone pair\|status\|forget`, `iphone shot FILE`, `iphone input COMMAND` | the iPhone, from a Mac |
+| `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
+| `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
+| `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
+| `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
+| `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
+| `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `serve [--schedules] [--stop]` | the server (started when needed) |
+| `help`<br>`version` | the commands, as text; the version |
 
-A run ends as `done`, `needs` (a step was handed back: the actor is unsure, or the phone can't do it; in a terminal
-you are asked instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is
-refused.
+| Setting | |
+|---|---|
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is what `serve` says while it runs) |
+| `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
+| `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
 
-How much a run does without asking is its mode, set with `manina mode ask|auto|always` (or `--mode` on one run):
+## Your data
 
-| Mode | A step Manina is unsure of | A step that publishes, sends, pays or deletes |
-|---|---|---|
-| `ask` (default) | asks you | asks you |
-| `auto` | does it | does it when the goal itself asks for one; else asks you |
-| `always` | does it | does it |
+- **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to the
+  models you connect is said under [Models](#models). Signed in, intents are the account's and each
+  run is also listed in its History.
+- **A run's record** is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl`
+  in the config dir.
+- **Signed in,** the account's History gets the goal, the plan and what each step did, without the field of typed
+  text; the plan and a step's own words may still quote what was to be typed.
+- **Pictures of the screen** are kept only when `MANINA_DEBUG` names a directory for them.
 
-Such a step is known by the words of the plan step. With nobody to ask (a schedule, a pipe, `--json`), a step that
-would be asked about is left for you and the run ends as `needs`. A run that does nothing on the phone for five
-steps in a row, on a screen that stays the same, ends as `needs` too, saying it is stuck.
+### Usage stats
 
-`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It only stops
-a run that goes nowhere before it spends much, and says so. `--max-steps 0` removes it.
+Release builds send anonymous usage stats to PostHog.
+
+| | |
+|---|---|
+| Sent | the command run (`run`, `iphone pair`, …) and whether it worked; how each run ends (status, number of steps, seconds, Android or iPhone, planned or your own steps); the version and the OS |
+| Never sent | goals, steps, screens, apps, accounts, keys, devices or error messages |
+| The id | a random one made on this computer |
+| Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0` |
+
+The first command that sends says so, and `manina telemetry` says whether they are on. Builds from source have no
+key and send nothing.
 
 ## How it works
 
 A server on this computer holds the phones and does the runs; every command is its client and starts it when it is
-not running. It listens on `127.0.0.1` only, and each request carries the token in `server.json` (0600) in the
-config dir. A run goes on when the terminal that started it closes, and its events (plan, steps, questions, end)
-are a server-sent event stream, so another client can follow and answer it. `manina serve --stop` ends the server.
+not running.
+
+- It listens on `127.0.0.1` only, and each request carries the token in `server.json` (0600) in the config dir.
+- A run goes on when the terminal that started it closes.
+- A run's events (plan, steps, questions, end) are a server-sent event stream, so another client can follow and
+  answer it.
+- `manina serve --stop` ends the server.
 
 `manina auth login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
-## Usage stats
-
-Release builds send anonymous usage stats to PostHog: the command run (`run`, `iphone pair`, …) and whether it
-worked, and how each run ends (status, number of steps, seconds, Android or iPhone, planned or your own steps), with
-the version and the OS. Never goals, steps, screens, apps, accounts, keys, devices or error messages; the id is a
-random one made on this computer. The first command that sends says so. `manina telemetry off`, `DO_NOT_TRACK=1` or
-`MANINA_TELEMETRY=0` turns them off; `manina telemetry` says whether they are on. Builds from source have no key and
-send nothing.
-
 ## Development
+
+With [Bun](https://bun.sh) 1.4 or later:
+
+```sh
+bun install
+bun run dev version            # run from source: bun run dev <command>
+bun run build                  # or build the programs into dist/VERSION/
+bun test && bun run typecheck  # check everything
+```
+
+From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
+`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
+The tests of the Mac helpers run when `native/build.sh` has built them.
 
 ```
 apps/cli             the command line
@@ -209,17 +307,29 @@ native/helper        Swift: Bluetooth keyboard and pointer, video decoding, text
 native/airplay       C: the AirPlay receiver, built from UxPlay (macOS)
 ```
 
-`bun test` and `bun run typecheck` check everything; the tests of the Mac helpers run when `native/build.sh` has
-built them.
+More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Release: add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), set the version in every `package.json`, merge,
-then push the tag `vX.Y.Z`. [The release workflow](.github/workflows/release.yml) builds each platform on its own
-runner (the two Mac archives carry the helpers in `native/`), runs the program it built there, publishes the
-archives and `SHA256SUMS` as a GitHub release, and publishes the npm package: a launcher that fetches its version's
-archive from the release and checks it against `SHA256SUMS`. A pull request that touches the workflow, `scripts/`,
-`native/` or `npm/` runs the same builds and publishes nothing. `bun run build [TARGET...]` builds the archives here.
-A published build gets the PostHog project key of the usage stats from the repository variable
-`MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see `apps/cli/src/telemetry.ts`.
+<details>
+<summary>Releasing</summary>
+
+1. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
+2. Set the version in every `package.json`, and merge.
+3. Push the tag `vX.Y.Z`.
+
+[The release workflow](.github/workflows/release.yml) then:
+
+- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`), and runs the
+  program it built there;
+- publishes the archives and `SHA256SUMS` as a GitHub release;
+- publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
+  `SHA256SUMS`.
+
+A pull request that touches the workflow, `scripts/`, `native/` or `npm/` runs the same builds and publishes
+nothing. `bun run build [TARGET...]` builds the archives here. A published build gets the PostHog project key of
+the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see
+`apps/cli/src/telemetry.ts`.
+
+</details>
 
 ## Licence
 
