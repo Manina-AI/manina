@@ -2,7 +2,7 @@
 
 The outside work [phones.md](phones.md) rests on. Looked up on 2026-12-02 by reading each project's README and
 documentation; **none was run**. Stars and dates are as of then. A licence matters here: MIT and Apache code may
-be learned from and adapted with its notice; GPL code may be read for the method but not copied into the
+be studied and adapted under the redistribution terms of each licence; GPL code may be read for the method but not copied into the
 parts of this repository under the Business Source License (the AirPlay receiver is the one GPL program, on its own).
 
 ## Android

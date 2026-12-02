@@ -7,9 +7,12 @@ Parameters
 
 Licensor:             Manina AI
 
-Licensed Work:        Manina, versions later than 0.2.0, except the files under
-                      native/airplay, which are licensed under the GNU General
-                      Public License, version 3 (see native/airplay/LICENSE).
+Licensed Work:        Manina, versions later than 0.2.0 distributed with this
+                      License, including their development snapshots before a
+                      new version number is assigned. Copies already released
+                      under MIT retain that licence. Separately licensed
+                      components are excluded, including native/airplay (GNU
+                      General Public License, version 3, see native/airplay/LICENSE).
                       The Licensed Work is (c) 2026 Manina AI.
 
 Additional Use Grant: You may make production use of the Licensed Work,
@@ -44,7 +47,8 @@ Additional Use Grant: You may make production use of the Licensed Work,
                       offering. Manina AI considers your organization to
                       include all of your affiliates under common control.
 
-Change Date:          Four years from the date the Licensed Work is published.
+Change Date:          Four years after Manina AI first publishes the specific
+                      version of the Licensed Work.
 
 Change License:       Apache License, Version 2.0
 
@@ -53,7 +57,7 @@ Work, please contact Manina AI.
 
 Notice
 
-The Business Source License (this document, or the "License") is not an Open
+The Business Source License (this document, or the “License”) is not an Open
 Source license. However, the Licensed Work will eventually be made available
 under an Open Source License, as stated in this License.
 
