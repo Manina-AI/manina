@@ -134,6 +134,9 @@ test("a task that is going on when the interface opens is followed, and can be s
   await session.open()
   expect(session.view.run).toMatchObject({ id: "run-1", goal: "g" })
   expect(texts().at(-1)).toBe("goal: g  (going on since before, on Pixel)")
+  expect(session.view.run?.plan).toBe("1. Tap")
+  await say({ type: "plan", plan: "1. Look again", why: "replanned" })
+  expect(session.view.run?.plan).toBe("1. Look again")
   await session.submit("another goal while one runs is a message to it")
   await session.submit("refuse me")
   expect(texts().at(-1)).toBe("problem: this run has ended")
@@ -238,4 +241,33 @@ test("backspace takes one whole character", () => {
   expect(withoutLast("打开设置")).toBe("打开设")
   expect(withoutLast("ok 👍🏽")).toBe("ok ")
   expect(withoutLast("")).toBe("")
+})
+
+test("a failed start or a lost stream never inherits the preceding ending", async () => {
+  let starts = 0
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => { release = resolve })
+  const session = new Session({
+    async post() {
+      if (++starts === 2) throw new Error("could not start")
+      return { id: "run-" + starts, phone: "iPhone" }
+    },
+    async *events(id: string) {
+      if (id === "run-1") yield { type: "end", result: result() }
+      else await waiting
+    },
+  } as unknown as Connection, { version: "test" })
+  await session.submit("first")
+  await Bun.sleep(0)
+  expect(session.view.ended?.goal).toBe("first")
+  await session.submit("second")
+  expect(session.view.ended).toBeUndefined()
+  expect(session.view.lines.at(-1)).toMatchObject({ kind: "problem", text: "could not start" })
+  await session.submit("third")
+  expect(session.view.run).toMatchObject({ goal: "third", plan: "" })
+  release()
+  await Bun.sleep(0)
+  expect(session.view.run).toBeUndefined()
+  expect(session.view.ended).toBeUndefined()
+  expect(session.view.lines.at(-1)?.text).toStartWith("lost the task")
 })
