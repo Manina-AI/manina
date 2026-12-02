@@ -15,8 +15,8 @@ const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", as
 const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", error: "Error", stopped: "Stopped", max_steps: "Out of steps" }
 /** What each mode does without asking: in the few words there is room for under the input, and in full. */
 const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
-  ask: ["asks when unsure or irreversible", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
-  auto: ["can send without asking", "Proceeds when unsure. Asks before sending, paying, publishing or deleting unless the original goal requests that action. After a message changes the task, asks before each such step."],
+  ask: ["asks if unsure or about to send, pay, publish or delete", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
+  auto: ["can send without asking", "Proceeds when unsure. Asks before sending, paying, publishing or deleting unless the original goal requests that action. After the task receives a message, asks before each such step."],
   always: ["never asks", "Never asks: not before a step it is unsure of, and not before one that sends, pays, publishes or deletes."],
 }
 
