@@ -2,7 +2,8 @@
 // address, which carries the server's token, without saying the token where others on this computer could read it.
 
 import { randomBytes } from "node:crypto"
-import { closeSync, openSync, renameSync, rmSync, writeSync } from "node:fs"
+import { closeSync, openSync, renameSync, writeFileSync } from "node:fs"
+import { unlink } from "node:fs/promises"
 import { webAddress, webDoor, type ServerInfo } from "@manina/server"
 
 /**
@@ -19,7 +20,7 @@ export async function hasPage(info: Pick<ServerInfo, "port">): Promise<boolean> 
   }
   if (page.ok && (page.headers.get("content-type") ?? "").startsWith("text/html")) return true
   if (page.status === 401) return false
-  const said = ((await page.json().catch(() => ({}))) as { error?: string }).error
+  const said = ((await page.json().catch(() => null)) as { error?: string } | null)?.error
   throw new Error(`the Manina server could not send the page (HTTP ${page.status}${said ? ": " + said : ""})`)
 }
 
@@ -46,18 +47,21 @@ function launcher(file: string): string[] {
  * left readable by others never holds the new token. (On Windows the mode says nothing, and the file is as
  * private as the config dir it is in, like server.json.)
  */
-export async function openPage(info: Pick<ServerInfo, "port" | "token">, file = webDoor(), launch: (file: string) => string[] = launcher, patience = 3000): Promise<"yes" | "no" | "unknown"> {
-  const fresh = `${file}.${randomBytes(6).toString("hex")}.tmp`
+export async function openPage(info: Pick<ServerInfo, "port" | "token">, file?: string, launch: (file: string) => string[] = launcher, patience = 3000): Promise<"yes" | "no" | "unknown"> {
+  let created: string | undefined
   try {
+    file ??= webDoor()
+    const fresh = `${file}.${randomBytes(6).toString("hex")}.tmp`
     const made = openSync(fresh, "wx", 0o600)
+    created = fresh
     try {
-      writeSync(made, doorway(webAddress(info)))
+      writeFileSync(made, doorway(webAddress(info)))
     } finally {
       closeSync(made)
     }
     renameSync(fresh, file)
   } catch {
-    rmSync(fresh, { force: true })
+    if (created) await unlink(created).catch(() => {})
     return "no"
   }
   try {

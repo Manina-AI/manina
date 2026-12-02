@@ -23,20 +23,21 @@ export interface Endpoint {
 export class Connection {
   constructor(private endpoint: Endpoint) {}
 
-  private fetch(path: string, init: RequestInit = {}) {
-    return fetch(this.endpoint.url + path, {
+  private async fetch(path: string, init: RequestInit = {}) {
+    const res = await fetch(this.endpoint.url + path, {
       ...init,
       headers: { Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
     })
-  }
-
-  private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
     // A refusal of the token says all there is to say: what may follow it is not waited for.
     if (res.status === 401) {
       void res.body?.cancel().catch(() => {})
       throw new ServerError("unauthorized", 401)
     }
+    return res
+  }
+
+  private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
     if (!res.ok) throw new ServerError(((await res.json().catch(() => ({}))) as any).error ?? `the server answered ${res.status}`, res.status)
     // An answer that breaks off, or is given up on, is no answer: the failure is the caller's to see.
     return (await res.json()) as T

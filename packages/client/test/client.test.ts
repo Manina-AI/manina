@@ -80,6 +80,10 @@ test("a refusal of the token is said at once, and an answer that breaks off is n
     const refused = await there.get("/refused").catch((error) => error)
     expect(refused).toBeInstanceOf(ServerError)
     expect(refused).toMatchObject({ status: 401, message: "unauthorized" })
+    const deadline = AbortSignal.timeout(1000)
+    const picture = await there.bytes("/refused", deadline).catch((error) => error)
+    expect(deadline.aborted).toBe(false)
+    expect(picture).toMatchObject({ status: 401, message: "unauthorized" })
     // given up on while its body is still coming: the giving up is what the caller sees
     const late = await there.get("/stalled", AbortSignal.timeout(100)).catch((error) => error)
     expect(late.name).toBe("TimeoutError")

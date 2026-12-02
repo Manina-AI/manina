@@ -34,7 +34,11 @@ test("an opener that is not there, or that fails, is said: no browser was opened
   expect(await openPage(info, file, () => [process.execPath, "-e", "process.exit(1)", file])).toBe("no")
   // the file for the browser cannot be written: nothing is started, and the caller still has the address to give
   let started = 0
-  expect(await openPage(info, join(dir, "no-such-dir", "web.html"), () => (started++, [process.execPath, "-e", "process.exit(0)"]))).toBe("no")
+  const notDirectory = join(dir, "regular-file")
+  writeFileSync(notDirectory, "")
+  for (const parent of [join(dir, "no-such-dir"), notDirectory]) {
+    expect(await openPage(info, join(parent, "web.html"), () => (started++, [process.execPath, "-e", "process.exit(0)"]))).toBe("no")
+  }
   expect(started).toBe(0)
 })
 
@@ -59,12 +63,15 @@ test("a server from before the page existed is told apart from one that has it, 
   // the server as it was: everything needs the token, and there is no page
   const before = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ error: "unauthorized" }, { status: 401 }) })
   // a server of now whose page could not be built: stopping it would not help, and a task may be going on in it
-  const broken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ error: "the page could not be built" }, { status: 500 }) })
+  let reason: { error: string } | null = { error: "the page could not be built" }
+  const broken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json(reason, { status: 500 }) })
   servers.push(now, before, broken)
   expect(await hasPage({ port: now.port! })).toBe(true)
   expect(await hasPage({ port: before.port! })).toBe(false)
-  expect(hasPage({ port: broken.port! })).rejects.toThrow("the Manina server could not send the page (HTTP 500: the page could not be built)")
+  await expect(hasPage({ port: broken.port! })).rejects.toThrow("the Manina server could not send the page (HTTP 500: the page could not be built)")
+  reason = null
+  await expect(hasPage({ port: broken.port! })).rejects.toThrow("the Manina server could not send the page (HTTP 500)")
   const free = before.port!
   before.stop(true)
-  expect(hasPage({ port: free })).rejects.toThrow("the Manina server did not send the page")
+  await expect(hasPage({ port: free })).rejects.toThrow("the Manina server did not send the page")
 }, 30_000)
