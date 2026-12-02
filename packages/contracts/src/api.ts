@@ -75,10 +75,11 @@ export const providerBody = z.object({
 export const loginBody = z.object({ env: z.string().optional(), device: z.boolean().optional() })
 
 /**
- * A sign-in through the browser that is under way (GET /auth/:id/login), or how the last one ended. While it
- * waits: the page to open, and with `device` the code to type there.
+ * A sign-in through the browser that is under way, or how it ended: GET /auth/:id/login?attempt=N, with the
+ * number its start gave, so that the client that started one is not told about another's. While it waits: the
+ * page to open, and with `device` the code to type there. DELETE /auth/:id/login?attempt=N stops it.
  */
-export type SignIn = { state: "waiting"; url: string; code?: string } | { state: "done"; email?: string } | { state: "error"; error: string }
+export type SignIn = { state: "waiting"; attempt: number; url: string; code?: string } | { state: "done"; email?: string } | { state: "error"; error: string }
 
 /** One provider in GET /auth: Manina signs in through the browser, the others take a key. */
 export interface AuthProvider extends Omit<ProviderInfo, "models"> {

@@ -30,6 +30,8 @@ import { vercelAIGatewayProvider } from "@earendil-works/pi-ai/providers/vercel-
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai"
 import { zaiProvider } from "@earendil-works/pi-ai/providers/zai"
 import type { ModelInfo, ProviderConfig, ProviderInfo } from "@manina/contracts"
+import { Database, SQLiteError } from "bun:sqlite"
+import { join } from "node:path"
 import { credentials, removeCredential, saveCredential } from "./auth.ts"
 import { readConfig } from "./config.ts"
 import { configDir } from "./paths.ts"
@@ -37,6 +39,12 @@ import { configDir } from "./paths.ts"
 // pi-ai loads a sign-in flow from its own files by a path worked out when it runs, which is not there in the
 // compiled program: this puts the flows into it.
 registerBunOAuthFlows()
+
+// pi-ai 1.7.0 reads the account out of ChatGPT's access token with atob, which takes base64 but not the URL-safe
+// kind a token is written in: a token whose claims happen to encode to "-" or "_" (a name in Chinese will do it)
+// was refused as having no account. atob now reads both kinds, here as everywhere else it is given one.
+const strictAtob = globalThis.atob
+globalThis.atob = (data: string) => strictAtob(String(data).replaceAll("-", "+").replaceAll("_", "/"))
 
 /**
  * The chat providers Manina connects with a key: the ones one API key reaches. Providers that need a cloud
@@ -50,9 +58,20 @@ const CHAT: (() => Provider)[] = [
 
 /**
  * The chat providers reached by signing in through the browser, on a subscription's allowance instead of a key:
- * OpenAI Codex, with a ChatGPT account.
+ * OpenAI Codex, with a ChatGPT account. pi-ai's key providers can be signed in to as well (OpenAI, Anthropic,
+ * OpenRouter, xAI): those sign-ins are not offered here.
  */
 const SIGN_IN: (() => Provider)[] = [openaiCodexProvider]
+const signedInTo = new Set(SIGN_IN.map((provider) => provider().id))
+/** The port on this computer a provider's sign-in page sends the browser back to. */
+const CALLBACK_PORT: Record<string, number> = { "openai-codex": 1455 }
+
+/** What a provider or a sign-in said went wrong, without anything in it that could be a token or a key. */
+export function scrub(message: string): string {
+  // A body that came back whole (a token answer missing one field has the tokens in it), and any long run of
+  // the characters tokens are made of.
+  return message.replace(/\{[\s\S]*\}/g, "{…}").replace(/[A-Za-z0-9_\-.]{24,}/g, "…")
+}
 
 /** The API style of models that answer questions about a screen, a box to tap among them: TypeSafe's System One. */
 export const SCREEN_API = "typesafe-system-one"
@@ -80,16 +99,51 @@ const typesafe = () => screenProvider("typesafe", "TypeSafe (Jev)", TYPESAFE_ROO
 
 export type { ModelInfo, ProviderConfig, ProviderInfo } from "@manina/contracts"
 
+/** Whose turn it is to change each provider's credential in this program. */
+const turns = new Map<string, Promise<unknown>>()
+
+/**
+ * One change to a provider's credential at a time, in this program and across the programs that share the
+ * config dir (the server, a command run beside it). A token is renewed inside such a turn: two renewals at once
+ * would both spend the same refresh token, and a sign-out that ran beside one would be undone when it finished.
+ * Across programs the lock is a write transaction on a database in the config dir, which ends with the program
+ * that holds it.
+ */
+async function alone<T>(id: string, work: () => T | Promise<T>): Promise<T> {
+  const across = async () => {
+    using db = new Database(join(configDir(), "auth.lock"))
+    for (;;) {
+      try {
+        db.run("BEGIN IMMEDIATE")
+        break
+      } catch (error) {
+        if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY") throw error
+        await Bun.sleep(50)
+      }
+    }
+    return await work()
+  }
+  const mine = (turns.get(id) ?? Promise.resolve()).then(across, across)
+  turns.set(id, mine.catch(() => {}))
+  return mine
+}
+
 /** auth.json as pi-ai's credential store: one credential per provider id. */
 const store: CredentialStore = {
   read: async (id) => credentials()[id],
   list: async () => Object.entries(credentials()).map(([providerId, c]) => ({ providerId, type: c.type })),
-  async modify(id, fn) {
-    const next = await fn(credentials()[id])
-    if (next) saveCredential(id, next)
-    return next ?? credentials()[id]
-  },
-  delete: async (id) => void removeCredential(id),
+  modify: (id, fn) =>
+    alone(id, async () => {
+      const next = await fn(credentials()[id])
+      if (next) saveCredential(id, next)
+      return next ?? credentials()[id]
+    }),
+  delete: async (id) => void (await forget(id)),
+}
+
+/** Forget what is saved for a provider (a key, or a sign-in); true when there was something to forget. */
+export function forget(provider: string): Promise<boolean> {
+  return alone(provider, () => removeCredential(provider))
 }
 
 /**
@@ -157,7 +211,7 @@ export async function listProviders(): Promise<ProviderInfo[]> {
         connected: Boolean(auth),
         detail: auth?.source,
         models: all.getAllModels(p.id).filter(usable).length,
-        ...(p.auth.apiKey ? {} : { signIn: true }),
+        ...(signedInTo.has(p.id) ? { signIn: true } : {}),
       }
     }),
   )
@@ -173,30 +227,50 @@ export type SignInStep = { url: string; code?: string }
  */
 export async function signIn(provider: string, show: (step: SignInStep) => void, options: { device?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   const all = models()
-  const found = all.getProvider(provider)
-  if (!found) throw new Error(`no provider "${provider}"`)
-  if (!found.auth.oauth) throw new Error(`"${provider}" is connected with a key: manina auth login ${provider} --key KEY`)
-  await all.login(provider, "oauth", {
-    signal: options.signal,
-    async prompt(prompt) {
-      if (prompt.type === "select") {
-        const wanted = options.device ? /device/ : /browser/
-        return (prompt.options.find((option) => wanted.test(option.id)) ?? prompt.options[0]!).id
-      }
-      // The flow also offers to take the address the browser ended on, typed by hand, beside its wait for the
-      // browser. Nobody is asked that here: it waits until the browser comes back or the sign-in is stopped.
-      return new Promise<string>((_, reject) => {
-        for (const signal of [prompt.signal, options.signal]) {
-          if (signal?.aborted) return reject(new Error("stopped"))
-          signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true })
+  if (!all.getProvider(provider)) throw new Error(`no provider "${provider}"`)
+  if (!signedInTo.has(provider)) throw new Error(`"${provider}" is connected with a key: manina auth login ${provider} --key KEY`)
+  const port = CALLBACK_PORT[provider]
+  // When the port is taken the flow would show its page all the same and then wait for an address typed by
+  // hand, which nobody is asked for here: said now instead.
+  if (port && !options.device && !(await free(port))) {
+    throw new Error(`port ${port} on this computer is in use, and the sign-in page sends the browser back to it (is the Codex CLI signing in?): close what holds it, or sign in with --device`)
+  }
+  try {
+    await all.login(provider, "oauth", {
+      signal: options.signal,
+      async prompt(prompt) {
+        if (prompt.type === "select") {
+          const wanted = options.device ? /device/ : /browser/
+          return (prompt.options.find((option) => wanted.test(option.id)) ?? prompt.options[0]!).id
         }
-      })
-    },
-    notify(event) {
-      if (event.type === "auth_url") show({ url: event.url })
-      else if (event.type === "device_code") show({ url: event.verificationUri, code: event.userCode })
-    },
-  })
+        // The flow also offers to take the address the browser ended on, typed by hand, beside its wait for the
+        // browser. Nobody is asked that here: it waits until the browser comes back or the sign-in is stopped.
+        return new Promise<string>((_, reject) => {
+          for (const signal of [prompt.signal, options.signal]) {
+            if (signal?.aborted) return reject(new Error("stopped"))
+            signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true })
+          }
+        })
+      },
+      notify(event) {
+        if (event.type === "auth_url") show({ url: event.url })
+        else if (event.type === "device_code") show({ url: event.verificationUri, code: event.userCode })
+      },
+    })
+  } catch (error) {
+    // The flow's own errors quote what the provider answered, tokens and all.
+    throw new Error(scrub((error as Error).message))
+  }
+}
+
+/** Whether a port on this computer can be listened on now. */
+async function free(port: number): Promise<boolean> {
+  try {
+    Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** The models of one provider, or of every connected one: chat models, and models that look at a screen. */
@@ -221,8 +295,11 @@ export function findScreenModel(provider: string, id: string): { id: string; bas
 
 /** Save an API key for a provider. */
 export async function saveKey(provider: string, key: string): Promise<void> {
-  if (!models().getProvider(provider)) throw new Error(`no provider "${provider}"`)
-  saveCredential(provider, { type: "api_key", key } satisfies Credential)
+  const found = models().getProvider(provider)
+  if (!found) throw new Error(`no provider "${provider}"`)
+  // A key saved for it would replace the sign-in and connect nothing.
+  if (!found.auth.apiKey) throw new Error(`"${provider}" takes no key: sign in with \`manina auth login ${provider}\``)
+  await alone(provider, () => saveCredential(provider, { type: "api_key", key } satisfies Credential))
 }
 
 /**

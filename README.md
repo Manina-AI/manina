@@ -156,7 +156,9 @@ depends on how well it points at things on a picture.
 `manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
 that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and
 renewed by itself. It is a sign-in of its own: the Codex CLI's is not touched, and each can be signed out without
-the other. All its models take pictures, so any can be the actor:
+the other. The page sends the browser back to port 1455 on this computer, the one the Codex CLI uses: when that port
+is taken, or the browser is on another computer, `--device` signs in with a code instead. All its models take
+pictures, so any can be the actor:
 
 ```sh
 manina auth login openai-codex

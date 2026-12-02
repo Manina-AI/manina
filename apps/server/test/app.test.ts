@@ -137,10 +137,14 @@ test("a key is saved for a provider, a provider of your own is added, and its mo
 test("a provider that is signed in to: the sign-in gives the page to open, the browser comes back to this computer, and the provider is connected", async () => {
   const listed = async () => (await api.get("/auth")).providers.find((p: any) => p.id === "openai-codex")
   expect(await listed()).toMatchObject({ name: "OpenAI Codex", method: "browser", connected: false })
-  expect(api.post("/auth/deepseek/login", {})).rejects.toThrow("connected with a key")
+  // only the sign-in that is offered can be started: not a key provider's, though pi-ai has one for some
+  for (const id of ["deepseek", "anthropic", "openai"]) expect(api.post(`/auth/${id}/login`, {})).rejects.toThrow("connected with a key")
   expect(await api.get("/auth/openai-codex/login")).toEqual({ state: "error", error: "no sign-in was started" })
+  // it takes no key
+  const refused = await api.put("/auth/openai-codex", { key: "k" }).catch((error) => error)
+  expect(refused).toMatchObject({ status: 422, message: expect.stringContaining("takes no key") })
   const real = globalThis.fetch
-  const access = `h.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct" } })).toString("base64")}.s`
+  const access = `h.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct" } })).toString("base64url")}.s`
   let exchanged: URLSearchParams | undefined
   // the token exchange is the provider's: answered here; everything else goes where it was going
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -150,16 +154,21 @@ test("a provider that is signed in to: the sign-in gives the page to open, the b
     return Response.json({ access_token: access, refresh_token: "refresh-1", expires_in: 3600 })
   }) as typeof fetch
   try {
+    // a sign-in that is started again: the first one is stopped, and whoever waits on it is told so, not that it worked
+    const first = await api.post("/auth/openai-codex/login", {})
     const started = await api.post("/auth/openai-codex/login", {})
+    expect(started.attempt).not.toBe(first.attempt)
+    expect(await api.get(`/auth/openai-codex/login?attempt=${first.attempt}`)).toEqual({ state: "error", error: "another sign-in was started for it" })
     expect(started.state).toBe("waiting")
     const page = new URL(started.url)
     expect(page.origin + page.pathname).toBe("https://auth.openai.com/oauth/authorize")
-    expect(await api.get("/auth/openai-codex/login")).toEqual(started)
+    expect(await api.get(`/auth/openai-codex/login?attempt=${started.attempt}`)).toEqual(started)
     // what the browser does after the person signs in
     const back = await real(`${page.searchParams.get("redirect_uri")!.replace("localhost", "127.0.0.1")}?code=the-code&state=${page.searchParams.get("state")}`)
     expect(back.status).toBe(200)
-    for (let i = 0; i < 50 && (await api.get("/auth/openai-codex/login")).state === "waiting"; i++) await Bun.sleep(20)
-    expect(await api.get("/auth/openai-codex/login")).toEqual({ state: "done" })
+    for (let i = 0; i < 50 && (await api.get(`/auth/openai-codex/login?attempt=${started.attempt}`)).state === "waiting"; i++) await Bun.sleep(20)
+    expect(await api.get(`/auth/openai-codex/login?attempt=${started.attempt}`)).toEqual({ state: "done" })
+    expect(await api.get(`/auth/openai-codex/login?attempt=${first.attempt}`)).toEqual({ state: "error", error: "another sign-in was started for it" })
   } finally {
     globalThis.fetch = real
   }
@@ -170,6 +179,31 @@ test("a provider that is signed in to: the sign-in gives the page to open, the b
   // signing out is removing what was kept
   expect(await api.delete("/auth/openai-codex")).toEqual({ removed: true })
   expect(await listed()).toMatchObject({ connected: false })
+})
+
+test("a sign-in can be stopped, which frees the port the browser was to come back to; with the port taken, it says so instead of waiting", async () => {
+  const started = await api.post("/auth/openai-codex/login", {})
+  // somebody else's sign-in is not stopped by naming another attempt
+  await api.delete(`/auth/openai-codex/login?attempt=${started.attempt + 100}`)
+  expect((await api.get(`/auth/openai-codex/login?attempt=${started.attempt}`)).state).toBe("waiting")
+  await api.delete(`/auth/openai-codex/login?attempt=${started.attempt}`)
+  for (let i = 0; i < 50 && (await api.get(`/auth/openai-codex/login?attempt=${started.attempt}`)).state === "waiting"; i++) await Bun.sleep(20)
+  expect(await api.get(`/auth/openai-codex/login?attempt=${started.attempt}`)).toEqual({ state: "error", error: "the sign-in was stopped, or took too long" })
+  // the port is free again: something else takes it, and a sign-in then says what is in the way
+  const holder = Bun.listen({ hostname: "127.0.0.1", port: 1455, socket: { data() {} } })
+  try {
+    expect(api.post("/auth/openai-codex/login", {})).rejects.toThrow("port 1455 on this computer is in use")
+  } finally {
+    holder.stop(true)
+  }
+})
+
+test("a Manina sign-in that waits is not cancelled by a second one that is refused", async () => {
+  const started = await api.post("/auth/manina/login", {})
+  expect(started).toMatchObject({ state: "waiting", url: expect.stringContaining("/cli/login?port=") })
+  expect(api.post("/auth/manina/login", { env: "nowhere" })).rejects.toThrow("unknown --env")
+  expect(await api.get(`/auth/manina/login?attempt=${started.attempt}`)).toEqual(started)
+  await api.delete("/auth/manina/login")
 })
 
 test("a run's record for the account maps the statuses it knows", () => {

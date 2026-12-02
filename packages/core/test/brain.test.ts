@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
-import { chatActor, chatPlanner, credential, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveCredential, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { chatActor, chatPlanner, credential, findModel, forget, listModels, listProviders, makeShot, models, readConfig, resolveBrain, saveCredential, saveKey, sayWith, scrub, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -183,28 +183,26 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   expect(splitModel("openrouter/google/gemini")).toEqual(["openrouter", "google/gemini"])
 })
 
-/** An access token shaped like ChatGPT's: the account's id is read from its claims. */
-const chatgptToken = (account: string, tag: string) => `h.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: account }, tag })).toString("base64")}.s`
+/**
+ * An access token shaped like ChatGPT's: the account's id is read from its claims, which are written in the
+ * URL-safe base64 a token uses. The name in it makes the encoding hold a "-" or a "_".
+ */
+const chatgptToken = (account: string, tag: string) => `h.${Buffer.from(JSON.stringify({ name: "吴?>~", "https://api.openai.com/auth": { chatgpt_account_id: account }, tag })).toString("base64url")}.s`
 
-test("OpenAI Codex is signed in to, not given a key: its models see, they are called with the access token, and an expired one is renewed and kept", async () => {
-  const listed = async () => (await listProviders()).find((p) => p.id === "openai-codex")!
-  expect(await listed()).toMatchObject({ name: "OpenAI Codex", connected: false, signIn: true })
-  expect((await listProviders()).find((p) => p.id === "openai")!.signIn).toBeUndefined()
-  expect(saveKey("openai-codex", "k").then(() => resolveBrain())).rejects.toThrow()
-  // what a sign-in leaves in auth.json, with an access token that ran out a minute ago
-  saveCredential("openai-codex", { type: "oauth", access: chatgptToken("acct", "old"), refresh: "refresh-1", expires: Date.now() - 60_000, accountId: "acct" })
-  expect(await listed()).toMatchObject({ connected: true, detail: "OAuth" })
-  const models = await listModels("openai-codex")
-  expect(models.length).toBeGreaterThan(0)
-  expect(models.every((m) => m.vision && m.chat && m.id.startsWith("openai-codex/"))).toBe(true)
-  writeConfig({ actor: models[0]!.id, planner: models[0]!.id })
+/** ChatGPT's addresses, answered here: renewals (counted, and as slow as asked) and one model answer. */
+function chatgpt(renewalMs = 0) {
   const real = globalThis.fetch
   const calls: { url: string; auth: string | null; body: string }[] = []
+  let renewals = 0
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input as any, init)
     const url = request.url
     calls.push({ url, auth: request.headers.get("authorization"), body: await request.text() })
-    if (url === "https://auth.openai.com/oauth/token") return Response.json({ access_token: chatgptToken("acct", "new"), refresh_token: "refresh-2", expires_in: 3600 })
+    if (url === "https://auth.openai.com/oauth/token") {
+      const n = ++renewals
+      await Bun.sleep(renewalMs)
+      return Response.json({ access_token: chatgptToken("acct", "new" + n), refresh_token: "refresh-" + (n + 1), expires_in: 3600 })
+    }
     const events = [
       { type: "response.output_item.added", item: { type: "message", id: "m", role: "assistant", content: [] } },
       { type: "response.content_part.added", part: { type: "output_text", text: "" } },
@@ -214,16 +212,66 @@ test("OpenAI Codex is signed in to, not given a key: its models see, they are ca
     ]
     return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
   }) as typeof fetch
-  try {
-    expect(await (await resolveBrain()).planner!.plan({ goal: "Open Settings", shot, runId: "r", ask: { kind: "plan" } })).toBe("1. Open Settings")
-  } finally {
-    globalThis.fetch = real
-  }
+  return { calls, renewals: () => renewals, [Symbol.dispose]: () => void (globalThis.fetch = real) }
+}
+
+const expired = () => saveCredential("openai-codex", { type: "oauth", access: chatgptToken("acct", "old"), refresh: "refresh-1", expires: Date.now() - 60_000, accountId: "acct" })
+
+test("OpenAI Codex is signed in to, not given a key: its models see, they are called with the access token, and an expired one is renewed and kept", async () => {
+  expect(chatgptToken("acct", "old").split(".")[1]).toMatch(/[-_]/)
+  const listed = async () => (await listProviders()).find((p) => p.id === "openai-codex")!
+  expect(await listed()).toMatchObject({ name: "OpenAI Codex", connected: false, signIn: true })
+  // the other providers pi-ai could sign in to stay key providers here
+  for (const id of ["openai", "anthropic", "openrouter", "xai"]) expect((await listProviders()).find((p) => p.id === id)!.signIn).toBeUndefined()
+  // what a sign-in leaves in auth.json, with an access token that ran out a minute ago
+  expired()
+  expect(await listed()).toMatchObject({ connected: true, detail: "OAuth" })
+  // a key is refused, and the sign-in is still there
+  expect(saveKey("openai-codex", "k")).rejects.toThrow('"openai-codex" takes no key: sign in with `manina auth login openai-codex`')
+  expect(credential("openai-codex")).toMatchObject({ type: "oauth", refresh: "refresh-1" })
+  const models = await listModels("openai-codex")
+  expect(models.length).toBeGreaterThan(0)
+  expect(models.every((m) => m.vision && m.chat && m.id.startsWith("openai-codex/"))).toBe(true)
+  writeConfig({ actor: models[0]!.id, planner: models[0]!.id })
+  using net = chatgpt()
+  expect(await (await resolveBrain()).planner!.plan({ goal: "Open Settings", shot, runId: "r", ask: { kind: "plan" } })).toBe("1. Open Settings")
+  const { calls } = net
   // renewed first, from the refresh token, and the renewed tokens are what auth.json now holds
   expect(calls[0]).toMatchObject({ url: "https://auth.openai.com/oauth/token" })
   expect(new URLSearchParams(calls[0]!.body).get("refresh_token")).toBe("refresh-1")
-  expect(credential("openai-codex")).toMatchObject({ type: "oauth", access: chatgptToken("acct", "new"), refresh: "refresh-2", accountId: "acct" })
-  // then the model is asked at ChatGPT's own address, with the new access token and the account
+  expect(credential("openai-codex")).toMatchObject({ type: "oauth", access: chatgptToken("acct", "new1"), refresh: "refresh-2", accountId: "acct" })
+  // then the model is asked at ChatGPT's own address, with the new access token
   expect(calls[1]!.url).toStartWith("https://chatgpt.com/backend-api/")
-  expect(calls[1]!.auth).toBe("Bearer " + chatgptToken("acct", "new"))
+  expect(calls[1]!.auth).toBe("Bearer " + chatgptToken("acct", "new1"))
+})
+
+test("a credential changes one turn at a time: two calls renew once, and a sign-out beside a renewal stays a sign-out", async () => {
+  expired()
+  const all = models()
+  {
+    using net = chatgpt(100)
+    const [one, two] = await Promise.all([all.getAuth("openai-codex"), all.getAuth("openai-codex")])
+    expect(net.renewals()).toBe(1)
+    expect(one!.auth.apiKey).toBe(two!.auth.apiKey)
+    expect(credential("openai-codex")).toMatchObject({ refresh: "refresh-2" })
+  }
+  expired()
+  {
+    using net = chatgpt(100)
+    const renewing = all.getAuth("openai-codex")
+    await Bun.sleep(20)
+    // signed out while the renewal is on its way: it waits its turn, and what it removes stays removed
+    expect(await forget("openai-codex")).toBe(true)
+    await renewing
+    expect(net.renewals()).toBe(1)
+    expect(credential("openai-codex")).toBeUndefined()
+    expect((await listProviders()).find((p) => p.id === "openai-codex")!.connected).toBe(false)
+  }
+})
+
+test("what went wrong with a sign-in is told without the tokens the provider's answer had in it", () => {
+  const answer = `OpenAI Codex token exchange response missing fields: {"access_token":"${chatgptToken("acct", "x")}","refresh_token":"rt_abcdefghijklmnopqrstuvwxyz0123456789"}`
+  expect(scrub(answer)).toBe("OpenAI Codex token exchange response missing fields: {…}")
+  expect(scrub("failed (401): bearer sk-proj-abcdefghijklmnopqrstuvwxyz012345 refused")).toBe("failed (401): bearer … refused")
+  expect(scrub("port 1455 on this computer is in use")).toBe("port 1455 on this computer is in use")
 })

@@ -73,21 +73,31 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     let provider = id === OWN ? undefined : find(id)
 
     if (provider?.method === "browser") {
-      const started = await api.post<SignIn & { state: "waiting" }>(`/auth/${encodeURIComponent(provider.id)}/login`, { env: a.value("env"), device: a.flag("device") })
-      if (started.code) out.say(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
-      else out.say(`${provider.id === "manina" ? "Sign in and allow this computer" : "Sign in"} at:\n  ${started.url}`)
-      if (!a.flag("no-browser") && !a.flag("device")) openBrowser(started.url)
       const manina = provider.id === "manina"
+      // A code typed on another device is the provider's way; the Manina account has its own page only.
+      const device = a.flag("device") && !manina
+      const path = `/auth/${encodeURIComponent(provider.id)}/login`
+      const started = await api.post<SignIn & { state: "waiting" }>(path, { env: a.value("env"), device })
+      if (started.code) out.need(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
+      else out.need(`${manina ? "Sign in and allow this computer" : "Sign in"} at:\n  ${started.url}`)
+      if (!a.flag("no-browser") && !device) openBrowser(started.url)
       out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
-      for (;;) {
-        await Bun.sleep(1000)
-        const now = await api.get<SignIn>(`/auth/${encodeURIComponent(provider.id)}/login`)
-        if (now.state === "error") throw new Error(now.error)
-        if (now.state === "done") {
-          if (!manina) break
-          out.print({ provider: provider.id, email: now.email }, `Signed in as ${now.email ?? "your account"}`)
-          return
+      // Ctrl-C: the server stops waiting too, and lets go of the port the browser was to come back to.
+      const stop = () => void api.delete(`${path}?attempt=${started.attempt}`).catch(() => {}).finally(() => process.exit(130))
+      process.once("SIGINT", stop)
+      try {
+        for (;;) {
+          await Bun.sleep(1000)
+          const now = await api.get<SignIn>(`${path}?attempt=${started.attempt}`)
+          if (now.state === "error") throw new Error(now.error)
+          if (now.state === "done") {
+            if (!manina) break
+            out.print({ provider: provider.id, email: now.email }, `Signed in as ${now.email ?? "your account"}`)
+            return
+          }
         }
+      } finally {
+        process.off("SIGINT", stop)
       }
     }
 

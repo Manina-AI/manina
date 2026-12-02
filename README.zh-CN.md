@@ -145,7 +145,7 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 
 屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
 
-`manina auth login openai-codex` 用 ChatGPT 账号登录（和 Codex CLI 的登录方式一样），它的模型走这个套餐的 Codex 额度，而不是按 API key 计费。登录拿到的凭据保存在 `auth.json` 里并自动续期。这是一次独立的登录：不会动 Codex CLI 自己的登录，两边可以各自退出。它的模型都能看图，所以都可以当执行器：
+`manina auth login openai-codex` 用 ChatGPT 账号登录（和 Codex CLI 的登录方式一样），它的模型走这个套餐的 Codex 额度，而不是按 API key 计费。登录拿到的凭据保存在 `auth.json` 里并自动续期。这是一次独立的登录：不会动 Codex CLI 自己的登录，两边可以各自退出。登录页会让浏览器回到这台电脑的 1455 端口（Codex CLI 用的也是它）：端口被占用，或浏览器在另一台电脑上时，用 `--device` 改为输入代码登录。它的模型都能看图，所以都可以当执行器：
 
 ```sh
 manina auth login openai-codex

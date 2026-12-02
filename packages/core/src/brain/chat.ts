@@ -2,6 +2,9 @@ import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
 import { ProviderError, type Actor, type Planner } from "./types.ts"
 
+/** A renewal that failed quotes what the provider answered: nothing that could be a token goes into a run's error. */
+const scrubSecrets = (message: string) => message.replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
+
 /** One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. */
 export type Say = (system: string, user: string, image?: string, signal?: AbortSignal) => Promise<string>
 
@@ -16,7 +19,7 @@ export function sayWith(models: Models, model: Model<Api>): Say {
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
       { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
     )
-    if (out.stopReason === "error" || out.stopReason === "aborted") throw new ProviderError(`${model.provider}/${model.id}: ${out.errorMessage ?? out.stopReason}`)
+    if (out.stopReason === "error" || out.stopReason === "aborted") throw new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`)
     return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
   }
 }
