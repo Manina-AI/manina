@@ -6,13 +6,15 @@ With [Bun](https://bun.sh) 1.4 or later:
 
 ```sh
 bun install
-bun run dev version        # the command line, from source: bun run dev <command>
+bun run dev version
 bun run typecheck
 bun test
 ```
 
-`export MANINA_CONFIG_DIR=$(mktemp -d)` first keeps what you try in that shell away from your own credentials,
-history and running server.
+`bun run dev` is the command line from source, and takes any of its commands. `export MANINA_CONFIG_DIR=$(mktemp -d)`
+first keeps what you try in that shell away from your own saved credentials, history, paired phone and running
+server. It does not hide keys set in the environment, and `manina schedule install` still changes the one login
+service of your account.
 
 ## The Mac helpers
 
