@@ -115,7 +115,7 @@ IPv6 address are admitted apart from that (see the end of this section). H.264 o
 | Line | Meaning |
 |---|---|
 | `owner IP` | The only IPv4 sender admitted is this address. Existing connections are dropped when the owner changes. |
-| `owner any` | The next IPv4 sender from a private address becomes the owner, the only IPv4 sender admitted from then on, and `P` reports it. A link-local IPv6 sender that connects meanwhile does not become the owner. |
+| `owner any` | The next IPv4 sender from a private (10, 172.16–31, 192.168) or link-local (169.254) address becomes the owner, the only IPv4 sender admitted from then on, and `P` reports it. A link-local IPv6 sender that connects meanwhile does not become the owner. |
 | `owner 127.0.0.1` | Admit no IPv4 sender but this computer itself. A sender with a link-local IPv6 address is still admitted (below). |
 | `display W H FPS` | The size and rate offered to the next mirroring session. |
 
