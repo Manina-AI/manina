@@ -91,7 +91,7 @@ manina run "Open Settings and go to Wi-Fi"
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
 
-`--json` on a command prints JSON. Every command is in [Commands](#commands).
+`--json` makes a command print its result as JSON. Every command is in [Commands](#commands).
 
 ## What it asks before doing
 
@@ -112,14 +112,14 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, in a terminal, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same |
+| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same |
 | `error` | something failed |
 | `stopped` | you pressed Ctrl-C |
-| `max_steps` | it reached `--max-steps` |
+| `max_steps` | it was not done within `--max-steps` steps |
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
-to stop a run that goes nowhere before it spends much, and it ends any run that reaches it, done or not, and says
-so. `--max-steps 0` removes it.
+to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
+says so. `--max-steps 0` removes it.
 
 One run at a time per phone: a second one is refused.
 
@@ -239,7 +239,7 @@ it is mirroring.
 
 | Setting | |
 |---|---|
-| `--json` | on a command, prints JSON (`help` is always text) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is what `serve` says while it runs) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
 
