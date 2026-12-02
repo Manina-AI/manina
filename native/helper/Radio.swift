@@ -48,6 +48,50 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   var identities: Set<UUID> = []
   func centralManagerDidUpdateState(_ c: CBCentralManager) {
     if c.state == .poweredOn, centralAgent == nil { centralAgent = pairingAgent(of: c) }
+    reachPhone()
+  }
+  // An iPhone does not come back by itself to a Mac that advertises a keyboard: it listens again only on a link
+  // that already exists. So this Mac asks for the link to its phone, and keeps asking: the request waits until
+  // the phone is in range and awake, and is made again whenever the link goes.
+  func reachPhone() {
+    guard let cm, cm.state == .poweredOn, let id = owner.flatMap(UUID.init(uuidString:)), held[id] == nil,
+      let p = cm.retrievePeripherals(withIdentifiers: [id]).first
+    else { return }
+    held[id] = p
+    cm.connect(p)
+  }
+  /// Links to the phone that ended before it listened, one after another.
+  var lost = 0
+  var repaired = Date.distantPast
+  func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+    if p.identifier.uuidString == owner { emit(["event": "setup", "stage": "reached the iPhone"]) }
+  }
+  func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+    linkEnded(p)
+  }
+  func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+    linkEnded(p)
+  }
+  // The keys this Mac keeps for the phone go out of date (the phone slept, or forgot this Mac): every link then
+  // ends within a second or two, on an encryption timeout, and the phone never listens. Nothing repairs that by
+  // itself, so after three such links this Mac's record of the phone is removed. A phone on the Mac's Apple
+  // Account is then paired again by the system at once; another phone pairs again from Settings > Bluetooth.
+  func linkEnded(_ p: CBPeripheral) {
+    held[p.identifier] = nil
+    guard p.identifier.uuidString == owner else { return }
+    if ready {
+      lost = 0
+    } else {
+      lost += 1
+      let unpair = NSSelectorFromString("unpairPeer:")
+      if lost >= 3, Date().timeIntervalSince(repaired) > 60, let a = centralAgent ?? agent, a.responds(to: unpair) {
+        lost = 0
+        repaired = Date()
+        a.perform(unpair, with: p)
+        emit(["event": "setup", "stage": "this Mac's pairing with the iPhone was out of date: removed, pairing again"])
+      }
+    }
+    reachPhone()
   }
   func attachPhone() {
     guard let cm, cm.state == .poweredOn else { return }
@@ -132,7 +176,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   func requestPairing(_ c: CBCentral) {
     seen = c
     attachPhone()
-    guard let a = agent, allowed(c.identifier.uuidString), !isPaired(c) else { return }
+    // Asked for only while a phone may pair: outside that, the keys that are there are the ones to use.
+    guard accepting, let a = agent, allowed(c.identifier.uuidString), !isPaired(c) else { return }
     let (count, last) = asked[c.identifier] ?? (0, .distantPast)
     guard count < 10, Date().timeIntervalSince(last) > 12 else { return }
     asked[c.identifier] = (count + 1, Date())
@@ -157,6 +202,19 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   @objc(pairingAgent:peerDidFailToCompletePairing:error:)
   func pairingAgent(_ a: NSObject, peerDidFailToCompletePairing peer: CBPeer, error: NSError?) {
+    // A phone that has forgotten this Mac pairs afresh, and bluetoothd refuses while it still holds the old keys
+    // (status 4815, "Unknown error"). Nothing else removes them: this Mac's record of that phone is dropped here,
+    // so that the phone's next attempt is a first pairing.
+    let id = peer.identifier.uuidString
+    let known = (a.perform(NSSelectorFromString("retrievePairedPeers"))?.takeUnretainedValue() as? [CBPeer])?
+      .contains { $0.identifier == peer.identifier } == true
+    let unpair = NSSelectorFromString("unpairPeer:")
+    if known, allowed(id), a.responds(to: unpair) {
+      a.perform(unpair, with: peer)
+      asked[peer.identifier] = nil
+      emit(["event": "setup", "stage": "the iPhone had forgotten this Mac: its old pairing is removed here, pair again on the iPhone"])
+      return
+    }
     emit(["event": "setup", "stage": "Bluetooth pairing failed: \(error?.localizedDescription ?? "unknown")"])
   }
   @objc(pairingAgent:peerDidUnpair:)
@@ -332,6 +390,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       identities.insert(id)
       attachPhone()
     case "state":
+      reachPhone()
       if let seen { requestPairing(seen) }
       reportState(always: true)
     case "stop":
