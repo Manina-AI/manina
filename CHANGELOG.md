@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
+  Apache-2.0 four years after each version is first published under BUSL. The AirPlay receiver stays GPL-3.0.
+  Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their MIT licence.
 - `manina web` opens Manina in a browser: phones, saved intents and the last tasks on the left; the goal, the plan,
   one line per action and how it ended in the middle; one strip along the bottom for the goal, a message, an
   answer, the code and Stop; and on the right the iPhone's screen while a task runs there. It has the look of the

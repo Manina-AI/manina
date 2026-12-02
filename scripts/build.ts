@@ -45,6 +45,7 @@ for (const target of targets) {
   const metafile = join(out, name + ".meta.json")
   run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "apps/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
+  cpSync(join(root, "LICENSES"), join(dir, "LICENSES"), { recursive: true })
   writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices([metafile, pageMeta]))
   rmSync(metafile)
   if (withHelpers && target === host) {

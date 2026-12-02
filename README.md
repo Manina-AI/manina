@@ -12,7 +12,7 @@ No extra hardware: connect a model, and drive the phone directly.
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-connect-a-phone)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
-[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
 
@@ -403,6 +403,14 @@ the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog pro
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The AirPlay receiver in `native/airplay` links
-[UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see [its licence](native/airplay/LICENSE): it is
-built and shipped as its own program, which the server starts and talks to over a pipe.
+Manina uses the [Business Source License 1.1](LICENSE) for versions after 0.2.0, including development snapshots
+distributed with this licence. You can copy, modify and redistribute Manina. Production use is allowed, including
+within your organization. Offering Manina to third parties, hosted or embedded, as a paid product that competes
+with Manina AI’s own requires a separate licence. BUSL is source-available. Four years after Manina AI first
+publishes a version under BUSL, that version becomes open source under the [Apache License 2.0](LICENSES/Apache-2.0.txt).
+
+Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their [MIT licence](LICENSES/MIT.txt).
+
+The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
+[its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
+to over a pipe.
