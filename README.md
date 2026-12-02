@@ -5,6 +5,13 @@ English · [简体中文](README.zh-CN.md)
 **opencode for phone use.** Say what you want done, and Manina does it on your phone from the terminal. No extra
 hardware: connect a model, and drive the phone directly.
 
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
+[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#phones)
+[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+
 <!-- Links (site, docs, demo video) are reserved and will be added at launch. -->
 
 ```sh

@@ -4,6 +4,13 @@
 
 **手机版 opencode。** 说一句要做什么，Manina 就在终端里替你操作手机。不需要额外硬件：接上一个模型，直接控制手机。
 
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
+[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#支持的手机)
+[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+
 <!-- 官网、文档、演示视频链接预留，发布时补上。 -->
 
 ```sh
