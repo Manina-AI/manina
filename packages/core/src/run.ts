@@ -118,8 +118,6 @@ class Loop {
   private previous = ""
   /** What the person sent while it ran, in the order it was taken up. */
   private said: string[] = []
-  /** The plan is the goal as its one step: there was no planner to write one. */
-  private goalIsPlan = false
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
     const own = Boolean(o.steps?.trim())
@@ -240,9 +238,12 @@ class Loop {
     if (fresh.length > 0) await this.take(fresh, shot)
     if (!this.plan) {
       this.plan = await this.planner(shot, { kind: "plan" })
-      // No planner: the goal is the one step.
-      if (!this.plan) this.plan = this.goalAsPlan()
-      else this.emit({ type: "plan", plan: this.plan })
+      // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
+      // and stays out of the plan, which the account's History shows.
+      const written = Boolean(this.plan)
+      if (!written) this.plan = formatPlan([this.o.goal])
+      // Said either way: it is what the actor is given, and whoever follows the run sees that planning is over.
+      this.emit({ type: "plan", plan: this.plan, ...(written ? {} : { why: "no plan was written: the goal is the plan" }) })
     }
     const captureMs = Date.now() - captureStart
     const actStart = Date.now()
@@ -288,14 +289,9 @@ class Loop {
     return more
   }
 
-  private goalAsPlan(): string {
-    this.goalIsPlan = true
-    return formatPlan([this.goal.replaceAll("\n", " ")])
-  }
-
   /**
    * Take up what the person sent. The actor and the planner get it with the goal from here on, and a plan
-   * that was written before it is written again; when it cannot be, that is said before the next action.
+   * that a planner wrote is written again; when it is not, that is said before the next action.
    */
   private async take(messages: string[], shot: Shot): Promise<void> {
     for (const text of messages) {
@@ -303,18 +299,18 @@ class Loop {
       this.emit({ type: "message", text })
     }
     this.result.messages = [...this.said]
-    // Nothing is planned yet: the first plan is written from the goal as it now stands.
-    if (!this.plan) return
-    if (this.result.planner === "own") return this.note("your own steps stay as you wrote them: the message goes to each step with the goal")
-    if (this.goalIsPlan) {
-      this.plan = this.goalAsPlan()
-      return
-    }
-    const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
-    if (!next) return this.note("the plan could not be written again for the message: it stays, and the message goes to each step with the goal")
-    this.plan = next
+    // What follows is a changed task: it is not stuck because the one before it was.
+    this.idle = 0
     this.same = 0
     this.retried = false
+    // Nothing is planned yet: the first plan is written from the goal as it now stands.
+    if (!this.plan) return
+    const stays = ": it stays, and the message goes to each step with the goal"
+    if (this.result.planner === "own") return this.note("your own steps are kept as you wrote them" + stays.replace("it stays", "they stay"))
+    if (!this.brain.planner) return this.note("there is no planner to write the plan again" + stays)
+    const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+    if (!next) return this.note("the plan could not be written again for the message" + stays)
+    this.plan = next
     this.emit({ type: "plan", plan: next, why: "replanned for your message" })
   }
 
@@ -362,12 +358,13 @@ class Loop {
     const app = appFromStep(text)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
-    // mode says not to: "always", or "auto" with a goal that itself asks for that step. With nobody to ask,
+    // mode says not to: "always", or "auto" with a goal that itself asks for that step and no message since
+    // (a message may have taken that back, and words alone do not tell). With nobody to ask,
     // the run ends with the step left for them.
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
-      if (final && !(this.mode === "auto" && finals.every((step) => goalAsks([this.o.goal, ...this.said].join("\n"), step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
+      if (final && !(this.mode === "auto" && this.said.length === 0 && finals.every((step) => goalAsks(this.o.goal, step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
         this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
         return false
       }

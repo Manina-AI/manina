@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import type { Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRun, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import { ServerError, type Connection } from "@manina/client"
+import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { track } from "./telemetry.ts"
@@ -41,54 +41,94 @@ export function readAnswer(line: string, final?: boolean): boolean | undefined {
   return undefined
 }
 
+/** A line that comes sooner than this after a question was shown was typed before it: nobody reads that fast. */
+const TYPED_BEFORE_MS = 400
+
+/** Where a followed run's questions are answered from; the terminal, unless a test says otherwise. */
+export interface Typing {
+  /** Somebody is there to type. */
+  attended: boolean
+  readLine: () => Promise<string | undefined>
+  /** Shown without a line end, the way a question waits for its answer. */
+  prompt: (text: string) => void
+}
+
 /**
  * Start one task on the server and follow it to its end. What the person types while it runs is an answer when
  * the run is asking, and else a message that changes the task from its next step on.
  */
-export async function follow(api: Connection, out: Output, task: Task): Promise<RunResult> {
-  const attended = !out.json && Boolean(process.stdin.isTTY)
-  const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended })
+export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
+  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(text), ...typing }
+  const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
   out.say(`${phone} · ${task.goal}`)
-  if (attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
+  if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
   process.once("SIGINT", stop)
-  let asking: (ServerEvent & { type: "ask" }) | undefined
+  /** The question that waits, and when it was shown. */
+  let asking: { ask: ServerEvent & { type: "ask" }; shown: number } | undefined
   let over = false
   /** The end of input: a no to the question that waits, and to every later one. */
-  let silent = !attended
-  const answer = (ask: ServerEvent & { type: "ask" }, yes: boolean) => {
-    if (asking === ask) asking = undefined
-    return api.post(`/runs/${id}/answer`, { id: ask.id, yes }).catch(() => {})
+  let silent = !io.attended
+  const hint = (ask: ServerEvent & { type: "ask" }) => (ask.final ? " [y/N] " : " [Y/n] ")
+  const answer = async (ask: ServerEvent & { type: "ask" }, yes: boolean) => {
+    try {
+      await api.post(`/runs/${id}/answer`, { id: ask.id, yes })
+    } catch (error) {
+      // Somebody else answered it, or the run moved on: nothing waits. Anything else: it still waits.
+      if (!(error instanceof ServerError && error.status === 409) && asking?.ask === ask && !over) {
+        io.prompt(`not answered (${(error as Error).message}).${hint(ask)}`)
+        return
+      }
+    }
+    if (asking?.ask === ask) asking = undefined
   }
+  /** Questions about the run that are being answered beside it. */
+  const told = new Set<Promise<void>>()
   const typed = async () => {
     while (!over) {
-      const line = await readLine()
+      const line = await io.readLine()
       if (over) return
       if (line === undefined) {
         silent = true
-        if (asking) await answer(asking, false)
+        if (asking) await answer(asking.ask, false)
         return
       }
-      if (asking) {
-        const yes = readAnswer(line, asking.final)
-        if (yes === undefined) process.stderr.write(`Answer the question first: y or n. ${asking.final ? "[y/N] " : "[Y/n] "}`)
-        else await answer(asking, yes)
-      } else if (line.trim().startsWith("?") || line.trim().startsWith("？")) {
-        // By the way: a question about the run. It is answered beside the run, which goes on meanwhile.
+      if (/^\s*[?？]/.test(line)) {
+        // By the way: a question about the run, at any time, also before answering one of its own. It is answered
+        // beside the run, which goes on meanwhile.
         const question = line.trim().slice(1).trim()
-        const told = question
-          ? api.post<QuestionAnswered>(`/runs/${id}/ask`, { question }).then((a) => a.answer)
+        const text = question
+          ? api.post<QuestionAnswered>(`/runs/${id}/ask`, { question }).then((a) => printable(a.answer))
           : api.get<Progress>(`/runs/${id}`).then(describeProgress)
-        void told.then((text) => out.say(indent(text)), (error) => out.say(indent("no answer: " + (error as Error).message)))
+        const shown: Promise<void> = text
+          .then((text) => out.say(indent(text)), (error) => out.say(indent("no answer: " + (error as Error).message)))
+          .then(() => {
+            told.delete(shown)
+            if (asking && !over) io.prompt(asking.ask.question + hint(asking.ask))
+          })
+        told.add(shown)
+      } else if (asking) {
+        const { ask, shown } = asking
+        const yes = readAnswer(line, ask.final)
+        if (performance.now() - shown < TYPED_BEFORE_MS) io.prompt(`That was typed before the question: answer it now.${hint(ask)}`)
+        else if (yes === undefined) io.prompt(`Answer the question first: y or n.${hint(ask)}`)
+        else await answer(ask, yes)
+      } else if (line.trim() && readAnswer(line) !== undefined) {
+        // An answer with no question open (it was typed ahead, or somebody else answered): not a message either.
+        out.say(indent(`no question is waiting: "${line.trim()}" was not sent`))
       } else if (line.trim()) {
-        await api.post<MessageQueued>(`/runs/${id}/message`, { text: line.trim() }).catch((error) => out.say(indent("not sent: " + (error as Error).message)))
+        // Not waited for: the next line is read while this one is on its way, so a line typed before a question
+        // is never still unread when the question comes.
+        void api.post<MessageQueued>(`/runs/${id}/message`, { text: line.trim() }).catch((error) => out.say(indent("not sent: " + (error as Error).message)))
       }
     }
   }
-  if (attended) void typed()
+  if (io.attended) void typed()
   try {
     for await (const event of api.events(id)) {
+      // Anything the run says after a question means the question was answered, here or by another client.
+      if (event.type !== "ask") asking = undefined
       if (event.type === "planning") out.say("  planning…")
       else if (event.type === "plan") out.say(`${event.why ?? "plan"}:\n${indent(event.plan)}`)
       else if (event.type === "note") out.say(indent(event.text))
@@ -97,10 +137,14 @@ export async function follow(api: Connection, out: Output, task: Task): Promise<
         const s = event.step
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
-        process.stderr.write(event.question + (event.final ? " [y/N] " : " [Y/n] "))
-        asking = event
+        io.prompt(event.question + hint(event))
+        asking = { ask: event, shown: performance.now() }
         if (silent) await answer(event, false)
-      } else if (event.type === "end") return event.result
+      } else if (event.type === "end") {
+        // An answer that is on its way is still owed: the question was taken.
+        await Promise.all(told)
+        return event.result
+      }
     }
   } finally {
     over = true
@@ -116,50 +160,62 @@ export async function runs(api: Connection, out: Output): Promise<void> {
   out.print(going, lines.join("\n") || "No run is going on.")
 }
 
-/** The run a command is about, and the words after it: the going run whose id starts with the first word, else the only one. */
-function pickRun(going: LiveRun[], args: string[], command: string): { run: LiveRun; rest: string[] } {
-  const named = args[0] && args[0].length >= 4 ? going.filter((r) => r.id.startsWith(args[0]!)) : []
-  const among = named.length ? named : going
-  if (among.length === 0) throw new Error("no run is going on")
-  if (among.length > 1) throw new Error(`several runs are going on: say which one, as \`manina ${command} RUN ...\` (manina runs)`)
-  return { run: among[0]!, rest: named.length ? args.slice(1) : args }
+/** The run a command is about: the going run whose id starts with --run's value, else the only one going. */
+function pickRun(going: LiveRuns["runs"], named: string | undefined, usage: string): LiveRuns["runs"][number] {
+  if (named !== undefined) {
+    const hits = going.filter((r) => r.id.startsWith(named))
+    if (named.length < 4 || hits.length !== 1) throw new Error(`no one run going on has an id that starts with "${named}" (manina runs)`)
+    return hits[0]!
+  }
+  if (going.length === 0) throw new Error("no run is going on")
+  if (going.length > 1) throw new Error("several runs are going on: say which one with --run ID (manina runs)\n" + usage)
+  return going[0]!
 }
 
-/** Send a message to a running task: the only one, or the one whose id starts with RUN. */
+/** Send a message to a running task: the only one, or the one --run names. */
 export async function sendCommand(api: Connection, out: Output, args: string[]): Promise<void> {
-  const usage = 'manina send [RUN] "MESSAGE"   change what a running task is doing (RUN: the start of its id, from `manina runs`)'
-  if (args.length === 0) throw new UsageError(usage)
-  const { run, rest } = pickRun((await api.get<LiveRuns>("/runs")).runs, args, "send")
-  const text = rest.join(" ").trim()
+  const usage = 'manina send "MESSAGE" [--run ID]   change what a running task is doing (ID: the start of its id, from `manina runs`)'
+  const a = parse(args, { run: "value" }, usage)
+  const text = a.rest.join(" ").trim()
   if (!text) throw new UsageError(usage)
+  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
   const { waiting } = await api.post<MessageQueued>(`/runs/${run.id}/message`, { text })
   out.print({ run: run.id, waiting }, `Sent to ${run.id.slice(0, 8)} (${run.goal}): it takes it up before its next step.`)
 }
 
 const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
 
+/** Text from a model or the phone, made safe to print: no control characters that move the cursor or repaint the terminal. */
+export function printable(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
+}
+
 /** How far a run is, for a person. */
 export function describeProgress(p: Progress): string {
   const now = { planning: "planning", acting: "looking at the screen and acting", asking: "waiting for your answer: " + (p.asking?.question ?? ""), ended: `${p.status}${p.text && p.text !== p.status ? " · " + p.text : ""}` }[p.phase]
-  return [
-    `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
-    ...p.messages.map((text) => indent("you: " + text)),
-    ...(p.plan ? ["plan:", indent(p.plan)] : []),
-    ...p.steps.map(stepLine),
-    `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
-  ].join("\n")
+  return printable(
+    [
+      `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
+      ...p.messages.map((text) => indent("you: " + text)),
+      ...(p.plan ? ["plan:", indent(p.plan)] : []),
+      ...p.steps.map(stepLine),
+      `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
+    ].join("\n"),
+  )
 }
 
 /** Ask a running task how far it is; with a question, a model answers it from what the run did and last saw. */
 export async function askCommand(api: Connection, out: Output, args: string[]): Promise<void> {
-  const { run, rest } = pickRun((await api.get<LiveRuns>("/runs")).runs, args, "ask")
-  const question = rest.join(" ").trim()
+  const usage = 'manina ask ["QUESTION"] [--run ID]   how far a running task is, or an answer about it (ID: the start of its id, from `manina runs`)'
+  const a = parse(args, { run: "value" }, usage)
+  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const question = a.rest.join(" ").trim()
   if (!question) {
     const progress = await api.get<Progress>(`/runs/${run.id}`)
     return out.print(progress, describeProgress(progress))
   }
   const told = await api.post<QuestionAnswered>(`/runs/${run.id}/ask`, { question })
-  out.print({ run: run.id, ...told }, told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only a chat model that is the actor is shown the screen)`))
+  out.print({ run: run.id, ...told }, printable(told.answer) + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only the model that looks at the screen for this run is shown it)`))
 }
 
 /** Print how a run ended; the exit code is 0 only for "done". */

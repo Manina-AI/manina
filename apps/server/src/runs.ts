@@ -1,6 +1,6 @@
 import { hostname } from "node:os"
-import type { LiveRun, Progress, RunRequest, ServerEvent, Step } from "@manina/contracts"
-import { account, Client, formatPlan, planLines, readConfig, run, saveRun, Session, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
+import type { LiveRun, Progress, QuestionAnswered, RunRequest, ServerEvent, Step } from "@manina/contracts"
+import { account, answerAbout, Client, formatPlan, planLines, readConfig, run, saveRun, Session, type Answerer, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
 
 interface Live {
   id: string
@@ -13,6 +13,13 @@ interface Live {
   own: string
   /** The last picture of the screen the run read (base64 JPEG): for a question about it. Let go when the run ends. */
   shot?: string
+  /**
+   * The model that answers questions about this run, as it was when the run started. The picture goes to it
+   * alone: an actor chosen later, or the same name at another address, never gets this run's screen.
+   */
+  answerer?: Answerer
+  /** How many messages the run was sent in all. */
+  sent: number
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
@@ -25,12 +32,25 @@ interface Live {
 export interface RunDeps {
   pickDevice: (spec?: string) => Promise<Device>
   resolveBrain: () => Brain | Promise<Brain>
+  /** The model that answers a question about a run; undefined when none answers in words. */
+  resolveAnswerer: () => Promise<Answerer | undefined>
 }
 
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
   constructor() {
     super("another manina run is using this phone; wait for it or stop it")
+  }
+}
+
+/** Messages that may wait for a run's next step, and that one run takes in all. */
+const MAX_WAITING = 10
+const MAX_MESSAGES = 50
+
+/** A run was sent more than it takes. */
+export class TooManyError extends Error {
+  constructor() {
+    super(`too many messages for one run (${MAX_WAITING} waiting, ${MAX_MESSAGES} in all): stop it and start again with the goal as it now is`)
   }
 }
 
@@ -54,7 +74,9 @@ export class Runs {
     const device = await this.deps.pickDevice(request.phone)
     if (this.busy.has(device.id)) throw new BusyError()
     this.busy.add(device.id)
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
+    // Settled with the brain, before the first picture is taken: see Live.answerer.
+    const answerer = await this.deps.resolveAnswerer().catch(() => undefined)
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -88,11 +110,13 @@ export class Runs {
       .then(async (result) => {
         live.result = result
         live.shot = undefined
+        // Sent too late: the run ended before its next step. They are kept with it all the same.
+        const late = live.messages.splice(0)
+        if (late.length > 0) result.late = late
         saveRun(result)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
-        // Sent too late: the run ended before its next step.
-        for (const text of live.messages.splice(0)) push({ type: "note", text: "the run ended before it took up your message: " + text })
+        for (const text of late) push({ type: "note", text: "the run ended before it took up your message: " + text })
         push({ type: "end", result })
         return result
       })
@@ -154,9 +178,25 @@ export class Runs {
     }
   }
 
+  /**
+   * Answer a question about a run, beside it: the run gets nothing of it and the phone is not read again. The
+   * model is the run's own answerer, with the last picture the run read when it may see it; when the run had
+   * none, the one connected now, without the picture.
+   */
+  async ask(live: Live, question: string, signal?: AbortSignal): Promise<QuestionAnswered | undefined> {
+    const model = live.answerer ?? (await this.deps.resolveAnswerer())
+    if (!model) return undefined
+    const shot = model === live.answerer && model.vision ? live.shot : undefined
+    const answer = await answerAbout(model.say, progressText(this.progress(live)), question, shot, signal)
+    return { answer, model: model.id, sawScreen: Boolean(shot) }
+  }
+
   /** Give a run a message for its next step; how many now wait. An error when the run has ended. */
   message(live: Live, text: string): number {
     if (live.result || live.stop.signal.aborted) throw new EndedError()
+    // Every message goes to the model with the goal at every step from then on.
+    if (live.messages.length >= MAX_WAITING || live.sent >= MAX_MESSAGES) throw new TooManyError()
+    live.sent++
     return live.messages.push(text)
   }
 
@@ -220,8 +260,9 @@ export function progressText(p: Progress): string {
     ...(p.messages.length ? ["The person changed the task while it ran:", ...p.messages.map((text) => "- " + text)] : []),
     `Phone: ${p.phone}`,
     `Plan:\n${p.plan || "(none yet)"}`,
-    `Steps done so far (${p.steps.length}):\n${steps.join("\n") || "(none yet)"}`,
+    // A step is listed when it was decided: the last one of a run that ended as "needs" was left for the person.
+    `Steps decided so far (${p.steps.length}), each carried out unless the run ended on it:\n${steps.join("\n") || "(none yet)"}`,
     `Now: ${doing}`,
-    `Running for ${Math.round(p.seconds)} seconds.`,
+    `${p.phase === "ended" ? "It ran" : "Running"} for ${Math.round(p.seconds)} seconds.`,
   ].join("\n")
 }

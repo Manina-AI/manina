@@ -23,11 +23,11 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
-  send [RUN] "MESSAGE"             change what a running task is doing: it takes the message up before its next step
+  send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
-  ask [RUN] ["QUESTION"]           how far a running task is; with a question, an answer in words from what it did and
+  ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
-  runs                             the runs going on now
+  runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
@@ -130,6 +130,8 @@ async function main(argv: string[]): Promise<number> {
 }
 
 const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry"])
+/** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
+const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
 
 const argv = process.argv.slice(2)
@@ -142,6 +144,6 @@ const code = await main(argv)
 const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
 const name = command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
 if (name !== "telemetry" || argv[1] === "on")
-  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
+  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: WITH_SUBCOMMAND.has(name) && SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
 flush()
 process.exit(code)

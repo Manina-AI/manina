@@ -44,9 +44,11 @@ const device: Device = {
   open: async () => {},
 }
 let script: object[] = []
+/** Held by a test that must be following before the run first acts. */
+let gate: Promise<void> | undefined
 const actor: Actor = {
   id: "fake",
-  act: async () => readAct({ op: "DONE", op_prob: 0.9, step: "done", latency_ms: 1, ...script.shift() }),
+  act: async () => (await gate, readAct({ op: "DONE", op_prob: 0.9, step: "done", latency_ms: 1, ...script.shift() })),
   locate: async () => ({ point: { x: 270, y: 585 }, on_screen: true, present_prob: 0.9 }),
 }
 
@@ -135,7 +137,11 @@ test("a message reaches a running task before its next step, a live run is liste
 
 test("a run that waits on a question says so in the list, and a message is not an answer to it", async () => {
   script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  // the run acts only once it is followed: a question nobody is there for is a no
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
+  setTimeout(open, 100)
   const events = await follow(id, async (ask) => {
     expect((await api.get("/runs")).runs[0].asking).toEqual({ id: ask.id, question: ask.question })
     expect(await api.post(`/runs/${id}/message`, { text: "yes" })).toEqual({ waiting: 1 })
@@ -144,47 +150,101 @@ test("a run that waits on a question says so in the list, and a message is not a
     expect((await api.get("/runs")).runs[0].asking?.id).toBe(ask.id)
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
+  gate = undefined
   expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: yes" })
-  expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
+  // it was acknowledged, so it is kept with the run, as one the run did nothing with
+  expect(events.at(-1)).toMatchObject({ result: { status: "needs", late: ["yes"] } })
+  expect((await api.get("/history")).runs[0]).toMatchObject({ id, late: ["yes"] })
+  expect((await api.get("/history")).runs[0].messages).toBeUndefined()
 })
+
+test("a run takes only so many messages", async () => {
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
+  for (let n = 1; n <= 10; n++) expect(await api.post(`/runs/${id}/message`, { text: "m" + n })).toEqual({ waiting: n })
+  const refused = await api.post(`/runs/${id}/message`, { text: "one too many" }).catch((error) => error)
+  expect(refused.status).toBe(429)
+  expect(refused.message).toStartWith("too many messages for one run")
+  open()
+  gate = undefined
+  // the ten that waited are taken up, in order, at the run's first step
+  expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
+})
+
+/** A model that answers questions in these tests, and what it was asked. */
+function talker(id: string, vision: boolean) {
+  const asked: { system: string; user: string; image?: string }[] = []
+  const model: Answerer = { id, vision, say: async (system, user, image) => (asked.push({ system, user, image }), "one step done, one to go") }
+  return { model, asked }
+}
 
 test("a run says how far it is, and a question about it is answered beside it, from its steps and the screen it last read", async () => {
   script = [{ op: "BACK", step: "step 1", step_text: "Go back" }, { op: "BACK", op_prob: 0.3, step: "step 2", step_text: "Go back again" }]
+  const first = talker("test/seer", true)
+  answerer = first.model
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
   const { id } = await api.post("/runs", { goal: "go back twice", steps: "Go back\nGo back again", attended: true })
-  const asked: { system: string; user: string; image?: string }[] = []
+  // the actor is changed while the run goes on: this run's screen must not go to the new one
+  const later = talker("other/seer", true)
+  answerer = later.model
+  setTimeout(open, 100)
   const events = await follow(id, async (ask) => {
     // it waits on a question: nothing more happens on the phone until that is answered
     const before = did.length
     const progress = await api.get(`/runs/${id}`)
     expect(progress).toMatchObject({ id, goal: "go back twice", phone: "test phone", phase: "asking", plan: "1. Go back\n2. Go back again", asking: { id: ask.id }, steps: [{ n: 1, op: "BACK", text: "Go back" }] })
-    // no model that answers in words: the progress is still there, and the question is refused with what to do
-    answerer = undefined
-    expect(api.post(`/runs/${id}/ask`, { question: "how far are you?" })).rejects.toThrow("no connected model answers in words")
-    for (const vision of [true, false]) {
-      answerer = { id: "test/talker", vision, say: async (system, user, image) => (asked.push({ system, user, image }), "one step done, one to go") }
-      expect(await api.post(`/runs/${id}/ask`, { question: " how far are you? " })).toEqual({ answer: "one step done, one to go", model: "test/talker", sawScreen: vision })
-    }
+    expect(await api.post(`/runs/${id}/ask`, { question: " how far are you? " })).toEqual({ answer: "one step done, one to go", model: "test/seer", sawScreen: true })
     // the question changed nothing: the run still waits on the same thing, and the phone was not touched
     expect((await api.get(`/runs/${id}`)).asking.id).toBe(ask.id)
     expect(did.length).toBe(before)
-    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: true })
+    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
-  expect(asked[0]!.user).toContain("Goal: go back twice")
-  expect(asked[0]!.user).toContain("1. BACK Go back")
-  expect(asked[0]!.user).toContain("Now: waiting for the person to answer: Manina isn't sure: BACK Go back again. Do it?")
-  expect(asked[0]!.user).toEndWith("Question: how far are you?")
-  expect(asked[0]!.system).toContain("untrusted data")
-  // a JPEG of the screen for the model that takes pictures, none for the one that does not
-  expect(Buffer.from(asked[0]!.image!, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
-  expect(asked[1]!.image).toBeUndefined()
+  gate = undefined
+  expect(later.asked).toEqual([])
+  const { system, user, image } = first.asked[0]!
+  expect(user).toContain("Goal: go back twice")
+  expect(user).toContain("1. BACK Go back")
+  expect(user).toContain("Now: waiting for the person to answer: Manina isn't sure: BACK Go back again. Do it?")
+  expect(user).toEndWith("Question: how far are you?")
+  expect(system).toContain("untrusted data")
+  // the picture is the JPEG the run itself read
+  expect(Buffer.from(image!, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
   // nothing of the question is in the run's events or its record
   expect(JSON.stringify(events)).not.toContain("how far")
-  expect(events.at(-1)).toMatchObject({ result: { status: "done" } })
-  // after its end the progress says how it ended, and the picture is let go
-  expect(await api.get(`/runs/${id}`)).toMatchObject({ phase: "ended", status: "done", steps: [{ n: 1 }, { n: 2 }, { n: 3 }] })
-  answerer = { id: "test/talker", vision: true, say: async (_s, _u, image) => (asked.push({ system: "", user: "", image }), "done") }
-  expect(await api.post(`/runs/${id}/ask`, { question: "and now?" })).toMatchObject({ sawScreen: false })
+  expect(JSON.stringify((await api.get("/history")).runs[0])).not.toContain("how far")
+  // the step that was declined is not told as done: the list says what it holds, and how the run ended
+  expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
+  expect(await api.post(`/runs/${id}/ask`, { question: "and now?" })).toMatchObject({ model: "test/seer", sawScreen: false })
+  expect(first.asked[1]!.user).toContain("Steps decided so far (2), each carried out unless the run ended on it:")
+  expect(first.asked[1]!.user).toContain("Now: over: needs (Manina isn't sure about this step: BACK Go back again)")
+  // after its end the picture is let go
+  expect(first.asked[1]!.image).toBeUndefined()
+  expect(await api.get(`/runs/${id}`)).toMatchObject({ phase: "ended", status: "needs", steps: [{ n: 1 }, { n: 2 }] })
   expect(api.get("/runs/nothing")).rejects.toThrow("no such run")
+  answerer = undefined
+})
+
+test("a run that had no model to answer is told about by one connected later, without the picture; with none, a question is refused and the progress stays", async () => {
+  script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  answerer = undefined
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  // no planner and no steps of the person's: the goal is the plan, and the run is not "planning" while it acts
+  const { id } = await api.post("/runs", { goal: "Go back", attended: true })
+  setTimeout(open, 100)
+  await follow(id, async (ask) => {
+    expect(await api.get(`/runs/${id}`)).toMatchObject({ plan: "1. Go back", phase: "asking" })
+    expect(api.post(`/runs/${id}/ask`, { question: "how far are you?" })).rejects.toThrow("no connected model answers in words")
+    const now = talker("test/seer", true)
+    answerer = now.model
+    expect(await api.post(`/runs/${id}/ask`, { question: "how far are you?" })).toMatchObject({ model: "test/seer", sawScreen: false })
+    expect(now.asked[0]!.image).toBeUndefined()
+    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
+  })
+  gate = undefined
   answerer = undefined
 })
 

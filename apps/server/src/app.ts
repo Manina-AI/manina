@@ -4,20 +4,17 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, answerAbout, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
+  account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
   resolveAnswerer, resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
-import type { Answerer } from "@manina/core"
 import { Phones } from "./phones.ts"
-import { BusyError, EndedError, progressText, Runs, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
 
 export interface AppOptions extends Partial<RunDeps> {
   /** Every request carries it as a bearer token. */
   token: string
-  /** The model that answers a question about a run; undefined when none answers in words. */
-  resolveAnswerer?: () => Promise<Answerer | undefined>
   /** Whether this server runs scheduled intents. */
   schedules?: boolean
   /** Called when a client asks the server to end. */
@@ -28,7 +25,7 @@ export interface AppOptions extends Partial<RunDeps> {
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
-  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
+  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain, resolveAnswerer: options.resolveAnswerer ?? resolveAnswerer }
   const runs = new Runs(deps)
   let signIn: SignIn | undefined
   const app = new Hono()
@@ -43,7 +40,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
+    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
     return c.json({ error: error.message }, status)
   })
 
@@ -147,14 +144,11 @@ export function createApp(options: AppOptions) {
   app.post("/runs/:id/ask", async (c) => {
     const live = runs.get(c.req.param("id"))
     if (!live) return c.json({ error: "no such run" }, 404)
-    const { question } = questionBody.parse(await c.req.json())
-    const model = await (options.resolveAnswerer ?? resolveAnswerer)()
-    if (!model) {
+    const told = await runs.ask(live, questionBody.parse(await c.req.json()).question, c.req.raw.signal)
+    if (!told) {
       return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina auth login`, or see the progress with `manina ask` alone" }, 422)
     }
-    const shot = model.vision ? live.shot : undefined
-    const answer = await answerAbout(model.say, progressText(runs.progress(live)), question, shot, c.req.raw.signal)
-    return c.json({ answer, model: model.id, sawScreen: Boolean(shot) })
+    return c.json(told)
   })
   app.get("/runs/:id/events", (c) => {
     const live = runs.get(c.req.param("id"))
