@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
+import { json } from "../src/brain/chat.ts"
 import { chatActor, chatPlanner, credential, credentialStore, findModel, forget, listModels, listProviders, makeShot, models, readConfig, resolveBrain, saveCredential, saveKey, sayWith, scrub, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
@@ -89,6 +90,14 @@ test("a vision model's JSON becomes an action, fenced or not", async () => {
   const r = await chatActor("lab/seer", say).act({ goal: "g", shot, plan: "1. Tap OK", history: "", runId: "r" })
   expect(r).toMatchObject({ op: "TAP", stepText: "Tap OK", point: { x: 270, y: 585 }, presentProb: 0.9 })
   expect(asked!.image).toBe(shot.base64)
+})
+
+test("the JSON in a model's answer is read whatever is said around it", () => {
+  // what gpt-6-luna answered on a real run, and what stopped the run before this was read
+  expect(json('{"op":"SWIPE_DOWN","op_prob":0.87,"step":"step 1","present_prob":0.97} I can’t access response JSON? Must JSON only. {see} plan')).toEqual({ op: "SWIPE_DOWN", op_prob: 0.87, step: "step 1", present_prob: 0.97 })
+  expect(json('Sure:\n```json\n{"x": 1, "note": "a } in a string, and a \\" too"}\n```')).toEqual({ x: 1, note: 'a } in a string, and a " too' })
+  expect(json('{not json} then {"x": {"y": 2}}')).toEqual({ x: { y: 2 } })
+  expect(() => json("no object here")).toThrow("not JSON")
 })
 
 test("a pi-ai model is asked with the picture, and its text is the answer", async () => {

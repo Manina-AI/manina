@@ -101,12 +101,30 @@ export function chatActor(id: string, say: Say): Actor {
   }
 }
 
-/** The JSON object in an answer, with or without a code fence around it. */
-function json(text: string): any {
-  const found = /\{[\s\S]*\}/.exec(text)
-  try {
-    return JSON.parse(found?.[0] ?? "")
-  } catch {
-    throw new ProviderError("the model's answer was not JSON: " + text.slice(0, 200))
+/**
+ * The first JSON object in an answer: with or without a code fence around it, and whatever the model went on to
+ * say after it (a model asked for JSON alone sometimes explains itself, braces and all).
+ */
+export function json(text: string): any {
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    // To the brace that closes this one, not counting those inside strings.
+    let depth = 0
+    let quoted = false
+    for (let at = start; at < text.length; at++) {
+      const c = text[at]
+      if (quoted) {
+        if (c === "\\") at++
+        else if (c === '"') quoted = false
+      } else if (c === '"') quoted = true
+      else if (c === "{") depth++
+      else if (c === "}" && --depth === 0) {
+        try {
+          return JSON.parse(text.slice(start, at + 1))
+        } catch {
+          break
+        }
+      }
+    }
   }
+  throw new ProviderError("the model's answer was not JSON: " + text.slice(0, 200))
 }
