@@ -75,6 +75,8 @@ export class Runs {
         const id = live.events.length
         const answer = (yes: boolean) => {
           live.pending = undefined
+          // Every client that shows the question learns that it is closed, whoever answered.
+          push({ type: "answered", id, yes })
           resolve(yes)
         }
         live.pending = { id, answer }

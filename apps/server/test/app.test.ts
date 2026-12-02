@@ -100,7 +100,10 @@ test("an attended run asks, and the answer decides", async () => {
     expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toThrow("not asking that")
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
-  expect(events.find((e) => e.type === "ask")).toMatchObject({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
+  const asked = events.find((e) => e.type === "ask") as ServerEvent & { type: "ask" }
+  expect(asked).toMatchObject({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
+  // every follower is told the question is closed, and how
+  expect(events[events.indexOf(asked) + 1]).toEqual({ type: "answered", id: asked.id, yes: false })
   expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
 })
 

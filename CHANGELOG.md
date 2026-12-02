@@ -6,8 +6,9 @@
   another one. The run takes it up before its next step, and a plan that a planner wrote is written again.
   `manina runs` lists the runs going on. After a message, mode `auto` asks before every step that publishes, sends,
   pays or deletes.
-- A question from a run takes only `y`, `n` or Enter, typed after it appears: anything else, and anything typed
-  before it, is not an answer. It used to take any line that did not start with `n` as a yes.
+- A question before a step that publishes, sends, pays or deletes shows a four-digit code, and the step is done only
+  when that code is typed: a `y` typed ahead can no longer approve it. Other questions take only `y`, `n` or Enter,
+  typed after they appear; they used to take any line that did not start with `n` as a yes.
 - `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
   asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
   such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,

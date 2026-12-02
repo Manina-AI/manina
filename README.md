@@ -100,9 +100,11 @@ plan stays, the run says so, and the model that looks at the screen still gets t
 `manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
 A run takes up to 50 messages, 10 waiting at a time.
 
-A message is never an answer to a question the run asked: those take `y`, `n` or Enter, typed after the question
-appears. And once a run was sent a message, mode `auto` asks before every step that publishes, sends, pays or
-deletes: the message may have taken back what the goal asked for, and words alone do not tell.
+A message is never an answer to a question the run asked. A question about a step Manina is unsure of takes `y`,
+`n` or Enter, typed after it appears. A question before a step that publishes, sends, pays or deletes shows a
+four-digit code and is a yes only for that code: nothing typed ahead of it can be one. And once a run was sent a
+message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
+words alone do not tell.
 
 ## What it asks before doing
 
