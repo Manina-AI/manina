@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The providers offered are chosen by Manina (twenty that one API key reaches, and TypeSafe), instead of everything
+  pi-ai lists. A model that looks at a screen the way Jev does can be added in `manina.json` and used as the actor.
 - After an upgrade, the server that ran schedules in the background is started again with schedules on. It was
   started without them, so scheduled intents stopped until the next login.
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.

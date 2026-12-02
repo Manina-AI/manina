@@ -116,7 +116,7 @@ test("a key is saved for a provider, a provider of your own is added, and its mo
   await api.put("/providers/mine", { api: "https://mine.test/v1", models: { seer: { vision: true } } })
   await api.put("/auth/mine", { key: "k" })
   expect(await connected()).toEqual(expect.arrayContaining(["deepseek", "mine"]))
-  expect((await api.get("/models?provider=mine")).models).toEqual([{ id: "mine/seer", name: "seer", vision: true }])
+  expect((await api.get("/models?provider=mine")).models).toEqual([{ id: "mine/seer", name: "seer", vision: true, chat: true }])
   expect((await api.get("/models")).models.map((m: any) => m.id)).toEqual(expect.arrayContaining(["mine/seer"]))
   expect(api.get("/models?provider=nowhere")).rejects.toThrow('no provider "nowhere"')
   expect(await api.put("/config", { actor: "mine/seer" })).toMatchObject({ actor: "mine/seer", provider: { mine: { api: "https://mine.test/v1" } } })
