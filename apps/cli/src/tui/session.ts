@@ -73,6 +73,10 @@ export class Session {
   /** Stops following the run that is followed (not the run). */
   private unfollow?: AbortController
   private now: () => number
+  /** Every code shown for a final step: one typed after its question closed is not a message to the task. */
+  private codes = new Set<string>()
+  /** What goes to the task, one after another in the order it was typed: a later message overrides an earlier one. */
+  private sending: Promise<void> = Promise.resolve()
   /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
   suspend?: (work: () => Promise<void>) => Promise<void>
 
@@ -95,6 +99,12 @@ export class Session {
   }
   private run(change: Partial<Following>) {
     if (this.view.run) this.set({ run: { ...this.view.run, ...change } })
+  }
+  /** Send something to the task in its turn, and say so when it is refused. */
+  private send(work: () => Promise<void>): Promise<void> {
+    const mine = this.sending.then(() => this.attempt(work))
+    this.sending = mine
+    return mine
   }
   /** Do something that may be refused, and say so when it is. */
   private async attempt(work: () => Promise<void>) {
@@ -140,8 +150,9 @@ export class Session {
       if (yes === undefined) return this.say("problem", run.asking.code ? `Answer the question first: type ${run.asking.code} to do it, or n.` : "Answer the question first: y or n.")
       return this.answer(yes)
     }
-    if (run) return this.attempt(async () => void (await this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line })))
-    if (readAnswer(line) !== undefined) return this.say("problem", `no question is waiting: "${line}" was not sent`)
+    // An answer with no question open (somebody else answered while it was typed): neither a message nor a goal.
+    if (readAnswer(line) !== undefined || this.codes.has(line)) return this.say("problem", `no question is waiting: "${line}" was not sent`)
+    if (run) return this.send(() => this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line }).then(() => {}))
     return this.start({ goal: line })
   }
 
@@ -212,6 +223,7 @@ export class Session {
       this.run({ phase: "acting", steps: s.n })
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
+      if (code) this.codes.add(code)
       this.say("ask", event.question + (code ? `  Type ${code} to do it, or n.` : "  [Y/n]"))
       this.run({ phase: "asking", asking: { id: event.id, question: event.question, code, shown: this.now() } })
     } else if (event.type === "answered") {

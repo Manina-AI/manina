@@ -89,6 +89,8 @@ test("a goal starts a task, its events become lines, and what is typed while it 
   expect(posts().at(-1)).toEqual(["POST", "/runs/run-1/answer", { id: 7, yes: true }])
   await say({ type: "answered", id: 7, yes: true })
   expect(session.view.run!.asking).toBeUndefined()
+  // the code typed once more, after its question closed: not a message to the task
+  await session.submit("4821")
   await say({ type: "end", result: result() })
   expect(session.view.run).toBeUndefined()
   expect(texts()).toEqual([
@@ -106,6 +108,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "problem: Answer the question first: type 4821 to do it, or n.",
     "answer: [2Jone step in\n(mine/seer answered from the steps alone)",
     "you: yes",
+    'problem: no question is waiting: "4821" was not sent',
     "done: done · 1 steps · 12s",
   ])
   // with no task: a stray answer is not a goal, and a question has nothing to be about
