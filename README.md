@@ -79,6 +79,14 @@ A Manina account plans and acts with nothing more to set up. For your own API ke
 manina run "Open Settings and go to Wi-Fi"
 ```
 
+Or stay in it: `manina` alone, in a terminal, opens an interface with an input box. Type a goal to start a task
+and watch its plan and steps come. While it runs, what you type is a message that changes it, `? QUESTION` asks
+about it, and its own questions are answered in the same box; Esc stops it. `/help` lists the rest: `/phone`,
+`/mode`, `/models`, `/use`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`,
+`/quit`. It is one more client of the same server: a task started in it goes on when you leave, and a task started
+by `manina run` elsewhere is followed when you open it. A task that is waiting on a question when the last client
+following it leaves takes that as a no.
+
 ## What you can do
 
 | To | Run |
@@ -326,7 +334,7 @@ From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcod
 The tests of the Mac helpers run when `native/build.sh` has built them.
 
 ```
-apps/cli             the command line
+apps/cli             the command line, and the interface it opens with no command (`src/tui`, on Ink)
 apps/server          the HTTP API and event stream, the scheduler, the background service
 packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
 packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types

@@ -75,6 +75,8 @@ manina auth login     # 选择 Manina（打开浏览器）或自己的模型服�
 manina run "打开设置，进入 WLAN"
 ```
 
+也可以一直待在里面：在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/models`、`/use`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；在别处用 `manina run` 发起的任务，打开时会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
+
 ## 能做什么
 
 | 想做的事 | 命令 |
@@ -284,7 +286,7 @@ bun test && bun run typecheck  # 检查全部代码
 辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
 
 ```
-apps/cli             命令行
+apps/cli             命令行，以及不带命令时打开的界面（`src/tui`，基于 Ink）
 apps/server          HTTP 接口和事件流、调度器、后台服务
 packages/core        运行循环、模型服务、手机（Android、iPhone）、意图、定时、历史
 packages/contracts   服务端和各客户端之间的约定：请求的 schema 和返回的类型
