@@ -24,7 +24,13 @@ Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/s
 
 ## 安装
 
-发布时提供预编译二进制和 npm 包。从源码运行需要 [Bun](https://bun.sh) 1.4 或更新版本：
+```sh
+npm i -g manina
+```
+
+这个包是一个小启动器。首次运行时，它从同版本的 [release](https://github.com/Manina-AI/manina/releases) 下载适合这台电脑的程序，用 release 里的 `SHA256SUMS` 校验，并保存在 `~/.manina/versions/`。也可以自己从 release 下载压缩包：解压后把 `manina` 放进 `PATH`（在 Mac 上要把 `native/` 留在它旁边，驱动 iPhone 靠的就是它）。
+
+从源码运行需要 [Bun](https://bun.sh) 1.4 或更新版本：
 
 ```sh
 bun install
@@ -32,7 +38,7 @@ bun run dev version            # 从源码运行：bun run dev <命令>
 bun run build                  # 或者把程序构建到 dist/版本号/
 ```
 
-使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
+从源码使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
 `brew install cmake pkg-config openssl libplist`）。
 
 ## 快速上手
@@ -79,6 +85,8 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 自己的服务使用 OpenAI 的 chat completions 接口（`api` 是下面有 `/chat/completions` 的那一级地址），或 Anthropic 的 messages 接口（`"npm": "@ai-sdk/anthropic"`，`api` 是下面有 `/v1/messages` 的那一级地址）。屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
 
 没有 Manina 账号时，所有数据只留在这台电脑上。登录后，意图由账号保存，每次运行也会出现在账号的历史记录里。
+
+一次运行的记录包括目标、计划和每一步，以及某一步键入的文字。它保存在配置目录的 `runs.jsonl` 里；登录后，账号的历史记录里也有同样的内容。屏幕截图不会保存。
 
 ## iPhone
 
