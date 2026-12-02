@@ -30,10 +30,9 @@ Non-ASCII typing on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKey
 npm i -g manina
 ```
 
-The package is a small launcher. Its first run fetches the program for this computer from
-[the release](https://github.com/Manina-AI/manina/releases) of the same version, checks it against the release's
-`SHA256SUMS`, and keeps it in `~/.manina/versions/`. You can also take an archive from the releases yourself: unpack
-it and put `manina` on your `PATH` (on a Mac, keep `native/` beside it: that is what drives an iPhone).
+This needs Node.js 18 or later. You can also take an archive from
+[the releases](https://github.com/Manina-AI/manina/releases) yourself: unpack it and put `manina` on your `PATH` (on a
+Mac, keep `native/` beside it: that is what drives an iPhone).
 
 From source, with [Bun](https://bun.sh) 1.4 or later:
 
@@ -44,7 +43,7 @@ bun run build                  # or build the programs into dist/VERSION/
 ```
 
 From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
-`brew install cmake pkg-config openssl libplist`).
+`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
 
 ## Quick start
 
@@ -101,7 +100,8 @@ Without a Manina account everything stays on this computer. Signed in, intents a
 also listed in its History.
 
 A run's record is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl` in the
-config dir, and signed in, the account's History gets the same record. Pictures of the screen are not kept.
+config dir. Signed in, the account's History gets the goal, the plan and what each step did, without the typed
+text. Pictures of the screen are not kept.
 
 ## iPhone
 
