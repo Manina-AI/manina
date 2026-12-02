@@ -67,9 +67,9 @@ async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefin
 }
 
 /** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
-export function serveCommand(): string[] {
+export function serveCommand(schedules = false): string[] {
   const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
-  return compiled ? [process.execPath, "serve"] : [process.execPath, Bun.main, "serve"]
+  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", ...(schedules ? ["--schedules"] : [])]
 }
 
 /**
@@ -78,15 +78,17 @@ export function serveCommand(): string[] {
  */
 export async function connect(): Promise<Connection> {
   let info = await alive(readServerInfo())
+  // A server of another version is replaced. What it was doing in the background goes on: a server that ran
+  // schedules (the installed service) ends cleanly here, so nothing but this starts it again before the next login.
+  let schedules = false
   if (info && info.version !== VERSION) {
+    schedules = info.schedules
     await stopServer()
-    // An installed service starts the new version by itself: give it a moment before starting one here.
-    for (let i = 0; i < 20 && !(info = await alive(readServerInfo())); i++) await Bun.sleep(100)
-    if (info && info.version !== VERSION) info = undefined
+    info = undefined
   }
   if (!info) {
     const log = openSync(join(configDir(), "server.log"), "a", 0o600)
-    Bun.spawn(serveCommand(), { stdio: ["ignore", log, log], detached: true }).unref()
+    Bun.spawn(serveCommand(schedules), { stdio: ["ignore", log, log], detached: true }).unref()
     for (let i = 0; i < 100 && !info; i++) {
       await Bun.sleep(100)
       info = await alive(readServerInfo())

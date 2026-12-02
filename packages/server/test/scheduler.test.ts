@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { localIntents } from "@manina/core"
-import { lastRuns, nextRuns, phoneFor, Scheduler } from "../src/index.ts"
+import { lastRuns, nextRuns, phoneFor, Scheduler, serveCommand } from "../src/index.ts"
 
 beforeAll(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
@@ -35,4 +35,9 @@ test("the phone is the flag's, else the intent's platform", () => {
   expect(phoneFor({ ...intent, platform: "iphone" })).toBe("iphone")
   expect(phoneFor({ ...intent, platform: "iphone" }, "android:x")).toBe("android:x")
   expect(phoneFor({ ...intent, platform: "any" })).toBe("")
+})
+
+test("a server that ran schedules is started again with them", () => {
+  expect(serveCommand().slice(-1)).toEqual(["serve"])
+  expect(serveCommand(true).slice(-2)).toEqual(["serve", "--schedules"])
 })
