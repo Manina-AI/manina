@@ -62,6 +62,22 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
   return { session, say, texts, posts, calls, suspended, wait: (ms: number) => (clock += ms) }
 }
 
+test("only the greeting is marked for omission and the question keeps its own answer-like text", async () => {
+  const { session, say } = server()
+  await session.submit("/help")
+  await session.open()
+  expect(session.view.lines[0]!.opening).toBeUndefined()
+  expect(session.view.lines[1]!.opening).toBe(true)
+  await session.submit("Open Settings")
+  for (const [id, final] of [false, true].entries()) {
+    const question = "First line\nType this literally:  Type 1234 to do it, or n.  y or n"
+    await say({ type: "ask", id, final, question })
+    expect(session.view.lines.at(-1)).toMatchObject({ question, text: question + (final ? "  Type 4821 to do it, or n." : "  y or n") })
+    await say({ type: "answered", id, yes: false })
+  }
+  await say({ type: "end", result: result() })
+})
+
 test("a goal starts a task, its events become lines, and what is typed while it runs is a message, a question about it, or an answer", async () => {
   const { session, say, texts, posts, wait } = server()
   await session.open()

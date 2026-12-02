@@ -28,6 +28,9 @@ export function planRows(plan: string): { n: string; text: string }[] {
 
 /** One action in columns: its number, the verb, what it was done to, and how long looking and acting took. */
 export function stepParts(step: Step): { n: string; verb: string; target: string; time: string } {
-  const target = [step.text, step.value ? `"${step.value}"` : "", step.by === "you" ? "(you)" : ""].filter(Boolean).join(" ")
+  // The text is the plan step being worked on, and often names the value already (Open "Settings", value Settings).
+  const { text, value } = step
+  const named = value && (text === value || [`"${value}"`, `“${value}”`, `「${value}」`, `'${value}'`].some((quoted) => text?.includes(quoted)))
+  const target = [text, value && !named ? `"${value}"` : "", step.by === "you" ? "(you)" : ""].filter(Boolean).join(" ")
   return { n: String(step.n).padStart(2, "0"), verb: printable(step.op.toLowerCase()), target: printable(target), time: ((step.capture_ms + step.act_ms) / 1000).toFixed(1) + "s" }
 }

@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test"
-import { editDraft, scheduleLabel, whenLabel } from "../src/renderer/app.tsx"
+import { editDraft, phoneLabel, scheduleLabel, whenLabel } from "../src/renderer/app.tsx"
+
+test("the phone label uses its platform in the rail and the server's device name on a task", () => {
+  expect(phoneLabel("iPhone16,2", "iphone")).toBe("iPhone")
+  expect(phoneLabel("iPhone (iPhone16,2)")).toBe("iPhone")
+  expect(phoneLabel("Pixel 8", "android")).toBe("Pixel 8")
+  expect(phoneLabel("iPhone Lab", "android")).toBe("iPhone Lab")
+  expect(phoneLabel("Android iPhone Lab")).toBe("Android iPhone Lab")
+  expect(phoneLabel(undefined, "android")).toBe("android")
+  expect(phoneLabel()).toBe("")
+})
 
 test("when a saved intent runs is told in a few letters", () => {
   expect(scheduleLabel({ schedule: null, enabled: true })).toBe("—")

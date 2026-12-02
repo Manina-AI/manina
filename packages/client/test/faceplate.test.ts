@@ -18,6 +18,12 @@ test("a plan's lines become numbered rows, with the numbers it was written with 
 
 test("an action is set in columns: number, verb, what it was done to, and the time it took", () => {
   expect(stepParts({ n: 3, op: "TYPE", text: "the search field", value: "Lin", capture_ms: 200, act_ms: 700 })).toEqual({ n: "03", verb: "type", target: 'the search field "Lin"', time: "0.9s" })
+  // a value the text already names is not said twice
+  expect(stepParts({ n: 1, op: "OPEN", text: 'Open "Settings"', value: "Settings", capture_ms: 700, act_ms: 1100 }).target).toBe('Open "Settings"')
+  const type = { n: 2, op: "TYPE", capture_ms: 300, act_ms: 200 }
+  expect(stepParts({ ...type, text: "Fill box 10", value: "1" }).target).toBe('Fill box 10 "1"')
+  expect(stepParts({ ...type, text: "the search field", value: "a", by: "you" }).target).toBe('the search field "a" (you)')
+  expect(stepParts({ ...type, text: "输入「林」", value: "林" }).target).toBe("输入「林」")
   expect(stepParts({ n: 12, op: "TAP", by: "you", capture_ms: 0, act_ms: 0 })).toEqual({ n: "12", verb: "tap", target: "(you)", time: "0.0s" })
 })
 

@@ -11,6 +11,10 @@ export interface Line {
   n: number
   kind: "info" | "goal" | "plan" | "step" | "note" | "you" | "answer" | "ask" | "done" | "problem"
   text: string
+  /** The session's greeting, for a view that already shows the version and help. */
+  opening?: true
+  /** A question without the session's answer instructions. */
+  question?: string
   /** The action a "step" line tells, for a view that sets it in columns. */
   step?: Step
   /** How the task ended, on the line that says so. */
@@ -127,7 +131,7 @@ export class Session {
     this.view = { ...this.view, ...change }
     for (const listener of this.listeners) listener()
   }
-  private say(kind: Line["kind"], text: string, more: Pick<Line, "step" | "status"> = {}) {
+  private say(kind: Line["kind"], text: string, more: Pick<Line, "step" | "status" | "opening" | "question"> = {}) {
     this.set({ lines: [...this.view.lines, { n: this.n++, kind, text: printable(text), ...more }] })
   }
   private run(change: Partial<Following>) {
@@ -150,7 +154,7 @@ export class Session {
 
   /** What is connected and which task is going on, when the interface opens. */
   async open(): Promise<void> {
-    this.say("info", `manina ${this.options.version} · type a goal, or /help`)
+    this.say("info", `manina ${this.options.version} · type a goal, or /help`, { opening: true })
     await this.attempt(async () => {
       await this.refresh()
       const { runs } = await this.api.get<LiveRuns>("/runs")
@@ -309,8 +313,9 @@ export class Session {
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
       if (code) this.codes.add(code)
-      this.say("ask", event.question + (code ? `  Type ${code} to do it, or n.` : "  y or n"))
-      this.run({ phase: "asking", asking: { id: event.id, question: printable(event.question), code, shown: this.now() } })
+      const question = printable(event.question)
+      this.say("ask", question + (code ? `  Type ${code} to do it, or n.` : "  y or n"), { question })
+      this.run({ phase: "asking", asking: { id: event.id, question, code, shown: this.now() } })
     } else if (event.type === "answered") {
       this.say("you", event.yes ? "yes" : "no")
       this.run({ phase: "acting" })
