@@ -55,5 +55,7 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 
 ## Licence
 
-Contributions are under the repository's [MIT licence](LICENSE). `native/airplay` links UxPlay and is under
-[GPL-3.0](native/airplay/LICENSE); changes there are under that licence.
+The repository is under the [Business Source License 1.1](LICENSE), with Manina AI as the licensor. By sending a
+contribution you license it to Manina AI under the Apache License 2.0, so that it can be published under the
+repository's licence. `native/airplay` links UxPlay and is under [GPL-3.0](native/airplay/LICENSE); changes there
+are under that licence.

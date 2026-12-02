@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "main": "dist/main.cjs",
   "scripts": {
     "build": "bun scripts/build.ts",

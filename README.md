@@ -12,7 +12,7 @@ No extra hardware: connect a model, and drive the phone directly.
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-connect-a-phone)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
-[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
 
@@ -391,6 +391,12 @@ the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog pro
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The AirPlay receiver in `native/airplay` links
-[UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see [its licence](native/airplay/LICENSE): it is
-built and shipped as its own program, which the server starts and talks to over a pipe.
+[Business Source License 1.1](LICENSE). You may copy, change and redistribute Manina and use it in production,
+yourself or inside your organization; what the licence does not allow is offering it to others, hosted or embedded,
+as a paid product that competes with Manina AI's own. Four years after a version is published, that version comes
+under the Apache License 2.0. The Business Source License is not an open source licence. Version 0.2.0 was
+published under the MIT licence and stays under it.
+
+The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
+[its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
+to over a pipe.

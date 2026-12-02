@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
+  Apache-2.0 four years after each version is published. The AirPlay receiver stays GPL-3.0; 0.2.0 stays MIT.
 - The desktop app has the same new look as the terminal interface, in the system's own fonts, light or dark with the
   system: phones, saved intents and the last tasks on the left; the goal, the plan, one line per action and how it
   ended in the middle; one strip along the bottom for the goal, a message, an answer, the code and Stop. On the
