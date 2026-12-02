@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `manina auth login openai-codex` signs in with a ChatGPT account and runs its models on that plan's Codex allowance,
+  as planner and as actor. `--device` signs in with a code typed on any device.
 - `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
   asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
   such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,

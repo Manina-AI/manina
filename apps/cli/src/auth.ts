@@ -1,10 +1,11 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import type { Connection } from "@manina/client"
-import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed } from "@manina/contracts"
+import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
-const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser]
+const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser] [--device]
+    (openai-codex signs in with a ChatGPT account and runs on its Codex allowance; --device: type a code on any device)
 manina auth login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
     (URL: the root with /chat/completions under it; with --anthropic, the one with /v1/messages under it)
 manina auth list
@@ -12,7 +13,7 @@ manina auth logout [PROVIDER]
 manina auth use [--actor manina|typesafe|PROVIDER/MODEL] [--planner manina|PROVIDER/MODEL|none]`
 
 /** Shown first in the picker, in this order. */
-const POPULAR = ["manina", "typesafe", "openai", "anthropic", "google", "deepseek", "openrouter", "moonshotai", "zai", "minimax"]
+const POPULAR = ["manina", "typesafe", "openai-codex", "openai", "anthropic", "google", "deepseek", "openrouter", "moonshotai", "zai", "minimax"]
 const OWN = "\0own"
 
 const interactive = () => Boolean(process.stdin.isTTY && process.stdout.isTTY)
@@ -29,7 +30,7 @@ function answered(value: unknown): string {
 const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
 const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
 const roles = (config: AuthState["config"]) => `actor: ${config.actor ?? "(Manina when signed in, else TypeSafe)"} · planner: ${config.planner ?? "(the actor's own, else DeepSeek)"}`
-const describe = (text: string | undefined) => (!text || text === "stored credential" ? "connected" : `from ${text}`)
+const describe = (text: string | undefined) => (!text || text === "stored credential" ? "connected" : text === "OAuth" ? "signed in" : `from ${text}`)
 
 export async function auth(api: Connection, out: Output, args: string[]): Promise<void> {
   const [sub = "list", ...rest] = args
@@ -52,7 +53,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
   }
 
   if (sub === "login") {
-    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true }, USAGE)
+    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true, device: true }, USAGE)
     let id = a.rest[0]?.toLowerCase()
     if (!id) {
       if (!interactive()) throw new UsageError("Pass a provider when running without an interactive terminal:\n" + USAGE)
@@ -72,15 +73,18 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     let provider = id === OWN ? undefined : find(id)
 
     if (provider?.method === "browser") {
-      const started = await api.post<{ url: string }>("/auth/manina/login", { env: a.value("env") })
-      out.say(`Sign in and allow this computer at:\n  ${started.url}`)
-      if (!a.flag("no-browser")) openBrowser(started.url)
-      out.say("Waiting for the browser…")
+      const started = await api.post<SignIn & { state: "waiting" }>(`/auth/${encodeURIComponent(provider.id)}/login`, { env: a.value("env"), device: a.flag("device") })
+      if (started.code) out.say(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
+      else out.say(`${provider.id === "manina" ? "Sign in and allow this computer" : "Sign in"} at:\n  ${started.url}`)
+      if (!a.flag("no-browser") && !a.flag("device")) openBrowser(started.url)
+      const manina = provider.id === "manina"
+      out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
       for (;;) {
         await Bun.sleep(1000)
-        const now = await api.get<{ state: string; email?: string; error?: string }>("/auth/manina/login")
+        const now = await api.get<SignIn>(`/auth/${encodeURIComponent(provider.id)}/login`)
         if (now.state === "error") throw new Error(now.error)
         if (now.state === "done") {
+          if (!manina) break
           out.print({ provider: provider.id, email: now.email }, `Signed in as ${now.email ?? "your account"}`)
           return
         }
@@ -103,7 +107,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       await api.put(`/providers/${encodeURIComponent(id)}`, { api: root, npm: a.flag("anthropic") ? "@ai-sdk/anthropic" : undefined, models: { [own]: { vision } } })
       provider = { id, name: id, method: "key", connected: false }
     }
-    await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name} API key`, true) })
+    if (provider.method !== "browser") await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name} API key`, true) })
     const lines = [`${provider.name} is connected.`]
     if (provider.id !== "typesafe") {
       const { models } = await api.get<{ models: Model[] }>(`/models?provider=${encodeURIComponent(provider.id)}`)
@@ -148,7 +152,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     }
     const removed = await remove(provider.id)
     if (!removed && provider.connected) throw new Error(`${provider.name} comes ${describe(provider.detail)}: unset it there`)
-    out.print({ provider: provider.id, removed }, removed ? `Removed the saved key for ${provider.name}.` : `${provider.name} was not connected.`)
+    out.print({ provider: provider.id, removed }, removed ? (provider.method === "browser" ? `Signed out of ${provider.name}.` : `Removed the saved key for ${provider.name}.`) : `${provider.name} was not connected.`)
     return
   }
 

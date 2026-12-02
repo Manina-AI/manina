@@ -4,6 +4,7 @@
 // endpoint is written here.
 
 import { createModels, createProvider, envApiKeyAuth, type AnyModel, type Api, type ClassifierModel, type Credential, type CredentialStore, type Model, type Models, type Provider } from "@earendil-works/pi-ai"
+import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth"
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy"
@@ -22,6 +23,7 @@ import { moonshotaiProvider } from "@earendil-works/pi-ai/providers/moonshotai"
 import { moonshotaiCnProvider } from "@earendil-works/pi-ai/providers/moonshotai-cn"
 import { nvidiaProvider } from "@earendil-works/pi-ai/providers/nvidia"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
+import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 import { togetherProvider } from "@earendil-works/pi-ai/providers/together"
 import { vercelAIGatewayProvider } from "@earendil-works/pi-ai/providers/vercel-ai-gateway"
@@ -32,15 +34,25 @@ import { credentials, removeCredential, saveCredential } from "./auth.ts"
 import { readConfig } from "./config.ts"
 import { configDir } from "./paths.ts"
 
+// pi-ai loads a sign-in flow from its own files by a path worked out when it runs, which is not there in the
+// compiled program: this puts the flows into it.
+registerBunOAuthFlows()
+
 /**
- * The chat providers Manina connects: the ones one API key reaches. Providers that need a cloud account, a
- * subscription sign-in or more than a key (Bedrock, Vertex, Azure, Copilot and the like) are left out.
+ * The chat providers Manina connects with a key: the ones one API key reaches. Providers that need a cloud
+ * account or more than a key (Bedrock, Vertex, Azure, Copilot and the like) are left out.
  */
 const CHAT: (() => Provider)[] = [
   openaiProvider, anthropicProvider, googleProvider, deepseekProvider, openrouterProvider, xaiProvider, mistralProvider, groqProvider,
   cerebrasProvider, togetherProvider, fireworksProvider, moonshotaiProvider, moonshotaiCnProvider, zaiProvider, minimaxProvider,
   minimaxCnProvider, nvidiaProvider, huggingfaceProvider, basetenProvider, vercelAIGatewayProvider,
 ]
+
+/**
+ * The chat providers reached by signing in through the browser, on a subscription's allowance instead of a key:
+ * OpenAI Codex, with a ChatGPT account.
+ */
+const SIGN_IN: (() => Provider)[] = [openaiCodexProvider]
 
 /** The API style of models that answer questions about a screen, a box to tap among them: TypeSafe's System One. */
 export const SCREEN_API = "typesafe-system-one"
@@ -104,7 +116,7 @@ export function models(): Models {
   const key = configDir() + "\0" + JSON.stringify(own)
   if (held?.key === key) return held.models
   const all = createModels({ credentials: store })
-  for (const provider of [...CHAT, typesafe]) all.setProvider(provider())
+  for (const provider of [...CHAT, ...SIGN_IN, typesafe]) all.setProvider(provider())
   for (const [id, p] of Object.entries(own)) {
     if (!p?.api) continue
     const name = p.name ?? id
@@ -132,19 +144,59 @@ function custom(provider: string, id: string, baseUrl: string, api: "openai-comp
   return { id, name, api, provider, baseUrl, reasoning: false, input: vision ? ["text", "image"] : ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128_000, maxTokens: 8192 }
 }
 
-/** The providers a key connects, and which ones are connected. */
+/** The providers a key or a sign-in connects, and which ones are connected. */
 export async function listProviders(): Promise<ProviderInfo[]> {
   const all = models()
   const usable = offered()
   return Promise.all(
-    all
-      .getProviders()
-      .filter((p) => p.auth.apiKey)
-      .map(async (p) => {
-        const auth = await all.checkAuth(p.id).catch(() => undefined)
-        return { id: p.id, name: p.name ?? p.id, connected: Boolean(auth), detail: auth?.source, models: all.getAllModels(p.id).filter(usable).length }
-      }),
+    all.getProviders().map(async (p) => {
+      const auth = await all.checkAuth(p.id).catch(() => undefined)
+      return {
+        id: p.id,
+        name: p.name ?? p.id,
+        connected: Boolean(auth),
+        detail: auth?.source,
+        models: all.getAllModels(p.id).filter(usable).length,
+        ...(p.auth.apiKey ? {} : { signIn: true }),
+      }
+    }),
   )
+}
+
+/** What a sign-in needs from the person, as it goes: a page to open, and sometimes a code to type there. */
+export type SignInStep = { url: string; code?: string }
+
+/**
+ * Sign in to a provider through the browser and keep what it hands back in auth.json; pi-ai renews it from then
+ * on. `show` gets the page to open: it sends the person back to a port on this computer. With `device`, the
+ * person types a short code on any device instead, for a computer with no browser.
+ */
+export async function signIn(provider: string, show: (step: SignInStep) => void, options: { device?: boolean; signal?: AbortSignal } = {}): Promise<void> {
+  const all = models()
+  const found = all.getProvider(provider)
+  if (!found) throw new Error(`no provider "${provider}"`)
+  if (!found.auth.oauth) throw new Error(`"${provider}" is connected with a key: manina auth login ${provider} --key KEY`)
+  await all.login(provider, "oauth", {
+    signal: options.signal,
+    async prompt(prompt) {
+      if (prompt.type === "select") {
+        const wanted = options.device ? /device/ : /browser/
+        return (prompt.options.find((option) => wanted.test(option.id)) ?? prompt.options[0]!).id
+      }
+      // The flow also offers to take the address the browser ended on, typed by hand, beside its wait for the
+      // browser. Nobody is asked that here: it waits until the browser comes back or the sign-in is stopped.
+      return new Promise<string>((_, reject) => {
+        for (const signal of [prompt.signal, options.signal]) {
+          if (signal?.aborted) return reject(new Error("stopped"))
+          signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true })
+        }
+      })
+    },
+    notify(event) {
+      if (event.type === "auth_url") show({ url: event.url })
+      else if (event.type === "device_code") show({ url: event.verificationUri, code: event.userCode })
+    },
+  })
 }
 
 /** The models of one provider, or of every connected one: chat models, and models that look at a screen. */

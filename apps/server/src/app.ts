@@ -5,7 +5,7 @@ import { z } from "zod"
 import { answerBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
-  resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
+  resolveBrain, saveKey, Session, signIn, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
 import { BusyError, Runs, type RunDeps } from "./runs.ts"
@@ -21,13 +21,20 @@ export interface AppOptions extends Partial<RunDeps> {
   shutdown?: () => void
 }
 
+/** A sign-in that is under way, and how to stop it. */
+interface Going {
+  state: SignIn
+  stop: AbortController
+}
+
 /** The server's HTTP API: what the CLI calls, and what any other client can. */
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
   const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
   const runs = new Runs(deps)
-  let signIn: SignIn | undefined
+  /** The sign-in under way for each provider, or how its last one ended. */
+  const signIns = new Map<string, Going>()
   const app = new Hono()
 
   app.use(async (c, next) => {
@@ -56,7 +63,7 @@ export function createApp(options: AppOptions) {
     return c.json({
       providers: [
         { id: "manina", name: "Manina", method: "browser", connected: Boolean(signedIn), detail: signedIn?.email },
-        ...(await listProviders()).map((p) => ({ ...p, method: "key" })),
+        ...(await listProviders()).map(({ signIn, ...p }) => ({ ...p, method: signIn ? "browser" : "key" })),
       ],
       config: readConfig(),
     })
@@ -82,23 +89,36 @@ export function createApp(options: AppOptions) {
     writeConfig({ ...readConfig(), ...body })
     return c.json(readConfig())
   })
-  // The Manina sign-in: the page is opened by the client, and posts the session back to this computer.
-  app.post("/auth/manina/login", async (c) => {
+  // A sign-in through the browser: the page is opened by the client. Manina's posts the session back to this
+  // computer; a provider's sends the browser back to a port here, and pi-ai keeps and renews what it gets.
+  app.post("/auth/:id/login", async (c) => {
+    const id = c.req.param("id")
     const body = loginBody.parse(await c.req.json().catch(() => ({})))
-    const env = envNamed(body.env)
-    const url = await new Promise<string>((resolve, reject) => {
-      login(env, resolve).then(
-        (session) => (signIn = { state: "done", email: session.email }),
-        (error) => {
-          signIn = { state: "error", error: (error as Error).message }
-          reject(error)
-        },
-      )
+    signIns.get(id)?.stop.abort()
+    const stop = new AbortController()
+    const timer = setTimeout(() => stop.abort(), 15 * 60_000)
+    timer.unref()
+    const going: Going = { stop, state: { state: "error", error: "no sign-in was started" } }
+    signIns.set(id, going)
+    const shown = new Promise<SignIn>((resolve, reject) => {
+      const show = (step: { url: string; code?: string }) => resolve((going.state = { state: "waiting", ...step }))
+      const done =
+        id === "manina"
+          ? login(envNamed(body.env), (url) => show({ url }), stop.signal).then((session) => ({ email: session.email }))
+          : signIn(id, show, { device: body.device, signal: stop.signal }).then(() => ({}))
+      done
+        .then(
+          (who) => (going.state = { state: "done", ...who }),
+          (error) => {
+            going.state = { state: "error", error: stop.signal.aborted ? "the sign-in was stopped, or took too long" : (error as Error).message }
+            reject(error)
+          },
+        )
+        .finally(() => clearTimeout(timer))
     })
-    signIn = { state: "waiting", url }
-    return c.json(signIn)
+    return c.json(await shown)
   })
-  app.get("/auth/manina/login", (c) => c.json(signIn ?? { state: "error", error: "no sign-in was started" }))
+  app.get("/auth/:id/login", (c) => c.json(signIns.get(c.req.param("id"))?.state ?? { state: "error", error: "no sign-in was started" }))
   app.get("/account", async (c) => {
     const session = Session.load()
     const account = await new Client(session).account()

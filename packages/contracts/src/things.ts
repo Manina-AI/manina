@@ -52,6 +52,8 @@ export interface ProviderInfo {
   detail?: string
   /** How many models it has. */
   models: number
+  /** It is connected by signing in through the browser, not with a key. */
+  signIn?: boolean
 }
 
 export interface ModelInfo {

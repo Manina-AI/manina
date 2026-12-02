@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
-import { chatActor, chatPlanner, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { chatActor, chatPlanner, credential, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveCredential, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -181,4 +181,49 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   writeConfig({ actor: "manina" })
   expect(resolveBrain()).rejects.toThrow('"manina" is not connected')
   expect(splitModel("openrouter/google/gemini")).toEqual(["openrouter", "google/gemini"])
+})
+
+/** An access token shaped like ChatGPT's: the account's id is read from its claims. */
+const chatgptToken = (account: string, tag: string) => `h.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: account }, tag })).toString("base64")}.s`
+
+test("OpenAI Codex is signed in to, not given a key: its models see, they are called with the access token, and an expired one is renewed and kept", async () => {
+  const listed = async () => (await listProviders()).find((p) => p.id === "openai-codex")!
+  expect(await listed()).toMatchObject({ name: "OpenAI Codex", connected: false, signIn: true })
+  expect((await listProviders()).find((p) => p.id === "openai")!.signIn).toBeUndefined()
+  expect(saveKey("openai-codex", "k").then(() => resolveBrain())).rejects.toThrow()
+  // what a sign-in leaves in auth.json, with an access token that ran out a minute ago
+  saveCredential("openai-codex", { type: "oauth", access: chatgptToken("acct", "old"), refresh: "refresh-1", expires: Date.now() - 60_000, accountId: "acct" })
+  expect(await listed()).toMatchObject({ connected: true, detail: "OAuth" })
+  const models = await listModels("openai-codex")
+  expect(models.length).toBeGreaterThan(0)
+  expect(models.every((m) => m.vision && m.chat && m.id.startsWith("openai-codex/"))).toBe(true)
+  writeConfig({ actor: models[0]!.id, planner: models[0]!.id })
+  const real = globalThis.fetch
+  const calls: { url: string; auth: string | null; body: string }[] = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input as any, init)
+    const url = request.url
+    calls.push({ url, auth: request.headers.get("authorization"), body: await request.text() })
+    if (url === "https://auth.openai.com/oauth/token") return Response.json({ access_token: chatgptToken("acct", "new"), refresh_token: "refresh-2", expires_in: 3600 })
+    const events = [
+      { type: "response.output_item.added", item: { type: "message", id: "m", role: "assistant", content: [] } },
+      { type: "response.content_part.added", part: { type: "output_text", text: "" } },
+      { type: "response.output_text.delta", delta: "1. Open Settings" },
+      { type: "response.output_item.done", item: { type: "message", id: "m", role: "assistant", content: [{ type: "output_text", text: "1. Open Settings" }] } },
+      { type: "response.completed", response: { status: "completed", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+    ]
+    return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
+  }) as typeof fetch
+  try {
+    expect(await (await resolveBrain()).planner!.plan({ goal: "Open Settings", shot, runId: "r", ask: { kind: "plan" } })).toBe("1. Open Settings")
+  } finally {
+    globalThis.fetch = real
+  }
+  // renewed first, from the refresh token, and the renewed tokens are what auth.json now holds
+  expect(calls[0]).toMatchObject({ url: "https://auth.openai.com/oauth/token" })
+  expect(new URLSearchParams(calls[0]!.body).get("refresh_token")).toBe("refresh-1")
+  expect(credential("openai-codex")).toMatchObject({ type: "oauth", access: chatgptToken("acct", "new"), refresh: "refresh-2", accountId: "acct" })
+  // then the model is asked at ChatGPT's own address, with the new access token and the account
+  expect(calls[1]!.url).toStartWith("https://chatgpt.com/backend-api/")
+  expect(calls[1]!.auth).toBe("Bearer " + chatgptToken("acct", "new"))
 })
