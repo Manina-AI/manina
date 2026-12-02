@@ -298,7 +298,8 @@ apps/cli             命令行，以及不带命令时打开的界面（`src/tui
 apps/server          HTTP 接口和事件流、调度器、后台服务
 packages/core        运行循环、模型服务、手机（Android、iPhone）、意图、定时、历史
 packages/contracts   服务端和各客户端之间的约定：请求的 schema 和返回的类型
-packages/client      只用 fetch 的服务端客户端，终端、浏览器、桌面应用都能用
+apps/desktop         桌面应用（Electron）：和终端界面共用同一个会话的窗口；从源码运行用 `bun run desktop`
+packages/client      各客户端共用的部分：连接（只用 fetch）、回答的判定规则，以及界面所依据的会话
 native/macos         Swift：Mac 上的蓝牙键盘和指针、视频解码、文字识别
 native/airplay       C：AirPlay 接收端，基于 UxPlay 构建（目前为 macOS 构建）
 docs                 给改动 Manina 的人和 Agent：手机与电脑的代码布局、开发计划、原生程序的协议

@@ -351,7 +351,8 @@ apps/cli             the command line, and the interface it opens with no comman
 apps/server          the HTTP API and event stream, the scheduler, the background service
 packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
 packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types
-packages/client      a client of the server with nothing but fetch, for a terminal, a browser or a desktop app
+apps/desktop         the desktop app (Electron): a window on the same session the terminal interface draws; `bun run desktop` from source
+packages/client      what every client shares: the connection (nothing but fetch), how answers are read, the session an interface is a view of
 native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
 native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
 docs                 for whoever changes Manina: the layout for phones and computers, the plan, the native programs

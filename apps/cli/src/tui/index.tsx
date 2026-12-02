@@ -8,7 +8,7 @@ import { useEffect } from "react"
 import { auth } from "../auth.ts"
 import { Output } from "../output.ts"
 import { App } from "./app.tsx"
-import { Session } from "./session.ts"
+import { Session } from "@manina/client"
 
 /** Gives the session the way to hand the terminal over, which only a component can get. */
 function Terminal({ session }: { session: Session }) {

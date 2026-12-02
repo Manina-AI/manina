@@ -1,11 +1,10 @@
-// The terminal interface's state and what it does, with nothing of the screen in it: the view (app.tsx) draws
-// `view` and hands over what was typed. One more client of the server, like the commands and the desktop app.
+// An interface's state and what it does, with nothing of the screen in it: a view draws `view` and hands over
+// what was typed. The terminal interface (apps/cli/src/tui) and the desktop app (apps/desktop) are views of it.
 
-import { ServerError, type Connection } from "@manina/client"
+import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { MODES, type Mode } from "@manina/contracts"
-import { printable } from "../output.ts"
-import { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS } from "../tasks.ts"
+import { confirmCode, describeProgress, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 
 /** One line of what has happened, kept above the input box. */
 export interface Line {
@@ -64,6 +63,9 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
 
 const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
+/** What a session needs of the server: a Connection, or anything that reaches one (the desktop app's window asks its main process). */
+export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">
+
 export class Session {
   view: View = { lines: [], status: "", answering: 0, quit: false }
   private listeners = new Set<() => void>()
@@ -80,7 +82,7 @@ export class Session {
   /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
   suspend?: (work: () => Promise<void>) => Promise<void>
 
-  constructor(private api: Connection, private options: SessionOptions) {
+  constructor(private api: SessionApi, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
   }
 

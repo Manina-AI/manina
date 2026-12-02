@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { withoutLast } from "../src/tui/app.tsx"
-import { Session } from "../src/tui/session.ts"
+import { Session } from "@manina/client"
 
 const result = (status: RunResult["status"] = "done"): RunResult => ({ id: "run-1", at: "", goal: "g", phone: "Pixel", planner: "auto", plan: "", status, text: status, seconds: 12, steps: [{ n: 1, op: "TAP", capture_ms: 1, act_ms: 1 }] })
 

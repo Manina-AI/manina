@@ -1,10 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { ServerError, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
 import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
-import { printable, readLine, type Output } from "./output.ts"
+import { readLine, type Output } from "./output.ts"
+
+// The rules for answers are the client package's: the interface and the desktop app go by the same ones.
+export { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS }
 import { track } from "./telemetry.ts"
 
 export function readSteps(spec?: string): string {
@@ -30,31 +33,6 @@ function modeFlag(a: { value(name: string): string | undefined; flag(name: strin
   if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(usage)
   return value as Mode | undefined
 }
-
-/** What a typed line says to a question: yes, no, or neither (it was not an answer). Enter is a yes. */
-export function readAnswer(line: string): boolean | undefined {
-  const said = line.trim().toLowerCase()
-  if (said === "" || /^y(es)?$/.test(said)) return true
-  if (/^no?$/.test(said)) return false
-  return undefined
-}
-
-/**
- * What a typed line says to the question before a step that publishes, sends, pays or deletes: yes only when
- * it is the code shown with that question. A y typed ahead, before the question was there, cannot be it.
- */
-export function readFinal(line: string, code: string): boolean | undefined {
-  const said = line.trim().toLowerCase()
-  if (said === code) return true
-  if (said === "" || /^no?$/.test(said)) return false
-  return undefined
-}
-
-/** A code to type for one question: four digits, new each time. */
-export const confirmCode = () => String(crypto.getRandomValues(new Uint16Array(1))[0]! % 9000 + 1000)
-
-/** A line that comes sooner than this after a question was shown was typed before it: nobody reads that fast. */
-export const TYPED_BEFORE_MS = 400
 
 type Ask = ServerEvent & { type: "ask" }
 
@@ -215,20 +193,6 @@ export async function sendCommand(api: Connection, out: Output, args: string[]):
   const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
   const { waiting } = await api.post<MessageQueued>(`/runs/${run.id}/message`, { text })
   out.print({ run: run.id, waiting }, `Sent to ${run.id.slice(0, 8)} (${run.goal}): it takes it up before its next step.`)
-}
-
-const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
-
-/** How far a run is, for a person. */
-export function describeProgress(p: Progress): string {
-  const now = { planning: "planning", acting: "looking at the screen and acting", asking: "waiting for your answer: " + (p.asking?.question ?? ""), ended: `${p.status}${p.text && p.text !== p.status ? " · " + p.text : ""}` }[p.phase]
-  return [
-      `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
-      ...p.messages.map((text) => indent("you: " + text)),
-      ...(p.plan ? ["plan:", indent(p.plan)] : []),
-      ...p.steps.map(stepLine),
-      `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
-  ].join("\n")
 }
 
 /** Ask a running task how far it is; with a question, a model answers it from what the run did and last saw. */
