@@ -36,7 +36,8 @@ export async function notices(metafile: string): Promise<string> {
     .map((dir) => {
       const { name, version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
       const own = join(kept, name.replace("/", "__") + ".txt")
-      const found = [...texts(dir), ...(existsSync(own) ? [readFileSync(own, "utf8").trim()] : [])]
+      const shipped = texts(dir).filter(Boolean)
+      const found = shipped.length > 0 || !existsSync(own) ? shipped : [readFileSync(own, "utf8").trim()].filter(Boolean)
       if (found.length === 0) throw new Error(`${name}@${version} ships no licence text: put its licence in third-party-licenses/${basename(own)}`)
       return `${name} ${version}${typeof license === "string" ? ` (${license})` : ""}\n\n${[...new Set(found)].join("\n\n")}`
     })
