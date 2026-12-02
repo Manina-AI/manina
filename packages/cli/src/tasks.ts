@@ -46,10 +46,10 @@ export async function follow(api: Connection, out: Output, task: Task): Promise<
         const s = event.step
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
-        // A final step takes a plain yes: Enter, or the end of input, is not one.
+        // A final step takes a plain yes: Enter is not one. The end of input is a no to either.
         process.stderr.write(event.question + (event.final ? " [y/N] " : " [Y/n] "))
-        const said = (await readLine()).trim().toLowerCase()
-        await api.post(`/runs/${id}/answer`, { id: event.id, yes: event.final ? /^y(es)?$/.test(said) : !said.startsWith("n") }).catch(() => {})
+        const said = (await readLine())?.trim().toLowerCase()
+        await api.post(`/runs/${id}/answer`, { id: event.id, yes: said !== undefined && (event.final ? /^y(es)?$/.test(said) : !said.startsWith("n")) }).catch(() => {})
       } else if (event.type === "end") return event.result
     }
   } finally {

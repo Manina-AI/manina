@@ -27,7 +27,7 @@ N. Open "<app name as shown on the phone>"
 N. Tap <what to tap, as it looks on screen>
 N. Type "<exact text>"
 N. Swipe up|down|left|right to <purpose>
-Never plan a step that publishes, sends, pays or deletes; when the goal asks for a draft, end with the steps that keep it.
+Plan a step that publishes, sends, pays or deletes only when the goal asks for it; when the goal asks for a draft, end with the steps that keep it.
 A Type step holds the text the goal asks for, in the language it asks for.`
 
 const ACT = `You operate a phone. Given the goal, the numbered plan, the recent actions and the screenshot, answer

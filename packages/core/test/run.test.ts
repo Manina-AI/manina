@@ -133,6 +133,17 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
     await run({ actor: sending() }, free.device, { ...o, steps: "Tap Send", maxSteps: 1 })
     expect(free.did).toEqual(["tap 270 585"])
   }
+  // "auto" still leaves it when the goal asks for something else, or says not to; so does a mode nobody knows.
+  for (const o of [{ goal: "Delete the draft", mode: "auto" }, { goal: "Review the draft, do not send it", mode: "auto" }, { goal: "Send the draft", mode: "aks" as "ask" }] as const) {
+    const kept = phone(true)
+    expect((await run({ actor: sending() }, kept.device, { ...o, steps: "Tap Send" })).status).toBe("needs")
+    expect(kept.did).toEqual([])
+  }
+  // A step number past the plan's end is its last step.
+  const past = phone(true)
+  const actor: Actor = { ...sending(), act: async () => ({ ...answer({ point: { x: 270, y: 585 }, present_prob: 0.9 }), step: "step 2" }) }
+  expect((await run({ actor }, past.device, { goal: "g", steps: "Tap Delete" })).status).toBe("needs")
+  expect(past.did).toEqual([])
 })
 
 test("a run that only waits is stuck, and says so", async () => {

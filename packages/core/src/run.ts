@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
-import type { Mode } from "./config.ts"
+import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, toDevice, type Shot } from "./shot.ts"
@@ -82,11 +82,26 @@ export interface RunOptions {
 }
 
 /** Steps that cannot be taken back: they are the person's to take unless they said otherwise. */
-const FINAL = /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?|submit(?:s|ted|ting)?|sen[dt]s?|sending|confirm(?:s|ed|ing)?|pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|delet(?:es?|ed|ing))\b|发布|发表|提交|发送|确认|删除|付款|支付(?!宝)|下单/i
+const FINAL = [
+  /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
+  /\b(?:sen[dt]s?|sending)\b|发送/i,
+  /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing))\b|付款|支付(?!宝)|下单/i,
+  /\bdelet(?:es?|ed|ing)\b|删除/i,
+]
+/** The button that ends any of them. */
+const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
+const NOT = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
 
 /** Whether a plan step publishes, sends, pays or deletes. */
 export function isFinalStep(text: string): boolean {
-  return FINAL.test(text)
+  return CONFIRM.test(text) || FINAL.some((kind) => kind.test(text))
+}
+
+/** Whether the goal itself asks for what a final step does: the same kind of thing, and nothing it says not to do. */
+function goalAsks(goal: string, step: string): boolean {
+  if (NOT.test(goal)) return false
+  const kinds = FINAL.filter((kind) => kind.test(step))
+  return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : isFinalStep(goal)
 }
 
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
@@ -159,7 +174,8 @@ class Loop {
     this.result.text = text
   }
   private get mode(): Mode {
-    return this.o.mode ?? "ask"
+    // A mode the config file misspells is the careful one.
+    return MODES.find((mode) => mode === this.o.mode) ?? "ask"
   }
   private get stopped() {
     return Boolean(this.o.signal?.aborted)
@@ -263,7 +279,9 @@ class Loop {
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
-    const line = planLines(this.plan)[Number(/^step (\d+)$/i.exec(answer.step)?.[1]) - 1] ?? ""
+    // A number past the plan's end is its last step.
+    const lines = planLines(this.plan)
+    const line = lines[Math.min(Number(/^step (\d+)$/i.exec(answer.step)?.[1]), lines.length) - 1] ?? ""
     let more = false
     try {
       if (this.auto && shouldReplan(decision, this.same)) {
@@ -328,11 +346,12 @@ class Loop {
     const app = appFromStep(text)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
-    // mode says not to: "always", or "auto" with a goal that itself asks for such a step. With nobody to ask,
+    // mode says not to: "always", or "auto" with a goal that itself asks for that step. With nobody to ask,
     // the run ends with the step left for them.
-    if (this.mode !== "always" && !(this.mode === "auto" && isFinalStep(this.o.goal)) && (d.kind !== "handback" || d.reason === "unsure")) {
-      const final = [line, text].find(isFinalStep)
-      if (final && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
+    if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
+      const finals = [...new Set([line, text].filter(isFinalStep))]
+      const final = finals.join(" / ")
+      if (final && !(this.mode === "auto" && finals.every((step) => goalAsks(this.o.goal, step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
         this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
         return false
       }

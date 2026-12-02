@@ -28,8 +28,7 @@ export function openBrowser(url: string): void {
   } catch {}
 }
 
-/** One line typed by the person, without the line end; "" at the end of input. */
-export async function readLine(): Promise<string> {
+/** One line typed by the person, without the line end; nothing at the end of input. */
+export async function readLine(): Promise<string | undefined> {
   for await (const line of console) return line
-  return ""
 }

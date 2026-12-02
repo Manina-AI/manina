@@ -61,7 +61,8 @@ export class Runs {
     }
     const ask = (question: string, final?: boolean) =>
       new Promise<boolean>((resolve) => {
-        if (live.stop.signal.aborted) return resolve(false)
+        // Nobody is there to answer: stopped, or the last follower has left.
+        if (live.stop.signal.aborted || live.listeners.size === 0) return resolve(false)
         const id = live.events.length
         const answer = (yes: boolean) => {
           live.pending = undefined
@@ -106,7 +107,10 @@ export class Runs {
   follow(live: Live, listener: (event: ServerEvent) => void): () => void {
     for (const event of live.events) listener(event)
     live.listeners.add(listener)
-    return () => live.listeners.delete(listener)
+    return () => {
+      live.listeners.delete(listener)
+      if (live.listeners.size === 0) live.pending?.answer(false)
+    }
   }
 
   /** Stop every run, and wait for them to end. */

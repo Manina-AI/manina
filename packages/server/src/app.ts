@@ -100,13 +100,16 @@ export function createApp(options: AppOptions) {
   app.put("/providers/:id", async (c) => {
     const id = c.req.param("id")
     if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || id === "manina") return c.json({ error: "a provider id is lower-case letters, digits, dots and dashes" }, 400)
+    // Read after the body has come, so that two changes at once both stay.
+    const body = providerBody.parse(await c.req.json())
     const config = readConfig()
-    writeConfig({ ...config, provider: { ...config.provider, [id]: providerBody.parse(await c.req.json()) } })
+    writeConfig({ ...config, provider: { ...config.provider, [id]: body } })
     return c.json({ ok: true })
   })
   app.get("/models", async (c) => c.json({ models: await listModels(c.req.query("provider") || undefined) }))
   app.put("/config", async (c) => {
-    writeConfig({ ...readConfig(), ...configBody.parse(await c.req.json()) })
+    const body = configBody.parse(await c.req.json())
+    writeConfig({ ...readConfig(), ...body })
     return c.json(readConfig())
   })
   // The Manina sign-in: the page is opened by the client, and posts the session back to this computer.
