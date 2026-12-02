@@ -6,34 +6,30 @@ With [Bun](https://bun.sh) 1.4 or later:
 
 ```sh
 bun install
-bun run dev <command>      # the command line, from source
+bun run dev version        # the command line, from source: bun run dev <command>
 bun run typecheck
 bun test
 ```
 
-`MANINA_CONFIG_DIR=$(mktemp -d)` keeps what you try away from your own credentials, history and running server.
+`export MANINA_CONFIG_DIR=$(mktemp -d)` first keeps what you try in that shell away from your own credentials,
+history and running server.
 
 ## The Mac helpers
 
 An iPhone needs two helper programs, on macOS only: the AirPlay receiver (`native/airplay`, C) and Manina.app
 (`native/helper`, Swift). `native/build.sh` builds both into `.build/native`; it needs Xcode Command Line Tools and
 `brew install cmake pkg-config openssl libplist`. Their tests (`airplay.test.ts`, `video.test.ts`) run only when the
-helpers are built, and the video test also needs `ffmpeg`.
+helpers are built, and the video decoding test also needs `ffmpeg` with libx264.
 
 Starting the server with a paired phone nearby connects to that phone. Before trying anything that moves the pointer
 or types, make sure it is your own phone and nothing else is driving it.
 
 ## Where things are
 
-```
-packages/core     the run loop, providers, phones (Android, iPhone), intents, schedules, history
-packages/server   the HTTP API and event stream, the scheduler, the background service
-packages/cli      the command line
-native/helper     Swift: Bluetooth keyboard and pointer, video decoding, text recognition (macOS)
-native/airplay    C: the AirPlay receiver, built from UxPlay (macOS)
-```
+The README's [Development](README.md#development) section says what each directory holds.
 
-Providers and models come from pi-ai (`packages/core/src/models.ts`): do not write a provider's endpoint here.
+Which providers are offered is decided in `packages/core/src/models.ts`. A chat provider's models and endpoint come
+from pi-ai's factory for it: do not write them here.
 
 ## A pull request
 
