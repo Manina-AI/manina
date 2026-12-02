@@ -17,6 +17,8 @@ export interface Device {
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** A long press there, held for `ms`. */
+  press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
   back(signal?: AbortSignal): Promise<void>

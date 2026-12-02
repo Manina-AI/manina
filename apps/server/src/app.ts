@@ -2,12 +2,12 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, forget,
-  resolveBrain, saveKey, Session, signIn, toDevice, VERSION, writeConfig,
+  account, Client, InputError, MODES, NoReaderError, OutsideError, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, readConfig,
+  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, writeConfig, type Device,
 } from "@manina/core"
-import { Phones } from "./phones.ts"
+import { Phones, SeveralError } from "./phones.ts"
 import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
@@ -19,6 +19,8 @@ export interface AppOptions extends Partial<RunDeps> {
   schedules?: boolean
   /** Called when a client asks the server to end. */
   shutdown?: () => void
+  /** The phone to act on by hand, and its --phone value (tests give their own). */
+  pickOne?: (spec?: string) => Promise<{ phone: string; device: Device }>
 }
 
 /** A sign-in that is under way, or how it ended: which attempt it is, and how to stop it. */
@@ -53,7 +55,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
+    const status = error instanceof BusyError || error instanceof EndedError || error instanceof SeveralError ? 409 : error instanceof OutsideError || error instanceof NoReaderError ? 422 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
     return c.json({ error: error.message }, status)
   })
 
@@ -174,6 +176,44 @@ export function createApp(options: AppOptions) {
   app.post("/iphone/input", async (c) => {
     await phones.iphone().input(inputBody.parse(await c.req.json()).line)
     return c.json({ ok: true })
+  })
+
+  // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
+  // No model is asked anything, nothing is written to the history, and a phone a run is driving is left alone.
+  const pickOne = options.pickOne ?? ((spec) => phones.one(spec))
+  /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
+  const frames = new Map<string, [width: number, height: number]>()
+  const free = async (spec?: string) => {
+    const one = await pickOne(spec)
+    if (runs.holds(one.device.id)) throw new BusyError()
+    return one
+  }
+  app.get("/phones/screen", async (c) => {
+    const { phone, device } = await free(c.req.query("phone") || undefined)
+    const view = await makeView(await device.frame())
+    frames.set(device.id, [view.frameWidth, view.frameHeight])
+    const text = c.req.query("text") ? await readView(view) : undefined
+    return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
+  })
+  app.post("/phones/act", async (c) => {
+    const body = actBody.parse(await c.req.json())
+    const { phone, device } = await free(body.phone)
+    const size = async () => {
+      let known = frames.get(device.id)
+      if (!known) {
+        const { width, height } = await new Bun.Image(await device.frame()).metadata()
+        frames.set(device.id, (known = [width, height]))
+      }
+      return known
+    }
+    if (body.op === "tap") await device.tap(...toFrame(body.x, body.y, ...(await size())))
+    else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
+    else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
+    else if (body.op === "back") await device.back()
+    else if (body.op === "home") await device.home()
+    else if (body.op === "type") await device.type(body.text)
+    else await device.open(body.app)
+    return c.json({ ok: true, phone })
   })
 
   app.post("/runs", async (c) => {

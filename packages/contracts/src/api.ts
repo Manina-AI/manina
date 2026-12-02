@@ -176,6 +176,38 @@ export interface DeviceList {
 /** POST /iphone/input: one keyboard or pointer command. */
 export const inputBody = z.object({ line: z.string().min(1) })
 
+/**
+ * GET /phones/screen: the phone's screen now, for whoever looks at it and decides themselves. No model sees it.
+ * Places in POST /phones/act are this picture's pixels.
+ */
+export interface Screen {
+  /** Which phone, as --phone takes it: pass it to what is done next. */
+  phone: string
+  name: string
+  width: number
+  height: number
+  /** A JPEG, base64. */
+  picture: string
+  /** With ?text=1: the text on the picture, top to bottom, each with its middle and its box in the picture's pixels. */
+  text?: { text: string; x: number; y: number; left: number; top: number; right: number; bottom: number }[]
+}
+
+/** POST /phones/act: one thing done on the phone, with nothing deciding it here. */
+export const actBody = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("tap"), x: z.number().int(), y: z.number().int(), phone: z.string().optional() }),
+  z.object({ op: z.literal("press"), x: z.number().int(), y: z.number().int(), ms: z.number().int().min(100).max(10_000).optional(), phone: z.string().optional() }),
+  z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
+  z.object({ op: z.literal("back"), phone: z.string().optional() }),
+  z.object({ op: z.literal("home"), phone: z.string().optional() }),
+  z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
+  z.object({ op: z.literal("open"), app: z.string().trim().min(1).max(100), phone: z.string().optional() }),
+])
+export type ActRequest = z.infer<typeof actBody>
+export interface Acted {
+  ok: true
+  phone: string
+}
+
 /** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */
 export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), phone: z.string().optional() })
 export interface Found {

@@ -67,6 +67,11 @@ export class Runs {
 
   constructor(private deps: RunDeps) {}
 
+  /** Whether a run is driving this phone now. */
+  holds(deviceId: string): boolean {
+    return this.busy.has(deviceId)
+  }
+
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest): Promise<Live> {
     const brain = await this.deps.resolveBrain()

@@ -97,6 +97,7 @@ following it leaves takes that as a no.
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask`, or `manina ask "what did the price say?"` (in the terminal of `manina run`: `? what did the price say?`) |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
+| Look at the screen and act on it yourself, with no model | `manina screen shot.jpg --text`, then `manina tap 211 405`, `manina type "hello"`, `manina open Settings` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
@@ -276,6 +277,7 @@ it is mirroring.
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`open APP` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
@@ -302,6 +304,9 @@ it is mirroring.
   text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - **Pictures of the screen** are kept only when `MANINA_DEBUG` names a directory for them.
+- **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
+  `screen` writes over, readable by you only. It and the commands that act on the phone yourself send nothing to
+  any model and leave no record: what you `type` that way is not kept.
 
 ### Usage stats
 

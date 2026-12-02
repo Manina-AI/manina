@@ -37,6 +37,7 @@ const device: Device = {
   source: "adb",
   frame: async () => blank(540, 1170),
   tap: async (x, y) => void did.push(`tap ${x} ${y}`),
+  press: async (x, y, ms) => void did.push(`press ${x} ${y} ${ms}`),
   swipe: async () => {},
   back: async () => void did.push("back"),
   home: async () => {},
@@ -54,7 +55,10 @@ const actor: Actor = {
 
 /** The model in the brain that answers questions about a run in these tests; none unless a test sets one. */
 let answerer: Answerer | undefined
-const { app } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor, answerer }) })
+/** A phone with a frame larger than the picture shown of it. */
+const big: Device = { ...device, name: "big phone", id: "android-big", frame: async () => blank(1080, 2400), swipe: async (direction, w, h) => void did.push(`swipe ${direction} ${w} ${h}`), type: async (text) => void did.push("type " + text), open: async (app) => void did.push("open " + app), home: async () => void did.push("home") }
+const pickOne = async (spec = "") => (spec === "android:big" ? { phone: spec, device: big } : { phone: "android:test", device })
+const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
 beforeAll(() => {
@@ -116,6 +120,37 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   await api.post(`/runs/${id}/stop`)
   expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
   script = []
+})
+
+test("the screen is a picture with its size and its phone, and a place on it is the same place on the phone", async () => {
+  const screen = await api.get("/phones/screen?phone=android:big")
+  expect([screen.phone, screen.name, screen.width, screen.height]).toEqual(["android:big", "big phone", 702, 1560])
+  expect(await new Bun.Image(Buffer.from(screen.picture, "base64")).metadata()).toMatchObject({ width: 702, height: 1560, format: "jpeg" })
+  did.length = 0
+  expect(await api.post("/phones/act", { op: "tap", x: 351, y: 780, phone: "android:big" })).toEqual({ ok: true, phone: "android:big" })
+  await api.post("/phones/act", { op: "press", x: 351, y: 780, phone: "android:big" })
+  await api.post("/phones/act", { op: "swipe", direction: "up", phone: "android:big" })
+  await api.post("/phones/act", { op: "type", text: "你好 ok", phone: "android:big" })
+  await api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })
+  await api.post("/phones/act", { op: "home", phone: "android:big" })
+  await api.post("/phones/act", { op: "back" })
+  expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "swipe up 1080 2400", "type 你好 ok", "open Settings", "home", "back"])
+  await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
+  await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
+})
+
+test("a phone a run is driving is not acted on by hand", async () => {
+  script = [{ op: "TAP", x: 1, y: 1 }]
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "hold the phone", mode: "always" })
+  await expect(api.post("/phones/act", { op: "home" })).rejects.toThrow("another manina run")
+  await expect(api.get("/phones/screen")).rejects.toThrow("another manina run")
+  expect((await api.get("/phones/screen?phone=android:big")).phone).toBe("android:big")
+  gate = undefined
+  open()
+  await follow(id)
+  expect((await api.post("/phones/act", { op: "home" })).ok).toBe(true)
 })
 
 test("a message reaches a running task before its next step, a live run is listed, and an ended run takes none", async () => {

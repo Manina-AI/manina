@@ -315,6 +315,33 @@ export class IPhone implements Device {
     await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
   }
 
+  /**
+   * This phone with no model looking anything up, for whoever looks at the screen themselves: back is the edge
+   * swipe, and open takes Spotlight's first result.
+   */
+  unaided(): Device {
+    return {
+      name: this.name,
+      id: this.id,
+      source: this.source,
+      frame: () => this.frame(),
+      tap: (x, y) => this.tap(x, y),
+      press: (x, y, ms) => this.press(x, y, ms),
+      swipe: (direction) => this.swipe(direction),
+      back: () => this.goBack(),
+      home: () => this.home(),
+      type: (text) => this.type(text),
+      open: (app) => this.openApp(app),
+    }
+  }
+
+  async press(x: number, y: number, ms: number): Promise<void> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    await this.input(`press_for ${ms}`)
+    await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
+  }
+
   async swipe(direction: Direction): Promise<void> {
     const [dx, dy] = FLICKS[direction]
     await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), false)
@@ -328,16 +355,24 @@ export class IPhone implements Device {
     await this.input("flick 0 -1000 40")
   }
 
-  async back(): Promise<void> {
+  back(): Promise<void> {
+    return this.goBack(this.locate)
+  }
+
+  private async goBack(locate?: Locator): Promise<void> {
     // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
-    const spot = await this.locate?.(await this.frame(), "the back arrow or close button at the top left corner")
+    const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
     await this.point(0, 500, false)
     await this.input("flick 400 0 20") // the edge swipe that goes back
   }
 
   /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
-  async open(app: string): Promise<void> {
+  open(app: string): Promise<void> {
+    return this.openApp(app, this.locate)
+  }
+
+  private async openApp(app: string, locate?: Locator): Promise<void> {
     // Spotlight takes Latin letters from the keyboard: a name in Latin letters as it is, a Chinese one as its
     // pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
     const name = /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
@@ -354,9 +389,21 @@ export class IPhone implements Device {
     }
     await this.input("type " + name)
     await Bun.sleep(1800)
-    const spot = await this.locate?.(await this.frame(), `the app icon of "${app}" in the search results`)
+    const spot = locate ? await locate(await this.frame(), `the app icon of "${app}" in the search results`) : await this.named(app)
     if (spot) await this.tapAt(...spot)
-    else await this.input("key enter")
+    else if (locate) await this.input("key enter")
+    else throw new InputError(`"${app}" is not among what Spotlight shows: look at the screen (the search may not have come up, or the app has another name)`)
+  }
+
+  /**
+   * Where Spotlight shows the app of this name, read off the screen with nobody looking: the highest place its
+   * name stands by itself, below the status bar. Enter is no way in: with the pinyin keyboard up it commits the
+   * letters typed instead of opening the first result.
+   */
+  private async named(app: string): Promise<[x: number, y: number] | undefined> {
+    const first = app.trim().split(/\s+/)[0]!.toLowerCase()
+    const seen = (await this.read().catch(() => [])).filter((t) => t.top > 0.06 && t.text.toLowerCase() === first).sort((a, b) => a.top - b.top)[0]
+    return seen && [Math.round(((seen.left + seen.right) / 2) * 1000), Math.round(((seen.top + seen.bottom) / 2) * 1000)]
   }
 
   /**

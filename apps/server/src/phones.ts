@@ -12,6 +12,13 @@ export function phoneSpec(spec: string): [kind: string, id: string] {
   return at < 0 ? [spec, ""] : [spec.slice(0, at), spec.slice(at + 1)]
 }
 
+/** More than one phone is reachable and none was named: a place on one phone's picture is never tried on another. */
+export class SeveralError extends Error {
+  constructor(phones: string[]) {
+    super(`several phones: say which with --phone (${phones.join(", ")})`)
+  }
+}
+
 /** The phones this server reaches: Android phones over adb, and the iPhone it holds where this computer can host one. */
 export class Phones {
   private held?: IPhone
@@ -70,6 +77,23 @@ export class Phones {
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
     if (android.some((phone) => phone.state === "device") || !hostsIphone()) return openAndroid("")
     return this.ready()
+  }
+
+  /**
+   * The phone to act on by hand, with its --phone value. With none named it is the only phone there is: between
+   * several, none is guessed. No model looks anything up on it (an iPhone's back arrow, an app's icon).
+   */
+  async one(spec = ""): Promise<{ phone: string; device: Device }> {
+    let chosen = spec
+    if (!chosen) {
+      const { devices } = await this.list()
+      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "android" ? "android:" + d.id : "iphone"))
+      if (names.length > 1) throw new SeveralError(names)
+      chosen = names[0] ?? ""
+    }
+    if (phoneSpec(chosen)[0] === "iphone") return { phone: "iphone", device: (await this.ready()).unaided() }
+    const device = await this.pick(chosen)
+    return { phone: device.source === "adb" ? "android:" + device.id.replace(/^android-/, "") : chosen, device }
   }
 
   private async ready(): Promise<IPhone> {

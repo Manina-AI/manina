@@ -87,6 +87,7 @@ manina run "打开设置，进入 WLAN"
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
 | 问正在执行的任务做到哪了 | `manina ask`，或 `manina ask "价格显示的是多少？"`（在 `manina run` 的终端里：`? 价格显示的是多少？`） |
 | 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
+| 自己看屏幕、自己操作，不经过任何模型 | `manina screen shot.jpg --text`，然后 `manina tap 211 405`、`manina type "你好"`、`manina open 设置` |
 | 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
 | 查看运行记录 | `manina history` |
@@ -232,6 +233,7 @@ manina iphone pair
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
+| `screen [文件] [--text]`<br>`tap X Y`<br>`press X Y [--for 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`open App名` | 给自己看屏幕、自己做决定的人或程序（你、脚本、coding agent）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
@@ -253,6 +255,7 @@ manina iphone pair
 - **一次运行的记录**包括目标、计划和每一步，某一步键入的文字，以及运行中你发的消息（包括来得太晚、运行没来得及处理的）。它保存在配置目录的 `runs.jsonl` 里。
 - **登录后**，账号的历史记录里有目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
 - **屏幕截图**只有在 `MANINA_DEBUG` 指定了目录时才会保存到那里。
+- **`manina screen`** 把截图写到你指定的位置，否则写到临时目录里的同一个文件（下一次 `screen` 会覆盖它），只有你能读。它和其它自己操作手机的命令不会把任何内容发给模型，也不留记录：这样 `type` 的文字不会被保存。
 
 ### 使用统计
 

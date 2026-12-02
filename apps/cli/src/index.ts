@@ -5,6 +5,7 @@ import { UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
+import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
@@ -31,6 +32,14 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
+  screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
+                                   with where each piece is. No model sees it, and none decides what the next ones do:
+  tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels)
+  swipe up|down|left|right         move the content that way
+  back | home
+  type "TEXT"                      into the field that has the keyboard
+  open APP                         by the name on its icon
+                                   (all take --phone; with several phones it has to be said)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents run NAME|ID [--phone P]  run one now
@@ -130,6 +139,16 @@ async function main(argv: string[]): Promise<number> {
       case "find":
         await find(api, out, args)
         return 0
+      case "screen":
+      case "tap":
+      case "press":
+      case "swipe":
+      case "back":
+      case "home":
+      case "type":
+      case "open":
+        await phone(api, out, command, args)
+        return 0
       case "intents":
       case "intent":
         return await intents(api, out, args)
@@ -151,7 +170,7 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = new Set(["tui", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry"])
+const COMMANDS = new Set(["tui", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", ...PHONE_COMMANDS])
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
 const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])

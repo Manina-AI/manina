@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` and `open` act on the phone for whoever looks at
+  its screen and decides themselves: a script, a coding agent, you. `screen` writes a picture (and with `--text`
+  lists the text on it with where each piece is); the others take places on that picture. No model is asked and
+  nothing is written to the history. With several phones, `--phone` has to be said.
 - `manina` with no command, in a terminal, opens an interface to stay in: type a goal, follow the task, change it,
   ask about it, answer its questions, and reach phones, models, intents and history with `/` commands. In a pipe it
   prints the commands as before.
