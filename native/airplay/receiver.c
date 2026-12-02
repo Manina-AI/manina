@@ -56,6 +56,62 @@ static DNSServiceRef publish_address(const char *ip, const unsigned char mac[6])
     return service;
 }
 
+// A network may filter Bonjour between its devices: the phone then never lists this receiver. A phone on a cable
+// to this Mac hears it there, so the same service is announced on every self-assigned (169.254) interface too,
+// and still resolves to the LAN address: the picture comes over the network as usual.
+#define CABLES 4
+static struct { uint32_t index; DNSServiceRef host, raop, airplay; } cables[CABLES];
+
+static void cable_registered(DNSServiceRef ref, DNSRecordRef record, DNSServiceFlags flags,
+                             DNSServiceErrorType error, void *ctx) {}
+
+static void announce_on_cables(dnssd_t *dns, unsigned short port, const char *ip) {
+    struct in_addr lan;
+    struct ifaddrs *interfaces;
+    if (!*manina_dns_host || inet_pton(AF_INET, ip, &lan) != 1 || getifaddrs(&interfaces)) return;
+    uint32_t present[CABLES];
+    int n = 0;
+    for (struct ifaddrs *i = interfaces; i && n < CABLES; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP)) continue;
+        if (ntohl(((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr) >> 16 != 0xA9FE) continue;
+        uint32_t index = if_nametoindex(i->ifa_name);
+        if (index && index != manina_dns_interface) present[n++] = index;
+    }
+    freeifaddrs(interfaces);
+    for (int c = 0; c < CABLES; c++) {
+        int here = 0;
+        for (int k = 0; k < n; k++) if (present[k] == cables[c].index) { here = 1; present[k] = 0; }
+        if (here || !cables[c].index) continue;
+        if (cables[c].airplay) DNSServiceRefDeallocate(cables[c].airplay);
+        if (cables[c].raop) DNSServiceRefDeallocate(cables[c].raop);
+        if (cables[c].host) DNSServiceRefDeallocate(cables[c].host);
+        memset(&cables[c], 0, sizeof cables[c]);
+    }
+    int name_len = 0, hw_len = 0, raop_len = 0, airplay_len = 0;
+    const char *name = dnssd_get_name(dns, &name_len);
+    const unsigned char *hw = (const unsigned char *)dnssd_get_hw_addr(dns, &hw_len);
+    const char *raop_txt = dnssd_get_raop_txt(dns, &raop_len), *airplay_txt = dnssd_get_airplay_txt(dns, &airplay_len);
+    char raop_name[128];
+    if (!name || !hw || hw_len != 6 || !raop_txt || !airplay_txt) return;
+    snprintf(raop_name, sizeof raop_name, "%02X%02X%02X%02X%02X%02X@%.*s",
+             hw[0], hw[1], hw[2], hw[3], hw[4], hw[5], name_len, name);
+    for (int k = 0; k < n; k++) {
+        if (!present[k]) continue;
+        int c = 0;
+        while (c < CABLES && cables[c].index) c++;
+        if (c == CABLES) return;
+        DNSRecordRef record;
+        cables[c].index = present[k];
+        if (!DNSServiceCreateConnection(&cables[c].host))
+            DNSServiceRegisterRecord(cables[c].host, &record, kDNSServiceFlagsShared, present[k], manina_dns_host,
+                                     kDNSServiceType_A, kDNSServiceClass_IN, sizeof lan, &lan, 120, cable_registered, NULL);
+        DNSServiceRegister(&cables[c].raop, 0, present[k], raop_name, "_raop._tcp", NULL, manina_dns_host,
+                           htons(port), raop_len, raop_txt, NULL, NULL);
+        DNSServiceRegister(&cables[c].airplay, 0, present[k], name, "_airplay._tcp", NULL, manina_dns_host,
+                           htons(port), airplay_len, airplay_txt, NULL, NULL);
+    }
+}
+
 // Type, payload length, a number, then payload. One writer at a time.
 static void event(char type, const void *data, uint32_t n, uint32_t ts) {
     pthread_mutex_lock(&output);
@@ -151,7 +207,8 @@ int main(int argc, char **argv) {
         {dnssd_get_service_fd(dns, 0), POLLIN, 0}, {dnssd_get_service_fd(dns, 1), POLLIN, 0},
         {address ? DNSServiceRefSockFD(address) : -1, POLLIN, 0}};
     for (;;) {
-        if (poll(fds, 4, -1) < 0) { if (errno == EINTR) continue; break; }
+        if (address) announce_on_cables(dns, port, argv[7]);  // a cable may be plugged in at any time
+        if (poll(fds, 4, 5000) < 0) { if (errno == EINTR) continue; break; }
         if (fds[0].revents) {
             char line[100], ip[INET_ADDRSTRLEN];
             int w, h, fps;
