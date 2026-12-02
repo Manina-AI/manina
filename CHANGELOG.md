@@ -19,6 +19,14 @@
   pi-ai lists. A model that looks at a screen the way Jev does can be added in `manina.json` and used as the actor.
 - After an upgrade, the server that ran schedules in the background is started again with schedules on. It was
   started without them, so scheduled intents stopped until the next login.
+- iPhone: the keyboard and pointer come back by themselves when the server starts, also while the phone is locked.
+  The Mac asks for the link to its phone instead of waiting for the phone, which does not come back to a Mac that
+  advertises a keyboard. Keys that have gone out of date (every link then ended on an encryption timeout, and the
+  phone had to be paired again by hand) are removed here, and a phone on the Mac's Apple Account is paired again at
+  once. A phone that has forgotten the Mac can pair again from Settings > Bluetooth: it used to fail with
+  "Unknown error".
+- iPhone: with the phone on a cable to the Mac, Manina is listed under Screen Mirroring on a network that filters
+  Bonjour between its devices (a university's, for one). The picture still comes over the network.
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
 - iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by
