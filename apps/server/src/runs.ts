@@ -1,6 +1,6 @@
 import { hostname } from "node:os"
-import type { LiveRun, RunRequest, ServerEvent } from "@manina/contracts"
-import { account, Client, readConfig, run, saveRun, Session, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
+import type { LiveRun, Progress, RunRequest, ServerEvent, Step } from "@manina/contracts"
+import { account, Client, formatPlan, planLines, readConfig, run, saveRun, Session, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
 
 interface Live {
   id: string
@@ -9,6 +9,10 @@ interface Live {
   phone: string
   /** What the person sent that the run has not taken up yet. */
   messages: string[]
+  /** The person's own steps as a plan; "" when a planner writes it. */
+  own: string
+  /** The last picture of the screen the run read (base64 JPEG): for a question about it. Let go when the run ends. */
+  shot?: string
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
@@ -50,7 +54,7 @@ export class Runs {
     const device = await this.deps.pickDevice(request.phone)
     if (this.busy.has(device.id)) throw new BusyError()
     this.busy.add(device.id)
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, messages: [], events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -77,11 +81,13 @@ export class Runs {
       mode: request.mode ?? readConfig().mode,
       signal: live.stop.signal,
       messages: () => live.messages.splice(0),
+      onShot: (shot) => (live.shot = shot.base64),
       // The end is announced below, once the run is kept: a client that sees it can read the history.
       onEvent: (event) => event.type !== "end" && push(event),
     })
       .then(async (result) => {
         live.result = result
+        live.shot = undefined
         saveRun(result)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
@@ -117,6 +123,35 @@ export class Runs {
           ...(asked?.type === "ask" ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
         }
       })
+  }
+
+  /** How far a run is, from what it has said so far. */
+  progress(live: Live): Progress {
+    let plan = live.own
+    let planning = false
+    const steps: Step[] = []
+    const messages: string[] = []
+    for (const event of live.events) {
+      planning = event.type === "planning"
+      if (event.type === "plan") plan = event.plan
+      else if (event.type === "step") steps.push(event.step)
+      else if (event.type === "message") messages.push(event.text)
+    }
+    const asked = live.pending && live.events[live.pending.id]
+    const result = live.result
+    return {
+      id: live.id,
+      at: live.at,
+      goal: live.goal,
+      messages,
+      phone: live.phone,
+      plan: result?.plan || plan,
+      steps,
+      phase: result ? "ended" : asked ? "asking" : planning ? "planning" : "acting",
+      ...(asked?.type === "ask" && !result ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
+      seconds: result?.seconds ?? (Date.now() - Date.parse(live.at)) / 1000,
+      ...(result ? { status: result.status, text: result.text } : {}),
+    }
   }
 
   /** Give a run a message for its next step; how many now wait. An error when the run has ended. */
@@ -174,4 +209,19 @@ async function syncRun(result: RunResult, source: string, intentId?: string): Pr
   } catch (error) {
     return "run not synced to your account's History: " + (error as Error).message
   }
+}
+
+/** A run's progress in words, the way a model is told it. */
+export function progressText(p: Progress): string {
+  const doing = { planning: "writing a plan", acting: "looking at the screen and acting", asking: `waiting for the person to answer: ${p.asking?.question ?? ""}`, ended: `over: ${p.status}${p.text && p.text !== p.status ? ` (${p.text})` : ""}` }[p.phase]
+  const steps = p.steps.map((s) => `${s.n}. ${s.op}${s.text ? " " + s.text : ""}${s.value ? ` "${s.value}"` : ""}${s.by === "you" ? " (done by the person)" : ""}`)
+  return [
+    `Goal: ${p.goal}`,
+    ...(p.messages.length ? ["The person changed the task while it ran:", ...p.messages.map((text) => "- " + text)] : []),
+    `Phone: ${p.phone}`,
+    `Plan:\n${p.plan || "(none yet)"}`,
+    `Steps done so far (${p.steps.length}):\n${steps.join("\n") || "(none yet)"}`,
+    `Now: ${doing}`,
+    `Running for ${Math.round(p.seconds)} seconds.`,
+  ].join("\n")
 }

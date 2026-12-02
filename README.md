@@ -87,6 +87,7 @@ manina run "Open Settings and go to Wi-Fi"
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Choose the phone (default: the Android phone, else the paired iPhone) | `manina run "..." --phone iphone` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
+| Ask a running task how far it is | `manina ask`, or `manina ask "what did the price say?"` (in the terminal of `manina run`: `? what did the price say?`) |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
@@ -98,6 +99,13 @@ A message changes the task from the run's next step on; the step in flight finis
 again with it, and when it cannot be (your own `--steps`, or no planner) the run says so and the model that looks at
 the screen still gets the message with the goal. `manina send RUN "MESSAGE"` names one run when several are going on
 (`manina runs` lists them). A message is never an answer to a question the run asked: those take `y`, `n` or Enter.
+
+`manina ask` alone prints the goal, the plan, the steps done and what the run is doing now. With a question, a model
+answers in words from those, beside the run: the run is not paused or changed, and the phone is not touched. The
+model is the first connected chat model among the actor, the planner and DeepSeek; only the actor is shown the last
+picture of the screen the run took, so the screen goes to no provider that did not already get it. Manina's own
+models and Jev do not answer in words: with only those connected, `manina ask` still prints the progress and a
+question is refused. A question and its answer are not kept.
 
 ## What it asks before doing
 
@@ -233,7 +241,7 @@ it is mirroring.
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
-| `send [RUN] "MESSAGE"`<br>`runs` | change what a running task is doing; the runs going on now |
+| `send [RUN] "MESSAGE"`<br>`ask [RUN] ["QUESTION"]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |

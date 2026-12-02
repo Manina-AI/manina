@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import type { Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRun, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { track } from "./telemetry.ts"
@@ -49,7 +49,7 @@ export async function follow(api: Connection, out: Output, task: Task): Promise<
   const attended = !out.json && Boolean(process.stdin.isTTY)
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended })
   out.say(`${phone} · ${task.goal}`)
-  if (attended) out.say("  (type a message and press Enter to change the task while it runs)")
+  if (attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
   process.once("SIGINT", stop)
@@ -74,6 +74,13 @@ export async function follow(api: Connection, out: Output, task: Task): Promise<
         const yes = readAnswer(line, asking.final)
         if (yes === undefined) process.stderr.write(`Answer the question first: y or n. ${asking.final ? "[y/N] " : "[Y/n] "}`)
         else await answer(asking, yes)
+      } else if (line.trim().startsWith("?") || line.trim().startsWith("？")) {
+        // By the way: a question about the run. It is answered beside the run, which goes on meanwhile.
+        const question = line.trim().slice(1).trim()
+        const told = question
+          ? api.post<QuestionAnswered>(`/runs/${id}/ask`, { question }).then((a) => a.answer)
+          : api.get<Progress>(`/runs/${id}`).then(describeProgress)
+        void told.then((text) => out.say(indent(text)), (error) => out.say(indent("no answer: " + (error as Error).message)))
       } else if (line.trim()) {
         await api.post<MessageQueued>(`/runs/${id}/message`, { text: line.trim() }).catch((error) => out.say(indent("not sent: " + (error as Error).message)))
       }
@@ -109,20 +116,50 @@ export async function runs(api: Connection, out: Output): Promise<void> {
   out.print(going, lines.join("\n") || "No run is going on.")
 }
 
+/** The run a command is about, and the words after it: the going run whose id starts with the first word, else the only one. */
+function pickRun(going: LiveRun[], args: string[], command: string): { run: LiveRun; rest: string[] } {
+  const named = args[0] && args[0].length >= 4 ? going.filter((r) => r.id.startsWith(args[0]!)) : []
+  const among = named.length ? named : going
+  if (among.length === 0) throw new Error("no run is going on")
+  if (among.length > 1) throw new Error(`several runs are going on: say which one, as \`manina ${command} RUN ...\` (manina runs)`)
+  return { run: among[0]!, rest: named.length ? args.slice(1) : args }
+}
+
 /** Send a message to a running task: the only one, or the one whose id starts with RUN. */
 export async function sendCommand(api: Connection, out: Output, args: string[]): Promise<void> {
   const usage = 'manina send [RUN] "MESSAGE"   change what a running task is doing (RUN: the start of its id, from `manina runs`)'
   if (args.length === 0) throw new UsageError(usage)
-  const { runs: going } = await api.get<LiveRuns>("/runs")
-  const named = args.length > 1 && args[0]!.length >= 4 ? going.filter((r) => r.id.startsWith(args[0]!)) : []
-  const text = (named.length ? args.slice(1) : args).join(" ").trim()
+  const { run, rest } = pickRun((await api.get<LiveRuns>("/runs")).runs, args, "send")
+  const text = rest.join(" ").trim()
   if (!text) throw new UsageError(usage)
-  const among = named.length ? named : going
-  if (among.length === 0) throw new Error("no run is going on")
-  if (among.length > 1) throw new Error("several runs are going on: say which one, as `manina send RUN \"MESSAGE\"` (manina runs)")
-  const run = among[0]!
   const { waiting } = await api.post<MessageQueued>(`/runs/${run.id}/message`, { text })
   out.print({ run: run.id, waiting }, `Sent to ${run.id.slice(0, 8)} (${run.goal}): it takes it up before its next step.`)
+}
+
+const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
+
+/** How far a run is, for a person. */
+export function describeProgress(p: Progress): string {
+  const now = { planning: "planning", acting: "looking at the screen and acting", asking: "waiting for your answer: " + (p.asking?.question ?? ""), ended: `${p.status}${p.text && p.text !== p.status ? " · " + p.text : ""}` }[p.phase]
+  return [
+    `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
+    ...p.messages.map((text) => indent("you: " + text)),
+    ...(p.plan ? ["plan:", indent(p.plan)] : []),
+    ...p.steps.map(stepLine),
+    `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
+  ].join("\n")
+}
+
+/** Ask a running task how far it is; with a question, a model answers it from what the run did and last saw. */
+export async function askCommand(api: Connection, out: Output, args: string[]): Promise<void> {
+  const { run, rest } = pickRun((await api.get<LiveRuns>("/runs")).runs, args, "ask")
+  const question = rest.join(" ").trim()
+  if (!question) {
+    const progress = await api.get<Progress>(`/runs/${run.id}`)
+    return out.print(progress, describeProgress(progress))
+  }
+  const told = await api.post<QuestionAnswered>(`/runs/${run.id}/ask`, { question })
+  out.print({ run: run.id, ...told }, told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only a chat model that is the actor is shown the screen)`))
 }
 
 /** Print how a run ended; the exit code is 0 only for "done". */

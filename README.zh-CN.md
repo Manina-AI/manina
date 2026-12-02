@@ -83,6 +83,7 @@ manina run "打开设置，进入 WLAN"
 | 按自己写的步骤执行（每行一步） | `manina run "Wi-Fi 检查" --steps steps.txt` |
 | 指定手机（默认用 Android，没有则用已配对的 iPhone） | `manina run "..." --phone iphone` |
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
+| 问正在执行的任务做到哪了 | `manina ask`，或 `manina ask "价格显示的是多少？"`（在 `manina run` 的终端里：`? 价格显示的是多少？`） |
 | 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
 | 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
@@ -91,6 +92,8 @@ manina run "打开设置，进入 WLAN"
 命令加 `--json`，结果以 JSON 输出。全部命令见[命令](#命令)。
 
 消息从运行的下一步起生效，正在做的那一步会先做完。计划会带着消息重写；无法重写时（你自己给的 `--steps`，或没有规划器）运行会说明，看屏幕的模型仍然会连同目标收到这条消息。同时有多个运行时用 `manina send 运行 "消息"` 指定其中一个（`manina runs` 列出它们）。消息不会被当作对运行提问的回答，提问只接受 `y`、`n` 或回车。
+
+单独执行 `manina ask` 会打印目标、计划、已完成的步骤和运行现在在做什么。带上问题时，由一个模型根据这些内容在运行之外作答：运行不会暂停或改变，手机也不会被操作。回答的模型是执行器、规划器和 DeepSeek 中第一个已接入的聊天模型；只有执行器会看到运行最近一次截取的屏幕，所以屏幕不会发给原本拿不到它的服务。Manina 自己的模型和 Jev 不用文字回答：只接入了它们时，`manina ask` 仍会打印进度，带问题则会被拒绝。问题和回答不会保存。
 
 ## 做之前会问什么
 
@@ -213,7 +216,7 @@ manina iphone pair
 | `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
-| `send [运行] "消息"`<br>`runs` | 修改正在执行的任务；正在进行的运行 |
+| `send [运行] "消息"`<br>`ask [运行] ["问题"]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；正在进行的运行 |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |

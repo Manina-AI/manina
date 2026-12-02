@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
-import { chatActor, chatPlanner, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { answerAbout, chatActor, chatPlanner, resolveAnswerer, findModel, listModels, listProviders, makeShot, readConfig, resolveBrain, saveKey, sayWith, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -181,4 +181,32 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   writeConfig({ actor: "manina" })
   expect(resolveBrain()).rejects.toThrow('"manina" is not connected')
   expect(splitModel("openrouter/google/gemini")).toEqual(["openrouter", "google/gemini"])
+})
+
+test("a question about a run is answered by a chat model, and only the actor is shown the screen; never Manina or Jev", async () => {
+  // nothing connected, and Jev alone: nobody answers in words
+  expect(await resolveAnswerer()).toBeUndefined()
+  process.env.TYPESAFE_API_KEY = "t"
+  expect(await resolveAnswerer()).toBeUndefined()
+  // DeepSeek when connected: it takes pictures, but the screen does not go to it during a run, so not for this either
+  await saveKey("deepseek", "d")
+  expect(await resolveAnswerer()).toMatchObject({ id: expect.stringMatching(/^deepseek\//), vision: false })
+  // the planner named is asked before it, once connected
+  writeConfig({ provider: { mine: { api: base, models: { seer: { vision: true }, talker: {} } } }, planner: "mine/seer" })
+  expect((await resolveAnswerer())?.id).toStartWith("deepseek/")
+  await saveKey("mine", "m")
+  expect(await resolveAnswerer()).toMatchObject({ id: "mine/seer", vision: false })
+  // the actor is asked first, with the screen when it takes pictures
+  writeConfig({ ...readConfig(), actor: "mine/seer", planner: "mine/talker" })
+  expect(await resolveAnswerer()).toMatchObject({ id: "mine/seer", vision: true })
+  writeConfig({ ...readConfig(), actor: "mine/talker" })
+  expect(await resolveAnswerer()).toMatchObject({ id: "mine/talker", vision: false })
+  // Manina, Jev and a model that cannot be asked as chat are passed over
+  writeConfig({ actor: "manina", planner: "openrouter/typesafe/jev-1.14" })
+  expect((await resolveAnswerer())?.id).toStartWith("deepseek/")
+  // the question goes with the progress, and the picture when there is one
+  const said: unknown[][] = []
+  const say: Say = async (...args) => (said.push(args), "two steps in")
+  expect(await answerAbout(say, "Goal: g", "how far?", "abc")).toBe("two steps in")
+  expect(said[0]!.slice(1)).toEqual(["Goal: g\n\nQuestion: how far?", "abc", undefined])
 })

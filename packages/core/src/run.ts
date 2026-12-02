@@ -47,6 +47,8 @@ export interface RunOptions {
    * read. Each one changes the task from that step on.
    */
   messages?: () => string[]
+  /** Each picture of the screen the run reads, as it is sent to the model. */
+  onShot?: (shot: Shot) => void
   onEvent?: (event: RunEvent) => void
   signal?: AbortSignal
 }
@@ -224,6 +226,7 @@ class Loop {
       throw new Error("couldn't read the screen: " + (error as Error).message)
     }
     this.current = shot
+    this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     if (this.last && this.action) {
       this.same = this.changed ? 0 : this.same + 1

@@ -2,13 +2,13 @@ import { account } from "../auth.ts"
 import { readConfig } from "../config.ts"
 import { Client, Session } from "../manina/client.ts"
 import { findModel, findScreenModel, models } from "../models.ts"
-import { chatActor, chatPlanner, sayWith } from "./chat.ts"
+import { answerAbout, chatActor, chatPlanner, sayWith, type Say } from "./chat.ts"
 import { maninaBrain } from "./manina.ts"
 import { typesafeActor } from "./typesafe.ts"
 import type { Actor, Brain, Planner } from "./types.ts"
 
 export * from "./types.ts"
-export { chatActor, chatPlanner, maninaBrain, sayWith, typesafeActor }
+export { answerAbout, chatActor, chatPlanner, maninaBrain, sayWith, typesafeActor }
 export type { Say } from "./chat.ts"
 
 /** "provider/model" split at the first slash: a model's own name may have more. */
@@ -66,4 +66,39 @@ export async function resolveBrain(): Promise<Brain> {
   if (planning === "manina") planner = maninaAccount()
   else if (planning !== "none") planner = chatPlanner(planning, await chat(planning, "planner"))
   return { actor, planner }
+}
+
+/** A model that answers a question in words. */
+export interface Answerer {
+  /** "provider/model". */
+  id: string
+  say: Say
+  /** It may be shown the screen: it takes pictures, and it is the model the screen already goes to. */
+  vision: boolean
+}
+
+/**
+ * The model that answers a question about a run: the first connected chat model among the actor, the planner
+ * and DeepSeek's first model. Only the actor is shown the screen: pictures of the phone go to no provider that
+ * did not already get them. The Manina account and Jev answer about a screen in their own fixed forms, not in
+ * words: with only those, there is none.
+ */
+export async function resolveAnswerer(): Promise<Answerer | undefined> {
+  const config = readConfig()
+  const all = models()
+  const deepseek = all.getModels("deepseek")[0]
+  for (const spec of [config.actor, config.planner, deepseek && `deepseek/${deepseek.id}`]) {
+    if (!spec) continue
+    const [id, modelId] = splitModel(spec)
+    if (!modelId || !all.getProvider(id) || findScreenModel(id, modelId)) continue
+    let model: ReturnType<typeof findModel>
+    try {
+      model = findModel(id, modelId)
+    } catch {
+      continue // a model that looks at a screen or makes pictures: not one to ask in words
+    }
+    if (!model || !(await all.checkAuth(id).catch(() => undefined))) continue
+    return { id: spec, say: sayWith(all, model), vision: spec === config.actor && model.input.includes("image") }
+  }
+  return undefined
 }
