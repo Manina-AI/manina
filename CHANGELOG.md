@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1-rc.4 · 2026-12-02 (prerelease, npm `next`)
 
 - `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
   asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
