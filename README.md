@@ -263,7 +263,8 @@ it is mirroring.
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
   while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
 - **Signed in,** the account's History gets the goal, the plan and what each step did, without the field of typed
-  text and without the messages; a plan written again for a message may still reflect it, and the plan and a step's own words may still quote what was to be typed.
+  text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
+  written again for a message may reflect it.
 - **Pictures of the screen** are kept only when `MANINA_DEBUG` names a directory for them.
 
 ### Usage stats
