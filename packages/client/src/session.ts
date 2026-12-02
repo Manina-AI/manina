@@ -244,7 +244,7 @@ export class Session {
     this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "" } })
     try {
       const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || undefined), attended: true })
-      this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true)
+      this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
     } catch (error) {
       this.set({ run: undefined })
       this.say("problem", (error as Error).message)
@@ -252,7 +252,7 @@ export class Session {
   }
 
   /** Follow a task to its end: its events become lines, and its questions wait in `view.run.asking`. */
-  private follow(run: LiveRun, started = false): void {
+  private follow(run: LiveRun, started = false, suppliedSteps = false): void {
     // Leaving a task that waits on a question, as its last follower, answers it no: the one that is followed is
     // not left to be followed again.
     if (this.view.run?.id === run.id) return this.say("info", "that task is the one followed here")
@@ -261,11 +261,24 @@ export class Session {
     // Codes are for one task's questions.
     this.codes.clear()
     if (!started) this.say("goal", `${run.goal}  (going on since before, on ${run.phone})`)
-    this.set({ ended: undefined, run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: this.now(), plan: "" } })
+    const start = Date.parse(run.at)
+    const since = started ? this.view.run?.since : undefined
+    const elapsed = Number.isFinite(start) ? Math.max(0, Date.now() - start) : 0
+    this.set({ ended: undefined, run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: since ?? this.now() - elapsed, plan: "" } })
+    // A supplied plan never produces a plan event. Read the snapshot beside the replay, without delaying
+    // subscription to a waiting question or overwriting a newer plan, another run, or its ending.
+    if (!started || suppliedSteps) {
+      void this.api.get<Progress>(`/runs/${run.id}`, unfollow.signal).then((progress) => {
+        if (!unfollow.signal.aborted && this.view.run?.id === run.id && !this.view.run.plan && progress.plan) {
+          this.run({ plan: printable(progress.plan) })
+        }
+      }).catch(() => {})
+    }
     void (async () => {
       let ended = false
       try {
         for await (const event of this.api.events(run.id, unfollow.signal)) {
+          if (unfollow.signal.aborted) return
           this.take(event)
           ended ||= event.type === "end"
         }
