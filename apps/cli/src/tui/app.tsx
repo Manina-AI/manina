@@ -108,7 +108,7 @@ function Said({ line, columns }: { line: Line; columns: number }) {
       <Text>
         {"  "}
         {/* What to type is said under it, while it waits: here the question stays as it was asked. */}
-        <Text color={TURN}>▌</Text> <Text bold>{line.text.replace(/  (Type \d+ to do it, or n\.|y or n)$/, "").replaceAll("\n", "\n    ")}</Text>
+        <Text color={TURN}>▌</Text> <Text bold>{(line.question ?? line.text).replaceAll("\n", "\n    ")}</Text>
       </Text>
     )
   if (line.kind === "problem")

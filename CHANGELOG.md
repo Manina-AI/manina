@@ -5,7 +5,8 @@
 - The desktop app has the same new look as the terminal interface, in the system's own fonts, light or dark with the
   system: phones, saved intents and the last tasks on the left; the goal, the plan, one line per action and how it
   ended in the middle; one strip along the bottom for the goal, a message, an answer, the code and Stop. On the
-  right it shows the iPhone's screen while a task runs there.
+  right it shows the iPhone's screen while a task runs there. The mode switch explains what the next task may do
+  without asking.
 - The terminal interface has a new look: the plan as numbered rows, one line per action with its verb, target and
   time, each ending with a mark of its own (`■ DONE`, `◆ NEEDS`, `✕ ERROR`, `□ STOPPED`, `▲ MAX_STEPS`), the input as
   a slot between two rules, and under it the mode, the phone, the models and the keys that work now. Orange means

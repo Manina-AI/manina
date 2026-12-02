@@ -14,14 +14,18 @@ import type { Api } from "./api.ts"
 const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", asking: "Your turn" }
 const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", error: "Error", stopped: "Stopped", max_steps: "Out of steps" }
 /** What each mode does without asking: in the few words there is room for under the input, and in full. */
-export const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
+const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
   ask: ["asks when unsure or irreversible", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
-  auto: ["asks before the irreversible", "Does the steps it is unsure of. Asks before one that sends, pays, publishes or deletes, unless the goal itself asks for it."],
+  auto: ["can send without asking", "Proceeds when unsure. Asks before sending, paying, publishing or deleting unless the original goal requests that action. After a message changes the task, asks before each such step."],
   always: ["never asks", "Never asks: not before a step it is unsure of, and not before one that sends, pays, publishes or deletes."],
 }
 
 /** A phone as it is called in the window: an iPhone by that word (the server knows it by a model number like iPhone16,2). */
-export const phoneLabel = (name: string | undefined, platform?: string) => (platform === "iphone" || /^iPhone\b/.test(name ?? "") ? "iPhone" : name || platform || "")
+export function phoneLabel(name?: string, platform?: DeviceInfo["platform"]): string {
+  if (platform === "iphone") return "iPhone"
+  if (!platform && /^iPhone \(.+\)$/.test(name ?? "")) return "iPhone"
+  return name || platform || ""
+}
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
@@ -127,7 +131,7 @@ function Row({ line }: { line: Line }) {
     <div className={"w " + line.kind}>
       <i>{mark}</i>
       {/* What to type is said in the strip below, while it waits: here the question stays as it was asked. */}
-      <pre>{line.kind === "ask" ? line.text.replace(/  (Type \d+ to do it, or n\.|y or n)$/, "") : line.text}</pre>
+      <pre>{line.question ?? line.text}</pre>
     </div>
   )
 }
@@ -186,6 +190,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const ready = devices.filter((d) => d.state === "device")
   // The phone a task would use: the one picked here, else the server's own choice (an Android phone, else the iPhone).
   const chosen = devices.find((d) => picked === (d.platform === "android" ? `android:${d.id}` : d.platform)) ?? ready.find((d) => d.platform === "android") ?? ready.find((d) => d.platform === "iphone")
+  const taskPhone = run?.phone || ended?.phone
+  const phone = taskPhone ? phoneLabel(taskPhone) : phoneLabel(chosen?.name, chosen?.platform)
   const iphone = ready.find((d) => d.platform === "iphone")
   // The picture is the iPhone's: shown for a task that runs there, and at rest when the iPhone is the phone in use.
   const pictured = Boolean(iphone) && (run ? run.phone.startsWith("iPhone") : ended ? ended.phone.startsWith("iPhone") : chosen === iphone)
@@ -196,7 +202,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   // The log is the task's: what was said since its goal. Its ending is told above, under the goal.
   const from = view.lines.findLastIndex((line) => line.kind === "goal")
   // The line the session opens with says the version and how to start: the window says both elsewhere.
-  const log = view.lines.slice(from + 1).filter((line) => !line.status && !(line.n === 0 && line.kind === "info"))
+  const log = view.lines.slice(from + 1).filter((line) => !line.status && !line.opening)
   const goal = run?.goal ?? ended?.goal ?? view.lines[from]?.text
 
   return (
@@ -289,7 +295,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 </div>
                 <div>
                   <span className="l">Phone</span>
-                  <div className="v s">{phoneLabel(run?.phone || ended?.phone || chosen?.name, run || ended ? undefined : chosen?.platform) || <i>none</i>}</div>
+                  <div className="v s">{phone || <i>none</i>}</div>
                 </div>
               </div>
               {ended && (
@@ -399,14 +405,18 @@ export function App({ session, api, version, frame }: { session: Session; api: A
             )}
             <form className="inp" onSubmit={submit}>
               <span className="pr">›</span>
-              <input
-                ref={box}
-                value={input.text}
-                onChange={(event) => setInput(editDraft(input, event.target.value, performance.now()))}
-                placeholder={asking ? "Start with ? to ask about the task" : run ? "Change the task, or start with ? to ask about it" : ended ? "Next goal, or /help" : "What should the phone do?  /help lists the commands"}
-                autoFocus={!asking}
-                aria-label="A goal, a message to the task, or a question about it"
-              />
+              <div className="entry">
+                <input
+                  ref={box}
+                  value={input.text}
+                  onChange={(event) => setInput(editDraft(input, event.target.value, performance.now()))}
+                  placeholder={asking ? "Ask about the task" : run ? "Change the task" : ended ? "Next goal" : "What should the phone do?"}
+                  autoFocus={!asking}
+                  aria-label="A goal, a message to the task, or a question about it"
+                  aria-describedby="entry-hint"
+                />
+                <span id="entry-hint">{!run ? "/help lists the commands" : asking && !asking.code ? "y or n to answer · ? to ask · Enter to send" : "Start with ? to ask · Enter to send"}</span>
+              </div>
               {run ? (
                 <button className="go stop" type="button" onClick={() => void session.stop()} disabled={!run.id}>
                   <i />
@@ -421,16 +431,16 @@ export function App({ session, api, version, frame }: { session: Session; api: A
             <div className="ft">
               <div className="sw" role="group" aria-label="How much the next task does without asking" title="Mode for the next task">
                 {MODES.map((mode) => (
-                  <button key={mode} aria-pressed={mode === (setup?.mode ?? "ask")} className={mode === (setup?.mode ?? "ask") ? "on" : ""} onClick={() => say(`/mode ${mode}`)}>
+                  <button key={mode} aria-pressed={mode === setup?.mode} aria-description={MODE_SAYS[mode][1]} title={MODE_SAYS[mode][1]} className={mode === setup?.mode ? "on" : ""} onClick={() => say(`/mode ${mode}`)}>
                     {mode}
                   </button>
                 ))}
               </div>
-              <span className={"note" + (setup?.mode === "always" ? " loud" : "")} title={MODE_SAYS[setup?.mode ?? "ask"][1]}>
-                {MODE_SAYS[setup?.mode ?? "ask"][0]}
+              <span className={"mode-note" + (setup?.mode === "always" ? " loud" : "")} title={setup && MODE_SAYS[setup.mode][1]}>
+                {setup ? `Next task ${MODE_SAYS[setup.mode][0]}` : "Mode unknown"}
               </span>
               {setup && !setup.connected ? (
-                <span className="kv">
+                <span className="kv login">
                   <span className="l">Models</span>
                   <span className="mono" title="No model is connected. Run manina auth login in a terminal.">manina auth login in a terminal</span>
                 </span>

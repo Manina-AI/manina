@@ -118,29 +118,33 @@ kbd { font: 500 10px/1 var(--mono); }
 .w.ask i { color: var(--wait); } .w.problem i { color: var(--stop); }
 
 /* the strip: the one place to act */
-.strip { flex: none; border-top: 1px solid var(--ink); background: var(--well); }
+.strip { flex: none; border-top: 1px solid var(--ink); background: var(--well); container-type: inline-size; }
 .strip.q { border-top: 3px solid var(--wait); }
 .inp { display: flex; align-items: center; gap: 12px; padding: 0 14px 0 28px; height: 60px; }
 .inp .pr { font-family: var(--mono); font-size: 17px; color: var(--ink3); }
-.inp input { flex: 1; font-size: 17px; letter-spacing: -0.01em; height: 100%; }
+.entry { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.entry input { width: 100%; font-size: 17px; letter-spacing: -0.01em; }
+#entry-hint { font-size: 11px; color: var(--ink3); }
 .inp input::placeholder, .cells::placeholder { color: var(--ink3); }
 .go { height: 36px; padding: 0 14px; border-radius: 2px; background: var(--ink); color: var(--on-ink); font: 500 11px/1 var(--sans); letter-spacing: 0.09em; text-transform: uppercase; display: flex; align-items: center; gap: 9px; flex: none; }
 .go:disabled { opacity: 0.35; }
 .go.stop { background: color-mix(in srgb, var(--stop) 86%, #000); color: #fff; }
 .go.stop i { width: 9px; height: 9px; background: #fff; }
 .go kbd { opacity: 0.7; letter-spacing: 0; text-transform: none; }
-.ft { display: flex; align-items: center; gap: 16px; height: 38px; padding: 0 14px 0 28px; border-top: 1px solid var(--line); background: var(--face); white-space: nowrap; overflow: hidden; }
+.ft { display: flex; align-items: center; gap: 4px 16px; min-height: 38px; padding: 6px 14px 6px 28px; border-top: 1px solid var(--line); background: var(--face); white-space: nowrap; }
 .sw { display: flex; border: 1px solid var(--ink); border-radius: 2px; overflow: hidden; flex: none; }
 .sw button { font-size: 10px; letter-spacing: 0.09em; text-transform: uppercase; font-weight: 500; padding: 4px 8px; color: var(--ink2); }
 .sw button + button { border-left: 1px solid var(--line); }
 .sw button:focus-visible { outline-offset: -3px; }
 .sw button.on:focus-visible { outline-color: var(--on-ink); }
 .sw button.on { background: var(--ink); color: var(--on-ink); }
-.kv { display: flex; align-items: baseline; gap: 7px; flex: none; max-width: 30%; }
+.kv { display: flex; align-items: baseline; gap: 7px; min-width: 0; max-width: 30%; }
+.ft:has(.login) { flex-wrap: wrap; }
+.kv.login { max-width: 100%; }
 .kv .mono { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
-/* what the mode does, said beside it: it takes the room the models leave */
-.note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--ink2); }
-.note.loud { color: var(--ink); font-weight: 500; }
+/* Keep the mode explanation readable even with long model names. */
+.mode-note { flex: 1 1 9em; min-width: 0; white-space: normal; font-size: 11.5px; line-height: 1.2; color: var(--ink2); }
+.mode-note.loud { color: var(--ink); font-weight: 500; }
 .qb { max-height: 48vh; overflow: auto; padding: 14px 28px 16px; border-bottom: 1px solid var(--line); }
 .qh { display: flex; justify-content: space-between; align-items: center; }
 .qh span { display: flex; align-items: center; gap: 8px; }
@@ -167,7 +171,8 @@ kbd { font: 500 10px/1 var(--mono); }
 .cap { width: 286px; display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; font: 10px var(--mono); color: var(--ink3); letter-spacing: 0.05em; white-space: pre; }
 .cap b { font-weight: 400; color: var(--ink); }
 
-/* narrower than this, the models are named only where the pointer rests on the mode note */
-@media (max-width: 900px) { .ft .kv { display: none; } }
+/* Make room for the controls in a small window or beside the phone preview. */
+@media (max-width: 900px) { .ft .kv:not(.login) { display: none; } }
+@container (max-width: 590px) { .ft .kv:not(.login) { display: none; } }
 @media (max-width: 1040px) { .body { grid-template-columns: 220px minmax(0, 1fr); } .scr { display: none; } }
 @media (prefers-reduced-motion: reduce) { .lamp.act { animation: none; } }
