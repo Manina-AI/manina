@@ -16,6 +16,9 @@ first keeps what you try in that shell away from your own saved credentials, his
 server. It does not hide keys set in the environment, and `manina schedule install` still changes the one login
 service of your account.
 
+If `manina schedule install` was run from a checkout made before the programs moved to `apps/`, the login service
+still names `packages/cli/src/index.ts`: run `bun run dev schedule install` once more.
+
 ## The Mac helpers
 
 An iPhone needs two helper programs, on macOS only: the AirPlay receiver (`native/airplay`, C) and Manina.app

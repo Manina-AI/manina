@@ -18,6 +18,11 @@ export interface Refusal {
   error: string
 }
 
+/** The answer of a call that only does something. */
+export interface Ok {
+  ok: true
+}
+
 /** POST /runs: start a task. */
 export const runBody = z.object({
   goal: z.string().min(1),
@@ -46,7 +51,12 @@ export type Answer = z.infer<typeof answerBody>
 /** PUT /auth/:id: a provider's key. */
 export const keyBody = z.object({ key: z.string().min(1) })
 
-/** PUT /config */
+/** DELETE /auth/:id: whether a credential was there to remove. */
+export interface Removed {
+  removed: boolean
+}
+
+/** PUT /config; the answer is the whole manina.json. */
 export const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional(), mode: z.enum(MODES).optional() })
 
 /** PUT /providers/:id: a provider of your own. */
@@ -74,7 +84,7 @@ export interface AuthState {
   config: Config
 }
 
-/** GET /account: the Manina account that is signed in. */
+/** GET /account: the Manina account that is signed in. The amounts are passed on as the account's API gave them. */
 export interface Account {
   email?: string
   env: string
@@ -125,6 +135,10 @@ export const intentBody = z.object({
     .default(null),
   enabled: z.boolean().default(true),
 })
+/** The answer of PUT /intents: the intent as it is kept. */
+export interface IntentSaved {
+  intent: Intent
+}
 /** GET /intents */
 export interface IntentList {
   /** "account": shared with the Manina account. "local": on this computer only. */

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import type { Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, RunStarted, ScheduleState } from "@manina/contracts"
+import type { DeviceList, Found, History, IntentList, IntentSaved, RunStarted, ScheduleState } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { track } from "./telemetry.ts"
@@ -152,7 +152,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const title = a.rest[0]!
     // The same name replaces the intent.
     const old = list.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
-    const { intent } = await api.put<{ intent: Intent }>("/intents", {
+    const { intent } = await api.put<IntentSaved>("/intents", {
       id: old?.id,
       title,
       goal: a.rest.slice(1).join(" "),
