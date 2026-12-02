@@ -2,7 +2,7 @@
 // and one line of where things stand. Everything it knows comes from the Session.
 
 import { Box, Static, Text, useApp, useInput } from "ink"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { Line, Session } from "./session.ts"
 
 const COLOR: Record<Line["kind"], string | undefined> = {
@@ -34,7 +34,15 @@ export function App({ session }: { session: Session }) {
   /** What was entered before, newest last, and where the arrow keys are in it. */
   const [past, setPast] = useState<string[]>([])
   const [at, setAt] = useState(0)
+  /** What was being typed when the arrow keys went back to an earlier line. */
+  const [draft, setDraft] = useState("")
   const [tick, setTick] = useState(0)
+  /** When the first character of what is in the box was typed: an answer must be younger than its question. */
+  const since = useRef<number | undefined>(undefined)
+  const clear = () => {
+    since.current = undefined
+    setInput("")
+  }
 
   useEffect(() => {
     void session.open()
@@ -54,31 +62,42 @@ export function App({ session }: { session: Session }) {
     if (key.ctrl && typed === "c") {
       // First what is under way, then what is typed, then the program.
       if (view.run) void session.stop()
-      else if (input) setInput("")
-      else session.quit()
+      else if (input) clear()
+      else void session.quit()
     } else if (key.escape) {
       if (view.run) void session.stop()
-      else setInput("")
+      else clear()
     } else if (key.return) {
       const line = input
-      setInput("")
-      if (line.trim()) {
-        setPast((lines) => [...lines.filter((old) => old !== line), line].slice(-50))
-        setAt(0)
-      }
-      void session.submit(line)
-    } else if (key.backspace || key.delete) setInput(withoutLast)
-    else if (key.ctrl && typed === "u") setInput("")
+      const typedSince = since.current
+      clear()
+      // A line that signs in may carry a key: it is not kept to be called back.
+      if (line.trim() && !/^\s*\/login\b/.test(line)) setPast((lines) => [...lines.filter((old) => old !== line), line].slice(-50))
+      setAt(0)
+      setDraft("")
+      void session.submit(line, typedSince)
+    } else if (key.backspace || key.delete) {
+      const left = withoutLast(input)
+      if (!left) since.current = undefined
+      setInput(left)
+    } else if (key.ctrl && typed === "u") clear()
     else if (key.upArrow || key.downArrow) {
       const next = Math.max(0, Math.min(past.length, at + (key.upArrow ? 1 : -1)))
+      if (next === at) return
+      if (at === 0) setDraft(input)
       setAt(next)
-      setInput(next === 0 ? "" : past[past.length - next]!)
-    } else if (typed && !key.ctrl && !key.meta && !key.tab) setInput((text) => text + typed.replace(/[\r\n]+/g, " "))
+      // An earlier line called back is, for an answer, typed now.
+      since.current = performance.now()
+      setInput(next === 0 ? draft : past[past.length - next]!)
+    } else if (typed && !key.ctrl && !key.meta && !key.tab) {
+      since.current ??= performance.now()
+      setInput((text) => text + typed.replace(/[\r\n]+/g, " "))
+    }
   })
 
   const run = view.run
   const seconds = run ? Math.max(0, Math.round((performance.now() - run.since) / 1000)) : 0
-  const hint = run?.asking ? (run.asking.code ? `type ${run.asking.code} to do it, or n` : "y or n") : run ? "a message changes the task · ? asks about it · Esc stops it" : "a goal starts a task · /help"
+  const hint = run?.asking ? (run.asking.sent ? "answering…" : run.asking.code ? `type ${run.asking.code} to do it, or n` : "y or n") : run ? "a message changes the task · ? asks about it · Esc stops it" : "a goal starts a task · /help"
   return (
     <>
       <Static items={view.lines}>

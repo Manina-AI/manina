@@ -82,9 +82,10 @@ manina run "Open Settings and go to Wi-Fi"
 Or stay in it: `manina` alone, in a terminal, opens an interface with an input box. Type a goal to start a task
 and watch its plan and steps come. While it runs, what you type is a message that changes it, `? QUESTION` asks
 about it, and its own questions are answered in the same box; Esc stops it. `/help` lists the rest: `/phone`,
-`/mode`, `/models`, `/use`, `/login`, `/intents`, `/run NAME`, `/runs`, `/follow ID`, `/history`, `/quit`. It is one
-more client of the same server: a task started in it goes on when you leave, and a task started by `manina run`
-elsewhere is followed when you open it.
+`/mode`, `/models`, `/use`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`,
+`/quit`. It is one more client of the same server: a task started in it goes on when you leave, and a task started
+by `manina run` elsewhere is followed when you open it. A task that is waiting on a question when the last client
+following it leaves takes that as a no.
 
 ## What you can do
 
