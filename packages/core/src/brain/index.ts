@@ -47,6 +47,9 @@ export async function resolveBrain(): Promise<Brain> {
     // A key is taken now, with the address: the two stay a pair for as long as this brain is used. What a
     // sign-in handed over is renewed as it goes, and its address is the provider's own.
     const pinned = connected.type === "api_key" ? await key(id) : undefined
+    // A key that was there a moment ago and is gone now (changed while this was put together): not connected,
+    // rather than a brain that would take whichever key is saved later to the address it has now.
+    if (connected.type === "api_key" && !pinned) throw login(id)
     return { say: sayWith(all, model, pinned), vision: model.input.includes("image") }
   }
 

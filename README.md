@@ -112,7 +112,8 @@ model answers in words from those, beside the run: the run is not paused or chan
 In the terminal of `manina run`, `? QUESTION` asks at any time, also before you answer a question of the run's own.
 
 The model that answers is part of what the run thinks with, settled when it starts: the actor when it is a chat
-model, else the planner, else DeepSeek when connected. Only the actor is shown the last picture of the screen the
+model, else the planner, else DeepSeek when connected. (A run that started with none of these is answered by one
+connected since, from the steps alone.) Only the actor is shown the last picture of the screen the
 run took, over the same connection (address and key) the run's own steps use: a question never sends a run's screen
 anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev do not answer
 in words: with only those connected, `manina ask` still prints the progress and a question is refused. A question

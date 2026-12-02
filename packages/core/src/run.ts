@@ -205,7 +205,10 @@ class Loop {
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     try {
-      return await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
+      // Said, so that whoever follows the run sees that planning is over though no plan came of it.
+      if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
+      return answer
     } catch (error) {
       if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
         // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
