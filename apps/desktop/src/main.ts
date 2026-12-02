@@ -116,7 +116,10 @@ ipcMain.handle(CHANNEL.info, () => ({ version: app.getVersion(), platform: proce
 ipcMain.handle(CHANNEL.frame, async (event) => {
   if (!own(event.sender, event.senderFrame)) return undefined
   try {
-    const picture = await (await server()).bytes("/iphone/screen")
+    // Only normal client requests establish the connection. A preview poll must not start a replacement server.
+    const api = await connection
+    if (!api) return undefined
+    const picture = await api.bytes("/iphone/screen")
     return "data:image/jpeg;base64," + Buffer.from(picture).toString("base64")
   } catch {
     return undefined

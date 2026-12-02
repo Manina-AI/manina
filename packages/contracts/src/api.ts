@@ -173,6 +173,9 @@ export interface DeviceList {
   problems: string[]
 }
 
+// GET /iphone/screen returns image/jpeg from the iPhone already mirroring here, or 404 if no picture is
+// available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers.
+
 /** POST /iphone/input: one keyboard or pointer command. */
 export const inputBody = z.object({ line: z.string().min(1) })
 

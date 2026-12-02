@@ -221,6 +221,14 @@ export class IPhone implements Device {
     return picture
   }
 
+  /** A preview belongs to the mirroring session it was requested from, even if the decoder answers later. */
+  async mirroredFrame(): Promise<Uint8Array | undefined> {
+    if (!this.mirroring) return undefined
+    const session = this.session
+    const picture = await this.video.frame()
+    if (this.mirroring && this.session === session) return picture
+  }
+
   private async gray(picture: Uint8Array, thumb = false): Promise<Gray> {
     const image = new Bun.Image(picture)
     return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())

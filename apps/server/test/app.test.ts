@@ -363,5 +363,6 @@ test("a run's record for the account maps the statuses it knows", () => {
 })
 
 test("the iPhone's screen for a client that only shows it: with no iPhone held, there is none", async () => {
+  expect((await app.request("/iphone/screen")).status).toBe(401)
   await expect(api.bytes("/iphone/screen")).rejects.toMatchObject({ status: 404, message: "no iPhone is mirroring" })
 })

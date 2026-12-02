@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test"
+import { expect, mock, test } from "bun:test"
+import { IPhone } from "@manina/core"
 import { Phones, phoneSpec } from "../src/phones.ts"
 
 test("a phone is a kind and an id, and a serial reached over Wi-Fi keeps its port", () => {
@@ -15,4 +16,32 @@ test("looking at the iPhone's screen never starts one: with none held there is n
   expect(await phones.screen()).toBeUndefined()
   // nothing was made to hold an iPhone (its Bluetooth and its receiver start with it)
   expect((phones as unknown as { held?: unknown }).held).toBeUndefined()
+})
+
+test("a preview only returns a picture from the same mirroring session", async () => {
+  const phones = new Phones(() => { throw new Error("no brain is needed to look") })
+  const jpeg = Uint8Array.of(1, 2, 3)
+  const frame = mock((): Promise<Uint8Array | undefined> => Promise.resolve(undefined))
+  // Use the real preview method with a scripted decoder. Constructing an IPhone would start native helpers.
+  const receiver = { mirroring: false, session: 0, video: { frame } }
+  Object.assign(phones, { held: Object.setPrototypeOf(receiver, IPhone.prototype) })
+  expect(await phones.screen()).toBeUndefined()
+  expect(frame).not.toHaveBeenCalled()
+
+  receiver.mirroring = true
+  expect(await phones.screen()).toBeUndefined() // before the first decoded frame
+  frame.mockResolvedValue(jpeg)
+  expect(await phones.screen()).toEqual(jpeg)
+
+  const last = Promise.withResolvers<Uint8Array>()
+  frame.mockReturnValueOnce(last.promise)
+  const pending = phones.screen()
+  receiver.mirroring = false
+  expect(await phones.screen()).toBeUndefined()
+  expect(frame).toHaveBeenCalledTimes(3)
+  receiver.mirroring = true
+  receiver.session++
+  last.resolve(jpeg)
+  expect(await pending).toBeUndefined()
+  expect(await phones.screen()).toEqual(jpeg)
 })

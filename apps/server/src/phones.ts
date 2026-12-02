@@ -38,8 +38,7 @@ export class Phones {
    * holds an iPhone that is mirroring. Looking never starts one: no Bluetooth, no receiver.
    */
   async screen(): Promise<Uint8Array | undefined> {
-    if (!this.held?.status().mirroring) return undefined
-    return this.held.frame()
+    return this.held?.mirroredFrame()
   }
 
   /** Hold the iPhone from the start when one has paired: it reconnects by itself. */
