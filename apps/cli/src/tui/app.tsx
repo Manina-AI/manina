@@ -1,7 +1,7 @@
 // What the terminal interface looks like: what has happened above, then the task that is going on, the input box
 // and one line of where things stand. Everything it knows comes from the Session.
 
-import { Box, Static, Text, useApp, useInput } from "ink"
+import { Box, Static, Text, useApp, useInput, usePaste } from "ink"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { Line, Session } from "./session.ts"
 
@@ -98,14 +98,17 @@ export function App({ session }: { session: Session }) {
       since.current = undefined
       put(next === 0 ? draft : past[past.length - next]!)
     } else if (typed && !key.ctrl && !key.meta && !key.tab) {
-      // One piece can hold more than a key. A line end at its end is the Enter that was pressed after typing;
-      // line ends inside it are a paste of several lines, which is one line here and is not entered for you.
-      const entered = /[\r\n]$/.test(typed)
-      const piece = typed.replace(/[\r\n]+$/, "").replace(/[\r\n]+/g, " ")
-      if (piece) put(text.current + piece)
-      if (entered) enter()
+      // One piece can hold more than a key (fast typing, keys pressed while the interface was busy): every line
+      // end in it is an Enter, in its place. Pasted text does not come this way (see usePaste below).
+      const lines = typed.split(/\r\n|\r|\n/)
+      lines.forEach((piece, n) => {
+        if (piece) put(text.current + piece)
+        if (n < lines.length - 1) enter()
+      })
     }
   })
+  // What is pasted comes whole and is put in the box as one line: a paste of several lines enters nothing by itself.
+  usePaste((pasted) => put(text.current + pasted.replace(/[\r\n]+/g, " ").replace(/[\u0000-\u001f\u007f]/g, "")))
 
   const run = view.run
   const seconds = run ? Math.max(0, Math.round((performance.now() - run.since) / 1000)) : 0
