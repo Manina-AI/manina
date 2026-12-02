@@ -1,0 +1,134 @@
+# The native programs
+
+An iPhone is driven through two programs the server starts and talks to over their stdin and stdout. The
+TypeScript side is the same on every computer; the programs are the computer's own. A helper for another
+operating system has to speak exactly what is below. `Host` in `packages/core/src/device/iphone/host.ts` says
+where they are, under the native directory (`MANINA_NATIVE`, else `native/` beside the installed program, else
+`.build/native` in a checkout).
+
+| Program | Mac | Source | Spoken to by |
+|---|---|---|---|
+| the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts` |
+| the receiver | `receiver` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
+
+Both write diagnostics to stderr, which the server passes through. Both end when their stdin closes.
+
+The source files' own header comments are the authority; when this page and they disagree, fix this page.
+
+## The helper
+
+One program with three commands. Each is started as its own process.
+
+### `manina-helper radio`
+
+The computer as a Bluetooth LE keyboard and pointer (HID over GATT) for one iPhone. Runs for as long as the
+server holds the phone. One JSON object per line each way.
+
+**In:**
+
+| Line | Meaning |
+|---|---|
+| `{"op":"init","name":S,"owner":ID\|null,"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owner` is the phone that paired before; `denied` are devices that must never get reports. Sent once, first. |
+| `{"op":"accept","on":B}` | Open or close the window in which a phone that is not the owner may pair. |
+| `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing. |
+| `{"op":"deny","id":ID}` | This device is not the phone that mirrors: no more reports to it. |
+| `{"op":"hid","ticket":N,"report":1\|2\|3,"data":BASE64}` | Send one input report. Answer with `ack` for the same ticket. |
+| `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask a connected, unbonded phone to pair. |
+| `{"op":"stop"}` | Stop advertising and exit. |
+
+`ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID). The server
+only stores and compares it.
+
+**Reports**, by the server's numbers (`hid.ts` builds the bytes):
+
+| `report` | What | Bytes |
+|---|---|---|
+| 1 | keyboard | 8: modifiers, 0, six key usages |
+| 2 | relative mouse | 5: buttons, dx, dy, wheel, pan (signed 8-bit) |
+| 3 | consumer key | 2: usage, little-endian |
+
+The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`);
+note its ids on the wire are not the server's numbers (`reportShapes`). Use the same map: iOS's pointer speed, on
+which `POINTER` in `phone.ts` was measured, depends on it.
+
+**Out:**
+
+| Line | Meaning |
+|---|---|
+| `{"event":"radio","state":N}` | The Bluetooth adapter's state: 0 unknown, 1 resetting, 2 unsupported, 3 permission denied, 4 powered off, 5 powered on. |
+| `{"event":"advertising"}` | Visible to phones now. |
+| `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
+| `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. |
+| `{"event":"hid","ready":B,"id":ID\|null}` | Whether a bonded phone is subscribed to the reports, and which device it is. On every change, and after `state`. |
+| `{"event":"paired","id":ID}` | A phone finished pairing: the server makes it the owner. |
+| `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |
+
+What it must enforce itself: reports go only to a bonded device that is the owner (or any, while accepting) and
+is not denied.
+
+### `manina-helper video`
+
+Decodes the mirrored screen as it arrives and keeps the current picture, so a screenshot is one request.
+Binary. Runs as long as `radio`.
+
+**In:** a type byte, the payload's length (4 bytes, little-endian), the payload.
+
+| Type | Payload | Meaning |
+|---|---|---|
+| `V` | one H.264 access unit, Annex B | Decode it. Parameter sets come in the stream. A stream joined after its keyframe shows nothing until the next one. |
+| `F` | none | Answer on stdout: a length (4 bytes, little-endian), then that many bytes of JPEG. Length 0 when there is no picture. |
+| `R` | none | Forget the picture and the decoder: mirroring started or stopped. |
+
+**Out:** only the answers to `F`, in order.
+
+`packages/core/test/video.test.ts` tests exactly this against whatever helper is built.
+
+### `manina-helper ocr PICTURE`
+
+The text on one picture (a JPEG file), for reading the keyboard's language and the pinyin candidate bar. Runs
+once and exits; the server allows 30 seconds.
+
+**Out:** one JSON array on stdout, exit 0:
+
+```json
+[{"text": "备忘录", "left": 0.12, "top": 0.61, "right": 0.24, "bottom": 0.64}]
+```
+
+- Boxes are 0..1 of the picture, origin at the top left.
+- One entry per run of characters between spaces, so each candidate of the keyboard's bar has its own box
+  (`pinyin.ts`, `candidates`).
+- Simplified Chinese and English, without language correction: a corrected word is a wrong candidate.
+- On failure: a line on stderr, exit 1.
+
+## The receiver
+
+`receiver NAME IDENTITY KEYFILE WIDTH HEIGHT FPS [LAN_IPV4]`
+
+The AirPlay mirroring receiver. `NAME` is shown under Screen Mirroring; `IDENTITY` is a MAC-like `02:xx:xx:xx:xx:xx`
+stable for this computer; `KEYFILE` is where it keeps its key; with `LAN_IPV4` it is announced on that interface
+only. It admits one sender by IPv4 address, and nobody until told. H.264 only; audio is dropped.
+
+**In:** lines.
+
+| Line | Meaning |
+|---|---|
+| `owner IP` | Admit this address only, and drop other connections. |
+| `owner any` | Admit the next sender on the local network; it becomes the only one (and `P` reports it). |
+| `owner 127.0.0.1` | Admit nobody. |
+| `display W H FPS` | The size and rate offered to the next mirroring session. |
+
+**Out:** binary events: a type byte, the payload's length (4 bytes, little-endian), a number (4 bytes,
+little-endian), the payload.
+
+| Type | Number | Payload | Meaning |
+|---|---|---|---|
+| `R` | port | — | Listening. |
+| `C` | — | — | A sender opened a connection. |
+| `P` | — | IPv4, ASCII | While admitting any, this sender became the owner. |
+| `M` | — | model, ASCII | The sender's model (`iPhone16,2`). |
+| `B` / `E` | — | — | Mirroring began / ended. |
+| `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
+
+A phone on a cable to the computer mirrors over the link's IPv6 and is admitted by that
+(`manina_peer_allowed`). `packages/core/test/airplay.test.ts` tests the handshake and the admission against
+whatever receiver is built.

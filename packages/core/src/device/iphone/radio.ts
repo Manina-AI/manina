@@ -1,13 +1,11 @@
 import type { Subprocess } from "bun"
-import { helperPath } from "./helpers.ts"
+import { nativePath, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
-import { HELPER } from "./video.ts"
 
-const BUNDLE = "ai.manina.helper"
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 
 export interface RadioStatus {
-  /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
+  /** The computer's Bluetooth: "powered on", "powered off", "permission denied", … */
   radio: string
   advertising: boolean
   /** The phone is bonded and listening to the keyboard and pointer. */
@@ -19,6 +17,8 @@ export interface RadioStatus {
 }
 
 export interface RadioOptions {
+  /** The computer the radio is on. */
+  host: Host
   /** The name the phone shows under Bluetooth. */
   name: string
   /** The phone that paired before. */
@@ -30,12 +30,12 @@ export interface RadioOptions {
 }
 
 /**
- * This Mac as a Bluetooth keyboard and pointer for one iPhone. The helper program holds the radio; this
- * sends it the reports, follows macOS's pairing, and answers the Mac's own pairing prompt.
+ * This computer as a Bluetooth keyboard and pointer for one iPhone. The helper program holds the radio; this
+ * sends it the reports, and the host follows the operating system's own part in pairing.
  */
 export class Radio {
   private child: Subprocess<"pipe", "pipe", "inherit">
-  private watcher?: Subprocess<"ignore", "pipe", "ignore">
+  private unfollow?: () => void
   private poll: ReturnType<typeof setInterval>
   private ticket = 0
   private pending = new Map<number, (ok: boolean) => void>()
@@ -45,10 +45,14 @@ export class Radio {
 
   constructor(private o: RadioOptions) {
     this.owner = o.owner
-    this.child = Bun.spawn([helperPath(HELPER), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+    this.child = Bun.spawn([nativePath(o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
     this.send({ op: "init", name: o.name, owner: o.owner ?? null, accepting: false, denied: o.denied ?? [] })
     void this.read()
-    void this.watchPairing()
+    this.unfollow = o.host.followPairing?.({
+      identity: (id) => this.send({ op: "identity", id }),
+      wanted: () => Boolean(this.owner || this.accepting),
+      note: (stage) => (this.status.stage = stage),
+    })
     // Asking for the state also asks the phone to pair again while it is connected and not bonded.
     this.poll = setInterval(() => this.send({ op: "state" }), 1000)
   }
@@ -98,46 +102,6 @@ export class Radio {
     this.pending.clear()
   }
 
-  /**
-   * Follow bluetoothd's pairing decisions. It denies a pairing request from a phone identity no session is
-   * attached to, and names that identity only in its log: the helper is told, attaches, and the phone's next
-   * request is shown. macOS then asks its own user to confirm; for the paired phone, or while a new one may
-   * pair, that is answered here (it needs Accessibility permission; without it, click Connect on the Mac).
-   */
-  private async watchPairing() {
-    const predicate = 'process == "bluetoothd" AND (eventMessage CONTAINS "Denying pairing request from device" OR eventMessage CONTAINS "Displaying pairing request alert")'
-    try {
-      this.watcher = Bun.spawn(["/usr/bin/log", "stream", "--style", "compact", "--predicate", predicate], { stdin: "ignore", stdout: "pipe", stderr: "ignore" })
-    } catch {
-      return
-    }
-    let buffer = ""
-    for await (const chunk of this.watcher.stdout.pipeThrough(new TextDecoderStream())) {
-      buffer += chunk
-      for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
-        const line = buffer.slice(0, end)
-        if (line.includes("Denying pairing request")) {
-          const id = /device "([0-9A-Fa-f-]{36})"/.exec(line)?.[1]
-          if (id) this.send({ op: "identity", id })
-        } else if (line.includes(BUNDLE) && (this.owner || this.accepting)) void this.confirm()
-      }
-    }
-  }
-
-  /** Click Connect on the Mac's pairing prompt. The phone shows the same request, and its user confirms it there. */
-  private async confirm() {
-    const script =
-      'tell application "System Events" to tell process "BluetoothUIServer" to click (first button of window 1 whose name is in {"连接", "Connect", "配对", "Pair"})'
-    for (let i = 0; i < 10; i++) {
-      await Bun.sleep(1000)
-      const done = Bun.spawn(["/usr/bin/osascript", "-e", script], { stdout: "ignore", stderr: "ignore" })
-      if ((await done.exited) === 0) {
-        this.status.stage = "confirmed the pairing request on this Mac"
-        return
-      }
-    }
-  }
-
   /** Let a phone that is not the owner pair, or stop letting one. */
   accept(on: boolean): void {
     this.accepting = on
@@ -172,7 +136,7 @@ export class Radio {
 
   async stop(): Promise<void> {
     clearInterval(this.poll)
-    this.watcher?.kill()
+    this.unfollow?.()
     this.send({ op: "stop" })
     const gone = await Promise.race([this.child.exited, Bun.sleep(2000).then(() => undefined)])
     if (gone === undefined) this.child.kill()
