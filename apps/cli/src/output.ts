@@ -17,6 +17,11 @@ export class Output {
     if (!this.json) console.error(printable(text))
   }
 
+  /** What the person has to see to go on (a page to open, a code to type): on stderr, with --json too. */
+  need(text: string): void {
+    console.error(text)
+  }
+
   fail(error: unknown): number {
     const message = error instanceof Error ? error.message : String(error)
     if (this.json) console.log(JSON.stringify({ status: "error", error: message }))

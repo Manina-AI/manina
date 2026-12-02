@@ -128,11 +128,19 @@ export const providerBody = z.object({
   models: z.record(z.string(), z.object({ name: z.string().optional(), vision: z.boolean().optional() })).optional(),
 })
 
-/** POST /auth/manina/login */
-export const loginBody = z.object({ env: z.string().optional() })
+/**
+ * POST /auth/:id/login: start a sign-in through the browser, for the Manina account (`env` says which one) or a
+ * provider that is signed in to. `device`: the person types a short code on any device instead of being sent
+ * back to this computer, for a computer with no browser.
+ */
+export const loginBody = z.object({ env: z.string().optional(), device: z.boolean().optional() })
 
-/** A sign-in through the browser that is under way, or how the last one ended. */
-export type SignIn = { state: "waiting"; url: string } | { state: "done"; email?: string } | { state: "error"; error: string }
+/**
+ * A sign-in through the browser that is under way, or how it ended: GET /auth/:id/login?attempt=N, with the
+ * number its start gave, so that the client that started one is not told about another's. While it waits: the
+ * page to open, and with `device` the code to type there. DELETE /auth/:id/login?attempt=N stops it.
+ */
+export type SignIn = { state: "waiting"; attempt: number; url: string; code?: string } | { state: "done"; email?: string } | { state: "error"; error: string }
 
 /** One provider in GET /auth: Manina signs in through the browser, the others take a key. */
 export interface AuthProvider extends Omit<ProviderInfo, "models"> {

@@ -12,7 +12,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
 
-  auth login [PROVIDER]            connect Manina (opens the browser) or any model provider (an API key)
+  auth login [PROVIDER]            connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
   auth list | logout [PROVIDER]    what is connected on this computer
   auth use [--actor M] [--planner M|none]   which model looks at the screen and which one plans, as PROVIDER/MODEL
   models [PROVIDER]                the models of a provider, or of every connected one
