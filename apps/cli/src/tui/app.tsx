@@ -3,7 +3,7 @@
 
 import { Box, Static, Text, useApp, useInput } from "ink"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import type { Line, Session } from "./session.ts"
+import type { Line, Session } from "@manina/client"
 
 const COLOR: Record<Line["kind"], string | undefined> = {
   info: "gray",

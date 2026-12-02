@@ -8,3 +8,4 @@ node_modules/
 *.bun-build
 /npm/platforms/
 /npm/*.tgz
+apps/desktop/dist/

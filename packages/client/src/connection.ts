@@ -1,0 +1,71 @@
+// A client of the server on this computer, with nothing but fetch, so that it can be built for Bun, a browser
+// or a desktop app. Finding or starting the server is the caller's (apps/server's `connect` in a terminal). The
+// server answers no CORS preflight yet: a page from another origin cannot call it until it does.
+
+import type { ServerEvent } from "@manina/contracts"
+
+/** The server refused, with its own words. */
+export class ServerError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+/** Where a server is and the token it takes. */
+export interface Endpoint {
+  /** Its root, like "http://127.0.0.1:4096". */
+  url: string
+  token: string
+}
+
+/** A connection to a server. */
+export class Connection {
+  constructor(private endpoint: Endpoint) {}
+
+  private fetch(path: string, init: RequestInit = {}) {
+    return fetch(this.endpoint.url + path, {
+      ...init,
+      headers: { Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+    })
+  }
+
+  private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
+    const out = (await res.json().catch(() => ({}))) as any
+    if (!res.ok) throw new ServerError(out.error ?? `the server answered ${res.status}`, res.status)
+    return out as T
+  }
+
+  get = <T = any>(path: string, signal?: AbortSignal) => this.json<T>("GET", path, undefined, signal)
+  post = <T = any>(path: string, body: unknown = {}, signal?: AbortSignal) => this.json<T>("POST", path, body, signal)
+  put = <T = any>(path: string, body: unknown, signal?: AbortSignal) => this.json<T>("PUT", path, body, signal)
+  delete = <T = any>(path: string, signal?: AbortSignal) => this.json<T>("DELETE", path, undefined, signal)
+
+  /** The body of a GET as bytes (a picture). */
+  async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const res = await this.fetch(path, { signal })
+    if (!res.ok) throw new ServerError(((await res.json().catch(() => ({}))) as any).error ?? `the server answered ${res.status}`, res.status)
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  /** A run's events from its start, until it ends. */
+  async *events(runId: string, signal?: AbortSignal): AsyncGenerator<ServerEvent> {
+    const res = await this.fetch(`/runs/${runId}/events`, { signal })
+    if (!res.ok || !res.body) throw new ServerError("couldn't follow the run", res.status)
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buffer = ""
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) return
+        buffer += value
+        for (let end; (end = buffer.indexOf("\n\n")) >= 0; buffer = buffer.slice(end + 2)) {
+          const data = buffer.slice(0, end).split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n")
+          if (data) yield JSON.parse(data)
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
+  }
+}

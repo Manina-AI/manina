@@ -14,5 +14,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["apps/*/src/**/*.ts", "apps/*/src/**/*.tsx", "apps/*/test/**/*.ts", "apps/*/test/**/*.tsx", "packages/*/src/**/*.ts", "packages/*/test/**/*.ts"]
+  "include": ["apps/*/src/**/*.ts", "apps/*/src/**/*.tsx", "apps/*/test/**/*.ts", "apps/*/test/**/*.tsx", "packages/*/src/**/*.ts", "packages/*/test/**/*.ts"],
+  "exclude": ["apps/desktop"]
 }

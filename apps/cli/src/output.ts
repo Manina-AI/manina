@@ -1,10 +1,6 @@
-/**
- * Text for a person, made safe to print: no control characters that move the cursor or repaint the terminal.
- * What a model wrote, what was on the phone's screen and what a provider answered all end up in what is said.
- */
-export function printable(text: string): string {
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
-}
+import { printable } from "@manina/client"
+
+export { printable }
 
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {

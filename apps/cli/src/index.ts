@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { MODES, VERSION, type Mode } from "@manina/core"
-import { connect, serve, stopServer } from "@manina/server"
+import { connect, running, serve, stopServer } from "@manina/server"
 import { UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
@@ -44,6 +44,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
   telemetry [on | off]             anonymous usage stats (commands, how runs end): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
+  serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   version
 
   --json on any command prints JSON.
@@ -78,6 +79,15 @@ async function main(argv: string[]): Promise<number> {
         if (args.includes("--stop")) {
           const stopped = await stopServer()
           out.print({ stopped }, stopped ? "The server has stopped." : "The server is not running.")
+          return 0
+        }
+        if (args.includes("--ensure")) {
+          // For a program that is a client without being this one (the desktop app): the server is started
+          // when it is not running, and where it is and its token are printed, as JSON, for that program alone.
+          await connect()
+          const info = await running()
+          if (!info) throw new Error("the manina server did not start")
+          console.log(JSON.stringify({ url: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version, pid: info.pid }))
           return 0
         }
         await serve({ schedules: args.includes("--schedules") })
