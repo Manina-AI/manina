@@ -1,0 +1,8 @@
+{
+  "name": "react-devtools-core",
+  "version": "7.0.0",
+  "description": "Nothing: Ink imports React's devtools when DEV=true, and the compiled program has no use for them.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT"
+}
