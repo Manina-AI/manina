@@ -30,8 +30,6 @@ const withHelpers = process.platform === "darwin" && targets.includes(host)
 if (withHelpers) run([join(root, "native", "build.sh")])
 
 mkdirSync(out, { recursive: true })
-// The licences of what the program carries. A dependency with no licence stops the build here.
-const thirdParty = notices()
 for (const target of targets) {
   const name = `manina-${target}`
   const windows = target.startsWith("windows")
@@ -39,9 +37,12 @@ for (const target of targets) {
   rmSync(dir, { recursive: true, force: true })
   // the release puts in the PostHog project key for anonymous usage stats (packages/cli/src/telemetry.ts)
   const stats = process.env.MANINA_TELEMETRY_KEY ? ["--define", `MANINA_TELEMETRY_KEY=${JSON.stringify(process.env.MANINA_TELEMETRY_KEY)}`] : []
-  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
+  // The metafile says which packages have code in the program: their licences go with it.
+  const metafile = join(out, name + ".meta.json")
+  run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "packages/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
-  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), thirdParty)
+  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices(metafile))
+  rmSync(metafile)
   if (withHelpers && target === host) {
     cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))
     cpSync(join(root, ".build", "native", "Manina.app"), join(dir, "native", "Manina.app"), { recursive: true })
