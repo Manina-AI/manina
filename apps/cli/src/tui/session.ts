@@ -1,8 +1,8 @@
 // The terminal interface's state and what it does, with nothing of the screen in it: the view (app.tsx) draws
 // `view` and hands over what was typed. One more client of the server, like the commands and the desktop app.
 
-import type { Connection } from "@manina/client"
-import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ServerEvent } from "@manina/contracts"
+import { ServerError, type Connection } from "@manina/client"
+import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { MODES, type Mode } from "@manina/contracts"
 import { printable } from "../output.ts"
 import { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS } from "../tasks.ts"
@@ -24,9 +24,9 @@ export interface Following {
   since: number
   /**
    * The question it waits on, and when it was shown. `code`: it is before a step that publishes, sends, pays or
-   * deletes, and only that code typed back is a yes.
+   * deletes, and only that code typed back is a yes. `sent`: an answer is on its way.
    */
-  asking?: { id: number; question: string; code?: string; shown: number }
+  asking?: { id: number; question: string; code?: string; shown: number; sent?: boolean }
 }
 
 export interface View {
@@ -51,13 +51,13 @@ export interface SessionOptions {
 
 export const HELP = `Type a goal and press Enter to start a task on the phone.
 While it runs:  type a message to change it · ? QUESTION to ask about it · ? alone for how far it is
-                y / n answer its questions (a step that sends, pays, publishes or deletes: the code shown)
+                y or n answers its questions (a step that sends, pays, publishes or deletes: the code shown)
                 Esc or /stop stops it
 /phone [android[:SERIAL]|iphone|auto]   the phones, or which one the next task uses
 /mode [ask|auto|always]                 how much a task does without asking
 /models [PROVIDER]  /use actor|planner PROVIDER/MODEL   the models, and which one looks at the screen or plans
-/auth  /login [PROVIDER]                what is connected; connect Manina, ChatGPT's Codex or a provider
-/intents  /run NAME                     saved intents; run one
+/auth  /login [PROVIDER]                what is connected; connect Manina or a provider
+/intents  /run NAME  /schedule          saved intents; run one; when the scheduled ones run next
 /runs  /follow ID                       the tasks going on now; follow another one
 /history                                the last tasks
 /help  /quit`
@@ -137,37 +137,53 @@ export class Session {
     this.set({ status: connected ? `${phone} · actor ${actor} · planner ${planner} · mode ${auth.config.mode ?? "ask"}` : `${phone} · nothing is connected: /login` })
   }
 
-  /** What was typed in the input box, on Enter. */
-  async submit(text: string): Promise<void> {
+  /**
+   * What was typed in the input box, on Enter. `since`: when its first character was typed (now, for Enter
+   * alone). An answer counts only when all of it was typed after the question was there to read.
+   */
+  async submit(text: string, since = this.now()): Promise<void> {
     const line = text.trim()
     if (!line) return
     if (line.startsWith("/")) return this.attempt(() => this.command(line))
     const run = this.view.run
     // A question about the task, at any time it runs: also before answering one of its own.
     if (/^[?？]/.test(line)) return this.ask(line.slice(1).trim())
-    if (run?.asking) {
-      const yes = run.asking.code ? readFinal(line, run.asking.code) : readAnswer(line)
-      if (yes === undefined) return this.say("problem", run.asking.code ? `Answer the question first: type ${run.asking.code} to do it, or n.` : "Answer the question first: y or n.")
+    if (run?.asking && !run.asking.sent) {
+      const asking = run.asking
+      const yes = asking.code ? readFinal(line, asking.code) : readAnswer(line)
+      if (since - asking.shown < TYPED_BEFORE_MS) return this.say("problem", "That was typed before the question: answer it now.")
+      if (yes === undefined) return this.say("problem", asking.code ? `Answer the question first: type ${asking.code} to do it, or n.` : "Answer the question first: y or n.")
       return this.answer(yes)
     }
-    // An answer with no question open (somebody else answered while it was typed): neither a message nor a goal.
+    // An answer with no question open (somebody else answered while it was typed, or the answer is on its way):
+    // neither a message nor a goal.
     if (readAnswer(line) !== undefined || this.codes.has(line)) return this.say("problem", `no question is waiting: "${line}" was not sent`)
+    if (run && !run.id) return this.say("problem", "the task is starting: say it again when its first line is here")
     if (run) return this.send(() => this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line }).then(() => {}))
     return this.start({ goal: line })
   }
 
-  /** Yes or no to the question that waits. One typed sooner than a person reads was meant for something else. */
-  async answer(yes: boolean): Promise<void> {
+  /**
+   * Yes or no to the question that waits. It goes in its turn, after the messages typed before it, and once:
+   * until it has arrived or failed, the question takes no other answer.
+   */
+  private answer(yes: boolean): Promise<void> {
     const run = this.view.run
     const asking = run?.asking
-    if (!run || !asking) return
-    if (this.now() - asking.shown < TYPED_BEFORE_MS) return this.say("problem", "That was typed before the question: answer it now.")
-    try {
-      // What was answered comes back as an event, to this client as to any other that follows the task.
-      await this.api.post(`/runs/${run.id}/answer`, { id: asking.id, yes })
-    } catch (error) {
-      this.say("problem", `not answered: ${(error as Error).message}`)
-    }
+    if (!run || !asking) return Promise.resolve()
+    this.run({ asking: { ...asking, sent: true } })
+    return this.send(async () => {
+      try {
+        // What was answered comes back as an event, to this client as to any other that follows the task.
+        await this.api.post(`/runs/${run.id}/answer`, { id: asking.id, yes })
+      } catch (error) {
+        // Somebody else answered it, or the task moved on: nothing waits.
+        if (error instanceof ServerError && error.status === 409) return
+        // It still waits: it can be answered again.
+        if (this.view.run?.asking?.id === asking.id) this.run({ asking: { ...this.view.run.asking, sent: false } })
+        throw new Error(`not answered: ${(error as Error).message}`)
+      }
+    })
   }
 
   /** Stop the task that is followed. */
@@ -177,8 +193,12 @@ export class Session {
     await this.attempt(async () => void (await this.api.post(`/runs/${run.id}/stop`)))
   }
 
-  /** Leave: the task goes on in the server, and can be followed again. */
-  quit(): void {
+  /**
+   * Leave: the task goes on in the server, and can be followed again. What was typed and taken is sent first
+   * (for a few seconds at most): a message that was accepted is not dropped by leaving.
+   */
+  async quit(): Promise<void> {
+    await Promise.race([this.sending, new Promise((resolve) => setTimeout(resolve, 5000))])
     this.unfollow?.abort()
     this.set({ quit: true })
   }
@@ -186,25 +206,43 @@ export class Session {
   private async start(task: { goal: string; steps?: string; phone?: string; intentId?: string }): Promise<void> {
     if (this.view.run) return this.say("problem", "a task is going on here: /stop it, or type a message to change it")
     this.say("goal", task.goal)
-    await this.attempt(async () => {
+    // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
+    this.set({ run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now() } })
+    try {
       const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || undefined), attended: true })
       this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true)
-    })
+    } catch (error) {
+      this.set({ run: undefined })
+      this.say("problem", (error as Error).message)
+    }
   }
 
   /** Follow a task to its end: its events become lines, and its questions wait in `view.run.asking`. */
   private follow(run: LiveRun, started = false): void {
+    // Leaving a task that waits on a question, as its last follower, answers it no: the one that is followed is
+    // not left to be followed again.
+    if (this.view.run?.id === run.id) return this.say("info", "that task is the one followed here")
     this.unfollow?.abort()
     const unfollow = (this.unfollow = new AbortController())
+    // Codes are for one task's questions.
+    this.codes.clear()
     if (!started) this.say("goal", `${run.goal}  (going on since before, on ${run.phone})`)
-    this.set({ run: { id: run.id, goal: run.goal, phone: run.phone, phase: "starting", steps: 0, since: this.now() } })
+    this.set({ run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: this.now() } })
     void (async () => {
+      let ended = false
       try {
-        for await (const event of this.api.events(run.id, unfollow.signal)) this.take(event)
+        for await (const event of this.api.events(run.id, unfollow.signal)) {
+          this.take(event)
+          ended ||= event.type === "end"
+        }
       } catch (error) {
         if (!unfollow.signal.aborted) this.say("problem", "lost the task: " + (error as Error).message)
+        ended = true
       }
-      if (this.view.run?.id === run.id && !unfollow.signal.aborted) this.set({ run: undefined })
+      if (unfollow.signal.aborted) return
+      // The stream closed with no end: the server went away, and the task with it or not.
+      if (!ended) this.say("problem", "lost the task: the server stopped answering (`manina runs` in a terminal says whether it still goes on)")
+      if (this.view.run?.id === run.id) this.set({ run: undefined })
     })()
   }
 
@@ -224,8 +262,8 @@ export class Session {
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
       if (code) this.codes.add(code)
-      this.say("ask", event.question + (code ? `  Type ${code} to do it, or n.` : "  [Y/n]"))
-      this.run({ phase: "asking", asking: { id: event.id, question: event.question, code, shown: this.now() } })
+      this.say("ask", event.question + (code ? `  Type ${code} to do it, or n.` : "  y or n"))
+      this.run({ phase: "asking", asking: { id: event.id, question: printable(event.question), code, shown: this.now() } })
     } else if (event.type === "answered") {
       this.say("you", event.yes ? "yes" : "no")
       this.run({ phase: "acting" })
@@ -242,13 +280,14 @@ export class Session {
   /** A question about the task, answered beside it; with no question, how far it is. */
   private async ask(question: string): Promise<void> {
     const run = this.view.run
-    if (!run) return this.say("problem", "no task is going on to ask about")
+    if (!run?.id) return this.say("problem", run ? "the task is starting: ask when its first line is here" : "no task is going on to ask about")
     this.set({ answering: this.view.answering + 1 })
     try {
       if (!question) this.say("answer", describeProgress(await this.api.get<Progress>(`/runs/${run.id}`)))
       else {
         const told = await this.api.post<QuestionAnswered>(`/runs/${run.id}/ask`, { question })
-        this.say("answer", told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone)`))
+        // Said with its question: the reply may come when another task is followed.
+        this.say("answer", `${question}\n${told.answer}` + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone)`))
       }
     } catch (error) {
       this.say("problem", "no answer: " + (error as Error).message)
@@ -268,6 +307,7 @@ export class Session {
         return this.quit()
       case "stop":
         if (!this.view.run) return this.say("problem", "no task is going on")
+        if (!this.view.run.id) return this.say("problem", "the task is starting: stop it when its first line is here")
         return this.stop()
       case "phone": {
         if (rest) {
@@ -296,8 +336,8 @@ export class Session {
       case "use": {
         const [role, model] = args
         if ((role !== "actor" && role !== "planner") || !model) return this.say("problem", "/use actor PROVIDER/MODEL | /use planner PROVIDER/MODEL|none")
-        const { config } = await this.api.get<AuthState>("/auth")
-        const saved = await this.api.put("/config", { ...config, [role]: model })
+        // Only what is chosen here is sent: the rest of the settings is whatever it is now, changed elsewhere or not.
+        const saved = await this.api.put("/config", { [role]: model })
         this.say("info", `actor: ${saved.actor ?? "default"} · planner: ${saved.planner ?? "default"}`)
         return this.refresh()
       }
@@ -325,6 +365,13 @@ export class Session {
         if (hits.length !== 1) return this.say("problem", hits.length ? `several intents are called "${rest}": use the id` : `no intent "${rest}"`)
         const intent = hits[0]!
         return this.start({ goal: intent.goal, steps: intent.steps ?? "", phone: this.phone || (intent.platform === "any" ? undefined : intent.platform), intentId: intent.id })
+      }
+      case "schedule": {
+        const state = await this.api.get<ScheduleState>("/schedule")
+        const lines = state.schedules.map((row) => `${row.title.padEnd(20)} ${row.describes.padEnd(18)} ${!row.enabled ? "off" : row.next ? "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "starts counting when schedules run"}`)
+        if (lines.length === 0) return this.say("info", 'No schedules: manina intents add NAME "GOAL" --daily 08:30')
+        if (!state.running) lines.push("Schedules are not running: `manina schedule install` runs them in the background.")
+        return this.say("info", lines.join("\n"))
       }
       case "runs": {
         const { runs } = await this.api.get<LiveRuns>("/runs")

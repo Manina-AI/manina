@@ -27,7 +27,9 @@ export async function tui(api: Connection): Promise<number> {
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })
   // Ctrl-C is the interface's to read: it stops the task first, and leaves only when nothing is going on.
-  const app = render(<Terminal session={session} />, { exitOnCtrlC: false })
+  // It is opened only in a terminal, and is interactive there whatever the environment says (CI=true would
+  // otherwise have Ink read the keys and draw nothing until the end).
+  const app = render(<Terminal session={session} />, { exitOnCtrlC: false, interactive: true })
   await app.waitUntilExit()
   return 0
 }

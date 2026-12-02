@@ -7,7 +7,7 @@ import { Session } from "../src/tui/session.ts"
 const result = (status: RunResult["status"] = "done"): RunResult => ({ id: "run-1", at: "", goal: "g", phone: "Pixel", planner: "auto", plan: "", status, text: status, seconds: 12, steps: [{ n: 1, op: "TAP", capture_ms: 1, act_ms: 1 }] })
 
 /** A server the interface talks to, scripted: what it holds, and what the task says and when. */
-function server(live: { id: string; goal: string; phone: string; at: string; steps: number }[] = []) {
+function server(live: { id: string; goal: string; phone: string; at: string; steps: number }[] = [], slow = new Map<string, number>()) {
   const calls: [string, string, any?][] = []
   const events: ServerEvent[] = []
   let wake = () => {}
@@ -26,8 +26,12 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
       throw new ServerError("no such thing: " + path, 404)
     },
     async post(path: string, body?: unknown) {
+      await Bun.sleep(slow.get(path) ?? 0)
       calls.push(["POST", path, body])
-      if (path === "/runs") return { id: "run-1", phone: "Pixel" }
+      if (path === "/runs") {
+        live.push({ id: "run-1", goal: (body as any).goal, phone: "Pixel", at: "", steps: 0 })
+        return { id: "run-1", phone: "Pixel" }
+      }
       if (path.endsWith("/ask")) return { answer: "\u001b[2Jone step in", model: "mine/seer", sawScreen: false }
       if (path.endsWith("/message") && (body as any).text === "refuse me") throw new ServerError("this run has ended", 409)
       return { ok: true }
@@ -99,14 +103,14 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "plan: plan:\n   1. Open Settings\n   2. Tap Wi-Fi",
     'step:  1 OPEN        Open Settings "Settings"',
     // what the model wrote is shown without the escape that would clear the screen
-    "answer: [2Jone step in\n(mine/seer answered from the steps alone)",
+    "answer: how far\n[2Jone step in\n(mine/seer answered from the steps alone)",
     expect.stringContaining("answer: run-1 · Pixel · g"),
     "you: the 5 GHz one",
     "ask: This step sends: Tap Send. Do it?  Type 4821 to do it, or n.",
     "problem: That was typed before the question: answer it now.",
     "problem: Answer the question first: type 4821 to do it, or n.",
     "problem: Answer the question first: type 4821 to do it, or n.",
-    "answer: [2Jone step in\n(mine/seer answered from the steps alone)",
+    "answer: which one\n[2Jone step in\n(mine/seer answered from the steps alone)",
     "you: yes",
     'problem: no question is waiting: "4821" was not sent',
     "done: done · 1 steps · 12s",
@@ -148,7 +152,8 @@ test("the commands: phone, mode, models, intents, history, sign-in with the term
   await session.submit("/mode sometimes")
   expect(texts().at(-1)).toBe("problem: /mode ask | auto | always")
   await session.submit("/use planner mine/seer")
-  expect(posts().at(-1)).toEqual(["PUT", "/config", { actor: "mine/seer", mode: "auto", planner: "mine/seer" }])
+  // only what was chosen is sent: the mode is whatever it is by now, changed here or elsewhere
+  expect(posts().at(-1)).toEqual(["PUT", "/config", { planner: "mine/seer" }])
   await session.submit("/models mine")
   expect(calls.at(-1)).toEqual(["GET", "/models?provider=mine"])
   expect(texts().at(-1)).toContain("mine/seer")
@@ -161,8 +166,64 @@ test("the commands: phone, mode, models, intents, history, sign-in with the term
   expect(posts().at(-1)).toEqual(["POST", "/runs", { goal: "Open Wi-Fi", steps: "Open Settings", phone: "iphone", intentId: "i1", attended: true }])
   await session.submit("/nothing")
   expect(texts().at(-1)).toBe("problem: no command /nothing: /help")
+  await session.submit("/schedule")
+  expect(texts().at(-1)).toBe("problem: no such thing: /schedule")
   await session.submit("/quit")
   expect(session.view.quit).toBe(true)
+})
+
+test("an answer counts only when it was typed after the question was there, and it goes in its turn and once", async () => {
+  const slow = new Map<string, number>([["/runs/run-1/message", 120]])
+  const { session, say, texts, posts, wait } = server([], slow)
+  await session.open()
+  await session.submit("a goal")
+  await say({ type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } })
+  // a y typed while the task was working, and Enter pressed long after the question came
+  const typedAt = wait(0)
+  await say({ type: "ask", id: 7, question: "Manina isn't sure: TAP. Do it?" })
+  wait(5000)
+  await session.submit("y", typedAt)
+  expect(texts().at(-1)).toBe("problem: That was typed before the question: answer it now.")
+  expect(posts().length).toBe(1)
+  await say({ type: "answered", id: 7, yes: false })
+  // a correction that is slow to arrive, then an answer to the next question: the answer does not overtake it
+  await say({ type: "step", step: { n: 2, op: "TAP", capture_ms: 1, act_ms: 1 } })
+  void session.submit("not that one")
+  await say({ type: "ask", id: 9, question: "Manina isn't sure: TAP. Do it?" })
+  wait(1000)
+  const answered = session.submit("y")
+  // typed again before the first has arrived: the question takes one answer
+  await session.submit("y")
+  expect(texts().at(-1)).toBe('problem: no question is waiting: "y" was not sent')
+  await answered
+  expect(posts().slice(1)).toEqual([["POST", "/runs/run-1/message", { text: "not that one" }], ["POST", "/runs/run-1/answer", { id: 9, yes: true }]])
+  await say({ type: "end", result: result() })
+})
+
+test("leaving sends what was typed and taken first; a task that is starting is not idle; the task followed is not followed again", async () => {
+  const slow = new Map<string, number>([["/runs/run-1/message", 100], ["/runs", 80]])
+  const { session, say, texts, posts } = server([], slow)
+  await session.open()
+  const starting = session.submit("a goal")
+  await Bun.sleep(10)
+  // the server has not answered yet: nothing typed now starts a second task, and there is something to stop soon
+  expect(session.view.run).toMatchObject({ id: "", phase: "starting" })
+  await session.submit("another goal")
+  await session.submit("/stop")
+  expect(texts().slice(-2)).toEqual(["problem: the task is starting: say it again when its first line is here", "problem: the task is starting: stop it when its first line is here"])
+  await starting
+  expect(posts().filter(([, path]) => path === "/runs").length).toBe(1)
+  // following the task that is already followed would leave it first, and a task left by its last follower while it asks is answered no
+  await say({ type: "ask", id: 7, question: "Do it?" })
+  await session.submit("/follow run-1")
+  expect(texts().at(-1)).toBe("info: that task is the one followed here")
+  expect(session.view.run!.asking).toMatchObject({ id: 7 })
+  await say({ type: "answered", id: 7, yes: true })
+  void session.submit("first")
+  void session.submit("second")
+  await session.submit("/quit")
+  expect(session.view.quit).toBe(true)
+  expect(posts().slice(-2)).toEqual([["POST", "/runs/run-1/message", { text: "first" }], ["POST", "/runs/run-1/message", { text: "second" }]])
 })
 
 test("backspace takes one whole character", () => {
