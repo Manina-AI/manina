@@ -1,20 +1,26 @@
 // `manina web`: the page in a browser. The server sends the page; what is done here is handing a browser the
 // address, which carries the server's token, without saying the token where others on this computer could read it.
 
-import { chmodSync, writeFileSync } from "node:fs"
+import { randomBytes } from "node:crypto"
+import { closeSync, openSync, renameSync, rmSync, writeSync } from "node:fs"
 import { webAddress, webDoor, type ServerInfo } from "@manina/server"
 
 /**
  * Whether the server that is running has the page. One started by a manina from before the page existed answers
- * like any server of its version, and would be handed out as an address that shows nothing.
+ * like any server of its version, and would be handed out as an address that shows nothing: it is known by
+ * asking for the page and being asked for the token. Any other trouble with the page is said as what it is.
  */
-export async function servesPage(info: Pick<ServerInfo, "port">): Promise<boolean> {
+export async function hasPage(info: Pick<ServerInfo, "port">): Promise<boolean> {
+  let page: Response
   try {
-    const page = await fetch(`http://127.0.0.1:${info.port}/web/`, { signal: AbortSignal.timeout(30_000) })
-    return page.ok && (page.headers.get("content-type") ?? "").startsWith("text/html")
-  } catch {
-    return false
+    page = await fetch(`http://127.0.0.1:${info.port}/web/`, { signal: AbortSignal.timeout(30_000) })
+  } catch (error) {
+    throw new Error("the Manina server did not send the page: " + (error as Error).message)
   }
+  if (page.ok && (page.headers.get("content-type") ?? "").startsWith("text/html")) return true
+  if (page.status === 401) return false
+  const said = ((await page.json().catch(() => ({}))) as { error?: string }).error
+  throw new Error(`the Manina server could not send the page (HTTP ${page.status}${said ? ": " + said : ""})`)
 }
 
 /** A page that does one thing: send the browser that opens it on to `url`. No script, and nothing else is asked for. */
@@ -29,22 +35,37 @@ function launcher(file: string): string[] {
 }
 
 /**
- * Open the page in the person's browser, and say whether a browser was started. The address is not given to the
- * program that starts the browser: a program's arguments can be read by the other accounts of a computer, and
- * this one lets whoever has it use the phone. The browser is sent to a file that only this account can read
- * (`file`, beside server.json, which holds the same token), and the file sends it on.
+ * Open the page in the person's browser, and say how that went: "yes" when the program that opens a browser said
+ * it did, "no" when it could not be started, said it failed, or the file for it could not be written, and
+ * "unknown" when it was started and has not said either yet (some stay until the browser they started is closed).
+ *
+ * The address is not given to that program: a program's arguments can be read by the other accounts of a
+ * computer, and this address lets whoever has it use the phone. The browser is sent to a file that only this
+ * account can read (`file`, beside server.json, which holds the same token), and the file sends it on. The file is
+ * written under another name, private from its first byte, and then takes the place of the one before it: one
+ * left readable by others never holds the new token. (On Windows the mode says nothing, and the file is as
+ * private as the config dir it is in, like server.json.)
  */
-export async function openPage(info: Pick<ServerInfo, "port" | "token">, file = webDoor(), launch: (file: string) => string[] = launcher): Promise<boolean> {
-  writeFileSync(file, doorway(webAddress(info)), { mode: 0o600 })
-  // The mode above is for a file that was not there: one left by an earlier run keeps its own.
-  chmodSync(file, 0o600)
+export async function openPage(info: Pick<ServerInfo, "port" | "token">, file = webDoor(), launch: (file: string) => string[] = launcher, patience = 3000): Promise<"yes" | "no" | "unknown"> {
+  const fresh = `${file}.${randomBytes(6).toString("hex")}.tmp`
+  try {
+    const made = openSync(fresh, "wx", 0o600)
+    try {
+      writeSync(made, doorway(webAddress(info)))
+    } finally {
+      closeSync(made)
+    }
+    renameSync(fresh, file)
+  } catch {
+    rmSync(fresh, { force: true })
+    return "no"
+  }
   try {
     const started = Bun.spawn(launch(file), { stdio: ["ignore", "ignore", "ignore"] })
-    // Some openers stay until the browser they started is closed: one that has not failed by now has opened it.
-    const code = await Promise.race([started.exited, Bun.sleep(3000).then(() => 0)])
+    const code = await Promise.race([started.exited, Bun.sleep(patience).then(() => undefined)])
     started.unref()
-    return code === 0
+    return code === undefined ? "unknown" : code === 0 ? "yes" : "no"
   } catch {
-    return false
+    return "no"
   }
 }

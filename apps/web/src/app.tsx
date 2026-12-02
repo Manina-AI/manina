@@ -136,24 +136,29 @@ function Row({ line }: { line: Line }) {
   )
 }
 
-/** What the page says when it has no server to talk to: opened without its address, or the server it had is gone. */
-export function Closed() {
+/**
+ * What the page says when it has no server to talk to: opened without its address, or the server it had is gone.
+ * While it is finding the server (`connecting`), it says only that: nothing is there to act on yet.
+ */
+export function Closed({ connecting = false }: { connecting?: boolean }) {
   return (
     <div className="app">
       <header className="tb">
         <span className="wm">manina</span>
         <span className="tb-r" role="status">
           <i className="lamp off" />
-          <span className="l ink">Not connected</span>
+          <span className="l ink">{connecting ? "Connecting" : "Not connected"}</span>
         </span>
       </header>
-      <div className="closed">
-        <p>
-          <b>This page is not connected to Manina on this computer.</b>
-          Run <code className="mono">manina web</code> in a terminal: it starts Manina when it is not running and opens this page with its key. The key is new
-          each time Manina starts.
-        </p>
-      </div>
+      {!connecting && (
+        <div className="closed">
+          <p>
+            <b>This page is not connected to Manina on this computer.</b>
+            Run <code className="mono">manina web</code> in a terminal: it starts Manina when it is not running and opens this page with its key. The key is new
+            each time Manina starts.
+          </p>
+        </div>
+      )}
     </div>
   )
 }

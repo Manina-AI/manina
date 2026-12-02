@@ -127,7 +127,9 @@ test("nothing the server says is kept by a browser: a picture, a list, a refusal
 
 test("a request that names this computer by another name is refused, with the token or without", async () => {
   for (const host of ["evil.test", "127.0.0.1.evil.test", "192.168.1.20"]) {
-    expect((await app.request(`http://${host}/web/`)).status).toBe(403)
+    const refused = await app.request(`http://${host}/web/`)
+    expect(refused.status).toBe(403)
+    expect(refused.headers.get("cache-control")).toBe("no-store")
     expect((await app.request(`http://${host}:4096/health`, { headers: { Authorization: "Bearer secret" } })).status).toBe(403)
   }
   for (const host of ["127.0.0.1:4096", "localhost:4096", "localhost"]) expect((await app.request(`http://${host}/health`, { headers: { Authorization: "Bearer secret" } })).status).toBe(200)

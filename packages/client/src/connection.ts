@@ -32,9 +32,14 @@ export class Connection {
 
   private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
-    const out = (await res.json().catch(() => ({}))) as any
-    if (!res.ok) throw new ServerError(out.error ?? `the server answered ${res.status}`, res.status)
-    return out as T
+    // A refusal of the token says all there is to say: what may follow it is not waited for.
+    if (res.status === 401) {
+      void res.body?.cancel().catch(() => {})
+      throw new ServerError("unauthorized", 401)
+    }
+    if (!res.ok) throw new ServerError(((await res.json().catch(() => ({}))) as any).error ?? `the server answered ${res.status}`, res.status)
+    // An answer that breaks off, or is given up on, is no answer: the failure is the caller's to see.
+    return (await res.json()) as T
   }
 
   get = <T = any>(path: string, signal?: AbortSignal) => this.json<T>("GET", path, undefined, signal)

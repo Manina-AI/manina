@@ -59,3 +59,33 @@ test("it builds for a browser: nothing of Bun or Node in it", async () => {
 test("bytes", async () => {
   expect([...(await api.bytes("/picture"))]).toEqual([1, 2, 3])
 })
+
+test("a refusal of the token is said at once, and an answer that breaks off is not taken for an empty one", async () => {
+  const encoder = new TextEncoder()
+  /** An answer whose body starts and never ends. */
+  const stalled = (status: number, start: string) => new Response(new ReadableStream({ start: (stream) => void stream.enqueue(encoder.encode(start)) }), { status, headers: { "Content-Type": "application/json" } })
+  const odd = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    idleTimeout: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname
+      if (path === "/refused") return stalled(401, '{"error":')
+      if (path === "/stalled") return stalled(200, '{"version":')
+      return new Response('{"version":', { headers: { "Content-Type": "application/json" } })
+    },
+  })
+  try {
+    const there = new Connection({ url: `http://127.0.0.1:${odd.port}`, token: "secret" })
+    const refused = await there.get("/refused").catch((error) => error)
+    expect(refused).toBeInstanceOf(ServerError)
+    expect(refused).toMatchObject({ status: 401, message: "unauthorized" })
+    // given up on while its body is still coming: the giving up is what the caller sees
+    const late = await there.get("/stalled", AbortSignal.timeout(100)).catch((error) => error)
+    expect(late.name).toBe("TimeoutError")
+    // cut short
+    expect(there.get("/cut")).rejects.toThrow()
+  } finally {
+    odd.stop(true)
+  }
+})

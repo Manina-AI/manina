@@ -7,6 +7,8 @@ import { Connection, ServerError, type SessionApi } from "@manina/client"
 export type Api = SessionApi & Pick<Connection, "delete">
 
 const KEPT = "manina.token"
+/** How long the server has to say how it is. */
+export const HEALTH_MS = 5000
 
 /** The token an address carries after its # (`#token=…`), if it carries one. */
 export function tokenIn(hash: string): string | undefined {
@@ -31,6 +33,35 @@ export function takeToken(hash: string, scrub: () => void, storage: () => Pick<S
   }
 }
 
+/**
+ * A signal that is given when any of `signals` is. A browser from before `AbortSignal.any` (Safari before 17.4)
+ * has it done by hand.
+ */
+export function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals)
+  const all = new AbortController()
+  const give = (signal: AbortSignal) => all.abort(signal.reason)
+  for (const signal of signals) {
+    if (signal.aborted) {
+      give(signal)
+      break
+    }
+    signal.addEventListener("abort", () => give(signal), { once: true, signal: all.signal })
+  }
+  return all.signal
+}
+
+/** A signal given after `ms`, as a TimeoutError, the way `AbortSignal.timeout` gives it where there is one. */
+export function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms)
+  const late = new AbortController()
+  setTimeout(() => late.abort(new DOMException("timed out", "TimeoutError")), ms)
+  return late.signal
+}
+
+/** The server's answer to "how are you": anything else that comes back from that address is not the server. */
+export const healthy = (answer: unknown): answer is { version: string } => typeof (answer as { version?: unknown } | null)?.version === "string" && Boolean((answer as { version: string }).version)
+
 /** The server said this page's token is no longer taken. */
 const refused = (error: unknown) => error instanceof ServerError && error.status === 401
 /** Nothing answered: the request did not reach a server, or what it had started to say broke off. */
@@ -40,13 +71,13 @@ const unanswered = (error: unknown) => error instanceof TypeError
  * The server at `origin`, with `lost` called once when this page can no longer use it: the server was stopped,
  * or replaced by another one, and only `manina web` knows where that one is. A refusal of the token says so at
  * once. A request that got no answer does not: one may fail while the server is well, so the server is asked
- * how it is, and only no answer to that, or a refusal, is the end. Then, and on `close`, what the page was
- * waiting for is let go, so the server does not count this page among those following a task.
+ * how it is, and only a good answer to that, in five seconds, keeps the page. At the end, and on `close`, what
+ * the page was waiting for is let go, so the server does not count this page among those following a task.
  */
 export function browserApi(origin: string, token: string, lost: () => void): Api & { frame(): Promise<string | undefined>; close(): void } {
   const server = new Connection({ url: origin, token })
   const ended = new AbortController()
-  const within = (signal?: AbortSignal) => (signal ? AbortSignal.any([ended.signal, signal]) : ended.signal)
+  const within = (signal?: AbortSignal) => (signal ? anySignal([ended.signal, signal]) : ended.signal)
   const end = () => {
     if (ended.signal.aborted) return
     ended.abort()
@@ -56,8 +87,9 @@ export function browserApi(origin: string, token: string, lost: () => void): Api
   /** Ask the server how it is, once for all the requests that failed together. */
   const ask = () =>
     (asking ??= server
-      .get("/health", AbortSignal.any([ended.signal, AbortSignal.timeout(5000)]))
-      .then(() => {}, (error) => void ((refused(error) || unanswered(error) || (error as Error)?.name === "TimeoutError") && end()))
+      .get("/health", anySignal([ended.signal, timeoutSignal(HEALTH_MS)]))
+      // Anything but the server's own good answer is the end: a refusal, silence, an answer that breaks off.
+      .then((answer) => void (healthy(answer) || end()), () => end())
       .finally(() => (asking = undefined)))
   const failed = (error: unknown) => {
     if (ended.signal.aborted) return

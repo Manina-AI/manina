@@ -50,7 +50,7 @@ export function createApp(options: AppOptions) {
   // Asked for by another name, the request came from a page that had that name pointed at this computer (the
   // browser then takes that page and this server for one site). Nothing is answered to it.
   app.use(async (c, next) => {
-    if (!HERE.has(new URL(c.req.url).hostname)) return c.json({ error: "this server answers on 127.0.0.1 only" }, 403)
+    if (!HERE.has(new URL(c.req.url).hostname)) return c.json({ error: "this server answers on 127.0.0.1 only" }, 403, { "Cache-Control": "no-store" })
     await next()
     // A browser is a client now, and keeps what it is sent unless told not to: nothing this server says (a
     // picture of the phone's screen, the history, a refusal) is to stay in a browser's cache.

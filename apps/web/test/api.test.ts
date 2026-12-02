@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
-import { browserApi, takeToken, tokenIn } from "../src/api.ts"
+import { anySignal, browserApi, healthy, takeToken, timeoutSignal, tokenIn } from "../src/api.ts"
+import { tab, type Shown } from "../src/tab.ts"
 
 function storage(kept: Record<string, string> = {}) {
   return { kept, getItem: (key: string) => kept[key] ?? null, setItem: (key: string, value: string) => void (kept[key] = value) }
@@ -132,6 +133,132 @@ test("one request that got no answer is not the end: the server is asked how it 
     await Bun.sleep(5)
     expect(lost).toBe(1)
   }
+})
+
+test("when the server is asked how it is, only its own good answer keeps the page", async () => {
+  for (const health of [() => Response.json({}), () => new Response('{"version":'), () => Response.json({ error: "boom" }, { status: 500 }), () => new Response("<html>")]) {
+    let lost = 0
+    const api = browserApi("http://127.0.0.1:4096", "abc", () => void lost++)
+    answers((path) => {
+      if (path === "/health") return health()
+      throw new TypeError("Failed to fetch")
+    })
+    await api.get("/devices").catch(() => {})
+    await Bun.sleep(5)
+    expect(lost).toBe(1)
+  }
+  expect(healthy({ version: "0.2.0" })).toBe(true)
+  for (const not of [{}, { version: "" }, { version: 2 }, null, undefined, "0.2.0"]) expect(healthy(not)).toBe(false)
+})
+
+test("a browser without the newer signal helpers still gives up when it should", async () => {
+  const any = AbortSignal.any
+  const timeout = AbortSignal.timeout
+  try {
+    // @ts-expect-error a browser from before it
+    AbortSignal.any = undefined
+    // @ts-expect-error
+    AbortSignal.timeout = undefined
+    const a = new AbortController()
+    const b = new AbortController()
+    const either = anySignal([a.signal, b.signal])
+    expect(either.aborted).toBe(false)
+    b.abort(new Error("b"))
+    expect(either.aborted).toBe(true)
+    expect(either.reason.message).toBe("b")
+    expect(anySignal([b.signal, a.signal]).aborted).toBe(true)
+    const late = timeoutSignal(10)
+    expect(late.aborted).toBe(false)
+    await Bun.sleep(30)
+    expect(late.aborted).toBe(true)
+    expect(late.reason.name).toBe("TimeoutError")
+    // and following a task, which brings a signal of its own, works there
+    answers(() => new Response('data: {"type":"planning"}\n\n'))
+    const api = browserApi("http://127.0.0.1:4096", "abc", () => {})
+    const seen: unknown[] = []
+    for await (const event of api.events("run-1", new AbortController().signal)) seen.push(event)
+    expect(seen).toEqual([{ type: "planning" }])
+  } finally {
+    AbortSignal.any = any
+    AbortSignal.timeout = timeout
+  }
+})
+
+/** A tab, with what it showed and the servers it connected to. */
+function aTab(patience?: number) {
+  const shown: Shown["is"][] = []
+  const made: { token: string; closed: number; lost: () => void }[] = []
+  const here = tab(
+    (token, lost) => {
+      const api = browserApi("http://127.0.0.1:4096", token, lost)
+      const entry = { token, closed: 0, lost }
+      made.push(entry)
+      return { ...api, close: () => (entry.closed++, api.close()) }
+    },
+    (now) => void shown.push(now.is),
+    patience,
+  )
+  return { here, shown, made }
+}
+
+test("a tab shows nothing to act on while it finds its server, then the task, and what to run when there is none", async () => {
+  {
+    const { here, shown } = aTab()
+    await here.open(undefined)
+    expect(shown).toEqual(["closed"])
+  }
+  {
+    const { here, shown } = aTab()
+    answers(() => Response.json({ version: "0.2.0", pid: 1, schedules: false }))
+    await here.open("abc")
+    expect(shown).toEqual(["connecting", "open"])
+  }
+  // an answer that is not a server's, a refusal, and a server that takes too long to say
+  for (const health of [() => Response.json({}), () => Response.json({ error: "unauthorized" }, { status: 401 }), (init: RequestInit) => new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))]) {
+    const { here, shown, made } = aTab(50)
+    answers((_path, init) => health(init))
+    await here.open("abc")
+    expect(shown).toEqual(["connecting", "closed"])
+    expect(made[0]!.closed).toBeGreaterThan(0)
+  }
+})
+
+test("the address of the server a tab is using, pasted again, changes nothing; another one replaces it at once", async () => {
+  const { here, shown, made } = aTab()
+  answers(() => Response.json({ version: "0.2.0" }))
+  await here.open("abc")
+  // the same link again: the task goes on being followed
+  here.arrive("abc")
+  here.arrive(undefined)
+  await Bun.sleep(5)
+  expect(made.length).toBe(1)
+  expect(made[0]!.closed).toBe(0)
+  expect(shown).toEqual(["connecting", "open"])
+  // another server's: the old controls go before the new server has answered
+  let answer!: (response: Response) => void
+  answers(() => new Promise<Response>((resolve) => (answer = resolve)))
+  here.arrive("def")
+  await Bun.sleep(5)
+  expect(made[0]!.closed).toBe(1)
+  expect(shown).toEqual(["connecting", "open", "connecting"])
+  // and a third while the second is still being found: the last one is the one shown
+  const second = answer
+  here.arrive("ghi")
+  await Bun.sleep(5)
+  second(Response.json({ version: "0.2.0" }))
+  answer(Response.json({ version: "0.2.1" }))
+  await Bun.sleep(5)
+  expect(made.map((m) => m.token)).toEqual(["abc", "def", "ghi"])
+  expect(shown).toEqual(["connecting", "open", "connecting", "connecting", "open"])
+  // the server goes: the tab says so, and the same link is then tried again
+  answers(() => Response.json({ error: "unauthorized" }, { status: 401 }))
+  made[2]!.lost()
+  expect(shown.at(-1)).toBe("closed")
+  answers(() => Response.json({ version: "0.2.1" }))
+  here.arrive("ghi")
+  await Bun.sleep(5)
+  expect(made.length).toBe(4)
+  expect(shown.at(-1)).toBe("open")
 })
 
 test("what the page itself stopped waiting for is not the server going away, and leaving lets go of everything", async () => {

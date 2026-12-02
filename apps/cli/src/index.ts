@@ -6,7 +6,7 @@ import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
-import { openPage, servesPage } from "./web.ts"
+import { hasPage, openPage } from "./web.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -105,12 +105,13 @@ async function main(argv: string[]): Promise<number> {
         if (!info) throw new Error("the manina server did not start")
         // A server of this version from before it had the page is taken for the one to use: it is not ended
         // here, because a task may be going on in it.
-        if (!(await servesPage(info))) throw new Error("the Manina server that is running was started before it had the page: `manina serve --stop` ends it (and any task going on in it: `manina runs` lists them), then run `manina web` again")
+        if (!(await hasPage(info))) throw new Error("the Manina server that is running was started before it had the page: `manina serve --stop` ends it (and any task going on in it: `manina runs` lists them), then run `manina web` again")
         const url = webAddress(info)
-        const opened = !flag("no-open") && (await openPage(info))
+        const opened = flag("no-open") ? "no" : await openPage(info)
         // The address is what lets a browser in: it is said as the result, for a person and with --json alike.
-        const said = flag("no-open") ? `Manina is at ${url}` : opened ? `Opened ${url}` : `No browser could be opened. Open this address yourself: ${url}`
-        out.print({ url, opened }, `${said}\nThis address lets a browser use Manina on this computer until Manina is started again: keep it to yourself.`)
+        // `opened` is null when the program that opens a browser was started and had not said how it went.
+        const said = flag("no-open") ? `Manina is at ${url}` : opened === "yes" ? `Opened ${url}` : opened === "unknown" ? `A browser should be opening. If none does, open this address yourself: ${url}` : `No browser could be opened. Open this address yourself: ${url}`
+        out.print({ url, opened: opened === "unknown" ? null : opened === "yes" }, `${said}\nThis address lets a browser use Manina on this computer until Manina is started again: keep it to yourself.`)
         return 0
       }
       case "schedule":
