@@ -91,7 +91,7 @@ manina run "Open Settings and go to Wi-Fi"
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
 
-`--json` on any command prints JSON. All of them are in [Commands](#commands).
+`--json` on a command prints JSON. Every command is in [Commands](#commands).
 
 ## What it asks before doing
 
@@ -112,13 +112,14 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in a terminal you are asked instead). Also a run that is stuck: five steps in a row that do nothing on the phone, on a screen that stays the same |
+| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, in a terminal, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same |
 | `error` | something failed |
 | `stopped` | you pressed Ctrl-C |
 | `max_steps` | it reached `--max-steps` |
 
-`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It only stops
-a run that goes nowhere before it spends much, and says so. `--max-steps 0` removes it.
+`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
+to stop a run that goes nowhere before it spends much, and it ends any run that reaches it, done or not, and says
+so. `--max-steps 0` removes it.
 
 One run at a time per phone: a second one is refused.
 
@@ -222,7 +223,7 @@ it is mirroring.
 
 | Command | |
 |---|---|
-| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]`<br>`auth use [--actor M] [--planner M\|none]` | what is connected on this computer, and which model acts and which plans |
+| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]`<br>`auth use [--actor M] [--planner M\|none]` | what is connected on this computer, and which model acts and which plans (`auth use` takes at least one of the two) |
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
@@ -234,16 +235,18 @@ it is mirroring.
 | `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `serve [--schedules] [--stop]` | the server (started when needed) |
+| `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
 |---|---|
-| `--json` | on any command, prints JSON |
+| `--json` | on a command, prints JSON (`help` is always text) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
 
 ## Your data
 
-- **Without a Manina account** everything stays on this computer. Signed in, intents are the account's and each
+- **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to the
+  models you connect is said under [Models](#models). Signed in, intents are the account's and each
   run is also listed in its History.
 - **A run's record** is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl`
   in the config dir.
