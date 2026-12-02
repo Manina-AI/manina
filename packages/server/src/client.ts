@@ -1,8 +1,9 @@
-import { openSync } from "node:fs"
+import { mkdirSync, openSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION } from "@manina/core"
 import type { ServerEvent } from "./runs.ts"
 import { readServerInfo, type ServerInfo } from "./serve.ts"
+import { installService, servicePid } from "./service.ts"
 
 /** The server refused, with its own words. */
 export class ServerError extends Error {
@@ -72,30 +73,61 @@ export function serveCommand(schedules = false): string[] {
   return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", ...(schedules ? ["--schedules"] : [])]
 }
 
+/** The running server of this version, if there is one. */
+async function current(): Promise<ServerInfo | undefined> {
+  const info = await alive(readServerInfo())
+  return info?.version === VERSION ? info : undefined
+}
+
 /**
  * Connect to the server on this computer, starting it when it is not running (or is another version). It
  * stays up after the client leaves: it is what holds the phone.
  */
 export async function connect(): Promise<Connection> {
-  let info = await alive(readServerInfo())
-  // A server of another version is replaced. What it was doing in the background goes on: a server that ran
-  // schedules (the installed service) ends cleanly here, so nothing but this starts it again before the next login.
-  let schedules = false
-  if (info && info.version !== VERSION) {
-    schedules = info.schedules
-    await stopServer()
-    info = undefined
-  }
-  if (!info) {
-    const log = openSync(join(configDir(), "server.log"), "a", 0o600)
-    Bun.spawn(serveCommand(schedules), { stdio: ["ignore", log, log], detached: true }).unref()
-    for (let i = 0; i < 100 && !info; i++) {
-      await Bun.sleep(100)
-      info = await alive(readServerInfo())
+  return new Connection((await current()) ?? (await alone(start)))
+}
+
+/** One client at a time starts the server: two at once would start two, each holding the phone. */
+async function alone<T>(work: () => Promise<T>): Promise<T> {
+  const lock = join(configDir(), "server.lock")
+  for (;;) {
+    try {
+      mkdirSync(lock)
+      break
+    } catch {
+      // A lock older than any start takes was left by a client that was killed.
+      if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 60_000) rmSync(lock, { recursive: true, force: true })
+      else await Bun.sleep(100)
     }
-    if (!info) throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
   }
-  return new Connection(info)
+  try {
+    return await work()
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Start the server, in place of one of another version, and wait until it answers. What the old one did in the
+ * background goes on: one that ran schedules is started with them, by the installed service when it was the
+ * service's (it ended cleanly, so the service would not start it again before the next login).
+ */
+async function start(): Promise<ServerInfo> {
+  let info = await current() // another client may have started it while this one waited
+  if (info) return info
+  const old = await alive(readServerInfo())
+  const service = old?.schedules && servicePid() === old.pid
+  if (old) await stopServer()
+  if (service) installService(serveCommand(true))
+  else {
+    const log = openSync(join(configDir(), "server.log"), "a", 0o600)
+    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true }).unref()
+  }
+  for (let i = 0; i < 100; i++) {
+    await Bun.sleep(100)
+    if ((info = await current())) return info
+  }
+  throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
 }
 
 /** The running server, if there is one. */
@@ -103,11 +135,14 @@ export function running(): Promise<ServerInfo | undefined> {
   return alive(readServerInfo())
 }
 
-/** Ask the running server to end, and wait until it has. False when none was running. */
+/** Ask the running server to end, and wait until it has. False when none was running; it throws when it stays. */
 export async function stopServer(): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
   await new Connection(info).post("/shutdown").catch(() => {})
-  for (let i = 0; i < 100 && (await alive(info)); i++) await Bun.sleep(100)
-  return true
+  for (let i = 0; i < 100; i++) {
+    if (!(await alive(info))) return true
+    await Bun.sleep(100)
+  }
+  throw new Error(`the manina server did not end (pid ${info.pid})`)
 }

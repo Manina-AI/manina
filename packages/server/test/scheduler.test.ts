@@ -1,9 +1,9 @@
 import { beforeAll, expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { localIntents } from "@manina/core"
-import { lastRuns, nextRuns, phoneFor, Scheduler, serveCommand } from "../src/index.ts"
+import { localIntents, VERSION } from "@manina/core"
+import { lastRuns, nextRuns, phoneFor, Scheduler } from "../src/index.ts"
 
 beforeAll(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
@@ -37,7 +37,22 @@ test("the phone is the flag's, else the intent's platform", () => {
   expect(phoneFor({ ...intent, platform: "any" })).toBe("")
 })
 
-test("a server that ran schedules is started again with them", () => {
-  expect(serveCommand().slice(-1)).toEqual(["serve"])
-  expect(serveCommand(true).slice(-2)).toEqual(["serve", "--schedules"])
-})
+test("a server of another version that ran schedules is replaced by one that runs them", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-"))
+  // The old server: it says it runs schedules, and ends when asked.
+  const old = Bun.serve({
+    port: 0,
+    fetch(req) {
+      if (new URL(req.url).pathname === "/shutdown") setTimeout(() => old.stop(true), 10)
+      return Response.json({ version: "0.0.1", pid: 1, schedules: true })
+    },
+  })
+  writeFileSync(join(dir, "server.json"), JSON.stringify({ port: old.port, token: "t", pid: 1, version: "0.0.1", schedules: true }))
+  const cli = (...args: string[]) => Bun.spawn(["bun", join(import.meta.dir, "../../cli/src/index.ts"), ...args], { env: { ...process.env, MANINA_CONFIG_DIR: dir }, stdout: "ignore", stderr: "ignore" }).exited
+  try {
+    expect(await cli("history")).toBe(0)
+    expect(JSON.parse(readFileSync(join(dir, "server.json"), "utf8"))).toMatchObject({ version: VERSION, schedules: true })
+  } finally {
+    await cli("serve", "--stop")
+  }
+}, 30_000)
