@@ -2,13 +2,13 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { answerBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { answerBody, messageBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
   resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
-import { BusyError, Runs, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 
 
@@ -40,7 +40,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError ? 409 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
+    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : 500
     return c.json({ error: error.message }, status)
   })
 
@@ -126,6 +126,13 @@ export function createApp(options: AppOptions) {
   app.post("/runs", async (c) => {
     const live = await runs.start(runBody.parse(await c.req.json()))
     return c.json({ id: live.id, phone: live.phone })
+  })
+  app.get("/runs", (c) => c.json({ runs: runs.going() }))
+  // A message changes the task from the run's next step on. It is never an answer to a question the run asked.
+  app.post("/runs/:id/message", async (c) => {
+    const live = runs.get(c.req.param("id"))
+    if (!live) return c.json({ error: "no such run" }, 404)
+    return c.json({ waiting: runs.message(live, messageBody.parse(await c.req.json()).text) })
   })
   app.get("/runs/:id/events", (c) => {
     const live = runs.get(c.req.param("id"))

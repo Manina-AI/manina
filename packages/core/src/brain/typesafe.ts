@@ -76,17 +76,19 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
   }
   const find = async (image: string, what: string, signal?: AbortSignal) =>
     (await ask(image, "Find " + what, { box: { type: "box", instructions: `In \`screenshot\`: ${what}.` } }, signal)).box
-  /** Per run: the plan it is on, and the first step of it not carried out yet. */
-  const runs = new Map<string, { plan: string; due: number }>()
+  /** Per run: the plan it is on under which goal, and the first step of it not carried out yet. */
+  const runs = new Map<string, { plan: string; goal: string; due: number }>()
   return {
     id,
     async act({ goal, shot, plan, history, runId, signal }): Promise<ActResult> {
       const started = Date.now()
       const steps = planLines(plan)
       let state = runs.get(runId)
-      if (!state || state.plan !== plan) {
+      // A goal that changed (the person sent a message) starts the plan over, as a new plan does: steps taken
+      // as carried out were carried out for the task as it was.
+      if (!state || state.plan !== plan || state.goal !== goal) {
         if (runs.size > 50) runs.clear()
-        runs.set(runId, (state = { plan, due: 0 }))
+        runs.set(runId, (state = { plan, goal, due: 0 }))
       }
       const result = (fields: Partial<ActResult> & { op: string; opProb: number; step: string }): ActResult => ({
         stepProb: null, stepText: null, box: null, point: null, presentProb: null, confidence: fields.opProb,

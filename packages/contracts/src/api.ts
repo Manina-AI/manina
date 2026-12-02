@@ -48,6 +48,33 @@ export interface RunStarted {
 export const answerBody = z.object({ id: z.number(), yes: z.boolean() })
 export type Answer = z.infer<typeof answerBody>
 
+/**
+ * POST /runs/:id/message: change what a running task is doing. The run takes it up before its next step; the
+ * step in flight finishes first. It is never an answer to a question the run asked.
+ */
+export const messageBody = z.object({ text: z.string().trim().min(1).max(2000) })
+export interface MessageQueued {
+  /** How many messages wait for the run's next step, this one among them. */
+  waiting: number
+}
+
+/** One run that is going on, in GET /runs. */
+export interface LiveRun {
+  id: string
+  at: string
+  goal: string
+  /** The phone's name. */
+  phone: string
+  /** How many steps it has done. */
+  steps: number
+  /** The question it waits on, if any. */
+  asking?: { id: number; question: string; final?: boolean }
+}
+/** GET /runs: the runs this server is doing now, oldest first. */
+export interface LiveRuns {
+  runs: LiveRun[]
+}
+
 /** PUT /auth/:id: a provider's key. */
 export const keyBody = z.object({ key: z.string().min(1) })
 

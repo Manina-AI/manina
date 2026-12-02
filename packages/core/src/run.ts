@@ -42,6 +42,11 @@ export interface RunOptions {
    * only they can do: that replans once from the screen, then ends as "needs".
    */
   mode?: Mode
+  /**
+   * What the person sent since it was last called, oldest first: asked before each step, once the screen is
+   * read. Each one changes the task from that step on.
+   */
+  messages?: () => string[]
   onEvent?: (event: RunEvent) => void
   signal?: AbortSignal
 }
@@ -109,6 +114,8 @@ class Loop {
   private lastOpen = ""
   /** The last action's kind, after this step's history took it. */
   private previous = ""
+  /** What the person sent while it ran, in the order it was taken up. */
+  private said: string[] = []
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
     const own = Boolean(o.steps?.trim())
@@ -141,6 +148,11 @@ class Loop {
   private get mode(): Mode {
     // A mode the config file misspells is the careful one.
     return MODES.find((mode) => mode === this.o.mode) ?? "ask"
+  }
+  /** The goal as it stands: the one the run started with, and what the person sent since. */
+  private get goal(): string {
+    if (this.said.length === 0) return this.o.goal
+    return `${this.o.goal}\nThe person changed the task while it ran. Each line overrides the goal and the lines before it:\n${this.said.map((text) => "- " + text).join("\n")}`
   }
   private get stopped() {
     return Boolean(this.o.signal?.aborted)
@@ -190,7 +202,7 @@ class Loop {
     if (!this.auto || !this.brain.planner) return ""
     this.emit({ type: "planning" })
     try {
-      return await this.brain.planner.plan({ goal: this.o.goal, shot, runId: this.result.id, ask, signal })
+      return await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
     } catch (error) {
       if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
         // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
@@ -217,9 +229,14 @@ class Loop {
       this.previous = this.action.action
       this.action = undefined
     }
+    // Before anything is decided from this screen: the step that was in flight when a message came is done,
+    // and what it did is in the history.
+    const fresh = this.o.messages?.() ?? []
+    if (fresh.length > 0) await this.take(fresh, shot)
     if (!this.plan) {
       this.plan = await this.planner(shot, { kind: "plan" })
-      // No planner: the goal is the one step.
+      // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
+      // and stays out of the plan, which the account's History shows.
       if (!this.plan) this.plan = formatPlan([this.o.goal])
       else this.emit({ type: "plan", plan: this.plan })
     }
@@ -232,7 +249,7 @@ class Loop {
       writeFileSync(join(debug, `${this.result.id.slice(0, 8)}-${String(n).padStart(2, "0")}.jpg`), Buffer.from(shot.base64, "base64"), { mode: 0o600 })
     }
     const answer = await this.brain.actor.act({
-      goal: this.o.goal,
+      goal: this.goal,
       shot,
       plan: this.plan,
       history: historyText(this.history),
@@ -265,6 +282,31 @@ class Loop {
     }
     if (more) this.last = shot
     return more
+  }
+
+  /**
+   * Take up what the person sent. The actor and the planner get it with the goal from here on, and a plan
+   * that a planner wrote is written again; when it is not, that is said before the next action.
+   */
+  private async take(messages: string[], shot: Shot): Promise<void> {
+    for (const text of messages) {
+      this.said.push(text)
+      this.emit({ type: "message", text })
+    }
+    this.result.messages = [...this.said]
+    // What follows is a changed task: it is not stuck because the one before it was.
+    this.idle = 0
+    this.same = 0
+    this.retried = false
+    // Nothing is planned yet: the first plan is written from the goal as it now stands.
+    if (!this.plan) return
+    const stays = ": it stays, and the message goes to each step with the goal"
+    if (this.result.planner === "own") return this.note("your own steps are kept as you wrote them" + stays.replace("it stays", "they stay"))
+    if (!this.brain.planner) return this.note("there is no planner to write the plan again" + stays)
+    const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+    if (!next) return this.note("the plan could not be written again for the message" + stays)
+    this.plan = next
+    this.emit({ type: "plan", plan: next, why: "replanned for your message" })
   }
 
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
@@ -311,12 +353,13 @@ class Loop {
     const app = appFromStep(text)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
-    // mode says not to: "always", or "auto" with a goal that itself asks for that step. With nobody to ask,
+    // mode says not to: "always", or "auto" with a goal that itself asks for that step and no message since
+    // (a message may have taken that back, and words alone do not tell). With nobody to ask,
     // the run ends with the step left for them.
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
-      if (final && !(this.mode === "auto" && finals.every((step) => goalAsks(this.o.goal, step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
+      if (final && !(this.mode === "auto" && this.said.length === 0 && finals.every((step) => goalAsks(this.o.goal, step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
         this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
         return false
       }

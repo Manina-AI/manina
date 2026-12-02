@@ -86,12 +86,25 @@ manina run "Open Settings and go to Wi-Fi"
 | Do one task | `manina run "Open Settings and go to Wi-Fi"` |
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Choose the phone (default: the Android phone, else the paired iPhone) | `manina run "..." --phone iphone` |
+| Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
 
 `--json` makes a command print its result as JSON. Every command is in [Commands](#commands).
+
+A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
+wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
+plan stays, the run says so, and the model that looks at the screen still gets the message with the goal.
+`manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
+A run takes up to 50 messages, 10 waiting at a time.
+
+A message is never an answer to a question the run asked. A question about a step Manina is unsure of takes `y`,
+`n` or Enter, typed after it appears. A question before a step that publishes, sends, pays or deletes shows a
+four-digit code and is a yes only for that code: nothing typed ahead of it can be one. And once a run was sent a
+message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
+words alone do not tell.
 
 ## What it asks before doing
 
@@ -227,6 +240,7 @@ it is mirroring.
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
+| `send "MESSAGE" [--run ID]`<br>`runs` | change what a running task is doing; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
@@ -248,10 +262,11 @@ it is mirroring.
 - **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to the
   models you connect is said under [Models](#models). Signed in, intents are the account's and each
   run is also listed in its History.
-- **A run's record** is its goal, its plan and each step, with the text a step typed. It is kept in `runs.jsonl`
-  in the config dir.
+- **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
+  while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
 - **Signed in,** the account's History gets the goal, the plan and what each step did, without the field of typed
-  text; the plan and a step's own words may still quote what was to be typed.
+  text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
+  written again for a message may reflect it.
 - **Pictures of the screen** are kept only when `MANINA_DEBUG` names a directory for them.
 
 ### Usage stats

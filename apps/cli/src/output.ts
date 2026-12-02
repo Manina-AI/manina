@@ -28,7 +28,14 @@ export function openBrowser(url: string): void {
   } catch {}
 }
 
-/** One line typed by the person, without the line end; nothing at the end of input. */
-export async function readLine(): Promise<string | undefined> {
-  for await (const line of console) return line
+let typed: AsyncIterator<string> | undefined
+let waiting: Promise<string | undefined> | undefined
+
+/**
+ * One line typed by the person, without the line end; nothing at the end of input. There is one reader of the
+ * terminal for the whole program: a read that nobody waited for to its end is the next caller's.
+ */
+export function readLine(): Promise<string | undefined> {
+  typed ??= console[Symbol.asyncIterator]()
+  return (waiting ??= typed.next().then((read) => (read.done ? undefined : read.value)).finally(() => (waiting = undefined)))
 }
