@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A step that publishes, sends, pays or deletes is asked about first, and left for you when nobody can be asked.
+  `--final auto`, or `"final": "auto"` in `manina.json`, does such steps like any other. `--yes` does not cover them.
+- A run that does nothing on the phone for five steps in a row ends as `needs`, saying it is stuck.
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
 - iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by

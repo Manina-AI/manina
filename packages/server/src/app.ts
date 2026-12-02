@@ -17,10 +17,11 @@ const runBody = z.object({
   yes: z.boolean().optional(),
   maxSteps: z.number().int().min(0).optional(),
   attended: z.boolean().optional(),
+  final: z.enum(["ask", "auto"]).optional(),
   intentId: z.string().optional(),
 })
 const keyBody = z.object({ key: z.string().min(1) })
-const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional() })
+const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional(), final: z.enum(["ask", "auto"]).optional() })
 const providerBody = z.object({
   name: z.string().optional(),
   api: z.string().url(),

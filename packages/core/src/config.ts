@@ -9,6 +9,11 @@ export interface Config {
   planner?: string
   /** "provider/model" that picks each action from the screen, "manina" or "typesafe". Default: Manina when signed in, else TypeSafe when connected. */
   actor?: string
+  /**
+   * Before a step that publishes, sends, pays or deletes: "ask" (the default) asks the person, and ends an
+   * unattended run with the step left for them; "auto" does it like any other step.
+   */
+  final?: "ask" | "auto"
   /** Providers that are not in the catalogue: an API root and its models. */
   provider?: Record<string, ProviderConfig>
 }

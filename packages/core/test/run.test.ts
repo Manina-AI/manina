@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent } from "../src/index.ts"
+import { isFinalStep, listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A fake phone; it counts what it was asked to do, and its screen changes only when `live`. */
@@ -95,6 +95,39 @@ test("a stopped run ends as stopped, and a run that goes nowhere ends at the lim
   expect((await going).status).toBe("stopped")
   expect(await run({ actor }, phone(true).device, { goal: "g", steps: "Go back", maxSteps: 2 })).toMatchObject({ status: "max_steps", steps: { length: 2 } })
 })
+
+test("a step that sends, pays or deletes is the person's unless they said otherwise", async () => {
+  expect(["Tap Send", "点击 发送", "Tap 支付", "Delete the note"].every(isFinalStep)).toBe(true)
+  expect(["Tap WLAN", "Open Settings", "Type \"send me the file\" later"].map(isFinalStep)).toEqual([false, false, true])
+  const sending = (): Actor => ({
+    id: "a",
+    act: async () => answer({ step_text: "Tap Send", point: { x: 270, y: 585 }, present_prob: 0.9 }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  })
+  // Nobody to ask: the step is left for the person, even with --yes.
+  const alone = phone(true)
+  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", yes: true })).toMatchObject({ status: "needs", text: expect.stringContaining("Tap Send") })
+  expect(alone.did).toEqual([])
+  // Asked, and told no.
+  const asked: string[] = []
+  const refused = phone(true)
+  expect((await run({ actor: sending() }, refused.device, { goal: "g", steps: "Tap Send", ask: async (q) => (asked.push(q), false) })).status).toBe("needs")
+  expect(asked).toEqual(["This step publishes, sends, pays or deletes: Tap Send. Do it?"])
+  expect(refused.did).toEqual([])
+  // Told to do such steps like any other.
+  const auto = phone(true)
+  await run({ actor: sending() }, auto.device, { goal: "g", steps: "Tap Send", final: "auto", maxSteps: 1 })
+  expect(auto.did).toEqual(["tap 270 585"])
+})
+
+test("a run that only waits is stuck, and says so", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ op: "WAIT", step_text: "Tap OK" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone()
+  const result = await run({ actor }, device, { goal: "g", steps: "Tap OK" })
+  expect(result).toMatchObject({ status: "needs", text: expect.stringContaining("stuck") })
+  expect(result.steps.length).toBe(5)
+  expect(did).toEqual([])
+}, 20_000)
 
 test("runs are kept newest first", () => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))

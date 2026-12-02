@@ -75,9 +75,25 @@ export interface RunOptions {
    * step only a person can do replans once from the screen, then ends as "needs".
    */
   yes?: boolean
+  /**
+   * What to do before a step that publishes, sends, pays or deletes. "ask" (the default): the person is asked,
+   * and unattended the run ends as "needs" with the step left for them. "auto": the step is done like any other.
+   */
+  final?: "ask" | "auto"
   onEvent?: (event: RunEvent) => void
   signal?: AbortSignal
 }
+
+/** Steps that cannot be taken back: they are the person's to take unless they said otherwise. */
+const FINAL = /\b(?:publish|post|submit|send|confirm|pay|purchase|delete)\b|发布|发表|提交|发送|确认发布|删除|付款|支付|下单/i
+
+/** Whether a plan step publishes, sends, pays or deletes. */
+export function isFinalStep(text: string): boolean {
+  return FINAL.test(text)
+}
+
+/** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
+const IDLE_LIMIT = 5
 
 const WHY: Record<string, string> = {
   home: "go to the Home Screen",
@@ -106,6 +122,10 @@ class Loop {
   private current?: Shot
   /** A hand-back already led to a new plan, with no action since. */
   private retried = false
+  /** Steps in a row that did nothing on the phone. */
+  private idle = 0
+  /** How many actions the phone was given. */
+  private acted = 0
   /** The app the last Open opened. */
   private lastOpen = ""
   /** The last action's kind, after this step's history took it. */
@@ -153,7 +173,14 @@ class Loop {
       }
       let more = false
       try {
+        const before = this.acted
         more = await this.step(n)
+        // Waiting and planning again are not progress: a run that only does those is stuck.
+        this.idle = this.acted === before ? this.idle + 1 : 0
+        if (more && this.idle >= IDLE_LIMIT) {
+          this.end("needs", `nothing was done on the phone for ${IDLE_LIMIT} steps in a row: stuck on this screen`)
+          more = false
+        }
       } catch (error) {
         if (!this.stopped) this.end("error", (error as Error).message)
         more = false
@@ -278,6 +305,18 @@ class Loop {
   private record(action: Action) {
     this.action = action
     this.retried = false
+    if (action.action !== "wait") this.acted++
+  }
+
+  /**
+   * Before a step that publishes, sends, pays or deletes: true to go on with it. The person is asked; --yes
+   * does not answer for them, and with nobody to ask the run ends with the step left for them.
+   */
+  private async confirmFinal(text: string): Promise<boolean> {
+    if (this.o.final === "auto" || !isFinalStep(text)) return true
+    if (this.o.ask && (await this.o.ask(`This step publishes, sends, pays or deletes: ${text}. Do it?`))) return true
+    this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${text}`)
+    return false
   }
 
   /** Do what the actor chose. False when the run ends here. */
@@ -334,6 +373,7 @@ class Loop {
       }
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
+    if (!(await this.confirmFinal(text))) return false
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind

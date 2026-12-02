@@ -1,5 +1,5 @@
 import { hostname } from "node:os"
-import { account, Client, run, saveRun, Session, type Brain, type Device, type RunEvent, type RunRecord, type RunResult } from "@manina/core"
+import { account, Client, readConfig, run, saveRun, Session, type Brain, type Device, type RunEvent, type RunRecord, type RunResult } from "@manina/core"
 
 /** A run's events as clients follow them: the run's own, and a question for the person. */
 export type ServerEvent = RunEvent | { type: "ask"; question: string }
@@ -10,6 +10,8 @@ export interface RunRequest {
   phone?: string
   yes?: boolean
   maxSteps?: number
+  /** Before a step that publishes, sends, pays or deletes: ask, or do it. Default: manina.json's, else ask. */
+  final?: "ask" | "auto"
   /** Someone is following the run and can answer questions. */
   attended?: boolean
   /** The saved intent this run is of, for the synced record. */
@@ -73,6 +75,7 @@ export class Runs {
       maxSteps: request.maxSteps,
       yes: request.yes,
       ask: request.attended && !request.yes ? ask : undefined,
+      final: request.final ?? readConfig().final ?? "ask",
       signal: live.stop.signal,
       // The end is announced below, once the run is kept: a client that sees it can read the history.
       onEvent: (event) => event.type !== "end" && push(event),

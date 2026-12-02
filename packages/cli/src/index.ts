@@ -21,6 +21,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
       --steps FILE|-                 your own steps, one per line (- reads stdin)
       --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
       --yes                          do the steps Manina is unsure of without asking
+      --final ask|auto               before a step that publishes, sends, pays or deletes: ask you (default), or do it
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
