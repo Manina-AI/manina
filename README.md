@@ -397,12 +397,14 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
-A pull request that touches the workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` builds and runs
-the Linux x64 program only, and the Apple Silicon Mac's too when it changes `native/` or `scripts/`; it publishes
-nothing. Every platform is built by a tag, or by hand before one: `gh workflow run release --ref BRANCH`, which
-publishes nothing either. `bun run build [TARGET...]` builds the archives here. A published build gets the PostHog project key of
-the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see
-`apps/cli/src/telemetry.ts`.
+CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
+the release workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` also builds and runs the Linux x64
+program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
+
+`gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a
+manual run follows the same publishing rules as a tag push. `bun run build [TARGET...]` builds the archives here.
+A published build gets the PostHog project key for usage stats from the repository variable `MANINA_TELEMETRY_KEY`
+(PostHog project "Manina CLI"). See `apps/cli/src/telemetry.ts`.
 
 </details>
 

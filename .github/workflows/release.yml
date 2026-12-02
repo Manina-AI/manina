@@ -1,9 +1,9 @@
 name: release
 
 # A tag vX.Y.Z builds every platform on its own runner, publishes the archives as a GitHub release, and
-# publishes the npm launcher. A manual run builds and tries every platform and publishes nothing. A pull
-# request that touches the release itself builds and tries only Linux x64, and the Apple Silicon Mac too
-# when it changes native/ or scripts/: a minute on a Mac runner is charged as ten, on Windows as two.
+# publishes the npm launcher. Manual runs build every platform. A run on a branch tests the build.
+# A run on a version tag follows the same publishing rules as a tag push. A pull request that touches
+# the release builds and tries Linux x64, plus Apple Silicon when it changes native/ or scripts/.
 on:
   push:
     tags: ["v*.*.*"]
@@ -71,8 +71,8 @@ jobs:
           wanted='["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]'
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             wanted='["linux-x64"]'
-            changed="$(git diff --name-only HEAD^1 HEAD)"
-            if grep -q -E '^(native|scripts)/' <<<"$changed"; then
+            changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- native/ scripts/)"
+            if [[ -n "$changed" ]]; then
               wanted='["linux-x64", "darwin-arm64"]'
             fi
           fi
