@@ -109,7 +109,7 @@ manina iphone pair
 | `auth login [服务]`、`auth list`、`auth logout [服务]`、`auth use` | 这台电脑接入了什么 |
 | `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
-| `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone] [--yes] [--final ask\|auto] [--max-steps N] [--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone] [--mode ask\|auto\|always] [--max-steps N] [--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `intents [list]`、`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run 名称`、`intents rm 名称` | 保存的意图 |
 | `schedule [list]`、`schedule install\|uninstall`、`schedule run` | 这台电脑上的定时任务 |
@@ -119,7 +119,15 @@ manina iphone pair
 
 一次运行以 `done`、`needs`（某一步交还给人：执行器没把握，或手机做不了；在终端里会直接问你）、`error`、`stopped`（Ctrl-C）或 `max_steps` 结束。每部手机同时只能有一次运行，第二次会被拒绝。
 
-遇到会发布、发送、付款或删除的步骤，执行前会先问你，`--yes` 不会替你回答这个问题；没有人可问时（定时任务、管道），运行以 `needs` 结束，把这一步留给你。在一次运行上加 `--final auto`，或在 `manina.json` 里写 `"final": "auto"`，这类步骤就和其他步骤一样直接执行。连续五步没有在手机上做任何操作、屏幕也没有变化的运行也会以 `needs` 结束，并说明卡住了。
+一次运行不问你能做多少，由模式决定，用 `manina mode ask|auto|always` 设置（或在一次运行上加 `--mode`）：
+
+| 模式 | Manina 不确定的步骤 | 会发布、发送、付款或删除的步骤 |
+|---|---|---|
+| `ask`（默认） | 问你 | 问你 |
+| `auto` | 直接做 | 目标本身要求这类操作时直接做，否则问你 |
+| `always` | 直接做 | 直接做 |
+
+这类步骤按计划步骤的用词识别。没有人可问时（定时任务、管道、`--json`），本该问你的步骤会留给你，运行以 `needs` 结束。连续五步没有在手机上做任何操作、屏幕也没有变化的运行也会以 `needs` 结束，并说明卡住了。
 
 `--max-steps` 默认 **100**：我们测试中的任务需要 3 到 10 步，100 是最长任务的 10 倍。它只用来在花费变多之前停掉原地打转的运行，并说明原因。`--max-steps 0` 取消限制。
 

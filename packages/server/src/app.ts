@@ -3,7 +3,7 @@ import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import {
-  account, Client, InputError, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
+  account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
   resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
@@ -14,14 +14,13 @@ const runBody = z.object({
   goal: z.string().min(1),
   steps: z.string().optional(),
   phone: z.string().optional(),
-  yes: z.boolean().optional(),
   maxSteps: z.number().int().min(0).optional(),
   attended: z.boolean().optional(),
-  final: z.enum(["ask", "auto"]).optional(),
+  mode: z.enum(MODES).optional(),
   intentId: z.string().optional(),
 })
 const keyBody = z.object({ key: z.string().min(1) })
-const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional(), final: z.enum(["ask", "auto"]).optional() })
+const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional(), mode: z.enum(MODES).optional() })
 const providerBody = z.object({
   name: z.string().optional(),
   api: z.string().url(),
@@ -175,10 +174,11 @@ export function createApp(options: AppOptions) {
   })
   app.post("/runs/:id/answer", async (c) => {
     const live = runs.get(c.req.param("id"))
-    const body = z.object({ id: z.number().optional(), yes: z.boolean() }).parse(await c.req.json())
+    const body = z.object({ id: z.number(), yes: z.boolean() }).parse(await c.req.json())
     // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
-    if (!live?.pending || (body.id !== undefined && body.id !== live.pending.id)) return c.json({ error: "this run is not asking that" }, 409)
-    live.pending.answer(body.yes)
+    const pending = live?.pending
+    if (body.id !== pending?.id) return c.json({ error: "this run is not asking that" }, 409)
+    pending!.answer(body.yes)
     return c.json({ ok: true })
   })
   app.post("/runs/:id/stop", (c) => {

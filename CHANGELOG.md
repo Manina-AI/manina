@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- A step that publishes, sends, pays or deletes is asked about first, and left for you when nobody can be asked.
-  `--final auto`, or `"final": "auto"` in `manina.json`, does such steps like any other. `--yes` does not cover them.
+- `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
+  asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
+  such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,
+  the step is left for you.
 - A run that does nothing on the phone for five steps in a row, on a screen that stays the same, ends as `needs`,
   saying it is stuck.
 - Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.

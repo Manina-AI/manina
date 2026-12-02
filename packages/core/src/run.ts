@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
+import type { Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, toDevice, type Shot } from "./shot.ts"
@@ -72,21 +73,16 @@ export interface RunOptions {
    */
   ask?: (question: string, final?: boolean) => Promise<boolean>
   /**
-   * Do the actions the actor is unsure of without asking. It never answers for the person: a step only a person
-   * can do replans once from the screen, then ends as "needs", and a final step is still asked about.
+   * How much is done without asking (default "ask"). Other than "ask", it never waits for the person at a step
+   * only they can do: that replans once from the screen, then ends as "needs".
    */
-  yes?: boolean
-  /**
-   * What to do before a step that publishes, sends, pays or deletes. "ask" (the default): the person is asked,
-   * and unattended the run ends as "needs" with the step left for them. "auto": the step is done like any other.
-   */
-  final?: "ask" | "auto"
+  mode?: Mode
   onEvent?: (event: RunEvent) => void
   signal?: AbortSignal
 }
 
 /** Steps that cannot be taken back: they are the person's to take unless they said otherwise. */
-const FINAL = /\b(?:publish(?:es|ing)?|post(?:s|ing)?|submit(?:s|ting)?|send(?:s|ing)?|confirm(?:s|ing)?|pay(?:s|ing)?|purchas(?:es?|ing)|delet(?:es?|ing))\b|发布|发表|提交|发送|确认|删除|付款|支付(?!宝)|下单/i
+const FINAL = /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?|submit(?:s|ted|ting)?|sen[dt]s?|sending|confirm(?:s|ed|ing)?|pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|delet(?:es?|ed|ing))\b|发布|发表|提交|发送|确认|删除|付款|支付(?!宝)|下单/i
 
 /** Whether a plan step publishes, sends, pays or deletes. */
 export function isFinalStep(text: string): boolean {
@@ -129,8 +125,6 @@ class Loop {
   private acted = 0
   /** This step's screen differs from the last one's. */
   private changed = false
-  /** The final step the person said yes to, until it is done. */
-  private approved?: string
   /** The app the last Open opened. */
   private lastOpen = ""
   /** The last action's kind, after this step's history took it. */
@@ -163,6 +157,9 @@ class Loop {
   private end(status: RunStatus, text: string) {
     this.result.status = status
     this.result.text = text
+  }
+  private get mode(): Mode {
+    return this.o.mode ?? "ask"
   }
   private get stopped() {
     return Boolean(this.o.signal?.aborted)
@@ -266,7 +263,7 @@ class Loop {
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
-    const line = planLines(this.plan)[Number(/^step (\d+)$/.exec(answer.step)?.[1]) - 1] ?? ""
+    const line = planLines(this.plan)[Number(/^step (\d+)$/i.exec(answer.step)?.[1]) - 1] ?? ""
     let more = false
     try {
       if (this.auto && shouldReplan(decision, this.same)) {
@@ -290,7 +287,7 @@ class Loop {
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
   private async handBack(reason: string, step: Step): Promise<boolean> {
     const message = WHY[reason] ?? reason
-    const ask = this.o.yes ? undefined : this.o.ask
+    const ask = this.mode === "ask" ? this.o.ask : undefined
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
     if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
@@ -330,20 +327,15 @@ class Loop {
     // the same app.
     const app = appFromStep(text)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
-    // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked. --yes does
-    // not answer for them, and with nobody to ask the run ends with the step left for them.
-    if (this.o.final !== "auto" && (d.kind !== "handback" || d.reason === "unsure")) {
-      const final = [text, line].find(isFinalStep)
-      if (final && final !== this.approved) {
-        if (!(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
-          this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
-          return false
-        }
-        // The screen may have changed while the question was open: look again, then do it.
-        this.approved = final
-        return true
+    // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
+    // mode says not to: "always", or "auto" with a goal that itself asks for such a step. With nobody to ask,
+    // the run ends with the step left for them.
+    if (this.mode !== "always" && !(this.mode === "auto" && isFinalStep(this.o.goal)) && (d.kind !== "handback" || d.reason === "unsure")) {
+      const final = [line, text].find(isFinalStep)
+      if (final && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
+        this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
+        return false
       }
-      this.approved = undefined
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
@@ -374,7 +366,7 @@ class Loop {
     if (d.kind === "handback" && d.reason === "unsure") {
       const guess = decide(answer, 0)
       if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back") {
-        if (!this.o.yes) {
+        if (this.mode === "ask") {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
           if (!(await this.o.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`))) {
@@ -394,19 +386,16 @@ class Loop {
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
       try {
-        if (kind === "type") {
-          await this.device.type(value, signal)
-          this.record({ action: "type", text: value })
-        } else {
-          await this.device.open(value, signal)
-          this.record({ action: "open", app: value })
-          this.lastOpen = value
-        }
+        await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
       } catch (error) {
         if (this.stopped) throw error
         this.note("the phone couldn't: " + (error as Error).message)
-        return this.handBack(`${kind} "${value}"`, step)
+        const more = await this.handBack(`${kind} "${value}"`, step)
+        // Done by the person, it is as much a part of the run's history as when the phone did it.
+        if (step.by !== "you") return more
       }
+      this.record(kind === "type" ? { action: "type", text: value } : { action: "open", app: value })
+      if (kind === "open") this.lastOpen = value
       return true
     }
 

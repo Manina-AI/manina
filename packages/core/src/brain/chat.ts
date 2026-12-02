@@ -69,7 +69,7 @@ export function chatActor(id: string, say: Say): Actor {
       const started = Date.now()
       const steps = planLines(plan)
       const answer = json(await say(ACT, `Goal: ${goal}\nPlan:\n${plan || "(none)"}\nRecent actions:\n${history || "(none)"}`, shot.base64, signal))
-      const n = /^step (\d+)$/.exec(String(answer.step ?? ""))
+      const n = /^step (\d+)$/i.exec(String(answer.step ?? ""))
       const tap = answer.op === "TAP" && Number.isFinite(answer.x) && Number.isFinite(answer.y)
       const result = readAct({
         op: answer.op,

@@ -128,7 +128,7 @@ it is mirroring. `manina iphone status` says what is missing; `manina iphone sho
 | `auth login [PROVIDER]`, `auth list`, `auth logout [PROVIDER]`, `auth use` | what is connected on this computer |
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
-| `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone] [--yes] [--final ask\|auto] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
+| `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone] [--mode ask\|auto\|always] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents |
 | `schedule [list]`, `schedule install\|uninstall`, `schedule run` | schedules from this computer |
@@ -140,9 +140,16 @@ A run ends as `done`, `needs` (a step was handed back: the actor is unsure, or t
 you are asked instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is
 refused.
 
-Before a step that publishes, sends, pays or deletes, you are asked, and `--yes` does not answer that for you; with
-nobody to ask (a schedule, a pipe), the run ends as `needs` with the step left for you. `--final auto` on a run, or
-`"final": "auto"` in `manina.json`, does such steps like any other. A run that does nothing on the phone for five
+How much a run does without asking is its mode, set with `manina mode ask|auto|always` (or `--mode` on one run):
+
+| Mode | A step Manina is unsure of | A step that publishes, sends, pays or deletes |
+|---|---|---|
+| `ask` (default) | asks you | asks you |
+| `auto` | does it | does it when the goal itself asks for one; else asks you |
+| `always` | does it | does it |
+
+Such a step is known by the words of the plan step. With nobody to ask (a schedule, a pipe, `--json`), a step that
+would be asked about is left for you and the run ends as `needs`. A run that does nothing on the phone for five
 steps in a row, on a screen that stays the same, ends as `needs` too, saying it is stuck.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It only stops

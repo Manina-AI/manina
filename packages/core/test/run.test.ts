@@ -30,9 +30,9 @@ function phone(live = false) {
 
 const answer = (fields: object) => readAct({ op: "TAP", op_prob: 0.95, step: "step 1", latency_ms: 1, ...fields })
 
-// With --yes, a target the actor says isn't on screen used to "continue" as if the person had done it, 13
+// Without asking (once --yes), a target the actor says isn't on screen used to "continue" as if the person had done it, 13
 // times in a real run (MIUI, 关于手机 below the fold), until --max-steps. It replans once, then ends as "needs".
-test("yes never answers for the person", async () => {
+test("no mode answers for the person", async () => {
   let plans = 0
   const planner: Planner = { id: "p", plan: async () => (plans++, "1. 打开设置\n2. 点关于手机") }
   const actor: Actor = {
@@ -41,7 +41,7 @@ test("yes never answers for the person", async () => {
     locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
   }
   const { device, did } = phone()
-  const result = await run({ actor, planner }, device, { goal: "Open About phone", maxSteps: 15, yes: true })
+  const result = await run({ actor, planner }, device, { goal: "Open About phone", maxSteps: 15, mode: "always" })
   expect(result.status).toBe("needs")
   expect(result.steps.length).toBeLessThanOrEqual(3)
   expect(did).toEqual([])
@@ -97,16 +97,16 @@ test("a stopped run ends as stopped, and a run that goes nowhere ends at the lim
 })
 
 test("a step that sends, pays or deletes is the person's unless they said otherwise", async () => {
-  expect(["Tap Send", "点击 发送", "Tap 支付", "Delete the note", "点击确认", "Tap the button that sends the draft"].every(isFinalStep)).toBe(true)
+  expect(["Tap Send", "点击 发送", "Tap 支付", "Delete the note", "点击确认", "Tap the button that sends the draft", "Tap OK to have it deleted"].every(isFinalStep)).toBe(true)
   expect(["Tap WLAN", "Open Settings", "打开支付宝", "Type \"send me the file\" later"].map(isFinalStep)).toEqual([false, false, false, true])
   const sending = (): Actor => ({
     id: "a",
     act: async () => answer({ step_text: "Tap Send", point: { x: 270, y: 585 }, present_prob: 0.9 }),
     locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
   })
-  // Nobody to ask: the step is left for the person, even with --yes.
+  // Nobody to ask, and the goal does not ask for it: the step is left for the person.
   const alone = phone(true)
-  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", yes: true })).toMatchObject({ status: "needs", text: expect.stringContaining("Tap Send") })
+  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", mode: "auto" })).toMatchObject({ status: "needs", text: expect.stringContaining("Tap Send") })
   expect(alone.did).toEqual([])
   // Asked, and told no.
   const asked: string[] = []
@@ -114,23 +114,25 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
   expect((await run({ actor: sending() }, refused.device, { goal: "g", steps: "Tap Send", ask: async (q) => (asked.push(q), false) })).status).toBe("needs")
   expect(asked).toEqual(["This step publishes, sends, pays or deletes: Tap Send. Do it?"])
   expect(refused.did).toEqual([])
-  // Told yes, even with --yes: the screen is looked at again, then the step is done, once.
+  // Asked as a final step, and told yes.
   const agreed = phone(true)
   const finals: (boolean | undefined)[] = []
-  await run({ actor: sending() }, agreed.device, { goal: "g", steps: "Tap Send", yes: true, ask: async (_, final) => (finals.push(final), true), maxSteps: 2 })
+  await run({ actor: sending() }, agreed.device, { goal: "g", steps: "Tap Send", ask: async (_, final) => (finals.push(final), true), maxSteps: 1 })
   expect(finals).toEqual([true])
   expect(agreed.did).toEqual(["tap 270 585"])
   // The plan's own words count when the actor leaves the step's text out, and before a guess at an unsure step.
-  for (const reply of [{ point: { x: 270, y: 585 }, present_prob: 0.9 }, { op: "TYPE", op_prob: 0.3 }]) {
+  for (const reply of [{ point: { x: 270, y: 585 }, present_prob: 0.9 }, { op_prob: 0.3, step_text: 'Type "DELETE"' }]) {
     const quiet = phone(true)
     const actor: Actor = { ...sending(), act: async () => answer(reply) }
     expect((await run({ actor }, quiet.device, { goal: "g", steps: 'Type "DELETE" to confirm' })).status).toBe("needs")
     expect(quiet.did).toEqual([])
   }
-  // Told to do such steps like any other.
-  const auto = phone(true)
-  await run({ actor: sending() }, auto.device, { goal: "g", steps: "Tap Send", final: "auto", maxSteps: 1 })
-  expect(auto.did).toEqual(["tap 270 585"])
+  // Not asked: the goal itself asks for it ("auto"), or nothing is asked ("always").
+  for (const o of [{ goal: "Send the draft", mode: "auto" }, { goal: "g", mode: "always" }] as const) {
+    const free = phone(true)
+    await run({ actor: sending() }, free.device, { ...o, steps: "Tap Send", maxSteps: 1 })
+    expect(free.did).toEqual(["tap 270 585"])
+  }
 })
 
 test("a run that only waits is stuck, and says so", async () => {

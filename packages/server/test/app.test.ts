@@ -91,7 +91,7 @@ test("an attended run asks, and the answer decides", async () => {
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
   // An answer to another question than the one that waits is refused.
   const events = await follow(id, async (ask) => {
-    expect(api.post(`/runs/${id}/answer`, { id: ask.id + 1, yes: true })).rejects.toThrow("not asking that")
+    expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toThrow("not asking that")
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
   expect(events.find((e) => e.type === "ask")).toMatchObject({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
