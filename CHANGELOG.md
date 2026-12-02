@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A task can be changed while it runs: type a message in the terminal of `manina run`, or `manina send "MESSAGE"` from
+  another one. The run takes it up before its next step and writes the plan again. `manina runs` lists the runs
+  going on. A question from a run now takes only `y`, `n` or Enter: anything else typed is not an answer.
 - `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
   asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
   such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,

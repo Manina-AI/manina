@@ -35,6 +35,8 @@ export interface RunResult {
   text?: string
   seconds: number
   steps: Step[]
+  /** What the person sent while it ran, in the order the run took it up. */
+  messages?: string[]
 }
 
 /** What happens during a run, as it happens: for the terminal, and for any other client of the server. */
@@ -43,6 +45,8 @@ export type RunEvent =
   | { type: "plan"; plan: string; why?: string }
   | { type: "step"; step: Step }
   | { type: "note"; text: string }
+  /** The run took up a message sent to it: from its next step on, the message counts with the goal. */
+  | { type: "message"; text: string }
   | { type: "end"; result: RunResult }
 
 /** A run's events as clients follow them: the run's own, and a question for the person. */

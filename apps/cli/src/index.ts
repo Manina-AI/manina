@@ -5,7 +5,7 @@ import { UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
-import { devices, find, history, intents, runCommand, schedule } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, runs, schedule, sendCommand } from "./tasks.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -23,6 +23,9 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
+  send [RUN] "MESSAGE"             change what a running task is doing: it takes the message up before its next step
+                                   (in the terminal of \`manina run\`, type the message and press Enter)
+  runs                             the runs going on now
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
@@ -91,6 +94,12 @@ async function main(argv: string[]): Promise<number> {
         return 0
       case "run":
         return await runCommand(api, out, args)
+      case "send":
+        await sendCommand(api, out, args)
+        return 0
+      case "runs":
+        await runs(api, out)
+        return 0
       case "find":
         await find(api, out, args)
         return 0
@@ -115,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "find", "intents", "iphone", "history", "mode", "telemetry"])
+const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "runs", "find", "intents", "iphone", "history", "mode", "telemetry"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
 
 const argv = process.argv.slice(2)

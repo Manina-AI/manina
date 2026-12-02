@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import type { Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, RunStarted, ScheduleState } from "@manina/contracts"
+import type { DeviceList, Found, History, IntentList, LiveRuns, MessageQueued, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { track } from "./telemetry.ts"
@@ -31,33 +31,98 @@ function modeFlag(a: { value(name: string): string | undefined; flag(name: strin
   return value as Mode | undefined
 }
 
-/** Start one task on the server and follow it to its end, answering its questions from the terminal. */
+/** What a typed line says to a question: yes, no, or neither (it was not an answer). */
+export function readAnswer(line: string, final?: boolean): boolean | undefined {
+  const said = line.trim().toLowerCase()
+  // A final step takes a plain yes: Enter is not one.
+  if (said === "") return final ? false : true
+  if (/^y(es)?$/.test(said)) return true
+  if (/^no?$/.test(said)) return false
+  return undefined
+}
+
+/**
+ * Start one task on the server and follow it to its end. What the person types while it runs is an answer when
+ * the run is asking, and else a message that changes the task from its next step on.
+ */
 export async function follow(api: Connection, out: Output, task: Task): Promise<RunResult> {
   const attended = !out.json && Boolean(process.stdin.isTTY)
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended })
   out.say(`${phone} · ${task.goal}`)
+  if (attended) out.say("  (type a message and press Enter to change the task while it runs)")
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
   process.once("SIGINT", stop)
+  let asking: (ServerEvent & { type: "ask" }) | undefined
+  let over = false
+  /** The end of input: a no to the question that waits, and to every later one. */
+  let silent = !attended
+  const answer = (ask: ServerEvent & { type: "ask" }, yes: boolean) => {
+    if (asking === ask) asking = undefined
+    return api.post(`/runs/${id}/answer`, { id: ask.id, yes }).catch(() => {})
+  }
+  const typed = async () => {
+    while (!over) {
+      const line = await readLine()
+      if (over) return
+      if (line === undefined) {
+        silent = true
+        if (asking) await answer(asking, false)
+        return
+      }
+      if (asking) {
+        const yes = readAnswer(line, asking.final)
+        if (yes === undefined) process.stderr.write(`Answer the question first: y or n. ${asking.final ? "[y/N] " : "[Y/n] "}`)
+        else await answer(asking, yes)
+      } else if (line.trim()) {
+        await api.post<MessageQueued>(`/runs/${id}/message`, { text: line.trim() }).catch((error) => out.say(indent("not sent: " + (error as Error).message)))
+      }
+    }
+  }
+  if (attended) void typed()
   try {
     for await (const event of api.events(id)) {
       if (event.type === "planning") out.say("  planning…")
       else if (event.type === "plan") out.say(`${event.why ?? "plan"}:\n${indent(event.plan)}`)
       else if (event.type === "note") out.say(indent(event.text))
+      else if (event.type === "message") out.say(indent("you: " + event.text))
       else if (event.type === "step") {
         const s = event.step
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
-        // A final step takes a plain yes: Enter is not one. The end of input is a no to either.
         process.stderr.write(event.question + (event.final ? " [y/N] " : " [Y/n] "))
-        const said = (await readLine())?.trim().toLowerCase()
-        await api.post(`/runs/${id}/answer`, { id: event.id, yes: said !== undefined && (event.final ? /^y(es)?$/.test(said) : !said.startsWith("n")) }).catch(() => {})
+        asking = event
+        if (silent) await answer(event, false)
       } else if (event.type === "end") return event.result
     }
   } finally {
+    over = true
     process.off("SIGINT", stop)
   }
   throw new Error("the server went away before the run ended")
+}
+
+/** The runs going on now. */
+export async function runs(api: Connection, out: Output): Promise<void> {
+  const { runs: going } = await api.get<LiveRuns>("/runs")
+  const lines = going.map((r) => `${r.id.slice(0, 8)}  ${r.phone.padEnd(16)} ${String(r.steps).padStart(2)} steps  ${r.goal}${r.asking ? `\n          asking: ${r.asking.question}` : ""}`)
+  out.print(going, lines.join("\n") || "No run is going on.")
+}
+
+/** Send a message to a running task: the only one, or the one whose id starts with RUN. */
+export async function sendCommand(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = 'manina send [RUN] "MESSAGE"   change what a running task is doing (RUN: the start of its id, from `manina runs`)'
+  if (args.length === 0) throw new UsageError(usage)
+  const { runs: going } = await api.get<LiveRuns>("/runs")
+  const named = args.length > 1 && args[0]!.length >= 4 ? going.filter((r) => r.id.startsWith(args[0]!)) : []
+  const text = (named.length ? args.slice(1) : args).join(" ").trim()
+  if (!text) throw new UsageError(usage)
+  const among = named.length ? named : going
+  if (among.length === 0) throw new Error("no run is going on")
+  if (among.length > 1) throw new Error("several runs are going on: say which one, as `manina send RUN \"MESSAGE\"` (manina runs)")
+  const run = among[0]!
+  const { waiting } = await api.post<MessageQueued>(`/runs/${run.id}/message`, { text })
+  out.print({ run: run.id, waiting }, `Sent to ${run.id.slice(0, 8)} (${run.goal}): it takes it up before its next step.`)
 }
 
 /** Print how a run ended; the exit code is 0 only for "done". */

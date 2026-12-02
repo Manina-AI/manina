@@ -109,6 +109,41 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   script = []
 })
 
+test("a message reaches a running task before its next step, a live run is listed, and an ended run takes none", async () => {
+  script = Array.from({ length: 50 }, () => ({ op: "BACK", step: "step 1", step_text: "Go back" }))
+  const { id } = await api.post("/runs", { goal: "go back a lot", steps: "Go back" })
+  expect((await api.get("/runs")).runs).toMatchObject([{ id, goal: "go back a lot", phone: "test phone" }])
+  expect(api.post(`/runs/${id}/message`, { text: "  " })).rejects.toThrow("bad request")
+  expect(api.post("/runs/nothing/message", { text: "x" })).rejects.toThrow("no such run")
+  expect(await api.post(`/runs/${id}/message`, { text: " then stop at Settings " })).toEqual({ waiting: 1 })
+  const events: ServerEvent[] = []
+  for await (const event of api.events(id)) {
+    events.push(event)
+    if (event.type === "message") await api.post(`/runs/${id}/stop`)
+  }
+  expect(events.find((e) => e.type === "message")).toEqual({ type: "message", text: "then stop at Settings" })
+  expect(events.at(-1)).toMatchObject({ result: { status: "stopped", goal: "go back a lot", messages: ["then stop at Settings"] } })
+  expect((await api.get("/history")).runs[0].messages).toEqual(["then stop at Settings"])
+  expect((await api.get("/runs")).runs).toEqual([])
+  expect(api.post(`/runs/${id}/message`, { text: "too late" })).rejects.toThrow("this run has ended")
+  script = []
+})
+
+test("a run that waits on a question says so in the list, and a message is not an answer to it", async () => {
+  script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
+  const events = await follow(id, async (ask) => {
+    expect((await api.get("/runs")).runs[0].asking).toEqual({ id: ask.id, question: ask.question })
+    expect(await api.post(`/runs/${id}/message`, { text: "yes" })).toEqual({ waiting: 1 })
+    await Bun.sleep(50)
+    // still waiting: the message answered nothing
+    expect((await api.get("/runs")).runs[0].asking?.id).toBe(ask.id)
+    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
+  })
+  expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: yes" })
+  expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
+})
+
 test("find says where a thing is in device pixels, and taps it when asked", async () => {
   expect(await api.post("/find", { what: "the button", tap: true })).toEqual({ x: 270, y: 585, on_screen: true, present_prob: 0.9, tapped: true })
   expect(did.at(-1)).toBe("tap 270 585")

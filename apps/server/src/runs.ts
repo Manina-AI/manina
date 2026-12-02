@@ -1,10 +1,14 @@
 import { hostname } from "node:os"
-import type { RunRequest, ServerEvent } from "@manina/contracts"
+import type { LiveRun, RunRequest, ServerEvent } from "@manina/contracts"
 import { account, Client, readConfig, run, saveRun, Session, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
 
 interface Live {
   id: string
+  at: string
+  goal: string
   phone: string
+  /** What the person sent that the run has not taken up yet. */
+  messages: string[]
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
@@ -26,6 +30,13 @@ export class BusyError extends Error {
   }
 }
 
+/** The run is over: nothing more can be sent to it. */
+export class EndedError extends Error {
+  constructor() {
+    super("this run has ended")
+  }
+}
+
 /** The runs this server is doing or just did. One at a time per phone. */
 export class Runs {
   private runs = new Map<string, Live>()
@@ -39,7 +50,7 @@ export class Runs {
     const device = await this.deps.pickDevice(request.phone)
     if (this.busy.has(device.id)) throw new BusyError()
     this.busy.add(device.id)
-    const live: Live = { id: crypto.randomUUID(), phone: device.name, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, messages: [], events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -65,6 +76,7 @@ export class Runs {
       ask: request.attended ? ask : undefined,
       mode: request.mode ?? readConfig().mode,
       signal: live.stop.signal,
+      messages: () => live.messages.splice(0),
       // The end is announced below, once the run is kept: a client that sees it can read the history.
       onEvent: (event) => event.type !== "end" && push(event),
     })
@@ -73,6 +85,8 @@ export class Runs {
         saveRun(result)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
+        // Sent too late: the run ended before its next step.
+        for (const text of live.messages.splice(0)) push({ type: "note", text: "the run ended before it took up your message: " + text })
         push({ type: "end", result })
         return result
       })
@@ -86,6 +100,29 @@ export class Runs {
 
   get(id: string): Live | undefined {
     return this.runs.get(id)
+  }
+
+  /** The runs that are going on, oldest first. */
+  going(): LiveRun[] {
+    return [...this.runs.values()]
+      .filter((live) => !live.result)
+      .map((live) => {
+        const asked = live.pending && live.events[live.pending.id]
+        return {
+          id: live.id,
+          at: live.at,
+          goal: live.goal,
+          phone: live.phone,
+          steps: live.events.filter((event) => event.type === "step").length,
+          ...(asked?.type === "ask" ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
+        }
+      })
+  }
+
+  /** Give a run a message for its next step; how many now wait. An error when the run has ended. */
+  message(live: Live, text: string): number {
+    if (live.result || live.stop.signal.aborted) throw new EndedError()
+    return live.messages.push(text)
   }
 
   /** Every event so far, then each new one; the returned function stops following. */

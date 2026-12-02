@@ -125,6 +125,7 @@ manina iphone pair
 | `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标" [--steps 文件\|-] [--phone android[:序列号]\|iphone] [--mode ask\|auto\|always] [--max-steps N] [--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `send [运行] "消息"`、`runs` | 修改正在执行的任务；列出正在进行的运行 |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `intents [list]`、`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`、`intents run 名称`、`intents rm 名称` | 保存的意图 |
 | `schedule [list]`、`schedule install\|uninstall`、`schedule run` | 这台电脑上的定时任务 |
@@ -133,6 +134,8 @@ manina iphone pair
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |
 
 一次运行以 `done`、`needs`（某一步交还给人：执行器没把握，或手机做不了；在终端里会直接问你）、`error`、`stopped`（Ctrl-C）或 `max_steps` 结束。每部手机同时只能有一次运行，第二次会被拒绝。
+
+任务执行中可以修改：在 `manina run` 的终端里直接输入消息并回车（比如“不是这个，第二个结果”），或在另一个终端执行 `manina send "消息"`（同时有多个运行时用 `manina send 运行 "消息"`，`manina runs` 列出它们）。正在做的那一步会先做完，从下一步起消息和目标一起生效：计划会重写；无法重写时（你自己给的 `--steps`，或没有规划器）运行会说明，看屏幕的模型仍然会收到这条消息。消息不会被当作对运行提问的回答，提问只接受 `y` 或 `n`。消息和运行一起保存在这台电脑的历史里，账号的 History 不显示它们。
 
 一次运行不问你能做多少，由模式决定，用 `manina mode ask|auto|always` 设置（或在一次运行上加 `--mode`）：
 

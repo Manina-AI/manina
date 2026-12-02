@@ -152,6 +152,7 @@ it is mirroring. `manina iphone status` says what is missing; `manina iphone sho
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL" [--steps FILE\|-] [--phone android[:SERIAL]\|iphone] [--mode ask\|auto\|always] [--max-steps N] [--save NAME]` | one task; exit 0 only when it ends `done` |
+| `send [RUN] "MESSAGE"`, `runs` | change what a running task is doing; the runs going on now |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `intents [list]`, `intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`, `intents run NAME`, `intents rm NAME` | saved intents |
 | `schedule [list]`, `schedule install\|uninstall`, `schedule run` | schedules from this computer |
@@ -162,6 +163,14 @@ it is mirroring. `manina iphone status` says what is missing; `manina iphone sho
 A run ends as `done`, `needs` (a step was handed back: the actor is unsure, or the phone can't do it; in a terminal
 you are asked instead), `error`, `stopped` (Ctrl-C) or `max_steps`. One run at a time per phone: a second one is
 refused.
+
+A task can be changed while it runs: in the terminal of `manina run`, type the message and press Enter ("not that
+one, the second result"), or from another terminal `manina send "MESSAGE"` (`manina send RUN "MESSAGE"` when several
+run; `manina runs` lists them). The step in flight finishes first. From its next step on the message counts with the
+goal: the plan is written again, and when it cannot be (your own `--steps`, or no planner) the run says so and the
+model that looks at the screen still gets the message. A message is never an answer to a question the run asked:
+those take `y` or `n`. Messages are kept with the run in the history on this computer; the account's History does
+not show them.
 
 How much a run does without asking is its mode, set with `manina mode ask|auto|always` (or `--mode` on one run):
 
