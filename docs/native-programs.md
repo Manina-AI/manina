@@ -107,14 +107,15 @@ once and exits; the server allows 30 seconds.
 
 The AirPlay mirroring receiver. `NAME` is shown under Screen Mirroring; `IDENTITY` is a MAC-like `02:xx:xx:xx:xx:xx`
 stable for this computer; `KEYFILE` is where it keeps its key; with `LAN_IPV4` it is announced on that interface
-only. It admits one sender by IPv4 address, and nobody until told. H.264 only; audio is dropped.
+only. Among IPv4 senders it admits one, its owner, and none from the network until told; senders with a link-local
+IPv6 address are admitted apart from that (see the end of this section). H.264 only; audio is dropped.
 
 **In:** lines.
 
 | Line | Meaning |
 |---|---|
-| `owner IP` | Admit this address only, and drop other connections. |
-| `owner any` | Admit the next sender on the local network; it becomes the only one (and `P` reports it). |
+| `owner IP` | The only IPv4 sender admitted is this address. Existing connections are dropped when the owner changes. |
+| `owner any` | The next IPv4 sender from a private address becomes the owner, the only IPv4 sender admitted from then on, and `P` reports it. A link-local IPv6 sender that connects meanwhile does not become the owner. |
 | `owner 127.0.0.1` | Admit no IPv4 sender but this computer itself. A sender with a link-local IPv6 address is still admitted (below). |
 | `display W H FPS` | The size and rate offered to the next mirroring session. |
 
@@ -125,7 +126,7 @@ little-endian), the payload.
 |---|---|---|---|
 | `R` | port | — | Listening. |
 | `C` | — | — | A sender opened a connection. |
-| `P` | — | IPv4, ASCII | While admitting any, this sender became the owner. |
+| `P` | — | IPv4, ASCII | While the owner was `any`, this IPv4 sender became the owner. |
 | `M` | — | model, ASCII | The sender's model (`iPhone16,2`). |
 | `B` / `E` | — | — | Mirroring began / ended. |
 | `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
