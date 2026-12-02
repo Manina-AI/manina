@@ -4,8 +4,11 @@ import { mkdtempSync } from "node:fs"
 import { connect } from "node:net"
 import { networkInterfaces, tmpdir } from "node:os"
 import { join } from "node:path"
-import { AirPlay, type AirPlayEvent } from "../src/iphone/airplay.ts"
-import { hasHelper } from "../src/iphone/helpers.ts"
+import { AirPlay, type AirPlayEvent } from "../src/device/iphone/airplay.ts"
+import { hasNative, iphoneHost, nativePath } from "../src/device/iphone/host.ts"
+
+const program = iphoneHost()?.receiver
+const built = Boolean(program && hasNative(program))
 
 const raw = (key: import("node:crypto").KeyObject) => key.export({ type: "spki", format: "der" }).subarray(-32)
 const publicKey = (type: "ed25519" | "x25519", bytes: Uint8Array) =>
@@ -16,6 +19,7 @@ function receiver() {
   const events: AirPlayEvent[] = []
   let wake = () => {}
   const air = new AirPlay({
+    program: nativePath(program!),
     name: "Manina Protocol Test",
     identity: "02:00:00:00:AE:01",
     keyFile: join(mkdtempSync(join(tmpdir(), "manina-")), "key"),
@@ -64,7 +68,7 @@ async function rtsp(host: string, port: number) {
   return { request, close: () => socket.destroy() }
 }
 
-test.skipIf(!hasHelper("receiver"))("the receiver pairs with a sender over RTSP", async () => {
+test.skipIf(!built)("the receiver pairs with a sender over RTSP", async () => {
   const { air, next } = receiver()
   try {
     const { port } = await next("ready")
@@ -100,7 +104,7 @@ test.skipIf(!hasHelper("receiver"))("the receiver pairs with a sender over RTSP"
 
 const lan = Object.values(networkInterfaces()).flat().find((a) => a && a.family === "IPv4" && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(a.address))?.address
 
-test.skipIf(!hasHelper("receiver") || !lan)("nobody is admitted until told; the first sender then owns the receiver", async () => {
+test.skipIf(!built || !lan)("nobody is admitted until told; the first sender then owns the receiver", async () => {
   const { air, next } = receiver()
   try {
     const { port } = await next("ready")

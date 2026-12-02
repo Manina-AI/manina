@@ -14,7 +14,7 @@ export const adb: Adb = async (args, signal) => {
   try {
     child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", signal })
   } catch {
-    throw new Error("adb not found: install Android platform-tools (brew install android-platform-tools)")
+    throw new Error("adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)")
   }
   const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
   if (code !== 0) throw new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
