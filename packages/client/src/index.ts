@@ -4,3 +4,4 @@
 export * from "./connection.ts"
 export * from "./answers.ts"
 export * from "./session.ts"
+export * from "./faceplate.ts"

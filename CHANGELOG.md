@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The terminal interface has a new look: the plan as numbered rows, one line per action with its verb, target and
+  time, each ending with a mark of its own (`■ DONE`, `◆ NEEDS`, `✕ ERROR`, `□ STOPPED`, `▲ MAX_STEPS`), the input as
+  a slot between two rules, and under it the mode, the phone, the models and the keys that work now. Orange means
+  Manina is acting, yellow that it is your turn.
 - `manina` with no command, in a terminal, opens an interface to stay in: type a goal, follow the task, change it,
   ask about it, answer its questions, and reach phones, models, intents and history with `/` commands. In a pipe it
   prints the commands as before.
