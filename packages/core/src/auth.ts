@@ -62,7 +62,7 @@ export function saveCredential(provider: string, value: Credential): void {
 /** Forget one provider; true when there was something to forget. */
 export function removeCredential(provider: string): boolean {
   const all = credentials()
-  if (!(provider in all)) return false
+  if (!Object.hasOwn(all, provider)) return false
   delete all[provider]
   write(all)
   if (provider === "manina") rmSync(join(configDir(), "session.json"), { force: true })

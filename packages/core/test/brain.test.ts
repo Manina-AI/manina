@@ -136,24 +136,30 @@ test("the providers offered are the ones chosen here, and Jev-style models can b
 })
 
 test("a chat provider's model is asked as chat, though pi-ai lists screen models under that provider", async () => {
+  const qwen = "openrouter/qwen/qwen3-vl-235b-a22b-instruct"
   const listed = await listModels("openrouter")
+  expect(listed.map((m) => m.id)).toContain(qwen)
   expect(listed.every((m) => m.chat)).toBe(true)
-  expect(new Set(listed.map((m) => m.id)).size).toBe(listed.length)
-  writeConfig({ actor: "openrouter/qwen/qwen3-vl-235b-a22b-instruct", planner: "none" })
+  expect((await listProviders()).find((p) => p.id === "openrouter")!.models).toBe(listed.length)
+  writeConfig({ actor: qwen, planner: "none" })
   await saveKey("openrouter", "o")
   const real = globalThis.fetch
   let asked: { url: string; body: any } | undefined
+  const events = [{ choices: [{ delta: { content: '{"x":500,"y":500,"present_prob":0.9}' } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"]
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     asked = { url: String(input instanceof Request ? input.url : input), body: JSON.parse(String(init?.body ?? (await (input as Request).text()))) }
-    return Response.json(chatReply("{}"))
+    return new Response(events.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
   }) as typeof fetch
   try {
-    await (await resolveBrain()).actor.locate({ shot, text: "the button" }).catch(() => undefined)
+    expect(await (await resolveBrain()).actor.locate({ shot, text: "the button" })).toMatchObject({ on_screen: true, point: { x: 270, y: 585 } })
   } finally {
     globalThis.fetch = real
   }
   expect(asked!.url).toEndWith("/chat/completions")
   expect(asked!.body).toMatchObject({ model: "qwen/qwen3-vl-235b-a22b-instruct", messages: expect.any(Array) })
+  // A model pi-ai lists there as one that looks at a screen is not taken for a chat model nobody has listed yet.
+  writeConfig({ actor: "openrouter/typesafe/jev-1.14" })
+  expect(resolveBrain()).rejects.toThrow("cannot be used here")
 })
 
 test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek when connected", async () => {

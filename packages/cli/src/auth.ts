@@ -148,17 +148,23 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
 
   if (sub === "logout") {
     const saved = state.providers.filter((p) => p.connected)
+    const remove = async (id: string) => (await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(id)}`)).removed
     let provider: Provider | undefined
-    if (rest[0]) provider = find(rest[0])
-    else if (saved.length === 1) provider = saved[0]
+    if (rest[0]) {
+      const id = rest[0].toLowerCase()
+      provider = state.providers.find((p) => p.id === id)
+      // An id that is not offered may still have a key that an earlier version saved.
+      if (!provider && (await remove(id))) return out.print({ provider: id, removed: true }, `${id} is disconnected on this computer.`)
+      provider ??= find(rest[0])
+      if (!provider) throw new Error(`no provider "${rest[0]}"`)
+    } else if (saved.length === 1) provider = saved[0]!
     else if (saved.length === 0) throw new Error("nothing is connected")
     else {
       if (!interactive()) throw new UsageError("Pass a provider: " + saved.map((p) => p.id).join(", "))
-      provider = find(answered(await select({ message: "Disconnect", options: saved.map((p) => ({ value: p.id, label: p.name })) })))
+      const id = answered(await select({ message: "Disconnect", options: saved.map((p) => ({ value: p.id, label: p.name })) }))
+      provider = saved.find((p) => p.id === id)!
     }
-    // A name that is not offered may still have a key that an earlier version saved.
-    provider ??= { id: rest[0]!.toLowerCase(), name: rest[0]!, method: "key", connected: false }
-    const { removed } = await api.delete<{ removed: boolean }>(`/auth/${encodeURIComponent(provider.id)}`)
+    const removed = await remove(provider.id)
     if (!removed && provider.connected) throw new Error(`${provider.name} comes ${describe(provider.detail)}: unset it there`)
     out.print({ provider: provider.id, removed }, removed ? `${provider.name} is disconnected on this computer.` : `${provider.name} was not connected.`)
     return

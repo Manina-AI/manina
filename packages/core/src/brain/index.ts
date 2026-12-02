@@ -57,7 +57,7 @@ export async function resolveBrain(): Promise<Brain> {
     const auth = (await all.getAuth(id).catch(() => undefined))?.auth
     if (!auth?.apiKey) throw login(id)
     const root = (auth.baseUrl ?? screen.baseUrl).replace(/\/+$/, "")
-    actor = typesafeActor(auth.apiKey, root + "/systemone", (id === "typesafe" && process.env.MANINA_JEV_MODEL) || screen.id, wanted)
+    actor = typesafeActor(auth.apiKey, root + "/systemone", (wanted === "typesafe" && process.env.MANINA_JEV_MODEL) || screen.id, wanted)
   } else actor = chatActor(wanted, await chat(wanted, "actor"))
 
   let planner: Planner | undefined

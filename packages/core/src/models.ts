@@ -97,14 +97,17 @@ const store: CredentialStore = {
  * The API root of a provider whose models look at a screen: TypeSafe, and those manina.json says are. A chat
  * provider has none, though pi-ai lists such models under some (OpenRouter, Vercel): those are not asked here.
  */
-function screenRoot(provider: string): string | undefined {
-  const own = readConfig().provider?.[provider]
+function screenRoot(provider: string, config = readConfig()): string | undefined {
+  const own = config.provider?.[provider]
   if (own?.api) return own.npm === SCREEN_API ? own.api : undefined
   return provider === "typesafe" ? TYPESAFE_ROOT : undefined
 }
 
-/** A model Manina can use: a chat model, or one that looks at a screen from a provider of those. */
-const offered = (m: AnyModel) => m.type !== "image" && (m.type !== "classifier" || screenRoot(m.provider) !== undefined)
+/** Tells the models Manina can use: a chat model, or one that looks at a screen from a provider of those. */
+function offered(): (m: AnyModel) => boolean {
+  const config = readConfig()
+  return (m) => m.type !== "image" && (m.type !== "classifier" || screenRoot(m.provider, config) !== undefined)
+}
 
 let held: { key: string; models: Models } | undefined
 
@@ -155,13 +158,14 @@ export interface ProviderInfo {
 /** The providers a key connects, and which ones are connected. */
 export async function listProviders(): Promise<ProviderInfo[]> {
   const all = models()
+  const usable = offered()
   return Promise.all(
     all
       .getProviders()
       .filter((p) => p.auth.apiKey)
       .map(async (p) => {
         const auth = await all.checkAuth(p.id).catch(() => undefined)
-        return { id: p.id, name: p.name ?? p.id, connected: Boolean(auth), detail: auth?.source, models: all.getAllModels(p.id).filter(offered).length }
+        return { id: p.id, name: p.name ?? p.id, connected: Boolean(auth), detail: auth?.source, models: all.getAllModels(p.id).filter(usable).length }
       }),
   )
 }
@@ -181,7 +185,7 @@ export async function listModels(provider?: string): Promise<ModelInfo[]> {
   const all = models()
   if (provider && !all.getProvider(provider)) throw new Error(`no provider "${provider}"`)
   const list = provider ? all.getAllModels(provider) : await all.getAllAvailable()
-  return list.filter(offered).map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name, vision: m.input.includes("image"), chat: m.type !== "classifier" }))
+  return list.filter(offered()).map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name, vision: m.input.includes("image"), chat: m.type !== "classifier" }))
 }
 
 /**
@@ -210,6 +214,7 @@ export function findModel(provider: string, id: string): Model<Api> | undefined 
   const all = models()
   const known = all.getModel(provider, id)
   if (known) return known
+  if (all.getModelOfType("classifier", provider, id)) throw new Error(`"${provider}/${id}" looks at a screen the way Jev does, and "${provider}" is asked as chat: it cannot be used here`)
   const like = all.getModels(provider)[0]
   return like ? { ...like, id, name: id } : undefined
 }
