@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import { describeSchedule, findIntent, parseSchedule, type Intent, type RunResult } from "@manina/core"
+import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService, type Connection } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
@@ -16,14 +16,22 @@ export interface Task {
   goal: string
   steps?: string
   phone?: string
-  yes?: boolean
   maxSteps?: number
   intentId?: string
+  /** How much the run does without asking. Default: manina.json's, else "ask". */
+  mode?: Mode
+}
+
+/** --mode's value, checked; --yes is "always". */
+function modeFlag(a: { value(name: string): string | undefined; flag(name: string): boolean }, usage: string): Mode | undefined {
+  const value = a.value("mode") ?? (a.flag("yes") ? "always" : undefined)
+  if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(usage)
+  return value as Mode | undefined
 }
 
 /** Start one task on the server and follow it to its end, answering its questions from the terminal. */
 export async function follow(api: Connection, out: Output, task: Task): Promise<RunResult> {
-  const attended = !task.yes && !out.json && Boolean(process.stdin.isTTY)
+  const attended = !out.json && Boolean(process.stdin.isTTY)
   const { id, phone } = await api.post<{ id: string; phone: string }>("/runs", { ...task, attended })
   out.say(`${phone} · ${task.goal}`)
   // Ctrl-C stops the run on the server; its end still comes through.
@@ -38,9 +46,10 @@ export async function follow(api: Connection, out: Output, task: Task): Promise<
         const s = event.step
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
-        process.stderr.write(event.question + " [Y/n] ")
-        const yes = !(await readLine()).trim().toLowerCase().startsWith("n")
-        await api.post(`/runs/${id}/answer`, { yes }).catch(() => {})
+        // A final step takes a plain yes: Enter is not one. The end of input is a no to either.
+        process.stderr.write(event.question + (event.final ? " [y/N] " : " [Y/n] "))
+        const said = (await readLine())?.trim().toLowerCase()
+        await api.post(`/runs/${id}/answer`, { id: event.id, yes: said !== undefined && (event.final ? /^y(es)?$/.test(said) : !said.startsWith("n")) }).catch(() => {})
       } else if (event.type === "end") return event.result
     }
   } finally {
@@ -65,11 +74,12 @@ export function report(out: Output, result: RunResult): number {
 }
 
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
-  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--yes] [--max-steps N] [--save NAME]'
-  const a = parse(args, { steps: "value", phone: "value", yes: true, "max-steps": "value", save: "value" }, usage)
+  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
+  const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const maxSteps = a.value("max-steps") === undefined ? undefined : Number(a.value("max-steps"))
   if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 0)) throw new UsageError(usage)
+  const mode = modeFlag(a, usage)
   const goal = a.rest.join(" ")
   const steps = readSteps(a.value("steps"))
   if (a.value("save")) {
@@ -77,7 +87,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
       throw new Error("saving the intent: " + (error as Error).message)
     })
   }
-  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), yes: a.flag("yes"), maxSteps })
+  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), maxSteps, mode })
   return report(out, result)
 }
 
@@ -120,7 +130,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform android|iphone] [--off]
-manina intents run NAME|ID [--phone P] [--yes]
+manina intents run NAME|ID [--phone P] [--mode ask|auto|always]
 manina intents rm NAME|ID`
 
 export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
@@ -156,10 +166,10 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     await api.delete(`/intents/${encodeURIComponent(intent.id!)}`)
     out.print({ deleted: intent.id }, "Deleted " + intent.title)
   } else if (sub === "run") {
-    const a = parse(rest, { phone: "value", yes: true }, INTENTS_USAGE)
+    const a = parse(rest, { phone: "value", yes: true, mode: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
     const intent = findIntent(list, a.rest[0]!)
-    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), yes: a.flag("yes"), intentId: intent.id })
+    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)
   return 0

@@ -27,7 +27,7 @@ N. Open "<app name as shown on the phone>"
 N. Tap <what to tap, as it looks on screen>
 N. Type "<exact text>"
 N. Swipe up|down|left|right to <purpose>
-Never plan a step that publishes, sends, pays or deletes; when the goal asks for a draft, end with the steps that keep it.
+Plan a step that publishes, sends, pays or deletes only when the goal asks for it; when the goal asks for a draft, end with the steps that keep it.
 A Type step holds the text the goal asks for, in the language it asks for.`
 
 const ACT = `You operate a phone. Given the goal, the numbered plan, the recent actions and the screenshot, answer
@@ -69,7 +69,7 @@ export function chatActor(id: string, say: Say): Actor {
       const started = Date.now()
       const steps = planLines(plan)
       const answer = json(await say(ACT, `Goal: ${goal}\nPlan:\n${plan || "(none)"}\nRecent actions:\n${history || "(none)"}`, shot.base64, signal))
-      const n = /^step (\d+)$/.exec(String(answer.step ?? ""))
+      const n = /^step (\d+)$/i.exec(String(answer.step ?? ""))
       const tap = answer.op === "TAP" && Number.isFinite(answer.x) && Number.isFinite(answer.y)
       const result = readAct({
         op: answer.op,

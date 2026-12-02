@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { VERSION } from "@manina/core"
+import { MODES, VERSION, type Mode } from "@manina/core"
 import { connect, serve, stopServer } from "@manina/server"
 import { UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
@@ -20,7 +20,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)
       --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
-      --yes                          do the steps Manina is unsure of without asking
+      --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
@@ -33,6 +33,8 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   schedule run                     run schedules in this terminal
   history [list] | show ID|latest  runs on this computer
   history export [--output FILE]
+  mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
+                                   pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
   telemetry [on | off]             anonymous usage stats (commands, how runs end): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   version
@@ -100,6 +102,12 @@ async function main(argv: string[]): Promise<number> {
       case "history":
         await history(api, out, args)
         return 0
+      case "mode": {
+        if (args.length > 1 || (args[0] !== undefined && !MODES.includes(args[0] as Mode))) throw new UsageError("manina mode [ask | auto | always]")
+        const config = args[0] ? await api.put("/config", { mode: args[0] }) : (await api.get("/auth")).config
+        out.print({ mode: config.mode ?? "ask" }, `mode: ${config.mode ?? "ask"}`)
+        return 0
+      }
     }
     throw new UsageError(`unknown command "${command}" (manina help)`)
   } catch (error) {
@@ -107,7 +115,7 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "find", "intents", "iphone", "history", "telemetry"])
+const COMMANDS = new Set(["help", "version", "serve", "schedule", "auth", "models", "devices", "run", "find", "intents", "iphone", "history", "mode", "telemetry"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
 
 const argv = process.argv.slice(2)

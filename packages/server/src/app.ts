@@ -3,7 +3,7 @@ import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import {
-  account, Client, InputError, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
+  account, Client, InputError, MODES, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, readConfig, removeCredential,
   resolveBrain, saveKey, Session, toDevice, VERSION, writeConfig,
 } from "@manina/core"
 import { Phones } from "./phones.ts"
@@ -14,13 +14,13 @@ const runBody = z.object({
   goal: z.string().min(1),
   steps: z.string().optional(),
   phone: z.string().optional(),
-  yes: z.boolean().optional(),
   maxSteps: z.number().int().min(0).optional(),
   attended: z.boolean().optional(),
+  mode: z.enum(MODES).optional(),
   intentId: z.string().optional(),
 })
 const keyBody = z.object({ key: z.string().min(1) })
-const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional() })
+const configBody = z.object({ planner: z.string().optional(), actor: z.string().optional(), mode: z.enum(MODES).optional() })
 const providerBody = z.object({
   name: z.string().optional(),
   api: z.string().url(),
@@ -100,13 +100,16 @@ export function createApp(options: AppOptions) {
   app.put("/providers/:id", async (c) => {
     const id = c.req.param("id")
     if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || id === "manina") return c.json({ error: "a provider id is lower-case letters, digits, dots and dashes" }, 400)
+    // Read after the body has come, so that two changes at once both stay.
+    const body = providerBody.parse(await c.req.json())
     const config = readConfig()
-    writeConfig({ ...config, provider: { ...config.provider, [id]: providerBody.parse(await c.req.json()) } })
+    writeConfig({ ...config, provider: { ...config.provider, [id]: body } })
     return c.json({ ok: true })
   })
   app.get("/models", async (c) => c.json({ models: await listModels(c.req.query("provider") || undefined) }))
   app.put("/config", async (c) => {
-    writeConfig({ ...readConfig(), ...configBody.parse(await c.req.json()) })
+    const body = configBody.parse(await c.req.json())
+    writeConfig({ ...readConfig(), ...body })
     return c.json(readConfig())
   })
   // The Manina sign-in: the page is opened by the client, and posts the session back to this computer.
@@ -174,8 +177,11 @@ export function createApp(options: AppOptions) {
   })
   app.post("/runs/:id/answer", async (c) => {
     const live = runs.get(c.req.param("id"))
-    if (!live?.answer) return c.json({ error: "this run is not asking anything" }, 409)
-    live.answer(z.object({ yes: z.boolean() }).parse(await c.req.json()).yes)
+    const body = z.object({ id: z.number(), yes: z.boolean() }).parse(await c.req.json())
+    // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
+    const pending = live?.pending
+    if (body.id !== pending?.id) return c.json({ error: "this run is not asking that" }, 409)
+    pending!.answer(body.yes)
     return c.json({ ok: true })
   })
   app.post("/runs/:id/stop", (c) => {

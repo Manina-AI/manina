@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
+  asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
+  such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,
+  the step is left for you.
+- A run that does nothing on the phone for five steps in a row, on a screen that stays the same, ends as `needs`,
+  saying it is stuck.
 - The providers offered are chosen by Manina (twenty that one API key reaches, and TypeSafe), instead of everything
   pi-ai lists. A model that looks at a screen the way Jev does can be added in `manina.json` and used as the actor.
 - After an upgrade, the server that ran schedules in the background is started again with schedules on. It was

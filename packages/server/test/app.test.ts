@@ -60,11 +60,11 @@ beforeAll(() => {
 })
 afterAll(() => server.stop(true))
 
-async function follow(id: string, onAsk?: () => Promise<void>): Promise<ServerEvent[]> {
+async function follow(id: string, onAsk?: (ask: ServerEvent & { type: "ask" }) => Promise<void>): Promise<ServerEvent[]> {
   const events: ServerEvent[] = []
   for await (const event of api.events(id)) {
     events.push(event)
-    if (event.type === "ask") await onAsk?.()
+    if (event.type === "ask") await onAsk?.(event)
   }
   return events
 }
@@ -89,8 +89,12 @@ test("a run is started, followed to its end, and kept", async () => {
 test("an attended run asks, and the answer decides", async () => {
   script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
-  const events = await follow(id, () => api.post(`/runs/${id}/answer`, { yes: false }))
-  expect(events.find((e) => e.type === "ask")).toEqual({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
+  // An answer to another question than the one that waits is refused.
+  const events = await follow(id, async (ask) => {
+    expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toThrow("not asking that")
+    await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
+  })
+  expect(events.find((e) => e.type === "ask")).toMatchObject({ type: "ask", question: "Manina isn't sure: BACK Go back. Do it?" })
   expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
 })
 
