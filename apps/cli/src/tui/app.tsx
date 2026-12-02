@@ -1,25 +1,22 @@
-// What the terminal interface looks like: what has happened above, then the task that is going on, the input box
-// and one line of where things stand. Everything it knows comes from the Session.
+// What the terminal interface looks like: what has happened above, then the task that is going on, the slot to
+// type in between two rules, and under it one line of where things stand: the mode, the phone, the models and the
+// keys that work now. Everything it knows comes from the Session.
+//
+// Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
+// done, red for what broke. Every state also has a mark or a word of its own, so it reads without colour.
 
-import { Box, Static, Text, useApp, useInput, usePaste } from "ink"
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import type { Line, Session } from "@manina/client"
+import { Box, Static, Text, useApp, useInput, usePaste, useWindowSize } from "ink"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { clock, OUTCOME_MARK, planRows, stepParts, type Line, type Session } from "@manina/client"
+import type { RunStatus } from "@manina/contracts"
 
-const COLOR: Record<Line["kind"], string | undefined> = {
-  info: "gray",
-  goal: "cyan",
-  plan: undefined,
-  step: undefined,
-  note: "gray",
-  you: "blue",
-  answer: "magenta",
-  ask: "yellow",
-  done: "green",
-  problem: "red",
-}
-const MARK: Record<Line["kind"], string> = { info: " ", goal: "▶", plan: " ", step: " ", note: " ", you: "›", answer: "?", ask: "!", done: "✓", problem: "✗" }
+const ACT = "#F26A2A"
+const TURN = "#E6B422"
+const GOOD = "#7DB28A"
+const BAD = "#E2503A"
+const OUTCOME_COLOR: Record<RunStatus, string | undefined> = { done: GOOD, needs: TURN, error: BAD, stopped: undefined, max_steps: ACT }
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-const DOING = { starting: "starting", planning: "planning", acting: "looking at the screen and acting", asking: "waiting for your answer" }
+const DOING = { starting: "starting", planning: "planning", acting: "acting", asking: "your turn" }
 
 /** Drop the last character, whole: a letter with its accents, an emoji, a Chinese character. */
 export function withoutLast(text: string): string {
@@ -27,9 +24,107 @@ export function withoutLast(text: string): string {
   return letters.slice(0, -1).map((letter) => letter.segment).join("")
 }
 
+/** Text of several lines, each one set in from the left edge. */
+const inset = (text: string, by = "  ") => by + text.replaceAll("\n", "\n" + by)
+
+function Plan({ plan, reason }: { plan: string; reason?: string }) {
+  return (
+    <Text>
+      {"\n  "}
+      <Text dimColor>PLAN</Text>
+      {reason && reason !== "plan" && <Text color={ACT}>{"  " + reason}</Text>}
+      {planRows(plan).map((row) => (
+        <Text key={row.n + row.text}>
+          {"\n  "}
+          <Text dimColor>{row.n}</Text>
+          {"  " + row.text}
+        </Text>
+      ))}
+      {"\n"}
+    </Text>
+  )
+}
+
+/** One line of what has happened, set out by its kind. */
+function Said({ line, columns }: { line: Line; columns: number }) {
+  if (line.kind === "goal")
+    return (
+      <Text>
+        {"\n  "}
+        <Text dimColor>GOAL  </Text>
+        <Text bold>{line.text}</Text>
+      </Text>
+    )
+  if (line.kind === "plan") {
+    // "why:\n   1. …": why this plan was written, then its lines.
+    const [why = "", ...rest] = line.text.split("\n")
+    const reason = why.replace(/:$/, "")
+    return <Plan plan={rest.join("\n")} reason={reason} />
+  }
+  if (line.kind === "step" && line.step) {
+    const s = stepParts(line.step)
+    // Terminal cells, rather than UTF-16 units: a CJK character occupies two columns.
+    const verb = s.verb + " ".repeat(Math.max(1, (columns >= 60 ? 12 : 1) - Bun.stringWidth(s.verb)))
+    const target = s.target + " ".repeat(Math.max(1, (columns >= 60 ? 37 : 1) - Bun.stringWidth(s.target)))
+    return (
+      <Text>
+        {"  "}
+        <Text dimColor>{s.n}</Text>
+        {"  " + verb + target}
+        <Text dimColor>{s.time}</Text>
+      </Text>
+    )
+  }
+  if (line.status) {
+    // "status · N steps · Ns · what it says": the mark and the word, the count and the time, then the sentence.
+    const [, steps = "", time = "", ...rest] = line.text.split(" · ")
+    const seconds = Number.parseInt(time) || 0
+    return (
+      <Text>
+        {"\n  "}
+        <Text color={OUTCOME_COLOR[line.status]}>{OUTCOME_MARK[line.status]}</Text> <Text bold>{line.status.toUpperCase()}</Text>
+        <Text dimColor>{`  ${steps} · ${clock(seconds)}`}</Text>
+        {rest.length > 0 && "\n" + inset(rest.join(" · "))}
+        {"\n"}
+      </Text>
+    )
+  }
+  if (line.kind === "you")
+    return (
+      <Text>
+        {"  "}
+        <Text dimColor>›</Text> {line.text}
+      </Text>
+    )
+  if (line.kind === "answer")
+    return (
+      <Text>
+        {"  "}
+        <Text dimColor>=</Text> {line.text.replaceAll("\n", "\n    ")}
+      </Text>
+    )
+  if (line.kind === "ask")
+    return (
+      <Text>
+        {"  "}
+        {/* What to type is said under it, while it waits: here the question stays as it was asked. */}
+        <Text color={TURN}>▌</Text> <Text bold>{line.text.replace(/  (Type \d+ to do it, or n\.|y or n)$/, "").replaceAll("\n", "\n    ")}</Text>
+      </Text>
+    )
+  if (line.kind === "problem")
+    return (
+      <Text>
+        {"  "}
+        <Text color={BAD}>✕</Text> {line.text.replaceAll("\n", "\n    ")}
+      </Text>
+    )
+  return <Text dimColor>{inset(line.text)}</Text>
+}
+
 export function App({ session }: { session: Session }) {
   const view = useSyncExternalStore(session.subscribe, session.snapshot)
   const { exit } = useApp()
+  const { columns } = useWindowSize()
   const [input, setInput] = useState("")
   /** What was entered before, newest last, and where the arrow keys are in it. */
   const [past, setPast] = useState<string[]>([])
@@ -111,41 +206,98 @@ export function App({ session }: { session: Session }) {
   usePaste((pasted) => put(text.current + pasted.replace(/[\r\n]+/g, " ").replace(/[\u0000-\u001f\u007f]/g, "")))
 
   const run = view.run
-  const seconds = run ? Math.max(0, Math.round((performance.now() - run.since) / 1000)) : 0
-  const hint = run?.asking ? (run.asking.sent ? "answering…" : run.asking.code ? `type ${run.asking.code} to do it, or n` : "y or n") : run ? "a message changes the task · ? asks about it · Esc stops it" : "a goal starts a task · /help"
+  const asking = run?.asking
+  const planInScrollback = useMemo(() => view.lines.findLast((line) => line.kind === "plan" || line.kind === "goal")?.kind === "plan", [view.lines])
+  const seconds = run ? (performance.now() - run.since) / 1000 : 0
+  const setup = view.setup
+  const rule = "─".repeat(Math.max(1, columns))
+  // What the slot expects, said before the prompt when it is not a goal or a message.
+  const expects = asking && !asking.sent ? (asking.code ? "code" : "y/n") : ""
+  const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? ask · esc stop" : "/help for commands"
   return (
     <>
-      <Static items={view.lines}>
-        {(line) => (
-          <Text key={line.n} color={COLOR[line.kind]} bold={line.kind === "goal"}>
-            {MARK[line.kind]} {line.text}
-          </Text>
-        )}
-      </Static>
+      <Static items={view.lines}>{(line) => <Said key={line.n} line={line} columns={columns} />}</Static>
       <Box flexDirection="column" marginTop={1}>
-        {run && (
-          <Text color={run.asking ? "yellow" : "cyan"}>
-            {SPIN[tick % SPIN.length]} {DOING[run.phase]} · {run.steps} steps · {seconds}s · {run.phone} · {run.goal}
-          </Text>
-        )}
-        {run?.asking && (
-          <Text color="yellow" bold>
-            ! {run.asking.question}
-          </Text>
-        )}
-        {view.answering > 0 && <Text color="magenta">{SPIN[tick % SPIN.length]} a model is answering…</Text>}
-        <Box borderStyle="round" borderColor={run?.asking ? "yellow" : "gray"} paddingX={1}>
+        {run?.plan && !planInScrollback ? <Plan plan={run.plan} /> : null}
+        {run && !asking && (
           <Text>
-            <Text color="gray">{"> "}</Text>
-            {input}
-            <Text inverse> </Text>
+            {"  "}
+            <Text color={ACT}>
+              {SPIN[tick % SPIN.length]} {DOING[run.phase]}
+            </Text>
+            <Text dimColor>{`  step ${String(run.steps).padStart(2, "0")} · ${clock(seconds)}`}</Text>
           </Text>
-        </Box>
-        <Text color="gray">
+        )}
+        {asking && (
+          <Box flexDirection="column">
+            <Text>
+              {"  "}
+              <Text color={TURN}>▌</Text>{" "}
+              <Text backgroundColor={TURN} color="black" bold>
+                {asking.code ? " CONFIRM " : " ASK "}
+              </Text>
+              <Text dimColor>{asking.code ? "  it cannot be undone" : "  not sure"}</Text>
+            </Text>
+            {view.lines.at(-1)?.kind !== "ask" && <Text bold>{inset(asking.question)}</Text>}
+            <Text>
+              {"  "}
+              <Text color={TURN}>▌</Text>{" "}
+              {asking.sent ? (
+                <Text dimColor>answering…</Text>
+              ) : asking.code ? (
+                <>
+                  Type{"  "}
+                  <Text inverse bold>
+                    {" " + asking.code.split("").join(" ") + " "}
+                  </Text>
+                  {"  "}to do it.
+                </>
+              ) : (
+                <>
+                  <Text bold>y</Text> yes{"    "}
+                  <Text bold>n</Text> no
+                </>
+              )}
+            </Text>
+          </Box>
+        )}
+        {view.answering > 0 && (
+          <Text dimColor>
+            {"  "}
+            {SPIN[tick % SPIN.length]} a model is answering…
+          </Text>
+        )}
+        <Text dimColor>{rule}</Text>
+        <Text>
           {" "}
-          {hint}
-          {view.status ? ` · ${view.status}` : ""}
+          {expects && <Text color={TURN}>{expects + " "}</Text>}
+          <Text dimColor>› </Text>
+          {input}
+          <Text inverse> </Text>
         </Text>
+        <Text dimColor>{rule}</Text>
+        <Box width={columns} justifyContent="space-between">
+          <Box flexShrink={1}>
+            <Text wrap="truncate-end">
+              {" "}
+              {asking ? (
+                <Text backgroundColor={TURN} color="black" bold>
+                  {" YOUR TURN "}
+                </Text>
+              ) : (
+                <Text inverse bold>
+                  {" " + (setup?.mode ?? "ask").toUpperCase() + " "}
+                </Text>
+              )}
+              <Text dimColor>
+                {run ? `  ${run.phone || setup?.phone || ""}${asking ? ` · held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : ""}` : !setup ? "  " + view.status : setup.connected ? `  ${setup.phone}   ${setup.planner} → ${setup.actor}` : `  ${setup.phone}   nothing is connected: /login`}
+              </Text>
+            </Text>
+          </Box>
+          <Box flexShrink={0} maxWidth={columns} marginLeft={columns < 40 ? 0 : 2}>
+            <Text dimColor>{keys}</Text>
+          </Box>
+        </Box>
       </Box>
     </>
   )
