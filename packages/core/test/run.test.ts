@@ -726,6 +726,20 @@ test("a chat planner checks the goal done with the screen, and only when it is t
 
 const WHY_UNCHECKED = "the planner could not check the screen against the goal, so Manina can't say it is done"
 
+test("an iPhone run that loses its visual planner before the first check still needs confirmation", async () => {
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => {
+    asked.push(ask.kind)
+    throw new ApiError("limit", 429)
+  } }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+  let stats: RunStats | undefined
+  const result = await run({ actor, planner }, phone(false, "iphone").device, { goal: "g", onStats: (s) => (stats = s) })
+  expect(result).toMatchObject({ status: "needs", text: WHY_UNCHECKED })
+  expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 0 })
+  expect(asked).toEqual(["plan"])
+})
+
 test("a check that fails, or checks used up that each found it not done, do not end the run as done", async () => {
   const done: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
   let stats: RunStats | undefined
@@ -759,7 +773,38 @@ test("a check that fails, or checks used up that each found it not done, do not 
   expect(stats).toMatchObject({ failure_code: "not_done", done_checks: 3, not_done: 3, steps_done: 6 })
   expect(asked).toEqual(["plan", "check", "check", "check"])
   expect(did).toHaveLength(3)
+  // No action after the third negative check: the earlier disagreement must not buy another replan.
+  n = 0
+  asked.length = 0
+  const immediate: Actor = { ...turns, act: async (input) => n >= 5 ? done.act(input) : turns.act(input) }
+  const repeated = await run({ actor: immediate, planner: left }, phone(true, "iphone").device, { goal: "g" })
+  expect(repeated).toMatchObject({ status: "needs", steps: { length: 6 } })
+  expect(asked).toEqual(["plan", "check", "check", "check"])
 }, 30_000)
+
+test("going round a plan stops before the next tap if the planner is text-only or the check fails", async () => {
+  for (const sees of [false, true]) {
+    const { device, did } = phone(true, "iphone")
+    let n = 0
+    const stop = new AbortController()
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => {
+      if (++n === 6) stop.abort()
+      return answer({ step: n % 2 ? "step 1" : "step 2", point: { x: 40, y: 80 }, present_prob: 1 })
+    } }
+    const asked: string[] = []
+    const planner: Planner = { id: "p", sees, plan: async ({ ask }) => {
+      asked.push(ask.kind)
+      if (ask.kind === "check") throw new DOMException("timed out", "TimeoutError")
+      return "1. Start\n2. Stop"
+    } }
+    let stats: RunStats | undefined
+    const r = await run({ actor, planner }, device, { goal: "g", maxSteps: 0, signal: stop.signal, onStats: (s) => (stats = s) })
+    expect(r).toMatchObject({ status: "needs", steps: { length: 3 } })
+    expect(stats).toMatchObject({ failure_code: sees ? "not_done" : "stuck" })
+    expect(asked).toEqual(sees ? ["plan", "check"] : ["plan"])
+    expect(did).toHaveLength(2)
+  }
+}, 15_000)
 
 test("with no step limit, going round the plan with no check left ends the run as stuck", async () => {
   const { device, did } = phone(false, "iphone")

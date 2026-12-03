@@ -102,7 +102,7 @@ export interface RunStats {
   /** Times the planner checked the screen against the goal (before done, or going back and forth or past the plan), and of them, times it was not done. */
   done_checks: number
   not_done: number
-  /** Times the run stopped repeating on a screen that stayed the same: it went back, planned again or asked. */
+  /** Interventions for repeated actions on an unchanged screen, back-and-forth navigation or a cycle handed back. */
   stalls: number
   messages: number
   screen_ms: number
@@ -172,6 +172,7 @@ const WHY: Record<string, string> = {
   offscreen: "what Manina wants to tap isn't on the screen",
   lost: "Manina is lost on this screen",
   repeating: "Manina keeps trying the same thing here and the screen does not change",
+  bouncing: "Manina keeps going back and forth between two screens",
   notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
   round: "Manina keeps going round the plan, and the planner has no check left to say the goal is done",
   unchecked: "the planner could not check the screen against the goal, so Manina can't say it is done",
@@ -525,7 +526,7 @@ class Loop {
         goal: this.goal,
         shot,
         plan: this.plan,
-        history: historyText(this.history.slice(this.actorFrom)),
+        history: historyText(this.history, this.actorFrom),
         runId: this.result.id,
         signal: this.o.signal,
       })
@@ -563,16 +564,9 @@ class Loop {
     else if (through) this.finished = undefined
     let more = false
     try {
-      const checked = !repeating && through ? await this.check(shot, "again", "Manina did the plan's last step and goes back to an earlier one: checking the screen against the goal") : "off"
-      if (checked === "done") this.end("done", "done")
-      else if (checked === "go") more = true
-      else if (checked === "spent") {
-        // Through the plan again with no check left: the plans the planner gave lead round and round, and with no
-        // step limit nothing else would end it.
-        this.counts.stalls++
-        this.retried = true
-        more = await this.handBack("round", step, { code: "stuck", stage: "run.decide" })
-      } else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
+      if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line)
+      else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
+      else if (through) more = await this.checkRepeat(shot, step, "again", "Manina did the plan's last step and goes back to an earlier one")
       else if (unsureWait) more = await this.wait()
       else {
         if (this.auto && shouldReplan(decision, this.same)) {
@@ -607,15 +601,7 @@ class Loop {
       // Another two rounds before it is taken for going back and forth again.
       this.bounces = 0
       this.seen = [shot]
-      const checked = await this.check(shot, "bouncing", `${why}: checking the screen against the goal`)
-      if (checked === "done") {
-        this.end("done", "done")
-        return false
-      }
-      if (checked === "go") return true
-      // The planner had its checks: it is not asked again.
-      this.retried = true
-      return this.handBack("repeating", step, { code: "stuck", stage: "run.decide" })
+      return this.checkRepeat(shot, step, "bouncing", why)
     }
     // The step it is lost on, when it does not say: the first of a plan written from this screen.
     const intent = `${line || planLines(this.plan)[0] || ""} ${answer.stepText ?? ""}`
@@ -644,6 +630,20 @@ class Loop {
     return this.handBack("repeating", step, { code: "stuck", stage: "run.decide" })
   }
 
+  /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
+  private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing", note: string): Promise<boolean> {
+    const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
+    if (checked === "done") {
+      this.end("done", "done")
+      return false
+    }
+    if (checked === "go") return true
+    if (why === "again") this.counts.stalls++
+    this.retried = true
+    if (checked === "failed") return this.handBack("unchecked", step, { code: "not_done", stage: "run.decide" })
+    return this.handBack(why === "again" ? "round" : "bouncing", step, { code: "stuck", stage: "run.decide" })
+  }
+
   /**
    * Before a run ends as done, on an iPhone: what the person sent meanwhile is taken up, and the planner checks
    * the screen against the goal. "done" only when it says so, or when the run has no planner that sees the screen
@@ -658,20 +658,19 @@ class Loop {
       await this.take(fresh, shot)
       return "go"
     }
-    if (this.checkedAt === this.acted) return "disputed"
+    if (this.checkedAt === this.acted && this.checks < MAX_CHECKS) return "disputed"
     const checked = await this.check(shot, "done", "checking the screen against the goal")
     return checked === "off" ? "done" : checked
   }
 
   /**
    * The planner checks the screen against the goal, at most MAX_CHECKS times a run: "done", or "go" when its plan
-   * for what is left is followed (or a message sent meanwhile was taken up); "failed" when it gave no answer (each
-   * counts against the checks); "spent" when no check is left, or the planner can't be asked any more after the
-   * run checked; "off" when the run never could check (no planner that sees the screen, the person's own steps).
+   * for what is left is followed (or a message sent meanwhile was taken up); "failed" when it gave no answer or
+   * became unavailable; "spent" when no check is left; "off" for runs configured without a visual check.
    */
   private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | "failed" | "spent" | "off"> {
-    const can = this.ios && this.auto && Boolean(this.brain.planner?.sees)
-    if (!can) return this.checks > 0 ? "spent" : "off"
+    if (!this.ios || this.result.planner === "own" || !this.brain.planner?.sees) return "off"
+    if (!this.auto) return "failed"
     if (this.checks >= MAX_CHECKS) return "spent"
     this.checks++
     this.counts.done_checks++

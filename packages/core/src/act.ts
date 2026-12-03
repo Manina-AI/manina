@@ -115,9 +115,9 @@ export function historyLine(a: Action, changed?: boolean): string {
   return `{${parts.join(", ")}} -> ${outcome}`
 }
 
-/** What the model gets: the last five lines, oldest first, or "" before the first action. */
-export function historyText(lines: string[]): string {
-  return lines.slice(-5).join("\n")
+/** The last five actions since `from`, oldest first. */
+export function historyText(lines: string[], from = 0): string {
+  return lines.slice(Math.max(from, lines.length - 5)).join("\n")
 }
 
 /** Split a plan into one action per line, without numbers. */

@@ -7,14 +7,14 @@
   its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat
   planner receives it for the check only when it is the actor's own model and takes pictures, and any other chat
   planner is not asked to check. Remaining steps become the plan (at most three checks a run), and the actor's record
-  of its steps starts over from that screen. Only a confirmed check ends the run as done: an actor that says done
-  again with nothing done since, a check that fails or times out, or three checks that each found it not done lead
-  the run to ask you or, with nobody to ask, end as `needs` with the new failure code `not_done`. Going round the
-  plan with no checks left ends as `needs`, stuck, also with `--max-steps 0`. A goal that begins by opening an app
+  of its steps starts over from that screen. Runs configured for a visual check require confirmation even if the
+  planner runs out of quota before its first check. An unconfirmed completion leads to help or `needs/not_done`.
+  Other runs accept the actor's completion. Going round the plan without a visual check available leads to help or
+  `needs/stuck`, including with `--max-steps 0`. A goal that begins by opening a recognized app
   starts from the Home Screen. Two taps at the same place that
   change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
-  goes back), then a new plan, then a question to you, instead of more of the same. Going to another page and
-  back three times in a row, or going back to an earlier step after the plan's last one, has the planner check
+  goes back), then a new plan, then a question to you, instead of more of the same. Alternating between two pages
+  (A → B → A → B → A), or going back to an earlier step after the plan's last one, has the planner check
   the screen against the goal, and done is done. An unsure wait waits instead of asking you. On an iPhone, a step
   or goal that opens one of iOS's own apps by its English name ("打开 Safari", "Open App Store") goes through
   Spotlight, and an app name ends at the first clause ("打开时钟，用秒表…" opens 时钟). The usage stats count the

@@ -210,7 +210,7 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same; or one that keeps trying the same thing on a screen that stays the same, or keeps going round its plan; or, on an iPhone, a `done` the planner did not confirm (see below) |
+| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
 | `stopped` | you pressed Ctrl-C |
 | `max_steps` | it was not done within `--max-steps` steps |
@@ -221,24 +221,25 @@ On an iPhone (an Android run does none of what follows):
   With automatic planning and a planner that sees the screen, it asks the planner to check completion up to
   three times per run, including the checks for repeated steps below. The Manina account planner receives the
   screenshot. A chat planner receives the screenshot for a check only when it is the actor's own model and takes
-  pictures; any other chat planner is never sent the screen and is not asked to check, so the actor's `done`
-  stands. When the planner returns remaining steps, the actor starts those steps with fresh history. The
-  planner can still see the five most recent actions across that reset. The run ends as `done` only when the
-  check confirms it: if the actor says `done` again with nothing done since, a check fails (an error, a
-  timeout), or all three checks found the goal not done, the run asks for help or ends as `needs` with the
-  failure code `not_done`.
-- A goal that begins by opening an app ("打开地图，…", "Open Settings and …", on an iPhone also "打开 Safari, …")
+  pictures. With your own steps, no planner, or a different or text-only chat planner, the actor's `done` stands.
+  When the planner returns remaining steps, the actor starts those steps with fresh history. The planner can
+  still see the five most recent actions across that reset. A run configured to check completion needs a
+  confirmed check to finish as `done`. If the planner becomes unavailable (including a quota error before
+  the first check), a check fails or times out, or the actor reports completion again after three negative
+  checks, the run asks for help or ends as `needs` with failure code `not_done`. Reporting completion again
+  without acting on a disputed result also leads to a hand-back.
+- A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
   steps (`--steps`) start where the phone is.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (the edge
   swipe on an iPhone), else it plans again from the screen, else it asks you (with nobody to ask it ends as
   `needs`, stuck).
-- Where it goes to another page and back three times in a row (into a setting and out again, and in again), or
+- Where it alternates between two pages over five screens (A → B → A → B → A), or
   it has done the plan's last step and goes back to an earlier one, the planner is asked whether the screen shows
-  the goal done: when it does, the run ends as `done`; else its plan for what is left is followed. Going back and
-  forth, or going round the plan again, with no checks left, it asks you (with nobody to ask it ends as `needs`,
-  stuck), with `--max-steps 0` too.
+  the goal done. A confirmed check ends the run. Otherwise the actor follows the remaining plan. If a cycle is
+  detected with no visual planner or no checks left, the run asks you or ends as `needs` with failure code
+  `stuck`. If the check fails, the code is `not_done`. This also applies with `--max-steps 0`.
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
