@@ -1,4 +1,4 @@
-import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, InputError, makeShot, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
+import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, InputError, makeShot, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -199,9 +199,9 @@ export class Phones {
 
   /**
    * The phone to act on by hand, with its --phone value. With none named it is the only phone there is: between
-   * several, none is guessed. No model looks anything up on it (an iPhone's back arrow, an app's icon).
+   * several, none is guessed. The client chooses every action.
    */
-  async one(spec?: string): Promise<{ phone: string; device: Device }> {
+  async one(spec?: string): Promise<{ phone: string; device: DirectDevice }> {
     let chosen = spec
     if (chosen === undefined) {
       const { devices, problems } = await this.list()

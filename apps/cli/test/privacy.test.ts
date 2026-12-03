@@ -8,9 +8,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection, STATS_HEADERS } from "@manina/client"
 import { holdStatsOff, invalid, postJson, readAct, setStatsSink, stat, statsHeldOff, type Actor, type Device, type Planner } from "@manina/core"
-import { createApp, NotReadyError } from "@manina/server"
+import { createApp, NotReadyError, SeveralError } from "@manina/server"
 import { png } from "../../../packages/core/test/png.ts"
-import { commandFailure } from "../src/command-stats.ts"
+import { commandFailure, commandStat } from "../src/command-stats.ts"
+import { phone as directPhone, PHONE_COMMANDS } from "../src/phone.ts"
 import { Output } from "../src/output.ts"
 import { follow, runFailure } from "../src/tasks.ts"
 import { makeStats } from "../src/telemetry.ts"
@@ -70,6 +71,10 @@ const planner: Planner = {
 const { app, runs } = createApp({
   token: "secret",
   resolveBrain: () => ({ actor, planner }),
+  pickOne: async (spec) => {
+    if (!spec) throw new SeveralError(["iphone", "SECRET-OTHER-PHONE"])
+    return { phone: spec, device: phone() }
+  },
   pickDevice: async (spec) => {
     if (spec === "away") throw new NotReadyError("not_mirroring", "SECRET: Alice's iPhone is not mirroring")
     if (spec === "none") throw new Error("SECRET: no phone near Alice")
@@ -182,10 +187,38 @@ test("a task that is stopped, and ones that cannot start: the command that ran e
   ])
 }, 30_000)
 
+test("each direct command counts only its name and whether it acted, including a refusal before the action", async () => {
+  const out = new Output(true)
+  out.print = () => {}
+  const args = {
+    screen: [join(config, "SECRET-screen.jpg")], tap: ["12", "34"], press: ["12", "34", "--for", "800"],
+    swipe: ["up"], back: [], home: [], type: ["SECRET-TYPED"],
+  }
+  const before = sent().length
+  for (const name of PHONE_COMMANDS) {
+    const argv = [...args[name], "--phone", "SECRET-PHONE"]
+    await directPhone(api, out, name, argv)
+    stat("cli_command", commandStat([name, ...argv], { code: 0 })!)
+  }
+  const error = await directPhone(api, out, "home", []).catch((e: unknown) => e)
+  expect(error).toMatchObject({ status: 409, code: "several_phones", stage: "phones.pick" })
+  stat("cli_command", commandStat(["home"], { code: 1, failed: error })!)
+
+  const events = sent().slice(before)
+  expect(events.filter((e) => e.event === "phone_used").map((e) => e.properties)).toMatchObject(
+    PHONE_COMMANDS.map((name) => ({ via: "phone", acted: name !== "screen" })),
+  )
+  const commands = events.filter((e) => e.event === "cli_command").map((e) => e.properties)
+  expect(commands).toMatchObject([
+    ...PHONE_COMMANDS.map((command) => ({ command, subcommand: "", ok: true })),
+    { command: "home", ok: false, failure_code: "several_phones", failure_stage: "phones.pick", http_status: 409 },
+  ])
+})
+
 test("nothing from the goal, the screen, the apps, the messages, the phone or an error is in what would be sent, and all of it is declared", () => {
   const all = sent()
   expect(all.map((e) => e.event)).toContain("phone_used")
-  expect(new Set(all.map((e) => e.event))).toEqual(new Set(["active_day", "funnel", "phone_used", "run_corrected", "run_ended", "run_not_started"]))
+  expect(new Set(all.map((e) => e.event))).toEqual(new Set(["active_day", "funnel", "phone_used", "run_corrected", "run_ended", "run_not_started", "cli_command"]))
   const text = bodies.join("\n")
   for (const secret of SECRETS) expect(text.toLowerCase()).not.toContain(secret.toLowerCase())
   // Nor this computer's paths, the run's ids, or the key the model was called with.
