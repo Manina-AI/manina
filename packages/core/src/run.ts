@@ -240,6 +240,8 @@ class Loop {
   /** The screens of the last two steps, and steps in a row that came back to the screen of two steps before. */
   private seen: Shot[] = []
   private bounces = 0
+  /** The plan whose last step the actor chose, and the actions done by then: done after it, the plan is through. */
+  private finished?: { plan: string; acted: number }
   /** Checks of the screen before ending as done, and how many actions had been done at the last one. */
   private checks = 0
   private checkedAt = -1
@@ -540,10 +542,19 @@ class Loop {
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(this.plan)
-    const line = lines[Math.min(Number(/^step (\d+)$/i.exec(answer.step)?.[1]), lines.length) - 1] ?? ""
+    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
+    const line = lines[Math.min(no, lines.length) - 1] ?? ""
+    // The plan's last step done, the actor goes back to an earlier one: the plan is through, and the goal may be
+    // done (on the real phone, a stopwatch started and stopped, then started and stopped again until max_steps).
+    const through = Boolean(this.finished && this.finished.plan === this.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
+    if (lines.length > 1 && no >= lines.length) this.finished = { plan: this.plan, acted: this.acted }
+    else if (through) this.finished = undefined
     let more = false
     try {
-      if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
+      const checked = !repeating && through ? await this.check(shot, "again", "Manina did the plan's last step and goes back to an earlier one: checking the screen against the goal") : ""
+      if (checked === "done") this.end("done", "done")
+      else if (checked === "go") more = true
+      else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else {
         if (this.auto && shouldReplan(decision, this.same)) {
           const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
@@ -634,7 +645,7 @@ class Loop {
    * The planner checks the screen against the goal, at most MAX_CHECKS times a run: "done", or "go" when its plan
    * for what is left is followed (or a message sent meanwhile was taken up); "" when there was no check or answer.
    */
-  private async check(shot: Shot, why: "done" | "bouncing", note: string): Promise<"done" | "go" | ""> {
+  private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | ""> {
     if (!this.auto || !this.brain.planner || this.checks >= MAX_CHECKS) return ""
     this.checks++
     this.checkedAt = this.acted

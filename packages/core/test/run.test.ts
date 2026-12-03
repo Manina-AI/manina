@@ -564,7 +564,7 @@ test("going back and forth between two screens: the planner checks the screen, a
     locate: nowhere,
   }
   const asked: string[] = []
-  const planner: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : '1. 点"通用"\n2. 点左上角"设置"') }
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : '1. 点"通用"\n2. 点左上角"设置"\n3. 看设置的首页') }
   let stats: RunStats | undefined
   const events: RunEvent[] = []
   const result = await run({ actor, planner }, two, { goal: "进入通用，再返回设置", maxSteps: 20, onStats: (s) => (stats = s), onEvent: (e) => events.push(e) })
@@ -581,7 +581,7 @@ test("going back and forth between two screens: the planner checks the screen, a
   asked.length = 0
   const histories: string[] = []
   const busy: Actor = { ...actor, act: async (input) => (histories.push(input.history), actor.act(input)) }
-  const left: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind), '1. 点"通用"\n2. 点"关于本机"') }
+  const left: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind), '1. 点"通用"\n2. 点"关于本机"\n3. 点"版本"') }
   const stuck = await run({ actor: busy, planner: left }, two, { goal: "进入通用，再进入关于本机", maxSteps: 40, onStats: (s) => (stats = s) })
   expect(stuck.status).toBe("needs")
   expect(stats).toMatchObject({ failure_code: "stuck", stalls: 4, done_checks: 3, not_done: 3 })
@@ -612,4 +612,21 @@ test("an unsure wait waits: nothing is done on the phone, and the person is not 
   expect(result.status).toBe("done")
   expect(questions).toEqual([])
   expect(stats).toMatchObject({ waits: 1, unsure: 1 })
+}, 20_000)
+
+// On the real phone a stopwatch was started and stopped, the plan's last step, and then started and stopped again
+// until max_steps.
+test("the plan's last step done, going back to an earlier one leads to a check", async () => {
+  const { device, did } = phone(true)
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (n++, answer({ step: `step ${((n + 1) % 2) + 1}`, step_text: n % 2 ? "Start" : "Stop", point: { x: 270, y: 600 }, present_prob: 0.9 })), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : "1. Start\n2. Stop") }
+  let stats: RunStats | undefined
+  const result = await run({ actor, planner }, device, { goal: "start the stopwatch, then stop it", maxSteps: 10, onStats: (s) => (stats = s) })
+  expect(result.status).toBe("done")
+  // Start, Stop, and at the next Start the planner finds it done.
+  expect(did).toHaveLength(2)
+  expect(asked).toEqual(["plan", "check again"])
+  expect(stats).toMatchObject({ done_checks: 1, not_done: 0 })
 }, 20_000)

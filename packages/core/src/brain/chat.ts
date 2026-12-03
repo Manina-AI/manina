@@ -87,7 +87,11 @@ export function chatPlanner(id: string, say: Say): Planner {
         return formatPlan(planLines(await say(system, context, undefined, signal)).slice(0, 20))
       }
       if (ask.kind === "check") {
-        const said = ask.why === "bouncing" ? "The phone's executor keeps going back and forth between two screens." : "The phone's executor says the goal is done."
+        const said = {
+          bouncing: "The phone's executor keeps going back and forth between two screens.",
+          again: "The phone's executor did the last step of the plan and goes back to an earlier one.",
+          done: "The phone's executor says the goal is done.",
+        }[ask.why ?? "done"]
         const system = PLAN + `\n${said} If the screen and the actions done show the whole goal done, answer with the one line DONE; otherwise write the plan for what is left.`
         return formatPlan(planLines(await say(system, context, undefined, signal)).slice(0, 20))
       }
