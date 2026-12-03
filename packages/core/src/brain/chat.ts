@@ -86,6 +86,10 @@ export function chatPlanner(id: string, say: Say): Planner {
         const system = PLAN + "\nThe plan below did not work from where the phone is now. Write a new plan for what is left."
         return formatPlan(planLines(await say(system, context, undefined, signal)).slice(0, 20))
       }
+      if (ask.kind === "check") {
+        const system = PLAN + "\nThe phone's executor says the goal is done. If the actions done show the whole goal done, answer with the one line DONE; otherwise write the plan for what is left."
+        return formatPlan(planLines(await say(system, context, undefined, signal)).slice(0, 20))
+      }
       const want = ask.kind === "type" ? "the exact text to type" : "the name of the app to open"
       const answer = await say(`Answer with ${want} for the step, and nothing else: no quotes, no explanation.`, `${context}\nStep: ${ask.step ?? ""}`, undefined, signal)
       return answer.replace(/^["“「『']|["”」』']$/g, "")

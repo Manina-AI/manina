@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, Client, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
+import { ApiError, CHECK, Client, isDonePlan, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
 
 const seen: { method: string; path: string; auth: string | null; body: any }[] = []
 const server = Bun.serve({
@@ -26,6 +26,18 @@ test("the planner's lines come back numbered", async () => {
   expect(seen.at(-1)!.body).not.toHaveProperty("plan")
   expect(await client.plan("goal", "img", "run1", { kind: "type", plan: "1. x", step: "Type hi" })).toBe("hi")
   expect(seen.at(-1)!.body).toMatchObject({ plan: "1. x", history: null, step: "Type hi" })
+})
+
+test("a check is a replan to the account's planner, with the check as the last of the actions", async () => {
+  await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x", history: '{"action": "back"} -> screen changed' })
+  const body = seen.at(-1)!.body
+  expect(body).toMatchObject({ kind: "replan", plan: "1. x" })
+  expect(body).not.toHaveProperty("step")
+  expect(body.history).toBe('{"action": "back"} -> screen changed\n' + CHECK)
+  await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x" })
+  expect(seen.at(-1)!.body.history).toBe(CHECK)
+  expect(["DONE", "1. DONE", "已完成", "目标已完成。"].every(isDonePlan)).toBe(true)
+  expect(["1. DONE\n2. Tap A", "Tap Done", "点\"完成\""].some(isDonePlan)).toBe(false)
 })
 
 test("an action is read", async () => {

@@ -29,13 +29,21 @@ export class ApiError extends Error {
 
 const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
 
-/** One planner question: plan, replan, type or open. */
+/**
+ * One planner question: plan, replan, type or open; or check, before a run ends as done: "DONE" when the screen
+ * shows the goal done, else the plan for what is left.
+ */
 export interface Ask {
-  kind: "plan" | "replan" | "type" | "open"
+  kind: "plan" | "replan" | "type" | "open" | "check"
   plan?: string
   history?: string
   step?: string
 }
+
+/** A check, as the account's planner reads it: one more line of the run's actions, in their form. */
+export const CHECK =
+  '{"action": "done"} -> the executor says the goal is done. Check the screen against the goal: if it shows the whole goal done by the actions above, ' +
+  'not something left on the phone from before, answer {"plan": ["DONE"]}; otherwise write the plan for what is left.'
 
 export type { Intent, Schedule } from "@manina/contracts"
 
@@ -103,10 +111,15 @@ export class Client {
     return JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
   }
 
-  /** Ask the planner: numbered steps for plan/replan, the text to type, or the app to open. */
+  /**
+   * Ask the planner: numbered steps for plan/replan/check, the text to type, or the app to open. The account's
+   * planner has no question of its own for a check: it is a replan, with the check as the last of the actions.
+   */
   async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
-    const body: Record<string, unknown> = { image, goal, kind: ask.kind, run_id: runId }
-    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: ask.history || null })
+    const check = ask.kind === "check"
+    const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
+    const history = check ? [ask.history, CHECK].filter(Boolean).join("\n") : ask.history
+    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
     if (ask.kind === "type") return out.text ?? ""

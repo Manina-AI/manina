@@ -137,3 +137,9 @@ export function formatPlan(lines: string[]): string {
 export function shouldReplan(d: Decision, unchangedInARow: number): boolean {
   return (d.kind === "handback" && d.reason === "lost") || unchangedInARow >= 2
 }
+
+/** A planner's answer to a check that says the goal is done: the one line DONE (or 完成). */
+export function isDonePlan(plan: string): boolean {
+  const lines = planLines(plan)
+  return lines.length === 1 && /^["“「]?(?:done|完成|已完成|已经完成|(?:目标|任务)已(?:经)?完成)["”」]?[.。!！]?$/i.test(lines[0]!)
+}

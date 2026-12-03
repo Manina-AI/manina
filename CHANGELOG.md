@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A run takes up a message that comes while its last step is decided, instead of ending without it, and one that
+  comes while the first plan is written goes into that plan. Before ending as done, the planner is shown the
+  screen and asked whether it shows the goal done; when not, its plan for what is left is followed (at most three
+  checks a run). A goal that begins by opening an app starts from the Home Screen. Two taps at the same place that
+  change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
+  goes back), then a new plan, then a question to you, instead of more of the same. The usage stats count the
+  checks, the checks that found it not done, and the times a task stopped repeating.
 - `manina skill install` lets Claude Code and Codex use the phone themselves: it puts a skill where each reads
   skills, which tells the agent how to look at the screen and act on it with `screen`, `tap`, `type` and the
   rest, and to stop and ask before it sends, pays or deletes, and at a passcode. It follows `CLAUDE_CONFIG_DIR` and

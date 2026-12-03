@@ -5,8 +5,8 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromStep, textFromStep } from "./apps.ts"
+import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
@@ -99,6 +99,11 @@ export interface RunStats {
   pointer_not_found: number
   pointer_gave_up: number
   replans: number
+  /** Times the planner checked the screen before the run ended as done, and of them, times it was not done. */
+  done_checks: number
+  not_done: number
+  /** Times the run stopped repeating on a screen that stayed the same: it went back, planned again or asked. */
+  stalls: number
   messages: number
   screen_ms: number
   plan_ms: number
@@ -143,12 +148,25 @@ function goalAsks(goal: string, step: string): boolean {
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
 const IDLE_LIMIT = 5
 
+/**
+ * The actor's confidence below which it is guessing: on the real phone, the steps it was lost on were 0.0002-0.0006,
+ * and the ones it got right 0.17 and up.
+ */
+const GUESSING = 0.05
+/** Taps this close (in thousandths of the screen) are at the same place. */
+const SAME_PLACE = 30
+/** Checks of the screen before ending as done, at most, in one run: each is one planner call. */
+const MAX_CHECKS = 3
+/** A plan step that goes back: the phone has its own way to (the edge swipe on an iPhone, the Back key on Android). */
+const BACK = /返回|后退|\bback\b|[<‹←]/i
+
 const WHY: Record<string, string> = {
   home: "go to the Home Screen",
   wait: "wait for the phone",
   unsure: "Manina isn't sure about this step",
   offscreen: "what Manina wants to tap isn't on the screen",
   lost: "Manina is lost on this screen",
+  repeating: "Manina keeps trying the same thing here and the screen does not change",
 }
 
 /** What ended a run, as codes and numbers. */
@@ -204,11 +222,21 @@ class Loop {
   /** What the person sent while it ran, in the order it was taken up. */
   private said: string[] = []
   private phase: Phase = "screen"
+  /** Taps in a row at about the same place after which the screen stayed the same, and that place. */
+  private repeats = 0
+  private spot?: { x: number; y: number }
+  /** Steps in a row the actor was guessing on a screen that stayed the same. */
+  private guessing = 0
+  /** What was tried on this screen since it last changed: going back the phone's way, a new plan. */
+  private tried = { back: false, replan: false }
+  /** Checks of the screen before ending as done, and how many actions had been done at the last one. */
+  private checks = 0
+  private checkedAt = -1
   private counts: RunStats = {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
     steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, unsure: 0, unchanged: 0, taps_unchanged: 0,
-    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
+    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
   }
   private planned = false
   /** The step it is at, the kind of action it is on, and the plan step the model chose before this one, and how often in a row. */
@@ -297,6 +325,7 @@ class Loop {
   async run(): Promise<RunResult> {
     const started = Date.now()
     const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
+    await this.fromHome()
     for (let n = 1; ; n++) {
       if (max > 0 && n > max) {
         this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
@@ -357,6 +386,25 @@ class Loop {
     return this.result
   }
 
+  /**
+   * A goal that begins by opening an app starts from the Home Screen: what the last run left on the screen (the app
+   * on a page of its own, an old search) is not taken for this run's work, by the planner or the actor. Not with
+   * the person's own steps, which may start where the phone is.
+   */
+  private async fromHome(): Promise<void> {
+    const app = this.result.planner === "own" ? "" : appFromGoal(this.o.goal)
+    if (!app || this.stopped) return
+    this.note(`the goal opens ${app}: starting from the Home Screen, not from what was left on the screen`)
+    try {
+      await this.device.home(this.o.signal)
+      this.counts.homes++
+      this.counts.actions++
+      await Bun.sleep(SETTLE_MS)
+    } catch (error) {
+      if (!this.stopped) this.note("couldn't go to the Home Screen first: " + (error as Error).message)
+    }
+  }
+
   private async planner(shot: Shot, ask: Ask, signal = this.o.signal): Promise<string> {
     if (!this.auto || !this.brain.planner) return ""
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
@@ -399,6 +447,7 @@ class Loop {
     this.current = shot
     this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
+    if (this.changed) this.tried = { back: false, replan: false }
     if (this.last && this.action) {
       this.same = this.changed ? 0 : this.same + 1
       this.history.push(historyLine(this.action, this.changed))
@@ -406,6 +455,9 @@ class Loop {
         this.counts.unchanged++
         if (this.action.action === "tap") this.counts.taps_unchanged++
       }
+      const tap = this.action.action === "tap" && !this.changed ? this.action : undefined
+      this.repeats = tap ? (this.spot && near(this.spot, tap) ? this.repeats + 1 : 1) : 0
+      this.spot = tap
       this.previous = this.action.action
       this.action = undefined
     }
@@ -421,6 +473,9 @@ class Loop {
       if (!written) this.plan = formatPlan([this.o.goal])
       // Said either way: it is what the actor is given, and whoever follows the run sees that planning is over.
       this.emit({ type: "plan", plan: this.plan, ...(written ? {} : { why: "no plan was written: the goal is the plan" }) })
+      // A message sent while the first plan was written: the plan is written again with it before anything is done.
+      const late = this.o.messages?.() ?? []
+      if (late.length > 0) await this.take(late, shot)
     }
     const captureMs = Date.now() - captureStart
     const actStart = Date.now()
@@ -452,6 +507,12 @@ class Loop {
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
+    // Guessing again on a screen that stayed the same, or about to tap a third time where two taps changed nothing.
+    const guess = answer.confidence != null && answer.confidence < GUESSING
+    this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
+    const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
+    const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
+    const repeating = again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : ""
     this.kind = decision.kind
     this.confidence = answer.confidence ?? undefined
     this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
@@ -463,22 +524,89 @@ class Loop {
     const line = lines[Math.min(Number(/^step (\d+)$/i.exec(answer.step)?.[1]), lines.length) - 1] ?? ""
     let more = false
     try {
-      if (this.auto && shouldReplan(decision, this.same)) {
-        const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
-        if (next) {
-          this.plan = next
-          this.same = 0
-          this.emit({ type: "plan", plan: next, why: "replanned" })
-          more = decision.kind === "handback"
+      if (repeating) more = await this.unstick(repeating, answer, shot, step, line)
+      else {
+        if (this.auto && shouldReplan(decision, this.same)) {
+          const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+          if (next) {
+            this.plan = next
+            this.same = 0
+            this.tried.replan = true
+            this.emit({ type: "plan", plan: next, why: "replanned" })
+            more = decision.kind === "handback"
+          }
         }
+        more ||= await this.act(decision, answer, shot, step, line)
       }
-      more ||= await this.act(decision, answer, shot, step, line)
     } finally {
       this.result.steps.push(step)
       this.emit({ type: "step", step })
     }
     if (more) this.last = shot
     return more
+  }
+
+  /**
+   * Stop repeating on a screen that stays the same: go back the phone's own way when the step goes back, else plan
+   * again from this screen, else ask the person (unattended, the run ends as "needs", stuck). Each once per screen.
+   */
+  private async unstick(why: string, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
+    this.counts.stalls++
+    // The step it is lost on, when it does not say: the first of a plan written from this screen.
+    const intent = `${line || planLines(this.plan)[0] || ""} ${answer.stepText ?? ""}`
+    if (!this.tried.back && BACK.test(intent)) {
+      this.tried.back = true
+      this.note(`${why}: going back the phone's own way`)
+      try {
+        await this.device.back(this.o.signal)
+        this.record({ action: "back" })
+        return true
+      } catch (error) {
+        if (!(error instanceof UnsupportedError)) throw error
+      }
+    }
+    if (this.auto && !this.tried.replan) {
+      this.tried.replan = true
+      const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+      if (next) {
+        this.plan = next
+        this.same = 0
+        this.emit({ type: "plan", plan: next, why: `replanned (${why})` })
+        return true
+      }
+    }
+    return this.handBack("repeating", step, { code: "stuck", stage: "run.decide" })
+  }
+
+  /**
+   * Before a run ends as done: what the person sent meanwhile is taken up, and the planner checks the screen
+   * against the goal, once per action done and at most MAX_CHECKS times. True when the run goes on.
+   */
+  private async notDone(shot: Shot): Promise<boolean> {
+    const fresh = this.o.messages?.() ?? []
+    if (fresh.length > 0) {
+      await this.take(fresh, shot)
+      return true
+    }
+    if (!this.auto || !this.brain.planner || this.checkedAt === this.acted || this.checks >= MAX_CHECKS) return false
+    this.checks++
+    this.checkedAt = this.acted
+    this.counts.done_checks++
+    this.note("checking the screen against the goal")
+    const next = await this.planner(shot, { kind: "check", plan: this.plan, history: historyText(this.history) })
+    // Sent while it was checked: the goal it was checked against is not the goal any more.
+    const late = this.o.messages?.() ?? []
+    if (late.length > 0) {
+      await this.take(late, shot)
+      return true
+    }
+    // No answer: the actor's word stands.
+    if (!next || isDonePlan(next)) return false
+    this.counts.not_done++
+    this.plan = next
+    this.same = 0
+    this.emit({ type: "plan", plan: next, why: "the screen does not show the goal done yet" })
+    return true
   }
 
   /**
@@ -495,6 +623,9 @@ class Loop {
     this.idle = 0
     this.same = 0
     this.retried = false
+    this.repeats = 0
+    this.guessing = 0
+    this.tried = { back: false, replan: false }
     // Nothing is planned yet: the first plan is written from the goal as it now stands.
     if (!this.plan) return
     const stays = ": it stays, and the message goes to each step with the goal"
@@ -517,6 +648,7 @@ class Loop {
       if (next) {
         this.plan = next
         this.same = 0
+        this.tried.replan = true
         this.emit({ type: "plan", plan: next, why: `replanned (${message})` })
         return true
       }
@@ -547,6 +679,7 @@ class Loop {
   /** Do what the actor chose. `line` is the step in the plan's own words. False when the run ends here. */
   private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
     if (d.kind === "done") {
+      if (await this.notDone(shot)) return true
       this.end("done", "done")
       return false
     }
@@ -655,4 +788,9 @@ class Loop {
     }
     return true
   }
+}
+
+/** Two taps at about the same place, in thousandths of the screen. */
+function near(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  return Math.abs(a.x - b.x) <= SAME_PLACE && Math.abs(a.y - b.y) <= SAME_PLACE
 }

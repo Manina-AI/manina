@@ -84,6 +84,16 @@ export function appFromStep(step: string): string {
   return name && (name in IOS_APPS || appPackages(name).length > 0) ? name : ""
 }
 
+/**
+ * The app a goal opens first, as in "打开地图，搜索咖啡店" / "Open Settings and go to Wi-Fi", by its exact name; else "".
+ * Not "Open About phone": a step may name an app in part, a goal must name it whole.
+ */
+export function appFromGoal(goal: string): string {
+  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "")
+  const forms = [...Object.keys(IOS_APPS), ...Object.values(IOS_APPS), ...apps.flatMap((row) => row.slice(1))].map(clean)
+  return name && forms.includes(clean(name)) ? name : ""
+}
+
 /** The text a step like 输入"你好" / Type "hello" quotes; unquoted only at the start. */
 export function textFromStep(step: string): string {
   const text = step.trim().replace(/^\d+\.\s*/, "")
