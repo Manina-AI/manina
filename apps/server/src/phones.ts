@@ -40,6 +40,14 @@ export class Phones {
     return this.held
   }
 
+  /**
+   * The picture of the iPhone's screen now, for a client that only shows it; nothing unless this server already
+   * holds an iPhone that is mirroring. Looking never starts one: no Bluetooth, no receiver.
+   */
+  async screen(): Promise<Uint8Array | undefined> {
+    return this.held?.mirroredFrame()
+  }
+
   /** Hold the iPhone from the start when one has paired: it reconnects by itself. */
   startPaired(): void {
     if (!hostsIphone()) return

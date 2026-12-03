@@ -10,10 +10,14 @@ import {
 import { Phones, SeveralError } from "./phones.ts"
 import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
+import { webFile } from "./web.ts"
+
+/** The names this computer has for itself. The server listens on 127.0.0.1 alone. */
+const HERE = new Set(["127.0.0.1", "localhost"])
 
 
 export interface AppOptions extends Partial<RunDeps> {
-  /** Every request carries it as a bearer token. */
+  /** Every API request carries it as a bearer token. */
   token: string
   /** Whether this server runs scheduled intents. */
   schedules?: boolean
@@ -32,7 +36,7 @@ interface Going {
   ended: Promise<void>
 }
 
-/** The server's HTTP API: what the CLI calls, and what any other client can. */
+/** The server's HTTP API: what the CLI calls, and what any other client can; and the page for a browser, which is one. */
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
@@ -44,6 +48,22 @@ export function createApp(options: AppOptions) {
   const starting = new Map<string, Promise<void>>()
   let attempts = 0
   const app = new Hono()
+
+  // Asked for by another name, the request came from a page that had that name pointed at this computer (the
+  // browser then takes that page and this server for one site). Nothing is answered to it.
+  app.use(async (c, next) => {
+    if (!HERE.has(new URL(c.req.url).hostname)) return c.json({ error: "this server answers on 127.0.0.1 only" }, 403, { "Cache-Control": "no-store" })
+    await next()
+    // A browser is a client now, and keeps what it is sent unless told not to: nothing this server says (a
+    // picture of the phone's screen, the history, a refusal) is to stay in a browser's cache.
+    c.res.headers.set("Cache-Control", "no-store")
+  })
+  // The page for a browser (`manina web` opens it). Its files are the same for everyone and say nothing about
+  // this computer, so they need no token. The page authenticates its API requests like any other client.
+  app.get("/", (c) => c.redirect("/web/"))
+  app.get("/web", (c) => c.redirect("/web/"))
+  app.get("/web/", async (c) => (await webFile("index.html"))!)
+  app.get("/web/:file", async (c) => (await webFile(c.req.param("file"))) ?? c.json({ error: "no such thing: " + c.req.path }, 404))
 
   app.use(async (c, next) => {
     const given = Buffer.from(c.req.header("authorization")?.replace(/^Bearer /, "") ?? "")
@@ -173,6 +193,11 @@ export function createApp(options: AppOptions) {
     return c.json(phones.iphone().status())
   })
   app.get("/iphone/frame", async (c) => new Response(await phones.iphone().frame(), { headers: { "Content-Type": "image/jpeg" } }))
+  // The same picture for a client that only shows it (the page in a browser): it never makes this server hold an iPhone.
+  app.get("/iphone/screen", async (c) => {
+    const picture = await phones.screen()
+    return picture ? new Response(picture, { headers: { "Content-Type": "image/jpeg" } }) : c.json({ error: "no iPhone is mirroring" }, 404)
+  })
   app.post("/iphone/input", async (c) => {
     await phones.iphone().input(inputBody.parse(await c.req.json()).line)
     return c.json({ ok: true })

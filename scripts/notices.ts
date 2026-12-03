@@ -1,5 +1,5 @@
-// The licence notices of what the compiled program carries: every package the bundler put code of into it (its
-// metafile says which), each with its licence texts, and Bun, whose runtime the program is built on. Written
+// The licence notices of what the compiled program carries: every package the bundler put code of into it or
+// into the page it carries (the metafiles say which), each with its licence texts, and Bun, whose runtime the program is built on. Written
 // beside LICENSE in every release archive.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs"
@@ -11,12 +11,14 @@ const kept = join(root, "third-party-licenses")
 const RULE = "-".repeat(78)
 
 /** The directories of the packages with code in the program, from the bundler's metafile. */
-function bundled(metafile: string): string[] {
+function bundled(metafiles: string[]): string[] {
   const dirs = new Set<string>()
-  for (const output of Object.values<{ inputs: Record<string, { bytesInOutput: number }> }>(JSON.parse(readFileSync(metafile, "utf8")).outputs)) {
-    for (const [file, { bytesInOutput }] of Object.entries(output.inputs)) {
-      const found = bytesInOutput > 0 && /^(.*node_modules\/)((?:@[^/]+\/)?[^/]+)\//.exec(file)
-      if (found) dirs.add(join(root, found[1]!, found[2]!))
+  for (const metafile of metafiles) {
+    for (const output of Object.values<{ inputs: Record<string, { bytesInOutput: number }> }>(JSON.parse(readFileSync(metafile, "utf8")).outputs)) {
+      for (const [file, { bytesInOutput }] of Object.entries(output.inputs)) {
+        const found = bytesInOutput > 0 && /^(.*node_modules\/)((?:@[^/]+\/)?[^/]+)\//.exec(file)
+        if (found) dirs.add(resolve(root, found[1]!, found[2]!))
+      }
     }
   }
   return [...dirs]
@@ -31,8 +33,8 @@ function texts(dir: string): string[] {
 }
 
 /** The notices as one text file. A package with no licence text, shipped or kept here, stops the build. */
-export async function notices(metafile: string): Promise<string> {
-  const parts = bundled(metafile)
+export async function notices(metafiles: string[]): Promise<string> {
+  const parts = bundled(metafiles)
     .map((dir) => {
       const { name, version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
       const own = join(kept, name.replace("/", "__") + ".txt")

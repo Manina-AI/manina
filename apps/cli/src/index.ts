@@ -1,17 +1,20 @@
 #!/usr/bin/env bun
 import { MODES, VERSION, type Mode } from "@manina/core"
-import { connect, running, serve, stopServer } from "@manina/server"
-import { UsageError } from "./args.ts"
+import { connect, running, serve, stopServer, webAddress } from "@manina/server"
+import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { hasPage, openPage } from "./web.ts"
 import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
+  web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
+                                   not running and opens the page (--no-open only prints its address)
 
   auth login [PROVIDER]            connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
   auth list | logout [PROVIDER]    what is connected on this computer
@@ -91,7 +94,7 @@ async function main(argv: string[]): Promise<number> {
           return 0
         }
         if (args.includes("--ensure")) {
-          // For a program that is a client without being this one (the desktop app): the server is started
+          // For a program that is a client without being this one: the server is started
           // when it is not running, and where it is and its token are printed, as JSON, for that program alone.
           await connect()
           const info = await running()
@@ -100,6 +103,24 @@ async function main(argv: string[]): Promise<number> {
           return 0
         }
         await serve({ schedules: args.includes("--schedules") })
+        return 0
+      }
+      case "web": {
+        const usage = "manina web [--no-open]"
+        const { rest, flag } = parse(args, { "no-open": true }, usage)
+        if (rest.length) throw new UsageError(usage)
+        await connect()
+        const info = await running()
+        if (!info) throw new Error("the manina server did not start")
+        // A server of this version from before it had the page is taken for the one to use: it is not ended
+        // here, because a task may be going on in it.
+        if (!(await hasPage(info))) throw new Error("the Manina server that is running was started before it had the page: `manina serve --stop` ends it (and any task going on in it: `manina runs` lists them), then run `manina web` again")
+        const url = webAddress(info)
+        const opened = flag("no-open") ? "no" : await openPage(info)
+        // The address is what lets a browser in: it is said as the result, for a person and with --json alike.
+        // `opened` is null when the program that opens a browser was started and had not said how it went.
+        const said = flag("no-open") ? `Manina is at ${url}` : opened === "yes" ? `Opened ${url}` : opened === "unknown" ? `A browser should be opening. If none does, open this address yourself: ${url}` : `No browser could be opened. Open this address yourself: ${url}`
+        out.print({ url, opened: opened === "unknown" ? null : opened === "yes" }, `${said}\nThis address lets a browser use Manina on this computer until Manina is started again: keep it to yourself.`)
         return 0
       }
       case "schedule":
@@ -170,7 +191,7 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = new Set(["tui", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", ...PHONE_COMMANDS])
+const COMMANDS = new Set(["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", ...PHONE_COMMANDS])
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
 const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
 const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])

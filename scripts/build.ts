@@ -29,6 +29,10 @@ for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`un
 const withHelpers = process.platform === "darwin" && targets.includes(host)
 if (withHelpers) run([join(root, "native", "build.sh")])
 
+// The page for a browser is the same on every platform: built once, and each program carries its text.
+run(["bun", join(root, "apps", "web", "build.ts")])
+const pageMeta = join(root, "apps", "web", "dist", "meta.json")
+
 mkdirSync(out, { recursive: true })
 for (const target of targets) {
   const name = `manina-${target}`
@@ -37,11 +41,12 @@ for (const target of targets) {
   rmSync(dir, { recursive: true, force: true })
   // the release puts in the PostHog project key for anonymous usage stats (apps/cli/src/telemetry.ts)
   const stats = process.env.MANINA_TELEMETRY_KEY ? ["--define", `MANINA_TELEMETRY_KEY=${JSON.stringify(process.env.MANINA_TELEMETRY_KEY)}`] : []
-  // The metafile says which packages have code in the program: their licences go with it.
+  // The metafiles say which packages have code in the program and in the page it carries: their licences go with it.
   const metafile = join(out, name + ".meta.json")
   run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "apps/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
-  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices(metafile))
+  cpSync(join(root, "LICENSES"), join(dir, "LICENSES"), { recursive: true })
+  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices([metafile, pageMeta]))
   rmSync(metafile)
   if (withHelpers && target === host) {
     cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))

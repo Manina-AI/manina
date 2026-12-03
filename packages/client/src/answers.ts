@@ -1,5 +1,5 @@
 // How a person's words are read by every client: what answers a task's question, what is safe to show, and how
-// a task's progress is told. The command line, the terminal interface and the desktop app go by these.
+// a task's progress is told. The command line, the terminal interface and the page in a browser go by these.
 
 import type { Progress } from "@manina/contracts"
 

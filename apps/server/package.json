@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,6 +11,7 @@
     "@manina/client": "workspace:*",
     "@manina/contracts": "workspace:*",
     "@manina/core": "workspace:*",
+    "@manina/web": "workspace:*",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   }

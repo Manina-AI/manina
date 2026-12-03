@@ -86,6 +86,62 @@ test("a request without the token is refused", async () => {
   expect(api.get("/nothing")).rejects.toThrow("no such thing: /nothing")
 })
 
+test("the page for a browser is sent without the token, and what it then asks still needs one", async () => {
+  const page = await app.request("/web/")
+  expect(page.status).toBe(200)
+  expect(page.headers.get("content-type")).toStartWith("text/html")
+  // it may load its own files and ask its own server, and no page may frame it
+  expect(page.headers.get("content-security-policy")).toContain("default-src 'none'")
+  expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+  expect(page.headers.get("cache-control")).toBe("no-store")
+  const html = await page.text()
+  expect(html).toContain('<script type="module" src="index.js">')
+  expect(html).not.toContain("secret")
+  for (const [file, type] of [["index.js", "text/javascript"], ["app.css", "text/css"]] as const) {
+    const sent = await app.request("/web/" + file)
+    expect(sent.status).toBe(200)
+    expect(sent.headers.get("content-type")).toStartWith(type)
+    expect((await sent.text()).length).toBeGreaterThan(1000)
+  }
+  // the server's root leads to the page
+  for (const path of ["/", "/web"]) {
+    const moved = await app.request(path)
+    expect(moved.status).toBe(302)
+    expect(moved.headers.get("location")).toBe("/web/")
+  }
+  // nothing else is under /web/, and nothing else is open
+  expect((await app.request("/web/server.json")).status).toBe(404)
+  expect((await app.request("/web/../health")).status).toBe(401)
+  expect((await app.request("/web/", { method: "POST" })).status).toBe(401)
+  expect((await app.request("/devices")).status).toBe(401)
+}, 30_000)
+
+test("nothing the server says is kept by a browser: a picture, a list, a refusal", async () => {
+  const auth = { headers: { Authorization: "Bearer secret" } }
+  for (const path of ["/health", "/history", "/devices", "/iphone/screen", "/nothing"]) expect([path, (await app.request(path, auth)).headers.get("cache-control")]).toEqual([path, "no-store"])
+  expect((await app.request("/health")).headers.get("cache-control")).toBe("no-store")
+  expect((await app.request("/")).headers.get("cache-control")).toBe("no-store")
+  // a run's event stream too
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back" })
+  const stream = await app.request(`/runs/${id}/events`, auth)
+  expect(stream.headers.get("cache-control")).toBe("no-store")
+  await stream.text()
+})
+
+test("a request that names this computer by another name is refused, with the token or without", async () => {
+  for (const host of ["evil.test", "127.0.0.1.evil.test", "192.168.1.20"]) {
+    const refused = await app.request(`http://${host}/web/`)
+    expect(refused.status).toBe(403)
+    expect(refused.headers.get("cache-control")).toBe("no-store")
+    expect((await app.request(`http://${host}:4096/health`, { headers: { Authorization: "Bearer secret" } })).status).toBe(403)
+  }
+  for (const host of ["127.0.0.1:4096", "localhost:4096", "localhost"]) expect((await app.request(`http://${host}/health`, { headers: { Authorization: "Bearer secret" } })).status).toBe(200)
+  // over a real socket, the name is the one the request's Host header gives
+  const named = await fetch(`http://127.0.0.1:${server.port}/health`, { headers: { Authorization: "Bearer secret", Host: "evil.test" } })
+  expect(named.status).toBe(403)
+})
+
 test("a run is started, followed to its end, and kept", async () => {
   script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
   const { id, phone } = await api.post("/runs", { goal: "go back", steps: "Go back" })
@@ -395,4 +451,9 @@ test("a Manina sign-in that waits is not cancelled by a second one that is refus
 test("a run's record for the account maps the statuses it knows", () => {
   const record = runRecord({ id: "1", at: "t", goal: "g", phone: "p", planner: "own", plan: "", status: "max_steps", text: "x", seconds: 2, steps: [{ n: 1, op: "TAP", capture_ms: 10, act_ms: 20 }] }, "adb", "i1")
   expect(record).toMatchObject({ status: "error", plan: null, runner: "cli", source: "adb", intentId: "i1", steps: [{ op: "TAP", text: "", confidence: null, ms: 30 }] })
+})
+
+test("the iPhone's screen for a client that only shows it: with no iPhone held, there is none", async () => {
+  expect((await app.request("/iphone/screen")).status).toBe(401)
+  await expect(api.bytes("/iphone/screen")).rejects.toMatchObject({ status: 404, message: "no iPhone is mirroring" })
 })
