@@ -71,7 +71,17 @@ test("tap --text taps the one piece that reads the label, and says why when ther
   expect(JSON.parse(tapped.out)).toEqual({ status: "ok", data: { ok: true, phone: "iphone", text: "设置", x: 607, y: 458 } })
   expect(acted).toEqual([{ op: "tap", x: 607, y: 458, phone: "iphone" }])
 
+  // A page still sliding in: the tap waits until two looks find the label in one place.
   acted = []
+  looks = [[piece("设置", 245, 460)], [piece("设置", 590, 460)], [piece("设置", 607, 460)], [piece("设置", 607, 461)]]
+  expect((await manina("tap", "--text", "设置")).code).toBe(0)
+  expect(acted).toEqual([{ op: "tap", x: 607, y: 461, phone: "iphone" }])
+  acted = []
+  looks = [[piece("设置", 100, 460)], [piece("设置", 200, 460)], [piece("设置", 300, 460)], [piece("设置", 400, 460)], [piece("设置", 500, 460)]]
+  const moving = await manina("tap", "--text", "设置")
+  expect([moving.code, acted]).toEqual([1, []])
+  expect(moving.err).toContain("still moving")
+
   const missing = await manina("tap", "--text", "Maps")
   expect(missing.code).toBe(1)
   expect(missing.err).toContain("manina screen FILE --text")

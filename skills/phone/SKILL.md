@@ -19,9 +19,10 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to ever
 
 ## Two ways to work
 
-- **Hand over the whole goal**: `manina run "Open Maps and search for Beijing West Station"`. Manina's own model
-  (the Manina account, which it bills) plans and does it. Good for a plain goal the person just wants done. Check
-  the end on screen yourself. If it ends with `needs`, or repeats a step, take over step by step from there.
+- **Hand over the whole goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.
+  Manina's own model (the Manina account, which bills each step) plans and does it. Good for a plain goal the
+  person just wants done. Check the end on screen yourself. If it ends with `needs`, or its steps repeat, take
+  over step by step from what the screen shows.
 - **Step by step**, with the commands below: no account needed. Better when you must read things off the screen,
   judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
 
@@ -49,9 +50,9 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to ever
 Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
 A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.
 
-**Open an app** on iPhone: `manina home`, look, and tap its label as the phone writes it: `manina tap --text "设置"`
-on a phone in Chinese, not Settings. Not on this page: `swipe left` and look again. An app opens where it was
-left: look before acting.
+**Open an app** on iPhone: `manina home`, look, and tap the icon just above its label as the phone writes it
+(设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
+and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
 
 Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md) (short notes on
 what has gone wrong before, such as the floating AssistiveTouch button covering a control).

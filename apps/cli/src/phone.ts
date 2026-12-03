@@ -117,14 +117,28 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   out.print(done, `ok  ${done.phone}`)
 }
 
+/** How `tap --text` makes sure the label stands still: looks at most, the pause between them, the pixels it may move. */
+export const STILL = { looks: 4, gap: 250, px: 8 }
+
 /** A tap on the one piece of text that is LABEL, read off the screen now. */
 async function tapText(api: Connection, out: Output, args: string[]): Promise<void> {
   const usage = USAGE.tap
   const a = parse(args, { text: "value", phone: "value" }, usage)
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
-  const screen = await read(api, a.value("phone"))
-  const hits = lookUp(screen.text ?? [], label)
+  // The screen may still be moving (a page sliding in, a list loading): the label is tapped once two looks in a
+  // row find it in the same place.
+  let screen = await read(api, a.value("phone"))
+  let hits = lookUp(screen.text ?? [], label)
+  for (let look = 1; look < STILL.looks && hits.length === 1; look++) {
+    await Bun.sleep(STILL.gap)
+    const again = await read(api, a.value("phone"))
+    const now = lookUp(again.text ?? [], label)
+    const [before, after] = [hits[0]!, now[0]]
+    ;[screen, hits] = [again, now]
+    if (now.length === 1 && Math.abs(after!.x - before.x) <= STILL.px && Math.abs(after!.y - before.y) <= STILL.px) break
+    if (look === STILL.looks - 1 && now.length === 1) throw new Error(`${quoted(label)} is still moving on the screen: \`manina wait "${label}"\`, then tap it again`)
+  }
   if (hits.length === 0) {
     throw new Error(`${quoted(label)} is not on the screen as text: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`)
   }
