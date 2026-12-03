@@ -2,7 +2,7 @@
 // origin, and the page is one more client with a Connection. What it needs and a program in a terminal does not:
 // the token, which comes in the address `manina web` opens, and a word for the person when the server is gone.
 
-import { Connection, ServerError, type SessionApi } from "@manina/client"
+import { Connection, ServerError, STATS_HEADERS, type SessionApi } from "@manina/client"
 
 export type Api = SessionApi & Pick<Connection, "delete">
 
@@ -75,7 +75,8 @@ const unanswered = (error: unknown) => error instanceof TypeError
  * the page was waiting for is let go, so the server does not count this page among those following a task.
  */
 export function browserApi(origin: string, token: string, lost: () => void): Api & { frame(): Promise<string | undefined>; close(): void } {
-  const server = new Connection({ url: origin, token })
+  // The page is a way in of its own, for the usage stats.
+  const server = new Connection({ url: origin, token }, { [STATS_HEADERS.way]: "web" })
   const ended = new AbortController()
   const within = (signal?: AbortSignal) => (signal ? anySignal([ended.signal, signal]) : ended.signal)
   const end = () => {

@@ -3,10 +3,10 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { listRuns, readAct, type Actor, type Answerer, type Device } from "@manina/core"
+import { coded, listRuns, readAct, type Actor, type Answerer, type Device } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
-import { createApp, runRecord } from "../src/index.ts"
+import { createApp, NotReadyError, runRecord } from "../src/index.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
@@ -421,4 +421,41 @@ test("a run's record for the account maps the statuses it knows", () => {
 test("the iPhone's screen for a client that only shows it: with no iPhone held, there is none", async () => {
   expect((await app.request("/iphone/screen")).status).toBe(401)
   await expect(api.bytes("/iphone/screen")).rejects.toMatchObject({ status: 404, message: "no iPhone is mirroring" })
+})
+
+test("a request refused for what the person can see to (no phone, a phone not ready, no model, busy) is a 409 with its code, never a 500", async () => {
+  let pick: () => Promise<Device> = async () => device
+  let brain: () => { actor: Actor } = () => ({ actor })
+  const { app: refusing } = createApp({ token: "secret", pickDevice: () => pick(), resolveBrain: () => brain() })
+  const post = async (path: string, body: object) => {
+    const res = await refusing.request(`http://127.0.0.1${path}`, { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const { code, stage } = (await res.json()) as { code: string; stage: string }
+    return [res.status, code, stage]
+  }
+  pick = async () => {
+    throw new Error("no Android phone: plug it in with USB debugging on")
+  }
+  expect(await post("/runs", { goal: "g" })).toEqual([409, "no_phone", "phones.pick"])
+  expect(await post("/find", { what: "x" })).toEqual([409, "no_phone", "phones.pick"])
+  for (const why of ["not_paired", "bluetooth_not_connected", "not_mirroring", "other_device"] as const) {
+    pick = async () => {
+      throw new NotReadyError(why, "not ready")
+    }
+    expect(await post("/runs", { goal: "g" })).toEqual([409, why, "phones.ready"])
+  }
+  pick = async () => device
+  brain = () => {
+    throw new Error("nothing is connected")
+  }
+  expect(await post("/runs", { goal: "g" })).toEqual([409, "no_model", "run.start"])
+  brain = () => {
+    throw coded(new Error("not connected"), "model_not_connected", "brain.resolve")
+  }
+  expect(await post("/runs", { goal: "g" })).toEqual([409, "model_not_connected", "brain.resolve"])
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  brain = () => ({ actor: { ...actor, act: async (o) => (await held, actor.act(o)) } })
+  expect((await post("/runs", { goal: "g" }))[0]).toBe(200)
+  expect(await post("/runs", { goal: "g" })).toEqual([409, "busy", "run.start"])
+  release()
 })

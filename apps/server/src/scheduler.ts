@@ -97,7 +97,7 @@ export class Scheduler {
         let status = "error"
         let text = ""
         try {
-          const live = await this.runs.start({ goal: intent.goal, steps: intent.steps ?? undefined, phone: phoneFor(intent), intentId: intent.id })
+          const live = await this.runs.start({ goal: intent.goal, steps: intent.steps ?? undefined, phone: phoneFor(intent), intentId: intent.id }, { way: "schedule", agent: "none" })
           const result = await live.finished
           status = result.status
           text = result.text ?? ""

@@ -1,4 +1,6 @@
 import type { Subprocess } from "bun"
+import { coded } from "../../stats.ts"
+
 /**
  * The mirrored screen, decoded as it arrives by the helper program, which keeps the current picture:
  * a screenshot is one request, however long ago the last keyframe was.
@@ -39,7 +41,7 @@ export class Video {
   private async take(count: number): Promise<Buffer> {
     while (this.buffer.length < count) {
       const { value, done } = await this.chunks.next()
-      if (done) throw new Error("the video helper stopped")
+      if (done) throw coded(new Error("the video helper stopped"), "video_helper_stopped", "iphone.video")
       this.buffer = Buffer.concat([this.buffer, value])
     }
     const out = this.buffer.subarray(0, count)

@@ -1,4 +1,4 @@
-import { androidDevices, IPhone, iphoneHost, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
+import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -12,9 +12,101 @@ export function phoneSpec(spec: string): [kind: string, id: string] {
   return at < 0 ? [spec, ""] : [spec.slice(0, at), spec.slice(at + 1)]
 }
 
+/** The phone cannot be used yet, and why, as a kind. */
+export class NotReadyError extends Error {
+  constructor(why: FailureCode, message: string) {
+    super(message)
+    coded(this, why, "phones.ready")
+  }
+}
+
+/** What an iPhone still lacked, as a kind. */
+export function missing(s: IPhoneStatus): Missing {
+  if (s.bluetooth !== "powered on") return s.bluetooth === "permission denied" ? "bluetooth_permission" : "bluetooth_off"
+  if (!s.paired) return "not_paired"
+  if (!s.keyboard) return s.stage.startsWith("turned away") ? "other_device" : "bluetooth_not_connected"
+  if (!s.mirroring) return "not_mirroring"
+  return "none"
+}
+
+/**
+ * Follows the iPhone for the usage stats, from its status: its two links (the mirroring, and Bluetooth as its
+ * keyboard and pointer) coming up and going down, and how a pairing ends. Nothing of the status is sent but kinds.
+ */
+export class IPhoneWatch {
+  /** When each link came up; absent while it is down. */
+  private up: { mirroring?: number; bluetooth?: number } = {}
+  private seen = { mirroring: false, bluetooth: false }
+  private pairing?: number
+  private timer?: ReturnType<typeof setInterval>
+  private stopped = false
+
+  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now) {}
+
+  start(): void {
+    this.timer ??= setInterval(() => this.check(), 1000)
+    this.timer.unref?.()
+  }
+
+  /**
+   * Stopped with the server: each link still up has lasted until now, and is said to have ended so (that it
+   * goes down then is the server's doing, not lost).
+   */
+  stop(): void {
+    clearInterval(this.timer)
+    this.timer = undefined
+    if (this.stopped) return
+    this.stopped = true
+    const now = this.now()
+    for (const link of ["mirroring", "bluetooth"] as const) {
+      const since = this.up[link]
+      if (since === undefined) continue
+      stat("iphone_disconnected", { link, lasted: span(now - since), ended: "server_stopped" })
+      this.up[link] = undefined
+    }
+  }
+
+  /** Pairing was opened. Opened again while it is open, it is the same pairing: one start, one end, timed from the first. */
+  paired(): void {
+    if (this.pairing !== undefined) return
+    this.pairing = this.now()
+    stat("pairing_started", {})
+  }
+
+  forgotten(): void {
+    this.endPairing("forgotten", missing(this.status()))
+  }
+
+  private endPairing(result: "succeeded" | "timed_out" | "forgotten", lacking: Missing) {
+    if (this.pairing === undefined) return
+    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing) })
+    this.pairing = undefined
+  }
+
+  check(): void {
+    if (this.stopped) return
+    const s = this.status()
+    const now = this.now()
+    for (const [link, on] of [["mirroring", s.mirroring], ["bluetooth", s.keyboard]] as const) {
+      const since = this.up[link]
+      if (on && since === undefined) {
+        this.up[link] = now
+        stat("iphone_connected", { link, first_since_start: !this.seen[link], while_pairing: this.pairing !== undefined })
+        this.seen[link] = true
+      } else if (!on && since !== undefined) {
+        stat("iphone_disconnected", { link, lasted: span(now - since), ended: "lost" })
+        this.up[link] = undefined
+      }
+    }
+    if (s.paired && s.keyboard && s.mirroring) this.endPairing("succeeded", "none")
+    else if (s.pairingSeconds === 0) this.endPairing("timed_out", missing(s))
+  }
+}
+
 /** The phones this server reaches: Android phones over adb, and the iPhone it holds where this computer can host one. */
 export class Phones {
   private held?: IPhone
+  private watch?: IPhoneWatch
 
   constructor(private resolveBrain: () => Brain | Promise<Brain>) {}
 
@@ -29,8 +121,25 @@ export class Phones {
         if (!hit.on_screen || hit.present_prob < 0.5) return undefined
         return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
       }
+      const phone = this.held
+      this.watch = new IPhoneWatch(() => phone.status())
+      this.watch.start()
     }
     return this.held
+  }
+
+  /** Let an iPhone pair for a few minutes. */
+  pair(): IPhoneStatus {
+    this.iphone().pair()
+    this.watch?.paired()
+    return this.iphone().status()
+  }
+
+  /** Forget the iPhone: none is let in until the next pairing. */
+  forget(): IPhoneStatus {
+    this.watch?.forgotten()
+    this.iphone().forget()
+    return this.iphone().status()
   }
 
   /**
@@ -74,7 +183,7 @@ export class Phones {
     const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
     if (kind === "iphone") return this.ready()
-    if (kind !== "") throw new Error(`unknown phone "${spec}": use android[:SERIAL] or iphone`)
+    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL] or iphone`), "no_phone", "phones.pick")
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
     if (android.some((phone) => phone.state === "device") || !hostsIphone()) return openAndroid("")
     return this.ready()
@@ -83,15 +192,16 @@ export class Phones {
   private async ready(): Promise<IPhone> {
     const phone = this.iphone()
     const status = phone.status()
-    if (!status.paired) throw new Error("no iPhone has paired with this Mac: run `manina iphone pair`")
-    if (!status.keyboard) throw new Error(`the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
-    if (!status.mirroring) throw new Error("the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > Manina")
+    if (!status.paired) throw new NotReadyError("not_paired", "no iPhone has paired with this Mac: run `manina iphone pair`")
+    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
+    if (!status.mirroring) throw new NotReadyError("not_mirroring", "the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > Manina")
     // the keyboard may be on another device than the phone that mirrors: nothing is tapped before it is checked
-    if (!(await phone.verify())) throw new Error(OTHER_DEVICE)
+    if (!(await phone.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
     return phone
   }
 
   async stop(): Promise<void> {
+    this.watch?.stop()
     await this.held?.stop()
   }
 }

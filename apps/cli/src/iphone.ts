@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs"
 import type { Connection } from "@manina/client"
+import { codingAgent, stat } from "@manina/core"
 import type { IPhoneStatus } from "@manina/contracts"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
@@ -48,6 +49,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     if (rest.length !== 1) throw new UsageError(USAGE)
     const picture = await api.bytes("/iphone/frame")
     writeFileSync(rest[0]!, picture)
+    stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
     out.print({ file: rest[0], bytes: picture.length }, `Wrote ${rest[0]}`)
   } else if (sub === "input") {
     if (rest.length === 0) throw new UsageError(USAGE)

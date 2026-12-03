@@ -3,6 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION } from "@manina/core"
 import { createApp } from "./app.ts"
+import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
 
 /** Where a running server is, for the clients on this computer: server.json (0600) in the config dir. */
@@ -47,7 +48,7 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   // One server per config dir: two would both hold the phone.
   const other = readServerInfo()
   if (other && other.pid !== process.pid) {
-    const up = await fetch(`http://127.0.0.1:${other.port}/health`, { headers: { Authorization: "Bearer " + other.token }, signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)
+    const up = await fetch(`http://127.0.0.1:${other.port}/health`, { headers: { ...statsHeaders(), Authorization: "Bearer " + other.token }, signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)
     if (up) {
       console.error(`manina is already serving on http://127.0.0.1:${other.port} (pid ${other.pid}): manina serve --stop ends it`)
       return

@@ -5,11 +5,18 @@
 
 import type { ServerEvent } from "@manina/contracts"
 
-/** The server refused, with its own words. */
+/** The server refused, with its own words; and what failed and where, as words of the usage stats, when it said. */
 export class ServerError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly stage?: string) {
     super(message)
   }
+}
+
+/** The refusal in a server's answer. */
+async function refusal(res: Response): Promise<ServerError> {
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; stage?: unknown }
+  const word = (value: unknown) => (typeof value === "string" ? value : undefined)
+  return new ServerError(word(body.error) ?? `the server answered ${res.status}`, res.status, word(body.code), word(body.stage))
 }
 
 /** Where a server is and the token it takes. */
@@ -19,14 +26,20 @@ export interface Endpoint {
   token: string
 }
 
-/** A connection to a server. */
+/**
+ * What a client tells the server for the usage stats, each with every request: the way in it uses the phone from,
+ * the coding agent it runs under, and that its stats are off. Only words the server knows are taken.
+ */
+export const STATS_HEADERS = { way: "X-Manina-Way", agent: "X-Manina-Agent", off: "X-Manina-Stats-Off" } as const
+
+/** A connection to a server; `headers` go with every request. */
 export class Connection {
-  constructor(private endpoint: Endpoint) {}
+  constructor(private endpoint: Endpoint, private headers: Record<string, string> = {}) {}
 
   private async fetch(path: string, init: RequestInit = {}) {
     const res = await fetch(this.endpoint.url + path, {
       ...init,
-      headers: { Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+      headers: { ...this.headers, Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
     })
     // A refusal of the token says all there is to say: what may follow it is not waited for.
     if (res.status === 401) {
@@ -38,7 +51,7 @@ export class Connection {
 
   private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
-    if (!res.ok) throw new ServerError(((await res.json().catch(() => ({}))) as any).error ?? `the server answered ${res.status}`, res.status)
+    if (!res.ok) throw await refusal(res)
     // An answer that breaks off, or is given up on, is no answer: the failure is the caller's to see.
     return (await res.json()) as T
   }
@@ -51,7 +64,7 @@ export class Connection {
   /** The body of a GET as bytes (a picture). */
   async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
     const res = await this.fetch(path, { signal })
-    if (!res.ok) throw new ServerError(((await res.json().catch(() => ({}))) as any).error ?? `the server answered ${res.status}`, res.status)
+    if (!res.ok) throw await refusal(res)
     return new Uint8Array(await res.arrayBuffer())
   }
 

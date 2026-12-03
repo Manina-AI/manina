@@ -1,6 +1,7 @@
 import type { Subprocess } from "bun"
 import { nativePath, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
+import { coded } from "../../stats.ts"
 
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 
@@ -121,7 +122,7 @@ export class Radio {
 
   /** Send one input report; an InputError when the phone does not take it. */
   async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
-    if (!this.status.ready) throw new InputError("the iPhone is not connected as a keyboard and pointer (manina iphone status)")
+    if (!this.status.ready) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer (manina iphone status)"), "bluetooth_lost", "iphone.radio")
     const ticket = ++this.ticket
     const accepted = new Promise<boolean | undefined>((resolve) => {
       this.pending.set(ticket, resolve)
@@ -130,8 +131,8 @@ export class Radio {
     this.send({ op: "hid", ticket, report, data: Buffer.from(data).toString("base64") })
     const ok = await accepted
     this.pending.delete(ticket)
-    if (ok === undefined) throw new InputError("Bluetooth acknowledgement timed out")
-    if (!ok) throw new InputError("Bluetooth report was not accepted")
+    if (ok === undefined) throw coded(new InputError("Bluetooth acknowledgement timed out"), "bluetooth_ack_timeout", "iphone.radio")
+    if (!ok) throw coded(new InputError("Bluetooth report was not accepted"), "bluetooth_report_refused", "iphone.radio")
   }
 
   async stop(): Promise<void> {
