@@ -222,9 +222,12 @@ export function createApp(options: AppOptions) {
   const frames = new Map<string, [width: number, height: number]>()
   app.get("/phones/screen", async (c) => {
     const { phone, device } = await pickOne(c.req.query("phone"))
+    const signal = c.req.raw.signal
+    signal.throwIfAborted()
     using held = await runs.hold(device)
-    const view = await makeView(await device.frame())
-    const text = c.req.query("text") ? await readView(view) : undefined
+    signal.throwIfAborted()
+    const view = await makeView(await device.frame(signal))
+    const text = c.req.query("text") ? await readView(view, signal) : undefined
     frames.set(device.id, [view.frameWidth, view.frameHeight])
     return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
   })
@@ -243,6 +246,7 @@ export function createApp(options: AppOptions) {
     if (body.op === "tap") await device.tap(...toFrame(body.x, body.y, ...(await size())))
     else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
     else if (body.op === "drag") {
+      if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
       const frame = await size()
       await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300)
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))

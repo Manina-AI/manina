@@ -41,14 +41,14 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    with where each piece is. No model sees it, and none decides what the next ones do:
   tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels)
   tap --text "LABEL"               a tap on the one piece of text on the screen now that reads LABEL
-  drag X Y TO_X TO_Y [--hold MS]   press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
+  drag X Y TO_X TO_Y [--hold MS]   on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
                                    floating button, where swipe moves the content
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
                                    (all take --phone; with several phones it has to be said)
-  doctor                           what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
+  doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
                                    account), with the next step for each
   skill install [claude] [codex]   let a coding agent use the phone with the commands above: puts the skill that tells it
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
@@ -159,9 +159,13 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "skill":
         skillCommand(out, args)
         return 0
-      case "doctor":
-        if (args.length) throw new UsageError("manina doctor")
-        return await doctor(out, connectTo)
+      case "doctor": {
+        const usage = "manina doctor [--phone iphone|android[:SERIAL]]"
+        const a = parse(args, { phone: "value" }, usage)
+        const chosen = a.value("phone")
+        if (a.rest.length || (chosen !== undefined && chosen !== "iphone" && !/^android(:.+)?$/.test(chosen))) throw new UsageError(usage)
+        return await doctor(out, connectTo, chosen)
+      }
       case "telemetry": {
         if (args[0] === "on" || args[0] === "off") setOff(args[0] === "off")
         else if (args[0] !== undefined) throw new UsageError("manina telemetry [on | off]")

@@ -82,11 +82,6 @@ class Android implements Device {
     return this.shell(["input", "swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
   }
 
-  /** A slow swipe: the press is held for `hold` before it moves, and the move takes most of a second. */
-  drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal) {
-    return this.shell(["input", "swipe", String(x), String(y), String(toX), String(toY), String(hold + 600)], signal)
-  }
-
   swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
     return this.shell(["input", "swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
   }

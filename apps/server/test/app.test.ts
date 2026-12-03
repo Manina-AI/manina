@@ -38,7 +38,6 @@ const device: Device = {
   frame: async () => blank(540, 1170),
   tap: async (x, y) => void did.push(`tap ${x} ${y}`),
   press: async (x, y, ms) => void did.push(`press ${x} ${y} ${ms}`),
-  drag: async (x, y, toX, toY, hold) => void did.push(`drag ${x} ${y} ${toX} ${toY} ${hold}`),
   swipe: async () => {},
   back: async () => void did.push("back"),
   home: async () => {},
@@ -58,7 +57,11 @@ const actor: Actor = {
 let answerer: Answerer | undefined
 /** A phone with a frame larger than the picture shown of it. */
 const big: Device = { ...device, name: "big phone", id: "android-big", frame: async () => blank(1080, 2400), swipe: async (direction, w, h) => void did.push(`swipe ${direction} ${w} ${h}`), type: async (text) => void did.push("type " + text), open: async (app) => void did.push("open " + app), home: async () => void did.push("home") }
-const pickOne = async (spec = "") => (spec === "android:big" ? { phone: spec, device: big } : { phone: "android:test", device })
+const iphone: Device = { ...big, id: "iphone", source: "iphone", drag: async (x, y, toX, toY, hold) => void did.push(`drag ${x} ${y} ${toX} ${toY} ${hold}`) }
+const pickOne = async (spec = "") => {
+  if (spec === "iphone") return { phone: spec, device: iphone }
+  return spec === "android:big" ? { phone: spec, device: big } : { phone: "android:test", device }
+}
 const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
@@ -193,14 +196,15 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   did.length = 0
   expect(await api.post("/phones/act", { op: "tap", x: 351, y: 780, phone: "android:big" })).toEqual({ ok: true, phone: "android:big" })
   await api.post("/phones/act", { op: "press", x: 351, y: 780, phone: "android:big" })
-  await api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 0, toY: 1559, phone: "android:big" })
-  await api.post("/phones/act", { op: "drag", x: 0, y: 0, toX: 351, toY: 780, hold: 900, phone: "android:big" })
+  await api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 0, toY: 1559, phone: "iphone" })
+  await api.post("/phones/act", { op: "drag", x: 0, y: 0, toX: 351, toY: 780, hold: 900, phone: "iphone" })
   await api.post("/phones/act", { op: "swipe", direction: "up", phone: "android:big" })
   await api.post("/phones/act", { op: "type", text: "你好 ok", phone: "android:big" })
   await api.post("/phones/act", { op: "home", phone: "android:big" })
   await api.post("/phones/act", { op: "back" })
   expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "drag 540 1200 0 2398 300", "drag 0 0 540 1200 900", "swipe up 1080 2400", "type 你好 ok", "home", "back"])
-  await expect(api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 702, toY: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
+  await expect(api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 702, toY: 10, phone: "iphone" })).rejects.toThrow("not on the screen")
+  await expect(api.post("/phones/act", { op: "drag", x: 0, y: 0, toX: 10, toY: 10, phone: "android:big" })).rejects.toThrow("iPhone only")
   await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
 })
@@ -209,6 +213,25 @@ test("the direct action endpoint refuses an unknown operation before touching th
   did.length = 0
   await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
   expect(did).toEqual([])
+})
+
+test("cancelling a screen request stops capture and releases the phone", async () => {
+  const started = Promise.withResolvers<void>()
+  const waiting: Device = { ...device, frame: async (signal) => {
+    started.resolve()
+    if (!signal) throw new Error("capture needs the request signal")
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+  } }
+  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone", device: waiting }) })
+  const abort = new AbortController()
+  const headers = { Authorization: "Bearer test" }
+  const capture = app.request("/phones/screen?text=1", { headers, signal: abort.signal })
+  await started.promise
+  abort.abort()
+  const stopped = await capture
+  expect(await stopped.json()).toMatchObject({ error: expect.stringMatching(/abort/i) })
+  const next = await app.request("/phones/act", { method: "POST", headers, body: JSON.stringify({ op: "home" }) })
+  expect(next.status).toBe(200)
 })
 
 test("a phone a run is driving is not acted on by hand", async () => {

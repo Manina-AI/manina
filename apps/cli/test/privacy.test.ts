@@ -17,7 +17,7 @@ import { follow, runFailure } from "../src/tasks.ts"
 import { makeStats } from "../src/telemetry.ts"
 
 /** What a run here sees and is told, none of which may be sent. */
-const SECRETS = ["SECRET", "Alice", "Bob", "recipe", "微信", "WeChat", "hunter2", "13800138000", "对话", "tell"]
+const SECRETS = ["SECRET", "Alice", "Bob", "recipe", "设置", "TestApp", "hunter2", "13800138000", "对话", "tell"]
 
 const config = mkdtempSync(join(tmpdir(), "manina-privacy-"))
 process.env.MANINA_CONFIG_DIR = config
@@ -31,7 +31,7 @@ function phone(broken = false): Device {
     source: "iphone",
     frame: async () => png(390, 844, (x, y) => ((x + y) % 7 === 0 ? 255 : 0)),
     tap: async (x, y) => {
-      if (broken) throw new Error(`SECRET-ERROR: the tap on Alice's 微信 at ${x},${y} failed`)
+      if (broken) throw new Error(`SECRET-ERROR: the tap on Alice's 设置 at ${x},${y} failed`)
       did.push(`tap ${x} ${y}`)
     },
     press: async (x, y) => void did.push(`press ${x} ${y}`),
@@ -68,7 +68,7 @@ const planner: Planner = {
   id: "my-lab/SECRET-planner",
   sees: true,
   // It sees the screen, so it checks before done; the check finds it done: the screen here is a test pattern, and the plan is not what is checked.
-  plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : ask.kind === "type" ? "hunter2 SECRET-TYPED" : '1. 打开微信 SECRET-PLAN\n2. 点 Alice 的对话\n3. 输入"hunter2 recipe"'),
+  plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : ask.kind === "type" ? "hunter2 SECRET-TYPED" : '1. 打开设置 SECRET-PLAN\n2. 点 Alice 的对话\n3. 输入"hunter2 recipe"'),
 }
 
 const { app, runs } = createApp({
@@ -91,7 +91,14 @@ const stats = makeStats({ key: "test-key", deliver: (body) => bodies.push(body),
 const bodies: string[] = []
 
 beforeAll(() => {
-  server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
+  server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/phones/screen" && url.searchParams.has("text")) {
+      // A synthetic OCR result, also on hosts without the reader.
+      return Response.json({ phone: "SECRET-PHONE", width: 100, height: 100, text: [{ text: "SECRET-LABEL", x: 12, y: 34 }] })
+    }
+    return app.fetch(request)
+  } })
   api = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" }, { [STATS_HEADERS.way]: "run", [STATS_HEADERS.agent]: "claude_code" })
   stats.notice(() => {})
   setStatsSink(stats.track, stats.hold)
@@ -119,14 +126,14 @@ const ended = (status: string) => sent().filter((e) => e.event === "run_ended" &
 
 test("a task that is done, with a message that changed it", async () => {
   script = [
-    { step_text: "打开微信 SECRET-SCREEN-TEXT", confidence: 0.91, message: "SECRET-MESSAGE: tell Bob instead" },
+    { step_text: "打开设置 SECRET-SCREEN-TEXT", confidence: 0.91, message: "SECRET-MESSAGE: tell Bob instead" },
     { step: "step 2", step_text: "点 Alice 的对话", point: { x: 120, y: 300 }, present_prob: 0.9, confidence: 0.8 },
     { op: "TYPE", step: "step 3", step_text: '输入"hunter2 recipe"' },
     { op: "DONE", step: "done" },
   ]
-  const { result } = await task({ goal: "SECRET-GOAL: send Alice the recipe in 微信 (WeChat), call 13800138000" })
+  const { result } = await task({ goal: "SECRET-GOAL: send Alice the recipe in 设置 (TestApp), call 13800138000" })
   expect(result.status).toBe("done")
-  expect(did).toEqual(["open 微信 SECRET-SCREEN-TEXT", "tap 120 300", "type hunter2 SECRET-TYPED"])
+  expect(did).toEqual(["open 设置 SECRET-SCREEN-TEXT", "tap 120 300", "type hunter2 SECRET-TYPED"])
   const done = ended("done")[0]!.properties
   expect(done).toMatchObject({ via: "run", agent: "claude_code", phone: "iphone", failure_code: "none", actor: "deepseek", plan_model: "custom", model: "own", opens: 1, taps: 1, types: 1, actions: 3, messages: 1, done_checks: 1, not_done: 0, stalls: 0 })
   expect(sent().filter((e) => e.event === "run_corrected").map((e) => e.properties)).toMatchObject([{ via: "run", kind: "message", step: 1 }])
@@ -195,27 +202,30 @@ test("each direct command counts only its name and whether it acted, including a
   out.print = () => {}
   const args = {
     screen: [join(config, "SECRET-screen.jpg")], tap: ["12", "34"], press: ["12", "34", "--for", "800"], drag: ["12", "34", "56", "78", "--hold", "500"],
-    swipe: ["up"], back: [], home: [], type: ["SECRET-TYPED"],
+    swipe: ["up"], back: [], home: [], type: ["SECRET-TYPED"], wait: ["SECRET-LABEL"],
   }
-  // `wait` reads the text on the screen, which needs the Mac's helper: not here.
-  const direct = PHONE_COMMANDS.filter((name) => name !== "wait")
   const before = sent().length
-  for (const name of direct) {
+  for (const name of PHONE_COMMANDS) {
     const argv = [...args[name], "--phone", "SECRET-PHONE"]
     await directPhone(api, out, name, argv)
     stat("cli_command", commandStat([name, ...argv], { code: 0 })!)
   }
+  await directPhone(api, out, "tap", ["--text", "SECRET-LABEL"])
+  stat("cli_command", commandStat(["tap", "--text", "SECRET-LABEL"], { code: 0 })!)
+  stat("cli_command", commandStat(["doctor", "--phone", "SECRET-PHONE"], { code: 0 })!)
   const error = await directPhone(api, out, "home", []).catch((e: unknown) => e)
   expect(error).toMatchObject({ status: 409, code: "several_phones", stage: "phones.pick" })
   stat("cli_command", commandStat(["home"], { code: 1, failed: error })!)
 
   const events = sent().slice(before)
   expect(events.filter((e) => e.event === "phone_used").map((e) => e.properties)).toMatchObject(
-    direct.map((name) => ({ via: "phone", acted: name !== "screen" })),
+    [...PHONE_COMMANDS.map((name) => ({ via: "phone", acted: name !== "screen" && name !== "wait" })), { via: "phone", acted: true }],
   )
   const commands = events.filter((e) => e.event === "cli_command").map((e) => e.properties)
   expect(commands).toMatchObject([
-    ...direct.map((command) => ({ command, subcommand: "", ok: true })),
+    ...PHONE_COMMANDS.map((command) => ({ command, subcommand: "", ok: true })),
+    { command: "tap", subcommand: "", ok: true },
+    { command: "doctor", subcommand: "", ok: true },
     { command: "home", ok: false, failure_code: "several_phones", failure_stage: "phones.pick", http_status: 409 },
   ])
 })

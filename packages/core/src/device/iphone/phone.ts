@@ -378,8 +378,8 @@ export class IPhone implements Device {
     const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
     const [, across, down] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
     await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
-    await this.input("press")
     try {
+      await this.input("press")
       await Bun.sleep(hold)
       await this.input(`move ${Math.round(((toX - x) * across) / width)} ${Math.round(((toY - y) * down) / height)} 10`)
       await Bun.sleep(150)

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
-import type { IPhoneStatus } from "@manina/contracts"
+import type { DeviceInfo, IPhoneStatus } from "@manina/contracts"
 import { iphoneChecks } from "../src/doctor.ts"
 import { lookUp } from "../src/phone.ts"
 
@@ -15,6 +15,11 @@ const piece = (text: string, x: number, y: number) => ({ text, x, y, left: x - 1
 let looks: ReturnType<typeof piece>[][] = []
 let acted: unknown[] = []
 let iphone: Partial<IPhoneStatus> = {}
+let devices: DeviceInfo[] | undefined
+let statusUnavailable = false
+let reads: (string | null)[] = []
+let readDelay = 0
+let readFailure: { code: string; stage: string; error: string } | undefined
 let server: ReturnType<typeof Bun.serve>
 
 beforeAll(() => {
@@ -22,14 +27,18 @@ beforeAll(() => {
     const url = new URL(request.url)
     if (url.pathname === "/health") return Response.json({ version: VERSION })
     if (url.pathname === "/phones/screen") {
+      reads.push(url.searchParams.get("phone"))
+      if (readFailure) return Response.json(readFailure, { status: 409 })
       const text = looks.length > 1 ? looks.shift()! : looks[0] ?? []
+      if (readDelay) await Bun.sleep(readDelay)
       return Response.json({ phone: "iphone", name: "test", width: 720, height: 1560, picture: "YWJj", text: url.searchParams.get("text") ? text : undefined })
     }
     if (url.pathname === "/phones/act") {
       acted.push(await request.json())
       return Response.json({ ok: true, phone: "iphone" })
     }
-    if (url.pathname === "/devices") return Response.json({ devices: [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
     if (url.pathname === "/account") return Response.json({ env: "live", balanceMicroUsd: 0, freeCredit: { remainingMicroUsd: 760_000 } })
@@ -45,6 +54,11 @@ beforeEach(() => {
   looks = []
   acted = []
   iphone = {}
+  devices = undefined
+  statusUnavailable = false
+  reads = []
+  readDelay = 0
+  readFailure = undefined
 })
 
 async function manina(...args: string[]) {
@@ -70,14 +84,15 @@ test("tap --text taps the one piece that reads the label, and says why when ther
   expect(tapped.code).toBe(0)
   expect(JSON.parse(tapped.out)).toEqual({ status: "ok", data: { ok: true, phone: "iphone", text: "设置", x: 607, y: 458 } })
   expect(acted).toEqual([{ op: "tap", x: 607, y: 458, phone: "iphone" }])
+  expect(reads).toEqual([null, "iphone"])
 
   // A page still sliding in: the tap waits until two looks find the label in one place.
   acted = []
-  looks = [[piece("设置", 245, 460)], [piece("设置", 590, 460)], [piece("设置", 607, 460)], [piece("设置", 607, 461)]]
+  looks = [[piece("设置", 245, 460)], [piece("设置", 590, 460)], [piece("设置", 607, 461)], [piece("设置", 607, 461)]]
   expect((await manina("tap", "--text", "设置")).code).toBe(0)
   expect(acted).toEqual([{ op: "tap", x: 607, y: 461, phone: "iphone" }])
   acted = []
-  looks = [[piece("设置", 100, 460)], [piece("设置", 200, 460)], [piece("设置", 300, 460)], [piece("设置", 400, 460)], [piece("设置", 500, 460)]]
+  looks = [[piece("设置", 100, 460)], [piece("设置", 102, 460)], [piece("设置", 104, 460)], [piece("设置", 106, 460)]]
   const moving = await manina("tap", "--text", "设置")
   expect([moving.code, acted]).toEqual([1, []])
   expect(moving.err).toContain("still moving")
@@ -86,13 +101,23 @@ test("tap --text taps the one piece that reads the label, and says why when ther
   expect(missing.code).toBe(1)
   expect(missing.err).toContain("manina screen FILE --text")
   looks = [[piece("Done", 600, 100), piece("Done", 600, 1400)]]
-  const twice = await manina("tap", "--text=done")
+  const twice = await manina("tap", "--text=Done")
   expect(twice.code).toBe(1)
   expect(twice.err).toContain("2 times (at 600 100, 600 1400)")
   expect(acted).toEqual([])
   // A place and a label at once, or no label, is not a tap.
   expect((await manina("tap", "1", "2", "--text", "Done")).code).toBe(1)
   expect((await manina("tap", "--text")).code).toBe(1)
+})
+
+test("a contained label and a different label that normalizes to the same letters cannot be tapped", async () => {
+  for (const other of ["Don’t Allow", "Al low", "allow"]) {
+    looks = [[piece(other, 20, 20)]]
+    const result = await manina("tap", "--text", "Allow", "--json")
+    expect(result.code).toBe(1)
+    expect(JSON.parse(result.out).status).toBe("error")
+  }
+  expect(acted).toEqual([])
 })
 
 test("wait looks until the text is there, or gone, and says what to do when time is up", async () => {
@@ -113,6 +138,15 @@ test("wait looks until the text is there, or gone, and says what to do when time
   for (const wrong of [["wait"], ["wait", "x", "--timeout", "0"], ["wait", "x", "--timeout", "121"], ["wait", "x", "--for", "3"]]) {
     expect((await manina(...wrong)).code).toBe(1)
   }
+})
+
+test("wait cannot succeed from a late poll or a slow OCR response", async () => {
+  looks = [[], [piece("Ready", 1, 1)]]
+  const late = await manina("wait", "Ready", "--timeout", "0.1", "--json")
+  expect([late.code, JSON.parse(late.out).status, reads]).toEqual([1, "error", [null]])
+  readDelay = 300
+  const slow = await manina("wait", "Ready", "--timeout", "0.1", "--json")
+  expect([slow.code, JSON.parse(slow.out).status]).toEqual([1, "error"])
 })
 
 test("drag sends both places and the hold; anything but four places is refused", async () => {
@@ -140,10 +174,43 @@ test("doctor says each check, and the next step for each that fails", async () =
   iphone = { mirroring: false }
   const off = await manina("doctor", "--json")
   expect(off.code).toBe(1)
-  const { data } = JSON.parse(off.out)
+  const { status, data } = JSON.parse(off.out)
+  expect(status).toBe("error")
   expect(data.ready).toBe(false)
   expect(data.checks.find((c: { name: string }) => c.name === "mirroring")).toMatchObject({ ok: false, next: expect.stringContaining("Screen Mirroring > Manina") })
   expect(data.checks.some((c: { name: string }) => c.name === "screen")).toBe(false)
+})
+
+test("doctor checks only the named phone and reports an absent phone or unreadable status", async () => {
+  iphone = { mirroring: true }
+  devices = [{ id: "iphone", platform: "iphone", state: "device" }, { id: "test", platform: "android", state: "unauthorized" }]
+  expect((await manina("doctor", "--phone", "iphone")).code).toBe(0)
+  expect(reads).toEqual(["iphone"])
+  const offline = await manina("doctor", "--phone", "android:test", "--json")
+  expect([offline.code, JSON.parse(offline.out).status]).toEqual([1, "error"])
+  expect(reads).toEqual(["iphone"])
+  devices = [{ id: "iphone", platform: "iphone", state: "not connected" }]
+  statusUnavailable = true
+  const failed = await manina("doctor", "--json")
+  expect([failed.code, JSON.parse(failed.out).data.ready]).toEqual([1, false])
+  devices = []
+  const empty = await manina("doctor", "--json")
+  expect([empty.code, JSON.parse(empty.out).data.ready]).toEqual([1, false])
+})
+
+test("a busy phone refuses OCR commands, while a missing OCR helper still permits coordinate control", async () => {
+  iphone = { mirroring: true }
+  readFailure = { code: "busy", stage: "server", error: "another run is using this phone" }
+  for (const args of [["tap", "--text", "Open"], ["wait", "Open", "--gone"], ["doctor"]]) {
+    const result = await manina(...args, "--phone", "iphone", "--json")
+    expect([result.code, JSON.parse(result.out).status]).toEqual([1, "error"])
+  }
+  expect(acted).toEqual([])
+  devices = [{ id: "test", platform: "android", state: "device" }]
+  readFailure = { code: "unsupported", stage: "iphone.ocr", error: "this computer cannot read the text on a picture" }
+  const report = await manina("doctor", "--phone", "android:test", "--json")
+  expect(report.code).toBe(0)
+  expect(JSON.parse(report.out).data.checks).toContainEqual(expect.objectContaining({ name: "screen", ok: false, optional: true }))
 })
 
 test("each way the iPhone can be not ready has its own next step", () => {

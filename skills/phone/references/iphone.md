@@ -14,7 +14,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 
 ## What the screen may be when you first look
 
-- **Black, or `screen` says there is no picture:** the phone sleeps. Try `manina home` once and look again; if it
+- **Black screen:** the phone may be asleep. Try `manina home` once and look again; if it
   is still black, ask the person to wake it.
 - **A passcode pad** (输入密码, Enter Passcode): stop. The person unlocks it.
 - **The Lock Screen** with no passcode asked: `manina home`.
@@ -36,6 +36,6 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 ## Typing
 
 - English uses the English keyboard. Chinese uses Simplified Pinyin. Enable the keyboards needed for your
-  text. Check the field after typing. Plain ASCII returns without reading it back.
+  text. Check the field after typing. Plain ASCII returns without reading it back. On iPhone an actual newline anywhere in the argument presses Return. In a messaging field this can send immediately. In Bash and zsh, `$'query\n'` ends with Return, while `'query\n'` types a literal backslash and n. Keep drafts on one line.
 - Full-width punctuation is typed as its half-width mark, and emoji are left out.
 - A dozen mixed characters take up to a minute. Do not send a second `type` before the first returns.

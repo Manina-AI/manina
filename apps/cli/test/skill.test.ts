@@ -78,7 +78,7 @@ test("every manina command line the skill shows is taken as written by the progr
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
-    else if (line === "manina doctor") expect([ran.code, ran.said]).toEqual([1, expect.stringContaining("FAIL  phone      no phone found; stand-in server")])
+    else if (line === "manina doctor") expect([ran.code, ran.said]).toEqual([1, expect.stringContaining("could not list devices: stand-in server")])
     else expect({ line, asked: ran.asked.length, said: ran.said }).toEqual({ line, asked: 1, said: expect.stringContaining("stand-in server") })
   }
   // Every command that acts on the phone is shown, and asks for what the skill says it does.
@@ -102,7 +102,7 @@ test("the skill starts from doctor, says how to name one of several phones, and 
   expect(text).toContain("`--phone iphone`")
   expect(text).toContain("https://github.com/Manina-AI/manina/issues")
   // Small enough to be read whole at the start of every task: the rest is in references/.
-  expect(text.length).toBeLessThan(5000)
+  expect(Buffer.byteLength(text)).toBeLessThan(5000)
 })
 
 /** `manina skill ARGS` as its own process, in a home of its own with the environment given. */

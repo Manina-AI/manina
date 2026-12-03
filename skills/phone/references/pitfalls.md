@@ -12,7 +12,7 @@ Seen on an iPhone 15 Pro Max (iOS 26) driven this way in December 2026.
 - **A tap took no notice** (a dialog button, a list button). Look again; if nothing changed, tap once more.
   Twice is the limit: then try another way (a swipe down closes a card or a sheet) or stop and say so.
 - **A list moved between the picture and the tap** and the tap hit the row below. Look again right before
-  tapping in a list that is still loading, or `wait` for the row.
+  tapping. A visible row may still be moving. Let the list settle and check the picture again.
 - **An app opened in the middle of something** (a settings page three levels down, an old card). Look first;
   `back` to where the task starts.
 - **The phone's language**: on a phone set to Chinese, Settings is 设置 and Maps 地图. Search results may
@@ -30,5 +30,5 @@ Seen on an iPhone 15 Pro Max (iOS 26) driven this way in December 2026.
 - **The phone had been locked for a while** and showed its passcode pad. Nothing to do but ask.
 - **The person was using the phone.** If the screen is somewhere the task never went (a chat, a call), stop and
   ask before touching anything.
-- **Text read off the screen is not exact**: 设直 for 设置. `tap --text` and `wait` ignore case and spaces but
-  not misreadings: when they refuse, look at the picture and tap the place.
+- **Text recognition can misread small labels**, such as 设直 for 设置. For `tap --text`, copy the whole label
+  with its case and internal spaces. When it refuses, inspect the picture before choosing a coordinate.

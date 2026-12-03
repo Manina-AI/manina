@@ -9,7 +9,7 @@ involved. This document is about the second way, which two things make up:
   (`apps/cli/src/phone.ts`, `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`,
   `packages/core/src/device/view.ts`). They call the `Device` and nothing else. `tap --text` and `wait` are the
   CLI reading `screen --text` and tapping or looking again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
-  server what is in the way, with the next step for each.
+  server what is in the way. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
   and when to stop and ask the person.
@@ -81,5 +81,4 @@ On 2026-12-02, an iPhone 15 Pro Max (iOS 26.7.3, set to Chinese) from a Mac, no 
 - Codex 0.173.0, the skill in the project's `.agents/skills`, `-s workspace-write` with network access on: the
   same task, the same answer.
 
-These trials predate the current instructions for finding apps by their icons or delegating to `manina run`.
-The current navigation instructions, a passcode prompt, personal skill directories and Android still need an agent trial.
+In December 2026, ten fresh sessions ran against a real iPhone from a Mac. The last used the new skill for a Maps task, ran `doctor`, moved through the app and closed the place card. The first nine used the earlier skill. The review changes to label matching, timeouts and phone selection were checked with simulated devices.

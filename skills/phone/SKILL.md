@@ -15,7 +15,7 @@ manina doctor
 
 It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
 failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
-With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to every command, `run` too.
+With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to the direct commands, `doctor` and `run`.
 
 ## Two ways to work
 
@@ -38,9 +38,9 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to ever
    | `manina tap X Y` | a tap at a place on the picture |
    | `manina tap --text "Label"` | a tap on the one piece of text reading Label (it refuses if there are none or several) |
    | `manina press X Y --for 800` | a long press (milliseconds) |
-   | `manina drag X Y TO_X TO_Y` | press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
+   | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
-   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. A final `\n` presses Return. `manina type -- "--x"` for text starting with `--` |
+   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--` |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
 
@@ -50,7 +50,7 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to ever
 Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
 A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.
 
-**Open an app** on iPhone: `manina home`, look, and tap the icon just above its label as the phone writes it
+**Open an app** on iPhone: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it
 (设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
 and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
 
@@ -62,7 +62,7 @@ what has gone wrong before, such as the floating AssistiveTouch button covering 
 Stop and ask the person, saying what is on the screen, before you:
 
 - **send, post, publish, pay, buy, order, delete, remove, unsubscribe or sign out**, unless that exact thing is
-  what they asked for. A draft typed into a field is fine; the button that sends it is not.
+  what they asked for. For a draft, leave it in the field without pressing Return or Send.
 - give an app a new permission, or change a setting that was not the task.
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
@@ -71,6 +71,6 @@ Also stop when the same action has not changed the screen twice (say what you se
 another run or command is using the phone, or when the screen shows private content unrelated to the task (leave
 it out of your reply).
 
-When done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen unless
+When done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen (skip `home` if already there) unless
 the person wants it left where it is. When the person says something went wrong while you drove the phone,
 suggest they report it at https://github.com/Manina-AI/manina/issues.

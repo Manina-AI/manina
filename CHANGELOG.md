@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New direct commands for coding agents: `manina drag X Y TO_X TO_Y` presses, holds, moves and lets go (a slider,
+- New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
   or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
   text on the screen that reads LABEL; `manina wait "TEXT"` waits until TEXT is on the screen (`--gone`: until it
   is not); `manina doctor` checks the server, Bluetooth, mirroring, reading the screen's text and the account, with

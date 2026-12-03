@@ -30,6 +30,10 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
     if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600)
     expect((await run("type", "--phone", "iphone", "--", "--json")).code).toBe(0)
     expect(action).toEqual({ op: "type", text: "--json", phone: "iphone" })
+    for (const text of ["draft\\n", "draft\n", "a\nb"]) {
+      expect((await run("type", text, "--phone", "iphone")).code).toBe(0)
+      expect(action).toEqual({ op: "type", text, phone: "iphone" })
+    }
     for (const args of [["tap", "2"], ["screen", "--text=false"], ["home", "--phone="], ["type", "--phone", "--", "hello"]]) {
       expect(await run(...args)).toMatchObject({ code: 1, result: { status: "error" } })
     }

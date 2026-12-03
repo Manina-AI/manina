@@ -44,10 +44,12 @@ const quoted = (text: string) => JSON.stringify(text)
 const places = (hits: readonly Seen[]) => hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
 
 /** The screen now with its text, which also tells the server the size of the picture taps are given on. */
-function read(api: Connection, chosen?: string): Promise<Screen> {
+async function read(api: Connection, chosen?: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ text: "1" })
   if (chosen) query.set("phone", chosen)
-  return api.get<Screen>("/phones/screen?" + query)
+  const screen = await api.get<Screen>("/phones/screen?" + query, signal)
+  if (!Array.isArray(screen.text)) throw new Error("the server did not return screen text: check OCR with `manina doctor`")
+  return { ...screen, text: screen.text }
 }
 
 /** A whole number that is a place on a picture. */
@@ -117,8 +119,8 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   out.print(done, `ok  ${done.phone}`)
 }
 
-/** How `tap --text` makes sure the label stands still: looks at most, the pause between them, the pixels it may move. */
-export const STILL = { looks: 4, gap: 250, px: 8 }
+/** Maximum attempts and delay between reads for a label that is still moving. */
+export const STILL = { looks: 4, gap: 250 }
 
 /** A tap on the one piece of text that is LABEL, read off the screen now. */
 async function tapText(api: Connection, out: Output, args: string[]): Promise<void> {
@@ -129,15 +131,21 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
   // The screen may still be moving (a page sliding in, a list loading): the label is tapped once two looks in a
   // row find it in the same place.
   let screen = await read(api, a.value("phone"))
-  let hits = lookUp(screen.text ?? [], label)
+  const chosen = screen.phone
+  const wanted = label.trim().normalize("NFC")
+  const matching = (s: typeof screen) => s.text.filter((piece) => piece.text.trim().normalize("NFC") === wanted)
+  let hits = matching(screen)
   for (let look = 1; look < STILL.looks && hits.length === 1; look++) {
     await Bun.sleep(STILL.gap)
-    const again = await read(api, a.value("phone"))
-    const now = lookUp(again.text ?? [], label)
+    const again = await read(api, chosen)
+    if (again.phone !== chosen || again.width !== screen.width || again.height !== screen.height) {
+      throw new Error("the phone or screen size changed: look at the screen again")
+    }
+    const now = matching(again)
     const [before, after] = [hits[0]!, now[0]]
     ;[screen, hits] = [again, now]
-    if (now.length === 1 && Math.abs(after!.x - before.x) <= STILL.px && Math.abs(after!.y - before.y) <= STILL.px) break
-    if (look === STILL.looks - 1 && now.length === 1) throw new Error(`${quoted(label)} is still moving on the screen: \`manina wait "${label}"\`, then tap it again`)
+    if (now.length === 1 && after!.x === before.x && after!.y === before.y) break
+    if (look === STILL.looks - 1 && now.length === 1) throw new Error(`${quoted(label)} is still moving on the screen: look again once it settles`)
   }
   if (hits.length === 0) {
     throw new Error(`${quoted(label)} is not on the screen as text: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`)
@@ -146,7 +154,7 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
     throw new Error(`${quoted(label)} is on the screen ${hits.length} times (at ${places(hits)}): look at the picture and tap the one you mean with \`manina tap X Y\``)
   }
   const [hit] = hits as [Seen]
-  const done = await api.post<Acted>("/phones/act", { op: "tap", x: hit.x, y: hit.y, phone: a.value("phone") ?? screen.phone })
+  const done = await api.post<Acted>("/phones/act", { op: "tap", x: hit.x, y: hit.y, phone: chosen })
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
   out.print({ ...done, text: hit.text, x: hit.x, y: hit.y }, `ok  ${done.phone}  tapped ${quoted(hit.text)} at ${hit.x} ${hit.y}`)
 }
@@ -163,11 +171,24 @@ async function wait(api: Connection, out: Output, args: string[]): Promise<void>
   const seconds = given === undefined ? WAIT.seconds : Number(given)
   if (!label.trim() || a.value("phone") === "" || !(seconds > 0 && seconds <= WAIT.most)) throw new UsageError(usage)
   const gone = a.flag("gone")
-  const started = Date.now()
+  const started = performance.now()
+  const deadline = started + seconds * 1000
+  const signal = AbortSignal.timeout(Math.ceil(seconds * 1000))
+  const timeout = () => new Error(`after ${seconds} s the screen did not confirm that ${quoted(label)} ${gone ? "disappeared" : "appeared"}: look with \`manina screen FILE --text\` or wait longer with --timeout`)
+  let chosen = a.value("phone")
   for (;;) {
-    const screen = await read(api, a.value("phone"))
-    const hits = lookUp(screen.text ?? [], label)
-    const waited = Math.round((Date.now() - started) / 100) / 10
+    if (performance.now() >= deadline) throw timeout()
+    let screen: Awaited<ReturnType<typeof read>>
+    try {
+      screen = await read(api, chosen, signal)
+    } catch (error) {
+      if (signal.aborted) throw timeout()
+      throw error
+    }
+    if (performance.now() >= deadline) throw timeout()
+    chosen = screen.phone
+    const hits = lookUp(screen.text, label)
+    const waited = Math.round((performance.now() - started) / 100) / 10
     if (gone ? hits.length === 0 : hits.length > 0) {
       stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
       const hit = hits[0]
@@ -177,13 +198,6 @@ async function wait(api: Connection, out: Output, args: string[]): Promise<void>
       )
       return
     }
-    if (Date.now() - started >= seconds * 1000) {
-      throw new Error(
-        gone
-          ? `after ${seconds} s ${quoted(label)} is still on the screen (at ${places(hits)}): look with \`manina screen FILE\` to see why`
-          : `after ${seconds} s ${quoted(label)} is not on the screen: look with \`manina screen FILE --text\` to see what is (OCR may read it differently), or wait longer with --timeout`,
-      )
-    }
-    await Bun.sleep(700)
+    await Bun.sleep(Math.max(0, Math.min(700, Math.ceil(deadline - performance.now()))))
   }
 }
