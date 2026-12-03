@@ -153,7 +153,7 @@ Then, in a new session of the agent: "open Settings on my phone and tell me the 
 connected as for `run` ([Connect a phone](#2-connect-a-phone)).
 
 The skill tells the agent to stop and ask you before it sends, posts, pays or deletes anything you did not ask
-for, and at a passcode. It is a text file: `manina skill show` prints it. What the agent sees of your screen goes
+for, and at a passcode. It is a text file: `manina skill show` prints it, and `manina skill uninstall` takes it out again. What the agent sees of your screen goes
 to the agent's own model, like anything else it reads.
 
 ## What it asks before doing
@@ -311,7 +311,7 @@ it is mirroring.
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
 | `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
-| `skill install [claude] [codex] [--to DIR]`<br>`skill show` | [let a coding agent use the phone](#let-a-coding-agent-use-the-phone): puts the skill where the agent reads skills; prints it |
+| `skill install [claude] [codex] [--to DIR] [--force]`<br>`skill uninstall [claude] [codex] [--to DIR] [--force]`<br>`skill show` | [let a coding agent use the phone](#let-a-coding-agent-use-the-phone): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. A `phone` skill Manina did not write, or one changed since, is left as it is unless `--force` |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed) |

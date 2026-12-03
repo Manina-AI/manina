@@ -122,7 +122,7 @@ manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：
 
 然后在 agent 的新会话里说："打开我手机上的设置，告诉我 iOS 版本"。手机要像 `run` 那样先连好（见[连接手机](#2-连接手机)）。
 
-skill 会要求 agent 在发送、发布、付款、删除你没有要求的东西之前，以及遇到锁屏密码时，停下来问你。它是一个文本文件，`manina skill show` 可以看全文。agent 看到的屏幕内容会发给 agent 自己用的模型，和它读到的其它东西一样。
+skill 会要求 agent 在发送、发布、付款、删除你没有要求的东西之前，以及遇到锁屏密码时，停下来问你。它是一个文本文件，`manina skill show` 可以看全文，`manina skill uninstall` 可以再取出来。agent 看到的屏幕内容会发给 agent 自己用的模型，和它读到的其它东西一样。
 
 ## 做之前会问什么
 
@@ -261,7 +261,7 @@ manina iphone pair
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
 | `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上） |
-| `skill install [claude] [codex] [--to 目录]`<br>`skill show` | [让 coding agent 用手机](#让-coding-agent-用手机)：把 skill 放到 agent 读取 skill 的位置；打印它 |
+| `skill install [claude] [codex] [--to 目录] [--force]`<br>`skill uninstall [claude] [codex] [--to 目录] [--force]`<br>`skill show` | [让 coding agent 用手机](#让-coding-agent-用手机)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。不是 Manina 写的 `phone` skill，或装好后被改过的，不会被覆盖或删除，除非加 `--force` |
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |

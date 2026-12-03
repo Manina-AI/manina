@@ -28,16 +28,28 @@ is the one written for that version's commands.
 
 | `manina skill install` | writes to |
 |---|---|
-| `claude` | `~/.claude/skills/phone/` |
-| `codex` | `~/.agents/skills/phone/` |
+| `claude` | `$CLAUDE_CONFIG_DIR/skills/phone/` when that is set, else `~/.claude/skills/phone/` |
+| `codex` | `$CODEX_HOME/skills/phone/` when that is set, else `~/.agents/skills/phone/` |
 | neither named | both |
 | `--to DIR` | `DIR/phone/` (a project's `.claude/skills` or `.agents/skills`) |
+
+Claude Code reads its user skills from `skills/` in its configuration directory, which `CLAUDE_CONFIG_DIR` moves
+(tried: a session started with it set lists the skills there). Codex reads `~/.agents/skills` and
+`$CODEX_HOME/skills`; its own skill installer writes to the second (read in Codex 0.173.0), so that is where the
+skill goes for a person who set `CODEX_HOME`.
+
+Beside the skill, `install` writes `.manina-skill.json`: each file it wrote, with its SHA-256. A `phone` directory
+without it is someone else's skill, and a file whose hash no longer matches was changed by someone: `install`
+writes over neither, and changes nothing anywhere, unless given `--force`. `skill uninstall` (same places, same
+`--to`) takes out only the files that note lists and the directories they leave empty, refuses a changed one
+unless given `--force`, never takes out someone else's skill, and says nothing when nothing is there.
 
 ## Keeping it true
 
 `apps/cli/test/skill.test.ts` fails when: the frontmatter has another field or `name` is not the folder's; a file
 of the skill is not in the program, or a link in it goes nowhere; the skill names a `manina` command the usage
-does not have.
+does not have, or a flag that command does not take; `install` and `uninstall` miss the places above, write over a
+skill that is not Manina's or one changed since, or take out more than they wrote (each run in a home of its own).
 
 What a test cannot tell is whether an agent does the right thing with it. After changing the skill, run it:
 

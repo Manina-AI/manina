@@ -8,8 +8,8 @@ Seen on an iPhone 15 Pro Max (iOS 26) driven this way in December 2026.
   the picture again right before tapping in a list that is still loading.
 - **An app opened in the middle of something**: inside an old note, on a settings page three levels down. The
   first action then went to the wrong place. Look first; go `back` to where the task starts.
-- **`open Settings` on a phone set to Chinese** found no app of that name and left the search open; a tap on its
-  first result opened a web search for the word. The app is 设置 there.
+- **`open Settings` on a phone set to Chinese** fails: the app is 设置 there, and the error says so. A tap on the
+  search's first result instead opened a web search for the word.
 - **`type` with no field in focus** typed nothing and said the keyboard could not be brought up. Tap the field,
   see the keyboard, then type.
 - **`home` left Control Centre open.** A tap on an empty place closed it.

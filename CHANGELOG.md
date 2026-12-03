@@ -4,7 +4,9 @@
 
 - `manina skill install` lets Claude Code and Codex use the phone themselves: it puts a skill where each reads
   skills, which tells the agent how to look at the screen and act on it with `screen`, `tap`, `type` and the
-  rest, and to stop and ask before it sends, pays or deletes, and at a passcode.
+  rest, and to stop and ask before it sends, pays or deletes, and at a passcode. It follows `CLAUDE_CONFIG_DIR` and
+  `CODEX_HOME`, does not write over a `phone` skill it did not write or one changed since (`--force` does), and
+  `manina skill uninstall` takes out only what it wrote.
 - `manina screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` and `open` act on the phone for whoever looks at
   its screen and decides themselves: a script, a coding agent, you. `screen` writes a picture (and with `--text`
   lists the text on it with where each piece is); the others take places on that picture. No model is asked and

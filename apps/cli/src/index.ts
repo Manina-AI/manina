@@ -46,6 +46,8 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (all take --phone; with several phones it has to be said)
   skill install [claude] [codex]   let a coding agent use the phone with the commands above: puts the skill that tells it
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
+  skill uninstall [claude] [codex]  take out what install wrote (--to DIR as well). A skill of that name Manina did not
+                                   write, or one changed since, is left as it is, unless --force
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents run NAME|ID [--phone P]  run one now

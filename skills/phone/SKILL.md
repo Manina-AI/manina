@@ -19,17 +19,26 @@ manina devices --json
 
 - An Android phone must say `device`. `unauthorized`: ask the person to unlock it and tap Allow.
 - An iPhone must say `device`. `not connected` or `not mirroring`: read [references/iphone.md](references/iphone.md).
-- No `manina`, or a command below is unknown: it needs manina 0.2.1 or later (`manina version`).
+- No `manina`, or a command below is unknown: this manina is older than these commands. `manina help` lists the
+  ones it has.
 
-If more than one phone is listed, every command needs `--phone` (`iphone`, or `android:SERIAL`). Use the value
-`screen --json` gives as `phone` for everything that follows, so a place seen on one phone is never tapped on another.
+With one phone, `--phone` can be left out. If more than one phone is listed, the first look names the one to use,
+as `devices` lists it (`iphone`, or `android:SERIAL`):
+
+```sh
+manina screen /tmp/phone.jpg --text --json --phone iphone
+```
+
+and every command after it takes `--phone` with the `data.phone` that `screen` gave back, so a place seen on one
+phone is never tapped on another.
 
 ## The loop
 
-1. **Look.** `manina screen FILE --text --json` writes a picture to FILE and prints its `width`, `height`, `phone`
-   and `text`: every piece of text on the screen with its middle `x`,`y`.
-   Open FILE and look at it. The text list is quick and exact for what is written; icons, switches and layout are
-   only in the picture.
+1. **Look.** `manina screen FILE --text --json` writes a picture to FILE and prints
+   `{"status":"ok","data":{"file":…,"phone":…,"width":…,"height":…,"text":[{"text":…,"x":…,"y":…},…]}}`:
+   `data.file` is the picture, `data.phone` the phone it shows, and `data.text` every piece of text on the screen
+   with its middle `x`,`y`. Open `data.file` and look at it. The text list is quick and exact for what is
+   written; icons, switches and layout are only in the picture.
 2. **Do one thing.**
 
    | Command | |
@@ -38,9 +47,11 @@ If more than one phone is listed, every command needs `--phone` (`iphone`, or `a
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
    | `manina type "text"` | into the field that has the keyboard. Tap the field first. Chinese works |
-   | `manina open 设置` | an app, by the name under its icon **as this phone shows it**: 设置 on a phone set to Chinese, Settings on one set to English. Look at the screen's language first |
+   | `manina open 设置` | an app, by the name under its icon **as this phone shows it**: 设置 on a phone set to Chinese, Settings on one set to English. Look at the screen's language first. On an iPhone it taps only an app Spotlight lists under exactly that name |
    | `manina back`, `manina home` | |
 
+   A refusal exits with code 1, its reason on stderr, or with `--json` as `{"status":"error","error":"…"}` (and
+   `{"status":"ok",…}` when done). Read the reason: it says what was wrong.
 3. **Look again.** Never assume it worked: take a new `screen` and check that it shows what you meant. A place
    is only good for the picture it came from.
 
@@ -54,9 +65,10 @@ viewer shows the picture at another size, scale back to those numbers before you
 - An app opens where it was left, not on its first page. Look before you act.
 - Something not on the screen: `swipe up` and look again, a few times, before deciding it is not there.
 - A text field: tap it, look (the keyboard should be up), then `type`.
-- `open` says so when the app's name is not among the search results, and leaves the search open. Do not tap
-  the first result instead: it may be a web search. `manina home`, and `open` again with the name in the
-  phone's language.
+- `open` fails when it cannot be sure which app is meant: the error names the apps the search shows (on an
+  iPhone, `"Settings" was not opened: the apps Spotlight shows are "设置"`), nothing is tapped, and the search
+  is left open. If one of those is the app you meant, `open` it by that name. Do not tap the first result
+  instead: it may be a web search or another app.
 
 Phone-specific ways (Control Centre, the app switcher, what `back` is): [references/iphone.md](references/iphone.md),
 [references/android.md](references/android.md). Things that have gone wrong before:
