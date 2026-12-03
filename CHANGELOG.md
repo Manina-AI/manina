@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- A run takes up a message that comes while its last step is decided, instead of ending without it, and one that
-  comes while the first plan is written goes into that plan. Before ending as done, the planner is shown the
-  screen and asked whether it shows the goal done; when not, its plan for what is left is followed (at most three
+- An iPhone run takes up a message that comes while its last step is decided, instead of ending without it, and one that
+  comes while the first plan is written goes into that plan. The run asks its planner to check completion. The Manina
+  account planner receives the screenshot and a chat planner receives text. Remaining steps become the plan (at most three
   checks a run), and the actor's record of its steps starts over from that screen; an actor that says done again
   with nothing done since is not taken at its word, and the run asks you or, with nobody to ask, ends as `needs`
   with the new failure code `not_done`. A goal that begins by opening an app starts from the Home Screen. Two taps at the same place that
@@ -14,7 +14,8 @@
   the screen against the goal, and done is done. An unsure wait waits instead of asking you. On an iPhone, a step
   or goal that opens one of iOS's own apps by its English name ("打开 Safari", "Open App Store") goes through
   Spotlight, and an app name ends at the first clause ("打开时钟，用秒表…" opens 时钟). The usage stats count the
-  checks, the checks that found it not done, and the times a task stopped repeating.
+  checks, the checks that found it not done, and the times a task stopped repeating. The CLI shows the updated
+  stats notice before sending these counts.
 - The README starts from what Manina is now: a plugin that lets Claude Code and Codex use an iPhone from a Mac,
   either step by step themselves or by handing the whole task to `manina run` on the Manina account. It says
   what the phone must be and what does not work (Limits), and where to report problems. Model providers of your

@@ -79,8 +79,8 @@ test("nothing is sent before the notice was shown in a terminal, and the notice 
   expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "phone_used"])
 })
 
-test("a notice seen before this version is shown again, an upgrade is not a new install, and an id that is not a random UUID is replaced", () => {
-  writeFileSync(stateFile(), JSON.stringify({ id: "alice@example.com", noticed: true }))
+test.each([true, 2])("a previous notice (%s) is shown again, an upgrade is not a new install, and an invalid id is replaced", (noticed) => {
+  writeFileSync(stateFile(), JSON.stringify({ id: "alice@example.com", noticed }))
   const s = stats()
   s.track("cli_command", command)
   s.flush()
@@ -99,7 +99,7 @@ test("a notice seen before this version is shown again, an upgrade is not a new 
 
 test("a repaired id is saved before sending even when today and the first run were already counted", () => {
   const now = new Date()
-  writeFileSync(stateFile(), JSON.stringify({ id: "old-id", noticed: 2, first: now.toISOString(), day: now.toLocaleDateString("sv"), funnel: ["first_run"] }))
+  writeFileSync(stateFile(), JSON.stringify({ id: "old-id", noticed: 3, first: now.toISOString(), day: now.toLocaleDateString("sv"), funnel: ["first_run"] }))
   const s = stats({ now: () => now.getTime() })
   s.track("cli_command", command)
   s.flush()
@@ -227,7 +227,7 @@ test("a notice that could not be shown is not taken as shown: nothing is sent, a
   const said: string[] = []
   s.notice((text) => said.push(text))
   expect(said).toHaveLength(1)
-  expect(state().noticed).toBe(2)
+  expect(state().noticed).toBe(3)
   s.track("cli_command", command)
   s.flush()
   expect(s.sent().map((e) => e.event)).toContain("cli_command")
@@ -246,7 +246,7 @@ test("the CLI retries the notice after stderr could not be written", () => {
   const retry = Bun.spawnSync([...cli, "--json", "telemetry", "on"], { env, stderr: "pipe" })
   expect(retry.exitCode).toBe(0)
   expect(retry.stderr.toString()).toContain("anonymous usage stats")
-  expect(state().noticed).toBe(2)
+  expect(state().noticed).toBe(3)
 })
 
 test("held off by a client whose stats are off, the server drops what is waiting and stops the senders going", () => {
@@ -346,7 +346,7 @@ async function workers(runs: string[][]): Promise<string[]> {
 }
 
 test("processes at once on one file: the first event of the day and each step of the way in are sent once in all", async () => {
-  writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 2, first: new Date().toISOString() }))
+  writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 3, first: new Date().toISOString() }))
   const lines = await workers(Array.from({ length: 6 }, () => ["track", "15"]))
   expect(lines).not.toContain("FAILED")
   const sent = lines.flatMap((line) => JSON.parse(line).batch as Sent[])
@@ -357,7 +357,7 @@ test("processes at once on one file: the first event of the day and each step of
 
 test("processes at once on one file: the off setting saved by one is never written back by another", async () => {
   for (let round = 0; round < 3; round++) {
-    writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 2, first: new Date().toISOString() }))
+    writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 3, first: new Date().toISOString() }))
     const lines = await workers([["track", "40"], ["track", "40"], ["off"], ["track", "40"]])
     expect(lines).not.toContain("FAILED")
     expect(state().off).toBe(true)
