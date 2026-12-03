@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -315,4 +315,93 @@ test("a write that fails part way puts back what was there, in every place", () 
   }
   expect(readdirSync(theirs, { recursive: true }).sort()).toEqual(["SKILL.md", "references"])
   expect(read(theirs, "SKILL.md")).toBe("theirs\n")
+})
+
+test("a failed install puts back each file as it was: the same file, with its mode", () => {
+  const h = home()
+  const env = { CLAUDE_CONFIG_DIR: join(h, "claude-config"), CODEX_HOME: join(h, "codex-home") }
+  // The first place holds someone's skill, readable by its owner only; the second cannot be written.
+  const theirs = join(h, "claude-config", "skills", SKILL)
+  mkdirSync(theirs, { recursive: true })
+  writeFileSync(join(theirs, "SKILL.md"), "theirs\n", { mode: 0o600 })
+  chmodSync(join(theirs, "SKILL.md"), 0o600)
+  const before = statSync(join(theirs, "SKILL.md"))
+  mkdirSync(join(h, "codex-home", "skills"), { recursive: true })
+  chmodSync(join(h, "codex-home", "skills"), 0o500)
+  try {
+    const out = manina(h, ["install", "--force"], env)
+    expect(out.code).toBe(1)
+    expect(out.err.trim()).toBe(`manina: the skill could not be installed, and nothing was changed: ${join(h, "codex-home", "skills", SKILL)}: permission denied`)
+  } finally {
+    chmodSync(join(h, "codex-home", "skills"), 0o700)
+  }
+  const after = statSync(join(theirs, "SKILL.md"))
+  expect(read(theirs, "SKILL.md")).toBe("theirs\n")
+  expect([after.mode & 0o777, after.ino, after.uid]).toEqual([0o600, before.ino, before.uid])
+  expect(readdirSync(theirs)).toEqual(["SKILL.md"])
+})
+
+test("an uninstall that cannot take out every place takes out none, and says so", () => {
+  const h = home()
+  const env = { CLAUDE_CONFIG_DIR: join(h, "claude-config"), CODEX_HOME: join(h, "codex-home") }
+  expect(manina(h, ["install"], env).code).toBe(0)
+  const first = join(h, "claude-config", "skills", SKILL)
+  const second = join(h, "codex-home", "skills", SKILL)
+  const listing = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort()
+  const was = [listing(first), listing(second)]
+  // Only the second place's references folder is read-only.
+  chmodSync(join(second, "references"), 0o500)
+  try {
+    const out = manina(h, ["uninstall"], env)
+    expect(out.code).toBe(1)
+    expect(out.err.trim()).toBe(`manina: nothing was taken out: ${join(second, "references")}: permission denied`)
+    expect([listing(first), listing(second)]).toEqual(was)
+    expect(read(second, "SKILL.md")).toBe(SKILL_FILES["SKILL.md"]!)
+  } finally {
+    chmodSync(join(second, "references"), 0o700)
+  }
+  // Writable again, it all comes out.
+  expect(manina(h, ["uninstall"], env).code).toBe(0)
+  expect([existsSync(first), existsSync(second)]).toEqual([false, false])
+})
+
+test("two agents that keep their skills in the same folder get one install and one uninstall", () => {
+  const h = home()
+  const shared = join(h, "agents")
+  mkdirSync(shared)
+  symlinkSync(shared, join(h, "linked"))
+  for (const env of [
+    { CLAUDE_CONFIG_DIR: shared, CODEX_HOME: shared },
+    { CLAUDE_CONFIG_DIR: shared, CODEX_HOME: join(h, "linked") },
+  ]) {
+    const installed = manina(h, ["install"], env)
+    expect([installed.code, installed.err]).toEqual([0, ""])
+    expect(installed.out.split("\n")[0]).toBe(`Claude Code, Codex: ${join(shared, "skills", SKILL)}`)
+    expect(read(shared, "skills", SKILL, "SKILL.md")).toBe(SKILL_FILES["SKILL.md"]!)
+    const removed = manina(h, ["uninstall", "--json"], env)
+    expect([removed.code, removed.err]).toEqual([0, ""])
+    expect(JSON.parse(removed.out).data.removed.map((r: { agent: string }) => r.agent)).toEqual(["claude", "codex"])
+    expect(readdirSync(join(shared, "skills"))).toEqual([])
+  }
+})
+
+test.skipIf(process.platform !== "darwin")("a file that will not move, though its folder is writable, puts every moved file back", () => {
+  const h = home()
+  const env = { CLAUDE_CONFIG_DIR: join(h, "claude-config"), CODEX_HOME: join(h, "codex-home") }
+  expect(manina(h, ["install"], env).code).toBe(0)
+  const first = join(h, "claude-config", "skills", SKILL)
+  const second = join(h, "codex-home", "skills", SKILL)
+  const listing = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort()
+  const was = [listing(first), listing(second)]
+  const locked = join(second, "references", "pitfalls.md")
+  Bun.spawnSync(["chflags", "uchg", locked]) // immutable: renaming it is not permitted
+  try {
+    const out = manina(h, ["uninstall"], env)
+    expect(out.code).toBe(1)
+    expect(out.err.trim()).toBe(`manina: nothing was taken out: ${locked}: not permitted`)
+    expect([listing(first), listing(second)]).toEqual(was)
+  } finally {
+    Bun.spawnSync(["chflags", "nouchg", locked])
+  }
+  expect(manina(h, ["uninstall"], env).code).toBe(0)
 })

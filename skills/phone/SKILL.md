@@ -70,10 +70,11 @@ viewer shows the picture at another size, scale back to those numbers before you
     search shows (on an iPhone, `"Settings" was not opened: the apps Spotlight shows are "设置". Nothing was
     tapped`), and the search is left open. If one of those is the app you meant, `open` it by that name. Do not
     tap the first result instead: it may be a web search, an app's shortcut (New Note, Directions) or another app.
-  - *Nothing was typed or tapped*: the search did not come up. Look at the screen.
-  - *was tapped once on its icon … but the app was not seen to open*: it tapped the app once, and the screen
-    after was still the search or the Home Screen, or kept changing. Look before anything else: the app may have
-    opened late.
+  - *Nothing was typed or tapped*: the search did not come up empty, so nothing was typed (`open` never sends a
+    key that deletes text); what came up was closed with Esc. Look at the screen.
+  - *was tapped once on its icon … but the app was not seen to open* (or *may not have arrived*): it tapped once,
+    and the screen after was still the search, the Home Screen, kept changing, or could not be read. Look before
+    anything else, and do not `open` again: the app may have opened late.
 
 Phone-specific ways (Control Centre, the app switcher, what `back` is): [references/iphone.md](references/iphone.md),
 [references/android.md](references/android.md). Things that have gone wrong before:

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve, sep } from "node:path"
 import { VERSION } from "@manina/core"
@@ -160,10 +160,15 @@ function checkInstall(dir: string): { hard: string[]; foreign: string[]; mark?: 
   return { hard, foreign, mark }
 }
 
+/** A name beside `path` for Manina's own short-lived copies: new files staged, old ones kept, files on their way out. */
+const beside = (path: string, what: "new" | "old" | "gone") => join(dirname(path), `.${basename(path)}.${process.pid}.manina-${what}`)
+
 /**
  * Write the skill into `dir`: the folders it needs, each file staged beside its place and then renamed into it,
- * the note of what was written last. Every step leaves a way back in `undo`; files an older version wrote and this
- * one does not are removed only through `after`, once every place has its skill.
+ * the note of what was written last. A file that was there is first renamed aside, so a way back puts back that
+ * very file (its mode, owner and all), and the new one takes its mode. Every step leaves a way back in `undo`;
+ * what is let go only once every place has its skill (the files kept aside, files an older version wrote and this
+ * one does not) is in `after`.
  */
 function write(dir: string, before: Mark | undefined, undo: (() => void)[], after: (() => void)[]): void {
   const folder = (at: string) => {
@@ -179,15 +184,28 @@ function write(dir: string, before: Mark | undefined, undo: (() => void)[], afte
   for (const [file, text] of [...Object.entries(SKILL_FILES), [MARK, JSON.stringify(mark, null, 2) + "\n"] as const]) {
     const to = join(dir, file)
     folder(dirname(to))
-    const from = join(dirname(to), `.${basename(to)}.${process.pid}.manina-new`)
+    const from = beside(to, "new")
     writeFileSync(from, text, { flag: "wx" }) // a new file: never through a link
     undo.push(() => rmSync(from, { force: true }))
+    if (kind(to) === "file") chmodSync(from, lstatSync(to).mode & 0o777)
     staged.push([from, to])
   }
   for (const [from, to] of staged) {
-    const old = kind(to) === "file" ? readFileSync(to) : undefined
+    if (kind(to) === "file") {
+      const kept = beside(to, "old")
+      if (kind(kept) !== "none") throw new Error(`${kept} is in the way`)
+      renameSync(to, kept)
+      undo.push(() => {
+        try {
+          renameSync(kept, to)
+        } catch (error) {
+          throw new Error(`${to} could not be put back: it is at ${kept} (${plain(error)})`)
+        }
+      })
+      after.push(() => rmSync(kept))
+    }
     renameSync(from, to)
-    undo.push(old ? () => writeFileSync(to, old) : () => rmSync(to, { force: true }))
+    undo.push(() => rmSync(to, { force: true }))
   }
   for (const [file, sum] of Object.entries(before?.files ?? {})) {
     if (SKILL_FILES[file] !== undefined) continue
@@ -208,16 +226,41 @@ function prune(dir: string, top: string): void {
   }
 }
 
-/** Take out the plain files Manina wrote here (with `force`, also ones changed since), and the folders they leave empty. */
-function takeOut(dir: string, mark: Mark, force: boolean): void {
-  for (const [file, sum] of Object.entries(mark.files)) {
-    const at = inside(dir, file)
-    if (at.kind !== "file" || at.problem || (!force && hash(readFileSync(join(dir, file))) !== sum)) continue
-    rmSync(join(dir, file))
-    prune(dirname(join(dir, file)), dir)
+/** The plain files Manina wrote here that uninstall takes out (with `force`, also ones changed since), the note last. */
+function owned(dir: string, mark: Mark, force: boolean): string[] {
+  const files = Object.entries(mark.files)
+    .filter(([file, sum]) => {
+      const at = inside(dir, file)
+      return at.kind === "file" && !at.problem && (force || hash(readFileSync(join(dir, file))) === sum)
+    })
+    .map(([file]) => join(dir, file))
+  return [...files, join(dir, MARK)]
+}
+
+/** Why a file cannot be taken out of its folder, checked before anything is: the folder is not writable. */
+function blocked(file: string): string | undefined {
+  try {
+    accessSync(dirname(file), constants.W_OK | constants.X_OK)
+  } catch (error) {
+    return plain(error)
   }
-  rmSync(join(dir, MARK))
-  prune(dir, dir)
+}
+
+/**
+ * The same folder however it is named: the folder above it by device and inode (through links, and letters in
+ * another case on a disk that ignores case), then the names below that are not there yet.
+ */
+function identity(dir: string): string {
+  const below = [basename(dir)]
+  for (let at = dirname(dir); ; at = dirname(at)) {
+    try {
+      const { dev, ino } = statSync(at)
+      return `${dev}:${ino}/${below.join("/")}`
+    } catch {
+      if (at === dirname(at)) return dir
+      below.unshift(basename(at))
+    }
+  }
 }
 
 export function skillCommand(out: Output, args: string[]): void {
@@ -228,11 +271,27 @@ export function skillCommand(out: Output, args: string[]): void {
   const to = a.value("to")
   if (to === "" || a.rest.some((agent) => !AGENTS[agent]) || (to !== undefined && a.rest.length > 0)) throw new UsageError(USAGE)
   const force = a.flag("force")
-  const places =
+  const asked =
     to !== undefined
       ? [{ agent: "", name: "", dir: resolve(to, SKILL) }]
       : [...new Set(a.rest.length ? a.rest : Object.keys(AGENTS))].map((agent) => ({ agent, name: AGENTS[agent]!.name, dir: join(AGENTS[agent]!.skills(), SKILL) }))
-  const where = (place: (typeof places)[number]) => `${place.name ? place.name + ": " : ""}${place.dir}`
+  // Agents told to keep their skills in the same folder share one place: it is installed and taken out once.
+  const places: { agents: { agent: string; name: string }[]; dir: string }[] = []
+  const seen = new Map<string, (typeof places)[number]>()
+  for (const { agent, name, dir } of asked) {
+    const same = seen.get(identity(dir))
+    if (same) same.agents.push({ agent, name })
+    else {
+      const place = { agents: [{ agent, name }], dir }
+      seen.set(identity(dir), place)
+      places.push(place)
+    }
+  }
+  const where = (place: (typeof places)[number]) => {
+    const names = place.agents.map(({ name }) => name).filter(Boolean)
+    return `${names.length ? names.join(", ") + ": " : ""}${place.dir}`
+  }
+  const listed = (list: (typeof places)[number][]) => list.flatMap(({ agents, dir }) => agents.map(({ agent }) => ({ agent: agent || null, dir })))
 
   if (sub === "uninstall") {
     // Someone else's skill of this name, or something else under that name, is not Manina's to take out, with
@@ -253,17 +312,59 @@ export function skillCommand(out: Output, args: string[]): void {
       }
     }
     if (refused.length) throw new Error(`${refused.join("; ")}: left as it is (--force takes out what Manina wrote there all the same)`)
-    for (const { place, mark } of ours) {
+    // Every file of every place is checked, then moved aside; only when all have moved is any of them deleted.
+    // A move that fails moves every one back, so a place is taken out whole or not at all, and so is the lot.
+    const tops = new Map<string, string>() // each file, and the skill folder it is in
+    for (const { place, mark } of ours) for (const file of mark ? owned(place.dir, mark, force) : []) tops.set(file, place.dir)
+    const files = [...tops.keys()]
+    const stuck = [...new Set(files.flatMap((file) => blocked(file) ?? []))]
+    if (stuck.length) throw new Error(`nothing was taken out: ${stuck.join("; ")}`)
+    const moved: [file: string, gone: string][] = []
+    try {
+      for (const file of files) {
+        const gone = beside(file, "gone")
+        if (kind(gone) !== "none") throw new Error(`${gone} is in the way`)
+        renameSync(file, gone)
+        moved.push([file, gone])
+      }
+    } catch (error) {
+      const failed: string[] = []
+      for (const [file, gone] of moved.reverse()) {
+        try {
+          renameSync(gone, file)
+        } catch (back) {
+          failed.push(`${file} could not be put back: it is at ${gone} (${plain(back)})`)
+        }
+      }
+      throw new Error(
+        failed.length ? `the skill could not be taken out (${plain(error)}), and putting it back failed: ${failed.join("; ")}` : `nothing was taken out: ${plain(error)}`,
+      )
+    }
+    const notes: string[] = []
+    for (const [, gone] of moved) {
       try {
-        if (mark) takeOut(place.dir, mark, force)
-        else prune(place.dir, place.dir) // an empty folder of that name
+        rmSync(gone)
       } catch (error) {
-        throw new Error(`${where(place)} could not be taken out: ${plain(error)}`)
+        notes.push(`${gone} could not be deleted: ${plain(error)}`)
       }
     }
-    const lines = [...ours.map(({ place }) => "removed " + where(place)), ...left.map(({ place, why }) => `left ${where(place)}: ${why}`)]
-    const listed = (list: { place: (typeof places)[number] }[]) => list.map(({ place: { agent, dir } }) => ({ agent: agent || null, dir }))
-    out.print({ removed: listed(ours), left: listed(left) }, lines.join("\n"))
+    for (const file of files) {
+      try {
+        prune(dirname(file), tops.get(file)!)
+      } catch (error) {
+        notes.push(`the empty folder ${dirname(file)} was left: ${plain(error)}`)
+      }
+    }
+    for (const { place, mark } of ours) {
+      if (mark) continue
+      try {
+        prune(place.dir, place.dir) // an empty folder of that name
+      } catch (error) {
+        notes.push(`the empty folder ${place.dir} was left: ${plain(error)}`)
+      }
+    }
+    const lines = [...ours.map(({ place }) => "removed " + where(place)), ...left.map(({ place, why }) => `left ${where(place)}: ${why}`), ...notes]
+    out.print({ removed: listed(ours.map(({ place }) => place)), left: listed(left.map(({ place }) => place)), notes }, lines.join("\n"))
     return
   }
 
@@ -279,20 +380,30 @@ export function skillCommand(out: Output, args: string[]): void {
   try {
     for (const [i, place] of places.entries()) write(place.dir, checks[i]!.mark, undo, after)
   } catch (error) {
+    const failed: string[] = []
     for (const step of undo.reverse()) {
       try {
         step()
-      } catch {}
+      } catch (back) {
+        failed.push(plain(back))
+      }
     }
-    throw new Error(`the skill could not be installed, and nothing was changed: ${plain(error)}`)
+    throw new Error(
+      failed.length
+        ? `the skill could not be installed (${plain(error)}), and putting back what was there failed: ${failed.join("; ")}`
+        : `the skill could not be installed, and nothing was changed: ${plain(error)}`,
+    )
   }
+  const notes: string[] = []
   for (const step of after) {
     try {
       step()
-    } catch {}
+    } catch (error) {
+      notes.push(`${plain(error)}: left there`)
+    }
   }
   out.print(
-    { installed: places.map(({ agent, dir }) => ({ agent: agent || null, dir })) },
-    places.map(where).join("\n") + "\nStart a new session of the agent, and ask it to do something on your phone.",
+    { installed: listed(places), notes },
+    [...places.map(where), ...notes].join("\n") + "\nStart a new session of the agent, and ask it to do something on your phone.",
   )
 }
