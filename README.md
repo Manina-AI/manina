@@ -263,8 +263,8 @@ What the phone and the Mac must be:
 
 When using the phone:
 
-- There is no command for an agent to open an app: it goes Home and taps the app's label (`manina tap --text`),
-  or hands the task to `manina run`.
+- There is no command for an agent to open an app: it goes Home and taps the app's icon (a tap on its label does
+  nothing), or hands the task to `manina run`.
 - `tap --text` and `wait` match what the Mac's text recognition reads, which can misread small or stylised text;
   they need the macOS helper. `drag` moves at one fixed speed.
 - `home` on the Home Screen can open the app switcher instead; a tap on an empty place closes it.

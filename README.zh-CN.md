@@ -198,7 +198,7 @@ manina run "打开设置，进入 WLAN"
 
 使用时请注意：
 
-- 没有给 agent 打开 App 的命令：它回到主屏幕点 App 的名字（`manina tap --text`），或者把任务交给 `manina run`。
+- 没有给 agent 打开 App 的命令：它回到主屏幕点 App 的图标（点图标下的名字没有反应），或者把任务交给 `manina run`。
 - `tap --text` 和 `wait` 依据 Mac 本机的文字识别，小字或花体字可能认错；它们需要 macOS 辅助程序。`drag` 以固定速度移动。
 - 在主屏幕上执行 `home` 可能会打开多任务界面；点一下空白处就关掉。
 - 锁屏密码、密码、面容 ID 和验证码界面由你自己处理：skill 要求 agent 停在那里问你。
