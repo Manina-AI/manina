@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
+  instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
+  its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat
+  planner receives it for the check only when it is the actor's own model and takes pictures, and any other chat
+  planner is not asked to check. Remaining steps become the plan (at most three checks a run), and the actor's record
+  of its steps starts over from that screen. Runs configured for a visual check require confirmation even if the
+  planner runs out of quota before its first check. An unconfirmed completion leads to help or `needs/not_done`.
+  Other runs accept the actor's completion. Going round the plan without a visual check available leads to help or
+  `needs/stuck`, including with `--max-steps 0`. A goal that begins by opening a recognized app
+  starts from the Home Screen. Two taps at the same place that
+  change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
+  goes back), then a new plan, then a question to you, instead of more of the same. Alternating between two pages
+  (A → B → A → B → A), or going back to an earlier step after the plan's last one, has the planner check
+  the screen against the goal, and done is done. An unsure wait waits instead of asking you. On an iPhone, a step
+  or goal that opens one of iOS's own apps by its English name ("打开 Safari", "Open App Store") goes through
+  Spotlight, and an app name ends at the first clause ("打开时钟，用秒表…" opens 时钟). The usage stats count the
+  checks, the checks that found it not done, and the times a task stopped repeating. The CLI shows the updated
+  stats notice before sending these counts.
 - The README starts from what Manina is now: a plugin that lets Claude Code and Codex use an iPhone from a Mac,
   either step by step themselves or by handing the whole task to `manina run` on the Manina account. It says
   what the phone must be and what does not work (Limits), and where to report problems. Model providers of your

@@ -78,10 +78,12 @@ export async function resolveBrain(): Promise<Brain> {
   const deepseek = async () => ((await all.checkAuth("deepseek").catch(() => undefined)) && all.getModels("deepseek")[0] ? `deepseek/${all.getModels("deepseek")[0]!.id}` : "none")
   const planning = config.planner ?? (actor.id === "manina" ? "manina" : await deepseek())
   if (planning === "manina") planner = maninaAccount()
-  else if (planning !== "none") {
+  else if (answerer && planning === answerer.id) {
+    // Keep the exact connection the actor uses, even if the provider is reconfigured while resolving this brain.
+    planner = chatPlanner(planning, answerer.say, answerer.vision)
+  } else if (planning !== "none") {
     const model = await chat(planning, "planner")
     planner = chatPlanner(planning, model.say)
-    // It gets the goal and what was done, never the screen: it answers from those.
     answerer ??= { id: planning, say: model.say, vision: false }
   }
   // The Manina account and Jev answer about a screen in their own fixed forms, not in words: DeepSeek, when

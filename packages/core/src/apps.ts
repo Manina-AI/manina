@@ -77,11 +77,27 @@ export function appNames(pkg: string): string[] {
   return apps.find((row) => row[0] === pkg)?.slice(1) ?? []
 }
 
-/** The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". */
-export function appFromStep(step: string): string {
-  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(step.trim())
+/**
+ * The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". `ios`: also the names iOS
+ * shows its own apps under ("打开 Safari", "Open App Store"), which an Android phone may not have, and the app of
+ * the first clause of a goal that is its own plan ("打开时钟，用秒表开始计时"). Android reads the whole step, as before.
+ */
+export function appFromStep(step: string, ios = false): string {
+  const first = ios ? step.trim().split(/[，,。;；!！\n]/)[0]!.trim() : step.trim()
+  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
-  return name && (name in IOS_APPS || appPackages(name).length > 0) ? name : ""
+  const own = ios && Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
+  return name && (name in IOS_APPS || own || appPackages(name).length > 0) ? name : ""
+}
+
+/**
+ * The app a goal opens first, as in "打开地图，搜索咖啡店" / "Open Settings and go to Wi-Fi", by its exact name; else "".
+ * Not "Open About phone": a step may name an app in part, a goal must name it whole.
+ */
+export function appFromGoal(goal: string): string {
+  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "", true)
+  const forms = [...Object.keys(IOS_APPS), ...Object.values(IOS_APPS), ...apps.flatMap((row) => row.slice(1))].map(clean)
+  return name && forms.includes(clean(name)) ? name : ""
 }
 
 /** The text a step like 输入"你好" / Type "hello" quotes; unquoted only at the start. */

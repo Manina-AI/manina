@@ -77,6 +77,8 @@ export const FAILURES = [
   "timeout",
   // how a task that is not done ended without an error
   "stopped", "max_steps", "stuck", "unsure", "offscreen", "lost", "final_step", "phone_couldnt", "needs_person",
+  // ... and when a required visual check did not confirm completion
+  "not_done",
   // a command: typed wrong, or the server could not be reached or refused it
   "usage", "server_unreachable", "server_refused",
   "other",
@@ -252,6 +254,11 @@ export const EVENTS = {
     pointer_gave_up: number,
     /** Plans written again, by the run or for a message. */
     replans: number,
+    /** Times the planner checked the screen against the goal (before done, or when the task went back and forth or past its plan); and of them, times it was not done. */
+    done_checks: number,
+    not_done: number,
+    /** Interventions for repeated actions on an unchanged screen, back-and-forth navigation or a cycle handed back. */
+    stalls: number,
     /** Messages that changed the task; those sent after its last step. */
     messages: number,
     late_messages: number,

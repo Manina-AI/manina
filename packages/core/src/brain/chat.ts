@@ -75,16 +75,32 @@ export function answerAbout(say: Say, progress: string, question: string, image?
   return say(ANSWER, `${progress}\n\nQuestion: ${question}`, image, signal)
 }
 
-/** A text model as the planner: the plan from the goal alone, and the text or app for one step. */
-export function chatPlanner(id: string, say: Say): Planner {
+/**
+ * A text model as the planner: the plan from the goal alone, and the text or app for one step. `sees`: it is
+ * also the model the actor shows the screen to, and takes pictures; then, and only then, it checks the goal done
+ * with the screenshot. Any other planner is never sent the screen.
+ */
+export function chatPlanner(id: string, say: Say, sees = false): Planner {
   return {
     id,
-    async plan({ goal, ask, signal }) {
+    sees,
+    async plan({ goal, shot, ask, signal }) {
       if (ask.kind === "plan") return formatPlan(planLines(await say(PLAN, goal, undefined, signal)).slice(0, 20))
       const context = `Goal: ${goal}\nPlan:\n${ask.plan || "(none)"}\nRecent actions:\n${ask.history || "(none)"}`
       if (ask.kind === "replan") {
         const system = PLAN + "\nThe plan below did not work from where the phone is now. Write a new plan for what is left."
         return formatPlan(planLines(await say(system, context, undefined, signal)).slice(0, 20))
+      }
+      if (ask.kind === "check") {
+        // A check is a look at the screen: a planner that may not see it has nothing to check with.
+        if (!sees) return ""
+        const said = {
+          bouncing: "The phone's executor keeps going back and forth between two screens.",
+          again: "The phone's executor did the last step of the plan and goes back to an earlier one.",
+          done: "The phone's executor says the goal is done.",
+        }[ask.why ?? "done"]
+        const system = PLAN + `\n${said} If the screen and the actions done show the whole goal done, answer with the one line DONE; otherwise write the plan for what is left.`
+        return formatPlan(planLines(await say(system, context, shot.base64, signal)).slice(0, 20))
       }
       const want = ask.kind === "type" ? "the exact text to type" : "the name of the app to open"
       const answer = await say(`Answer with ${want} for the step, and nothing else: no quotes, no explanation.`, `${context}\nStep: ${ask.step ?? ""}`, undefined, signal)

@@ -187,7 +187,10 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true } } } }, actor: "mine/org/seer" })
   expect(resolveBrain()).rejects.toThrow('"mine" is not connected')
   await saveKey("mine", "m")
-  expect(await resolveBrain()).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: expect.stringMatching(/^deepseek\//) } })
+  expect(await resolveBrain()).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: expect.stringMatching(/^deepseek\//), sees: false } })
+  // The planner is shown the screen for a check only when it is the very model the actor shows it to.
+  writeConfig({ ...readConfig(), planner: "mine/org/seer" })
+  expect((await resolveBrain()).planner).toMatchObject({ id: "mine/org/seer", sees: true })
   writeConfig({ ...readConfig(), planner: "none" })
   expect((await resolveBrain()).planner).toBeUndefined()
   writeConfig({ actor: "nowhere/model" })
@@ -224,12 +227,13 @@ test("the brain names the model that answers a question about a run: the actor w
   expect(said[0]!.slice(1)).toEqual(["Goal: g\n\nQuestion: how far?", "abc", undefined])
 })
 
-test("a brain keeps the address and the key it was put together with: the actor and the model that answers are one connection, whatever is saved later", async () => {
-  writeConfig({ provider: { mine: { api: "https://first.test/v1", models: { seer: { vision: true } } } }, actor: "mine/seer", planner: "none" })
+test("the actor, its completion check and its answers use one connection even if the provider changes while the brain is being built", async () => {
+  writeConfig({ provider: { mine: { api: "https://first.test/v1", models: { seer: { vision: true } } } }, actor: "mine/seer", planner: "mine/seer" })
   await saveKey("mine", "key-one")
-  const brain = await resolveBrain()
-  // while the run goes on, the same name is pointed elsewhere and given another key
+  const building = resolveBrain()
+  // The actor's model has been selected, and its credential is still being resolved.
   writeConfig({ provider: { mine: { api: "https://second.test/v1", models: { seer: { vision: true } } } }, actor: "mine/seer", planner: "none" })
+  const brain = await building
   await saveKey("mine", "key-two")
   const real = globalThis.fetch
   const calls: { url: string; auth: string | null }[] = []
@@ -241,6 +245,7 @@ test("a brain keeps the address and the key it was put together with: the actor 
   }) as typeof fetch
   try {
     await brain.actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r" })
+    await brain.planner!.plan({ goal: "g", shot, runId: "r", ask: { kind: "check" } })
     await answerAbout(brain.answerer!.say, "Goal: g", "how far?", shot.base64)
     // a brain put together now is the new connection
     await (await resolveBrain()).actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r2" })
@@ -248,6 +253,7 @@ test("a brain keeps the address and the key it was put together with: the actor 
     globalThis.fetch = real
   }
   expect(calls).toEqual([
+    { url: "https://first.test/v1/chat/completions", auth: "Bearer key-one" },
     { url: "https://first.test/v1/chat/completions", auth: "Bearer key-one" },
     { url: "https://first.test/v1/chat/completions", auth: "Bearer key-one" },
     { url: "https://second.test/v1/chat/completions", auth: "Bearer key-two" },

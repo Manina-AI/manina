@@ -8,6 +8,11 @@ export type { Ask, Located }
 /** Writes the numbered plan, and the text to type or the app to open for one step. "" when it has no answer. */
 export interface Planner {
   readonly id: string
+  /**
+   * It is shown the screen, so it can check the screen against the goal before a run ends as done. A planner
+   * that answers from text alone is never asked to check: the actor's word stands, as it did before checks.
+   */
+  readonly sees?: boolean
   plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal }): Promise<string>
 }
 

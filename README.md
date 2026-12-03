@@ -210,10 +210,37 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same |
+| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
 | `stopped` | you pressed Ctrl-C |
 | `max_steps` | it was not done within `--max-steps` steps |
+
+On an iPhone (an Android run does none of what follows):
+
+- The run takes up pending messages after the first plan and before accepting the actor's `done`.
+  With automatic planning and a planner that sees the screen, it asks the planner to check completion up to
+  three times per run, including the checks for repeated steps below. The Manina account planner receives the
+  screenshot. A chat planner receives the screenshot for a check only when it is the actor's own model and takes
+  pictures. With your own steps, no planner, or a different or text-only chat planner, the actor's `done` stands.
+  When the planner returns remaining steps, the actor starts those steps with fresh history. The planner can
+  still see the five most recent actions across that reset. A run configured to check completion needs a
+  confirmed check to finish as `done`. If the planner becomes unavailable (including a quota error before
+  the first check), a check fails or times out, or the actor reports completion again after three negative
+  checks, the run asks for help or ends as `needs` with failure code `not_done`. Reporting completion again
+  without acting on a disputed result also leads to a hand-back.
+- A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
+  starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
+  steps (`--steps`) start where the phone is.
+- Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
+  same, the run does not go on repeating: when the step goes back it goes back the phone's own way (the edge
+  swipe on an iPhone), else it plans again from the screen, else it asks you (with nobody to ask it ends as
+  `needs`, stuck).
+- Where it alternates between two pages over five screens (A → B → A → B → A), or
+  it has done the plan's last step and goes back to an earlier one, the planner is asked whether the screen shows
+  the goal done. A confirmed check ends the run. Otherwise the actor follows the remaining plan. If a cycle is
+  detected with no visual planner or no checks left, the run asks you or ends as `needs` with failure code
+  `stuck`. If the check fails, the code is `not_done`. This also applies with `--max-steps 0`.
+- A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
@@ -299,7 +326,7 @@ Release builds send anonymous usage stats to PostHog.
 | | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (whether it acted or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
 | | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
 | | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
-| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
 | | when you stop a task, change it or say no to a question, and at which step |
 | | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
 | | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |
@@ -372,7 +399,8 @@ With nothing chosen:
 `--planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 
 The actor receives screenshots and task context. A chat planner receives the goal and, when replanning, the plan
-and recent actions.
+and recent actions. On an iPhone, a chat planner that is the actor's own model and takes pictures also receives the
+screenshot when it checks whether the goal is done; no other chat planner is sent the screen.
 
 `manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
 that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and

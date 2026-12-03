@@ -115,9 +115,9 @@ export function historyLine(a: Action, changed?: boolean): string {
   return `{${parts.join(", ")}} -> ${outcome}`
 }
 
-/** What the model gets: the last five lines, oldest first, or "" before the first action. */
-export function historyText(lines: string[]): string {
-  return lines.slice(-5).join("\n")
+/** The last five actions since `from`, oldest first. */
+export function historyText(lines: string[], from = 0): string {
+  return lines.slice(Math.max(from, lines.length - 5)).join("\n")
 }
 
 /** Split a plan into one action per line, without numbers. */
@@ -136,4 +136,10 @@ export function formatPlan(lines: string[]): string {
 /** The model is lost, or the screen did not change twice in a row. */
 export function shouldReplan(d: Decision, unchangedInARow: number): boolean {
   return (d.kind === "handback" && d.reason === "lost") || unchangedInARow >= 2
+}
+
+/** A planner's answer to a check that says the goal is done: the one line DONE (or 完成). */
+export function isDonePlan(plan: string): boolean {
+  const lines = planLines(plan)
+  return lines.length === 1 && /^["“「]?(?:done|完成|已完成|已经完成|(?:目标|任务)已(?:经)?完成)["”」]?[.。!！]?$/i.test(lines[0]!)
 }
