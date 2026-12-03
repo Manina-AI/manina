@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
+import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
 import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
@@ -8,7 +8,6 @@ import { readLine, type Output } from "./output.ts"
 
 // The rules for answers are the client package's: the interface and the page in a browser go by the same ones.
 export { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS }
-import { track } from "./telemetry.ts"
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
@@ -51,6 +50,10 @@ export interface Typing {
  * Start one task on the server and follow it to its end. What the person types while it runs is an answer when
  * the run is asking, and else a message that changes the task from its next step on.
  */
+/** What ended the last run this command followed when it was not done, as the server counted it for its stats. */
+let ended: Extract<ServerEvent, { type: "end" }>["failure"]
+export const runFailure = () => ended
+
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, ...typing }
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
@@ -147,13 +150,16 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       else if (event.type === "message") out.say(indent("you: " + event.text))
       else if (event.type === "step") {
         const s = event.step
-        out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
+        out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
         asking = { ask: event, shown: performance.now(), code: event.final ? io.code() : undefined }
         if (asking.code) codes.add(asking.code)
         io.prompt(event.question + hint(asking))
         if (silent) answer(asking, false, 3)
-      } else if (event.type === "end") return event.result
+      } else if (event.type === "end") {
+        ended = event.failure
+        return event.result
+      }
     }
   } finally {
     // Nothing more is taken from the terminal; what was taken is still sent and answered, or said not to be.
@@ -214,13 +220,6 @@ export function report(out: Output, result: RunResult): number {
   let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
   if (result.text && result.text !== result.status) text += " · " + result.text
   out.print(result, text)
-  track("cli_run_ended", {
-    status: result.status,
-    phone: result.phone.startsWith("iPhone") ? "iphone" : "android",
-    planner: result.planner,
-    steps: result.steps.length,
-    seconds: Math.round(result.seconds),
-  })
   return result.status === "done" ? 0 : 1
 }
 
@@ -256,6 +255,7 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone") })
+  stat("phone_used", { via: "phone", agent: codingAgent(), acted: hit.tapped === true })
   const { tapped, ...data } = hit
   out.print(data, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}`)
 }

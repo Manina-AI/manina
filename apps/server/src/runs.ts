@@ -1,6 +1,16 @@
 import { hostname } from "node:os"
 import type { LiveRun, Progress, QuestionAnswered, RunRequest, ServerEvent, Step } from "@manina/contracts"
-import { account, answerAbout, Client, OTHER_DEVICE, formatPlan, planLines, readConfig, run, saveRun, Session, type Answerer, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
+import {
+  account, answerAbout, Client, coded, describeFailure, formatPlan, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
+} from "@manina/core"
+import { NotReadyError } from "./phones.ts"
+
+/** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
+export interface Origin {
+  way: Way
+  agent: Agent
+}
 
 interface Live {
   id: string
@@ -28,6 +38,7 @@ interface Live {
   pending?: { id: number; answer: (yes: boolean) => void }
   result?: RunResult
   finished: Promise<RunResult>
+  way: Way
 }
 
 export interface RunDeps {
@@ -37,8 +48,10 @@ export interface RunDeps {
 
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
-  constructor(owner: "run" | "command") {
+  /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
+  constructor(owner: "run" | "command" = "run", stage: Stage = "run.start") {
     super(owner === "run" ? "another manina run is using this phone; wait for it or stop it" : "another manina command is using this phone; wait for it to finish")
+    coded(this, "busy", stage)
   }
 }
 
@@ -70,11 +83,12 @@ export class Runs {
   /** Hold the phone before verification, which can itself move the pointer. */
   async hold(device: Device, owner: "run" | "command" = "command"): Promise<Disposable> {
     const current = this.busy.get(device.id)
-    if (current) throw new BusyError(current)
+    if (current) throw new BusyError(current, owner === "run" ? "run.start" : "server")
     this.busy.set(device.id, owner)
     const release = () => { this.busy.delete(device.id) }
     try {
-      if (device.verify && !(await device.verify())) throw new Error(OTHER_DEVICE)
+      // the keyboard may be on another device than the phone that mirrors: nothing is done before it is checked
+      if (device.verify && !(await device.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
       return { [Symbol.dispose]: release }
     } catch (error) {
       release()
@@ -83,20 +97,34 @@ export class Runs {
   }
 
   /** Start a task; it goes on whether or not anyone follows it. */
-  async start(request: RunRequest): Promise<Live> {
-    const brain = await this.deps.resolveBrain()
-    const device = await this.deps.pickDevice(request.phone)
-    const held = await this.hold(device, "run")
+  async start(request: RunRequest, origin: Origin = { way: "api", agent: "none" }): Promise<Live> {
+    const refused = (code: FailureCode) => (error: unknown): never => {
+      // Said on the error too: the answer to the client (409, see REFUSALS) has the same code as these stats.
+      coded(error, code, "run.start")
+      const failure = describeFailure(error, { code, stage: "run.start" }, SERVER_ERRORS)
+      stat("run_not_started", { via: origin.way, agent: origin.agent, failure_code: failure.code, failure_stage: failure.stage, error_class: failure.errorClass })
+      throw error
+    }
+    // Taken in a promise: one that throws at once is refused the same way.
+    const brain = await Promise.resolve()
+      .then(() => this.deps.resolveBrain())
+      .catch(refused("no_model"))
+    const device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
+    // Busy is said on the error itself; a phone found not to be the one that mirrors is not ready.
+    const held = await this.hold(device, "run").catch(refused("no_phone"))
     try {
-      return this.startOn(request, brain, device, held)
+      return this.startOn(request, origin, brain, device, held)
     } catch (error) {
       held[Symbol.dispose]()
       throw error
     }
   }
 
-  private startOn(request: RunRequest, brain: Brain, device: Device, held: Disposable): Live {
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
+  private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable): Live {
+    stat("phone_used", { via: origin.way, agent: origin.agent })
+    const mode = request.mode ?? readConfig().mode
+    let counted: RunStats | undefined
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -122,8 +150,9 @@ export class Runs {
       steps: request.steps,
       maxSteps: request.maxSteps,
       ask: request.attended ? ask : undefined,
-      mode: request.mode ?? readConfig().mode,
+      mode,
       signal: live.stop.signal,
+      onStats: (stats) => (counted = stats),
       messages: () => live.messages.splice(0),
       onShot: (shot) => (live.shot = shot.base64),
       // The end is announced below, once the run is kept: a client that sees it can read the history.
@@ -136,10 +165,13 @@ export class Runs {
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late
         saveRun(result)
+        const outcome = counted && ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length })
+        if (outcome) stat("run_ended", outcome)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
         for (const text of late) push({ type: "note", text: "the run ended before it took up your message: " + text })
-        push({ type: "end", result })
+        const failure = outcome && result.status !== "done" ? { code: outcome.failure_code, stage: outcome.failure_stage, error_class: outcome.error_class ?? "none", ...(outcome.http_status ? { http_status: outcome.http_status } : {}) } : undefined
+        push({ type: "end", result, ...(failure ? { failure } : {}) })
         return result
       })
       .finally(() => {
@@ -219,7 +251,26 @@ export class Runs {
     // Every message goes to the model with the goal at every step from then on.
     if (live.messages.length >= MAX_WAITING || live.sent >= MAX_MESSAGES) throw new TooManyError()
     live.sent++
+    corrected(live, "message")
     return live.messages.push(text)
+  }
+
+  /** Stop a run; its end still comes through. */
+  stop(live: Live): void {
+    if (!live.result && !live.stop.signal.aborted) corrected(live, "stop")
+    live.stop.abort()
+  }
+
+  /** Answer the question the run waits on; false when it is not waiting on that one. */
+  answer(live: Live | undefined, id: number, yes: boolean): boolean {
+    const pending = live?.pending
+    if (!live || id !== pending?.id) return false
+    if (!yes) {
+      const asked = live.events[id]
+      corrected(live, asked?.type === "ask" && asked.final ? "declined_final" : "declined")
+    }
+    pending.answer(yes)
+    return true
   }
 
   /** Every event so far, then each new one; the returned function stops following. */
@@ -238,6 +289,96 @@ export class Runs {
     for (const live of going) live.stop.abort()
     await Promise.allSettled(going.map((live) => live.finished))
   }
+}
+
+/** The server's own error classes, as the usage stats name them. */
+/**
+ * Why a request is refused that is the person's to see to, not a fault: another task has the phone, no model or
+ * phone is ready. Answered with 409 and the code, so a client counts the same failure as the server does.
+ */
+export const REFUSALS: readonly FailureCode[] = [
+  "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
+  "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
+  // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
+  // phone could be meant
+  "mirroring_lost", "bluetooth_lost", "several_phones",
+]
+
+export const SERVER_ERRORS: Parameters<typeof describeFailure>[2] = [
+  [NotReadyError, "NotReadyError"],
+  [BusyError, "BusyError"],
+]
+
+/** The person stepped in: which way, and at the step the run was at. */
+function corrected(live: Live, kind: "stop" | "message" | "declined_final" | "declined") {
+  stat("run_corrected", { via: live.way, kind, step: live.events.filter((event) => event.type === "step").length + 1 })
+}
+
+/** How a run ended, for the usage stats: kinds, counts and times, nothing it said or saw. */
+function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain; device: Device; mode?: string; attended: boolean; late: number }) {
+  let code: FailureCode = c.failure_code
+  // What failed on an iPhone with nothing to say more is told by which of its links is down.
+  if ((code === "phone_error" || code === "screenshot_failed") && o.device instanceof IPhone) {
+    const s = o.device.status()
+    code = !s.mirroring ? "mirroring_lost" : !s.keyboard ? "bluetooth_lost" : code
+  }
+  const own = readConfig().provider ?? {}
+  const actor = providerWord(o.brain.actor.id, own)
+  return {
+    via: o.origin.way,
+    agent: o.origin.agent,
+    phone: o.device.source === "iphone" ? "iphone" : o.device.source === "adb" ? "android" : "other",
+    status: result.status,
+    failure_code: code,
+    failure_stage: c.failure_stage,
+    // The step that ended a task that is not done.
+    ...(result.status === "done"
+      ? {}
+      : {
+          error_class: c.error_class,
+          http_status: c.http_status,
+          failed_step: c.failed_step,
+          failed_action: c.failed_action,
+          call_retries: c.call_retries,
+          step_attempts: c.step_attempts,
+          ...(c.failed_confidence !== undefined ? { failed_confidence: c.failed_confidence } : {}),
+          last_step_ms: c.last_step_ms,
+        }),
+    steps_done: c.steps_done,
+    plan_failures: c.plan_failures,
+    plan_failure_code: c.plan_failure_code,
+    planner: result.planner,
+    model: actor === "manina" ? "manina" : "own",
+    actor,
+    plan_model: providerWord(o.brain.planner?.id, own),
+    mode: oneOf(MODES, o.mode, "ask"),
+    attended: o.attended,
+    seconds: Math.round(result.seconds),
+    steps: c.steps,
+    actions: c.actions,
+    taps: c.taps,
+    swipes: c.swipes,
+    types: c.types,
+    opens: c.opens,
+    backs: c.backs,
+    homes: c.homes,
+    waits: c.waits,
+    by_person: c.by_person,
+    unsure: c.unsure,
+    unchanged: c.unchanged,
+    taps_unchanged: c.taps_unchanged,
+    taps_corrected: c.taps_corrected,
+    pointer_corrections: c.pointer_corrections,
+    pointer_not_found: c.pointer_not_found,
+    pointer_gave_up: c.pointer_gave_up,
+    replans: c.replans,
+    messages: c.messages,
+    late_messages: o.late,
+    screen_ms: c.screen_ms,
+    plan_ms: c.plan_ms,
+    model_ms: c.model_ms,
+    phone_ms: c.phone_ms,
+  } as const
 }
 
 /** A finished run as the account's History shows it, next to browser runs. */

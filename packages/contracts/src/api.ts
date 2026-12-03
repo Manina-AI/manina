@@ -16,6 +16,9 @@ export interface Health {
 /** A refusal, with any status that is not 2xx. */
 export interface Refusal {
   error: string
+  /** What failed and where, as the words of the usage stats' lists (packages/core/src/stats.ts), when known. */
+  code?: string
+  stage?: string
 }
 
 /** The answer of a call that only does something. */

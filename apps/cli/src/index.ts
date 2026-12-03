@@ -1,14 +1,15 @@
 #!/usr/bin/env bun
-import { MODES, VERSION, type Mode } from "@manina/core"
+import { MODES, stat, VERSION, type Mode, type Way } from "@manina/core"
 import { connect, running, serve, stopServer, webAddress } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
-import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, runFailure, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { commandStat, isServing } from "./command-stats.ts"
 import { hasPage, openPage } from "./web.ts"
-import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
+import { flush, notice, offBecause, send, SEND, sendStats, setOff } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
 
@@ -53,7 +54,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
-  telemetry [on | off]             anonymous usage stats (commands, how runs end): whether they are sent, or turn them on or off
+  telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   version
@@ -63,19 +64,30 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
 
 /** The interface was what ran: said in the usage stats in place of a command. */
 let interfaceRan = false
+/** What made the command fail, for the usage stats: as codes, never its message. */
+let failed: unknown
 
-async function main(argv: string[]): Promise<number> {
-  const end = argv.indexOf("--")
-  const options = end < 0 ? argv : argv.slice(0, end)
-  const out = new Output(options.includes("--json"))
-  const [command, ...args] = [...options.filter((arg) => arg !== "--json"), ...(end < 0 ? [] : argv.slice(end))]
+/** How each CLI request that uses the phone identifies itself to the server. */
+const WAY_IN = new Map<string, Way>([
+  ["run", "run"],
+  ["intents run", "run"],
+  ["find", "phone"],
+  ["iphone shot", "phone"],
+  ["iphone input", "phone"],
+  ...PHONE_COMMANDS.map((name) => [name, "phone"] as const),
+])
+const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
+
+async function main(argv: string[], json: boolean): Promise<number> {
+  const out = new Output(json)
+  const [command, ...args] = argv
   try {
     switch (command) {
       case undefined:
         // In a terminal, with nothing asked for: the interface to stay in.
         if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
           interfaceRan = true
-          return await (await import("./tui/index.tsx")).tui(await connect())
+          return await (await import("./tui/index.tsx")).tui(await connect("tui"))
         }
         process.stdout.write(USAGE)
         return 0
@@ -136,7 +148,7 @@ async function main(argv: string[]): Promise<number> {
         return 0
       }
     }
-    const api = await connect()
+    const api = await connect(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
       case "auth":
         await auth(api, out, args)
@@ -187,25 +199,29 @@ async function main(argv: string[]): Promise<number> {
     }
     throw new UsageError(`unknown command "${command}" (manina help)`)
   } catch (error) {
+    failed = error
     return out.fail(error)
   }
 }
-
-const COMMANDS = new Set(["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", ...PHONE_COMMANDS])
-/** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
-const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
-const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
 
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
   process.exit(0)
 }
-const code = await main(argv)
-// the command and its subcommand by name only: never the goal, a path or anything else typed
-const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
-const name = interfaceRan ? "tui" : command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
-if (name !== "telemetry" || argv[1] === "on")
-  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: WITH_SUBCOMMAND.has(name) && SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
+// the command and its subcommand by name only: never the goal, a path or anything else typed.
+// After "--" everything is typed text, "--json" too.
+const end = argv.indexOf("--")
+const options = end < 0 ? argv : argv.slice(0, end)
+const args = [...options.filter((arg) => arg !== "--json"), ...(end < 0 ? [] : argv.slice(end))]
+const [command, sub] = args
+// Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
+// by a person says so (the server, started by a command, never does: it sends nothing until one has).
+sendStats()
+if (command !== "telemetry" && !isServing(args)) notice()
+const code = await main(args, options.includes("--json"))
+if (command === "telemetry" && sub === "on") notice()
+const event = commandStat(args, { code, failed, run: runFailure(), interfaceRan })
+if (event) stat("cli_command", event)
 flush()
 process.exit(code)

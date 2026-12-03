@@ -5,7 +5,23 @@
 - `manina screen`, `tap`, `press`, `swipe`, `back`, `home` and `type` act on the phone for whoever looks at its
   screen and decides themselves: a script, a coding agent, you. `screen` writes a picture (and with `--text` lists
   the text on it with where each piece is); the others take places on that picture. No model is asked and nothing
-  is written to the history. With several phones, `--phone` has to be said.
+  is written to the history. With several phones, `--phone` has to be said (409, `several_phones`, otherwise).
+  The usage stats count them as commands, and as the phone used from a direct command, acting or (`screen`) only
+  looking: never a place, a picture or what was typed.
+- Usage stats say more, still as numbers, yes or no, and words from a fixed list (`packages/core/src/stats.ts`), never
+  goals, screens, apps or error messages: the way in to the phone (a task, the terminal interface, the page, a
+  schedule, a direct phone command) and the coding agent a command came from; how each task ends, with a code for
+  what failed and where, the step and its kind of action, and counts and times for its steps; the kind of model;
+  when a task is stopped or changed; pairing and the iPhone's connection; the first time each step of getting
+  started happens, and the first use of each day. Runs started from the page and from schedules are counted too.
+  The notice is shown once more, and nothing is sent before it. Each event's time is sent to the hour, and PostHog
+  is told to look up no place from the address. `cli_run_ended` is now `run_ended`, sent by the server for every
+  task. Off stops everything: what is waiting is dropped, the sender checks each batch again before it sends, and
+  nothing noted before an off is sent even if stats are on again by then; a
+  command whose stats are off (any switch, or a build from source) turns off the stats of a server already running,
+  and `manina schedule install` keeps the switches (CI too) for the background server.
+- The server answers a request it refuses for something the person can see to (another task has the phone, no
+  model connected, no phone or one not ready) with 409 and a code for why, no longer 500.
 - **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
   Apache-2.0 four years after each version is first published under BUSL. The AirPlay receiver stays GPL-3.0.
   Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their MIT licence.

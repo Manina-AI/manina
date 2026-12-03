@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test"
-import { IPhone } from "@manina/core"
-import { Phones, phoneSpec } from "../src/phones.ts"
+import { IPhone, setStatsSink, type IPhoneStatus } from "@manina/core"
+import { IPhoneWatch, missing, Phones, phoneSpec } from "../src/phones.ts"
 
 test("a phone is a kind and an id, and a serial reached over Wi-Fi keeps its port", () => {
   expect(phoneSpec("")).toEqual(["", ""])
@@ -57,4 +57,102 @@ test("manual selection refuses ambiguity, missing phones and an invalid explicit
   await expect(phones.one("")).rejects.toThrow("unknown phone")
   phones.list = async () => ({ devices: [], problems: [] })
   await expect(phones.one()).rejects.toThrow("no phone available")
+})
+
+test("the iPhone's links and pairing are followed as kinds and spans, and stop counting when the server stops", () => {
+  const sent: [string, object][] = []
+  setStatsSink((event, props) => sent.push([event, props]))
+  try {
+    let now = 0
+    const status: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: true, keyboard: false, stage: "connecting", mirroring: false, model: "iPhone16,2", phoneIp: "192.168.1.9", pairingSeconds: 0 }
+    const watch = new IPhoneWatch(() => status, () => now)
+    watch.check()
+    expect(sent).toEqual([])
+    // Mirroring chosen again after the server started, with no pairing open.
+    status.keyboard = true
+    status.mirroring = true
+    watch.check()
+    expect(sent.splice(0)).toEqual([
+      ["iphone_connected", { link: "mirroring", first_since_start: true, while_pairing: false }],
+      ["iphone_connected", { link: "bluetooth", first_since_start: true, while_pairing: false }],
+    ])
+    now = 7 * 60_000
+    status.mirroring = false
+    watch.check()
+    status.mirroring = true
+    watch.check()
+    expect(sent.splice(0)).toEqual([
+      ["iphone_disconnected", { link: "mirroring", lasted: "5_15m", ended: "lost" }],
+      ["iphone_connected", { link: "mirroring", first_since_start: false, while_pairing: false }],
+    ])
+    // A pairing that runs out with the phone not mirroring: what was missing.
+    status.mirroring = false
+    status.pairingSeconds = 180
+    watch.paired()
+    watch.check()
+    now += 3 * 60_000
+    status.pairingSeconds = 0
+    watch.check()
+    expect(sent.splice(0)).toEqual([
+      ["pairing_started", {}],
+      ["iphone_disconnected", { link: "mirroring", lasted: "under_1m", ended: "lost" }],
+      ["pairing_ended", { result: "timed_out", missing: "not_mirroring", took: "1_5m" }],
+    ])
+    // One that gets all the way.
+    status.pairingSeconds = 180
+    watch.paired()
+    status.mirroring = true
+    watch.check()
+    expect(sent.splice(0)).toEqual([
+      ["pairing_started", {}],
+      ["iphone_connected", { link: "mirroring", first_since_start: false, while_pairing: true }],
+      ["pairing_ended", { result: "succeeded", missing: "none", took: "under_1m" }],
+    ])
+    // The server stops with both links up: each has lasted until now, and ended with the server. Once.
+    now += 20 * 60_000
+    watch.stop()
+    watch.stop()
+    expect(sent.splice(0)).toEqual([
+      ["iphone_disconnected", { link: "mirroring", lasted: "15_60m", ended: "server_stopped" }],
+      ["iphone_disconnected", { link: "bluetooth", lasted: "15_60m", ended: "server_stopped" }],
+    ])
+    status.mirroring = false
+    watch.check()
+    expect(sent).toEqual([])
+  } finally {
+    setStatsSink(undefined)
+  }
+})
+
+test("what a pairing lacked is a kind, never the status's own words", () => {
+  const base: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  expect(missing(base)).toBe("none")
+  expect(missing({ ...base, bluetooth: "permission denied" })).toBe("bluetooth_permission")
+  expect(missing({ ...base, bluetooth: "the Bluetooth helper stopped" })).toBe("bluetooth_off")
+  expect(missing({ ...base, paired: false })).toBe("not_paired")
+  expect(missing({ ...base, keyboard: false, stage: "turned away Bluetooth device 1a2b3c4d: its pointer did not move the mirrored picture" })).toBe("other_device")
+  expect(missing({ ...base, keyboard: false })).toBe("bluetooth_not_connected")
+  expect(missing({ ...base, mirroring: false })).toBe("not_mirroring")
+})
+
+test("pairing opened again while it is open is one pairing: one start, one end, timed from the first", () => {
+  const sent: [string, object][] = []
+  setStatsSink((event, props) => sent.push([event, props]))
+  try {
+    let now = 0
+    const status: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: false, keyboard: false, stage: "", mirroring: false, model: "", phoneIp: null, pairingSeconds: 180 }
+    const watch = new IPhoneWatch(() => status, () => now)
+    watch.paired()
+    now = 3 * 60_000
+    watch.paired()
+    now = 6 * 60_000
+    status.pairingSeconds = 0
+    watch.check()
+    expect(sent).toEqual([
+      ["pairing_started", {}],
+      ["pairing_ended", { result: "timed_out", missing: "not_paired", took: "5_15m" }],
+    ])
+  } finally {
+    setStatsSink(undefined)
+  }
 })

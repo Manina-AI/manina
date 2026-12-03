@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, ActRequest, Screen } from "@manina/contracts"
+import { codingAgent, stat } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -49,6 +50,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     }
     const lines = [`${file}  ${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
     for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
+    stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
     out.print({ file, ...screen }, lines.join("\n"))
     return
   }
@@ -76,5 +78,6 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     body = { op: "type", text: a.rest.join(" "), phone: chosen }
   }
   const done = await api.post<Acted>("/phones/act", body)
+  stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
   out.print(done, `ok  ${done.phone}`)
 }

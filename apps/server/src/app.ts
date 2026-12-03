@@ -4,11 +4,12 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, Client, InputError, MODES, NoReaderError, OutsideError, describeSchedule, envNamed, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, readConfig,
-  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, writeConfig, type Device,
+  account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, oneOf, readConfig,
+  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type Device,
 } from "@manina/core"
-import { Phones, SeveralError } from "./phones.ts"
-import { BusyError, EndedError, Runs, TooManyError, type RunDeps } from "./runs.ts"
+import { STATS_HEADERS } from "@manina/client"
+import { Phones } from "./phones.ts"
+import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
 
@@ -40,7 +41,16 @@ interface Going {
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
-  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
+  const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
+  const deps: RunDeps = {
+    // No phone to be had (none plugged in or paired, or not ready) is a refusal the person can see to, whatever
+    // the picker threw: a code it gave says more, where it was given.
+    pickDevice: (spec) =>
+      pick(spec).catch((error: unknown) => {
+        throw coded(error, "no_phone", "phones.pick")
+      }),
+    resolveBrain: brain,
+  }
   const runs = new Runs(deps)
   /** The sign-in under way for each provider, or how its last one ended. */
   const signIns = new Map<string, Going>()
@@ -69,14 +79,19 @@ export function createApp(options: AppOptions) {
     const given = Buffer.from(c.req.header("authorization")?.replace(/^Bearer /, "") ?? "")
     const wanted = Buffer.from(options.token)
     if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return c.json({ error: "unauthorized" }, 401)
+    // A client whose stats are off by its environment: this server sends none from now on.
+    if (c.req.header(STATS_HEADERS.off)) holdStatsOff()
     await next()
   })
   // A refusal is JSON with its reason, for a path that is not there too.
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError || error instanceof EndedError || error instanceof SeveralError ? 409 : error instanceof OutsideError || error instanceof NoReaderError ? 422 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
-    return c.json({ error: error.message }, status)
+    // What failed and where, as words a client can count in its usage stats.
+    const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
+    // A refusal that is the person's to see to (busy, no model, no phone ready) is not the server's fault: never 500.
+    const status = error instanceof BusyError || error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
+    return c.json({ error: error.message, code, stage }, status)
   })
 
   app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules) }))
@@ -184,14 +199,8 @@ export function createApp(options: AppOptions) {
 
   // The iPhone this Mac holds: its screen comes over AirPlay, and this Mac is its Bluetooth keyboard and pointer.
   app.get("/iphone", (c) => c.json(phones.iphone().status()))
-  app.post("/iphone/pair", (c) => {
-    phones.iphone().pair()
-    return c.json(phones.iphone().status())
-  })
-  app.post("/iphone/forget", (c) => {
-    phones.iphone().forget()
-    return c.json(phones.iphone().status())
-  })
+  app.post("/iphone/pair", (c) => c.json(phones.pair()))
+  app.post("/iphone/forget", (c) => c.json(phones.forget()))
   app.get("/iphone/frame", async (c) => new Response(await phones.iphone().frame(), { headers: { "Content-Type": "image/jpeg" } }))
   // The same picture for a client that only shows it (the page in a browser): it never makes this server hold an iPhone.
   app.get("/iphone/screen", async (c) => {
@@ -205,7 +214,10 @@ export function createApp(options: AppOptions) {
 
   // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
   // No model is asked anything, nothing is written to the history, and a phone a run is driving is left alone.
-  const pickOne = options.pickOne ?? ((spec) => phones.one(spec))
+  const pickOne = (spec?: string) =>
+    (options.pickOne ?? ((spec) => phones.one(spec)))(spec).catch((error: unknown) => {
+      throw coded(error, "no_phone", "phones.pick")
+    })
   /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
   const frames = new Map<string, [width: number, height: number]>()
   app.get("/phones/screen", async (c) => {
@@ -238,7 +250,10 @@ export function createApp(options: AppOptions) {
   })
 
   app.post("/runs", async (c) => {
-    const live = await runs.start(runBody.parse(await c.req.json()))
+    const live = await runs.start(runBody.parse(await c.req.json()), {
+      way: oneOf(WAYS, c.req.header(STATS_HEADERS.way), "api"),
+      agent: oneOf(AGENTS, c.req.header(STATS_HEADERS.agent) ?? "none", "other"),
+    })
     return c.json({ id: live.id, phone: live.phone })
   })
   app.get("/runs", (c) => c.json({ runs: runs.going() }))
@@ -286,15 +301,13 @@ export function createApp(options: AppOptions) {
     const live = runs.get(c.req.param("id"))
     const body = answerBody.parse(await c.req.json())
     // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
-    const pending = live?.pending
-    if (body.id !== pending?.id) return c.json({ error: "this run is not asking that" }, 409)
-    pending!.answer(body.yes)
+    if (!runs.answer(live, body.id, body.yes)) return c.json({ error: "this run is not asking that" }, 409)
     return c.json({ ok: true })
   })
   app.post("/runs/:id/stop", (c) => {
     const live = runs.get(c.req.param("id"))
     if (!live) return c.json({ error: "no such run" }, 404)
-    live.stop.abort()
+    runs.stop(live)
     return c.json({ ok: true })
   })
 

@@ -16,8 +16,9 @@ the Windows plan with BlueZ in place of WinRT; nobody has asked for it.
 ## How the code is laid out for this
 
 The four routes are **not** four implementations. A phone is one `Device`
-(`packages/core/src/device/types.ts`): a picture of the screen, and tap, press, swipe, back, home, type, open. The run
-loop, the server and the command line know nothing else about a phone.
+(`packages/core/src/device/types.ts`): a picture of the screen, and tap, press, swipe, back, home, type, open (an
+iPhone also counts how often its pointer's aim was corrected, for the usage stats). The run loop, the server and the
+command line know nothing else about a phone.
 
 ```
 packages/core/src/device/
