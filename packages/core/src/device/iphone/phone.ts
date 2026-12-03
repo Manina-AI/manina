@@ -77,7 +77,10 @@ export class IPhone implements Device {
   readonly source = "iphone"
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
   locate?: Locator
-  /** How many times the pointer was moved again to correct its aim, was not found to be corrected, and was still off when correcting gave up. */
+  /**
+   * How many times the pointer was moved again to correct its aim, was not found to be corrected, and was still
+   * off after the last correction (seen once more after it).
+   */
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
 
   private saved = load()
@@ -260,17 +263,22 @@ export class IPhone implements Device {
     await this.input("home")
     const before = correct ? await this.gray(await this.frame()) : undefined
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
-    for (let round = 0; before && round < 2; round++) {
+    // Two corrections at most. After the second, one more look, for the usage stats only: whether the pointer was
+    // still off when correcting gave up. Nothing is moved after it.
+    for (let round = 0; before && round < 3; round++) {
       await Bun.sleep(300)
       const seen = pointerAt(before, await this.gray(await this.frame()), x, y)
       if (!seen) {
-        this.aim.notFound++
+        if (round < 2) this.aim.notFound++
         return
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
-      if (round === 1) this.aim.gaveUp++
+      if (round === 2) {
+        this.aim.gaveUp++
+        return
+      }
       this.aim.corrections++
       await this.input(`move ${dx} ${dy} 10`)
     }

@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { configDir } from "@manina/core"
+import { configDir, statsOffByEnv } from "@manina/core"
 
 const LABEL = "ai.manina.server"
 const plist = () => join(homedir(), "Library", "LaunchAgents", LABEL + ".plist")
@@ -18,15 +18,23 @@ function sh(command: string[]): { ok: boolean; output: string } {
 }
 
 /**
+ * The environment of the background server: the PATH and config dir of this one, and usage stats off when they
+ * are off here, by any of the switches (DO_NOT_TRACK, MANINA_TELEMETRY, CI), as the one switch the server reads.
+ */
+export function serviceEnv(from: Record<string, string | undefined> = process.env): Record<string, string> {
+  const env: Record<string, string> = { PATH: from.PATH ?? "" }
+  if (from.MANINA_CONFIG_DIR) env.MANINA_CONFIG_DIR = from.MANINA_CONFIG_DIR
+  if (statsOffByEnv(from)) env.MANINA_TELEMETRY = "0"
+  return env
+}
+
+/**
  * Keep the server running in the background with schedules on (launchd or systemd), starting at login.
  * `command` is what starts the server. Returns the file that was written.
  */
 export function installService(command: string[]): string {
   const log = join(configDir(), "server.log")
-  const env: Record<string, string> = { PATH: process.env.PATH ?? "" }
-  if (process.env.MANINA_CONFIG_DIR) env.MANINA_CONFIG_DIR = process.env.MANINA_CONFIG_DIR
-  // Usage stats turned off in the environment stay off in the background.
-  for (const name of ["DO_NOT_TRACK", "MANINA_TELEMETRY"]) if (process.env[name]) env[name] = process.env[name]!
+  const env = serviceEnv()
   if (process.platform === "darwin") {
     sh(["launchctl", "unload", "-w", OLD_PLIST])
     rmSync(OLD_PLIST, { force: true })

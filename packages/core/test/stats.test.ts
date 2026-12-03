@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import {
   ApiError, BASE, codeOf, coded, codingAgent, describeFailure, EVENTS, funnelSteps, InputError, InvalidAnswerError, invalid, postJson, ProviderError,
-  providerWord, recoded, setStatsSink, span, stat, statsOffByEnv, UnsupportedError,
+  providerWord, recoded, sayWith, setStatsSink, span, stat, statsOffByEnv, UnsupportedError,
 } from "../src/index.ts"
 
 test("only declared events, properties and words pass", () => {
@@ -112,3 +112,24 @@ test("a model's HTTP refusal is a code and its status, never its body", async ()
   expect(refused).toBeInstanceOf(ProviderError)
   expect(describeFailure(refused, { code: "model_error", stage: "run.model" })).toEqual({ code: "model_refused", stage: "provider.http", status: 400, retries: 0, errorClass: "ProviderError" })
 }, 20_000)
+
+test("the coding agent is told by the names of its variables alone: one set to nothing is still there", () => {
+  expect(codingAgent({ CLAUDECODE: "" })).toBe("claude_code")
+  expect(codingAgent({ CODEX_SANDBOX: "" })).toBe("codex")
+  expect(codingAgent({ GEMINI_CLI: "" })).toBe("other")
+  expect(codingAgent({ CLAUDE: "1", CODEX: "1" })).toBe("none")
+})
+
+test("an HTTP status is a whole number a status can be: a fraction, or a code that is not one, is none", async () => {
+  /** A model whose call fails, as pi-ai says it did. */
+  const failing = (errorMessage: string, code?: unknown) => {
+    const models = { complete: async () => ({ stopReason: "error", errorMessage, diagnostics: code === undefined ? [] : [{ type: "error", timestamp: 0, error: { message: "x", code } }], content: [] }) }
+    return sayWith(models as never, { provider: "p", id: "m" } as never)("s", "u").catch((error) => codeOf(error))
+  }
+  expect(await failing("429 slow down")).toMatchObject({ code: "model_rate_limited", status: 429 })
+  expect(await failing("refused", 401)).toMatchObject({ code: "model_auth", status: 401 })
+  expect(await failing("refused", 429.5)).toEqual({ code: "model_error", stage: "provider.chat" })
+  expect(await failing("refused", "ECONNRESET")).toEqual({ code: "model_error", stage: "provider.chat" })
+  expect(await failing("refused", 61)).toEqual({ code: "model_error", stage: "provider.chat" })
+  expect(codeOf(coded(new Error(), "model_refused", "provider.http", { status: 400.5, retries: 1.5 }))).toEqual({ code: "model_refused", stage: "provider.http" })
+})

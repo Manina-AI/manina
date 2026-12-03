@@ -322,21 +322,29 @@ Release builds send anonymous usage stats to PostHog.
 
 | | |
 |---|---|
-| Sent | the command run (`run`, `iphone pair`, …), whether it worked and, when it did not, a code for why; the coding agent it was run from (Claude Code, Codex, another, none) |
-| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command, or another program |
-| | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode) and, when it is not done, a code for what ended it, where in Manina, the HTTP status a model answered with, the step it was at, its kind of action, retries, the model's own confidence and the steps done |
-| | counts and times for each task's steps: actions by kind, how often the screen stayed the same, pointer corrections, new plans, your messages; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| Sent | the command run (`run`, `iphone pair`, …), whether it worked and, when it did not, a code for why, where in Manina, the kind of error (one of a fixed list of class names) and the HTTP status; the coding agent it was run from (Claude Code, Codex, another, none), told by the names of the variables it sets, never their values |
+| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (and whether it tapped or typed, or only looked), or another program |
+| | a task that could not start: the way in, and a code for why (busy, no model, not paired, not mirroring, …) |
+| | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
+| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
 | | when you stop a task, change it or say no to a question, and at which step |
-| | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted |
-| | the first time each step of getting started happens, and the first use of each day, with the time since the first run |
-| | the version and the OS |
+| | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week) |
+| | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |
+| | the version, the OS and the processor (arm64, x64) |
+| | with each event: the random id, and the time to the hour |
 | Never sent | goals, steps, screens, apps, accounts, keys, devices or error messages |
-| How | every value is yes or no, a number, or a word from a fixed list in `packages/core/src/stats.ts`; a test fails if anything else would be sent |
-| The id | a random one made on this computer |
-| Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0` |
+| How | every value is yes or no, a number, or a word from a fixed list in `packages/core/src/stats.ts`; a test fails if anything else would be sent, and the sender checks each batch once more before it sends it |
+| PostHog | told to make no person profile (`$process_person_profile`) and to look up no place from the address the stats come from (`$geoip_disable`); it still sees that address, as any server does, and notes when it got them |
+| The id | a random one made on this computer, in `telemetry.json` in the config dir |
+| Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0`; they are off in CI |
 
 The first command you run says so, and says so again when what is sent has changed; nothing is sent before.
 `manina telemetry` says whether they are on. Builds from source have no key and send nothing.
+
+Off means nothing more goes out: what was waiting to be sent is dropped, and a batch on its way is checked again
+and not sent. A command whose stats are off (by any switch, or a build from source) tells the server it talks to,
+which sends nothing more until it is started again; `manina schedule install` keeps the environment's switches
+for the background server. An unreadable `telemetry.json` counts as off until `manina telemetry on`.
 
 ## How it works
 

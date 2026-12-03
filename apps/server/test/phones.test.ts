@@ -111,3 +111,25 @@ test("what a pairing lacked is a kind, never the status's own words", () => {
   expect(missing({ ...base, keyboard: false })).toBe("bluetooth_not_connected")
   expect(missing({ ...base, mirroring: false })).toBe("not_mirroring")
 })
+
+test("pairing opened again while it is open is one pairing: one start, one end, timed from the first", () => {
+  const sent: [string, object][] = []
+  setStatsSink((event, props) => sent.push([event, props]))
+  try {
+    let now = 0
+    const status: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: false, keyboard: false, stage: "", mirroring: false, model: "", phoneIp: null, pairingSeconds: 180 }
+    const watch = new IPhoneWatch(() => status, () => now)
+    watch.paired()
+    now = 3 * 60_000
+    watch.paired()
+    now = 6 * 60_000
+    status.pairingSeconds = 0
+    watch.check()
+    expect(sent).toEqual([
+      ["pairing_started", {}],
+      ["pairing_ended", { result: "timed_out", missing: "not_paired", took: "5_15m" }],
+    ])
+  } finally {
+    setStatsSink(undefined)
+  }
+})

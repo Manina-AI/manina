@@ -61,14 +61,15 @@ let failed: unknown
 
 /**
  * The commands that use the phone, and the way in each one is ("command" or "command subcommand"): the server is
- * told it with each request, and a direct phone command that worked is counted here. A new one is one line.
+ * told it with each request, and a direct phone command that worked is counted here, with whether it did
+ * something on the phone (`acts`, from its flags) or only looked. A new one is one line.
  */
-const WAY_IN: Record<string, Way> = {
-  run: "run",
-  "intents run": "run",
-  find: "phone",
-  "iphone shot": "phone",
-  "iphone input": "phone",
+const WAY_IN: Record<string, { way: Way; acts?: (args: string[]) => boolean }> = {
+  run: { way: "run" },
+  "intents run": { way: "run" },
+  find: { way: "phone", acts: (args) => args.includes("--tap") },
+  "iphone shot": { way: "phone", acts: () => false },
+  "iphone input": { way: "phone", acts: () => true },
 }
 const wayIn = (command = "", sub = "") => WAY_IN[`${command} ${sub}`] ?? WAY_IN[command]
 
@@ -142,7 +143,7 @@ async function main(argv: string[]): Promise<number> {
         return 0
       }
     }
-    const api = await connect(wayIn(command === "intent" ? "intents" : command, args[0]))
+    const api = await connect(wayIn(command === "intent" ? "intents" : command, args[0])?.way)
     switch (command) {
       case "auth":
         await auth(api, out, args)
@@ -226,7 +227,8 @@ if (name !== "telemetry" || argv[1] === "on") {
   const known = (COMMANDS as readonly string[]).includes(name)
   const subcommand = known && WITH_SUBCOMMAND.includes(name) && (SUBCOMMANDS as readonly string[]).includes(sub) ? (sub as (typeof SUBCOMMANDS)[number]) : ""
   stat("cli_command", { command: known ? (name as (typeof COMMANDS)[number]) : "unknown", subcommand, ok: code === 0, agent, ...(failed === undefined ? {} : failure(failed)) })
-  if (code === 0 && wayIn(name, sub) === "phone") stat("phone_used", { via: "phone", agent })
+  const way = wayIn(name, sub)
+  if (code === 0 && way?.way === "phone") stat("phone_used", { via: "phone", agent, acted: way.acts?.(argv) ?? false })
 }
 flush()
 process.exit(code)

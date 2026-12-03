@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, isFinalStep, listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { ApiError, coded, InputError, isFinalStep, ProviderError, listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A fake phone; it counts what it was asked to do, and its screen changes only when `live`. */
@@ -342,5 +342,55 @@ test("a run that needs the person says why as a code, at which step and action",
   }
   let stats: RunStats | undefined
   await run({ actor }, phone().device, { goal: "g", mode: "always", onStats: (s) => (stats = s) })
-  expect(stats).toMatchObject({ failure_code: "offscreen", failure_stage: "run.decide", failed_step: 1, failed_action: "handback", failed_confidence: 0.1, steps_done: 1 })
+  // The step that ended it is not one done.
+  expect(stats).toMatchObject({ failure_code: "offscreen", failure_stage: "run.decide", failed_step: 1, failed_action: "handback", failed_confidence: 0.1, steps_done: 0 })
 })
+
+/** A phone whose Spotlight never comes up: opening an app fails as the iPhone says it does. */
+function noSpotlight() {
+  const { device, did } = phone()
+  const open = async () => {
+    throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
+  }
+  return { device: { ...device, open }, did }
+}
+
+test("a step the phone could not do ends the task with the phone's own code, place and retries, and is not a step done", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: "打开设置" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  let stats: RunStats | undefined
+  const result = await run({ actor }, noSpotlight().device, { goal: "g", onStats: (s) => (stats = s) })
+  expect(result.status).toBe("needs")
+  expect(stats).toMatchObject({
+    failure_code: "spotlight_failed", failure_stage: "iphone.open", error_class: "InputError", call_retries: 2,
+    failed_step: 1, failed_action: "open", steps_done: 0, actions: 0, opens: 0, by_person: 0,
+  })
+})
+
+test("a step the person did when the phone could not is theirs, not counted as the phone's too", async () => {
+  const script = [answer({ step_text: "打开设置" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  let stats: RunStats | undefined
+  const result = await run({ actor }, noSpotlight().device, { goal: "g", ask: async () => true, onStats: (s) => (stats = s) })
+  expect(result.status).toBe("done")
+  expect(result.steps[0]!.by).toBe("you")
+  expect(stats).toMatchObject({ by_person: 1, actions: 0, opens: 0, steps_done: 2, failure_code: "none" })
+}, 10_000)
+
+test("a model that fails is timed, and a step that fails before the model answers has made no attempt", async () => {
+  let calls = 0
+  const actor: Actor = {
+    id: "a",
+    act: async () => {
+      // The same plan step twice, then a model that refuses after a while.
+      if (calls++ < 2) return answer({ step_text: "Tap A", point: { x: 100, y: 100 }, present_prob: 0.9 })
+      await Bun.sleep(225)
+      throw coded(new ProviderError("refused"), "model_refused", "provider.http", { status: 400 })
+    },
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  let stats: RunStats | undefined
+  const result = await run({ actor }, phone(true).device, { goal: "g", onStats: (s) => (stats = s) })
+  expect(result.status).toBe("error")
+  expect(stats).toMatchObject({ failure_code: "model_refused", http_status: 400, failed_step: 3, failed_action: "none", step_attempts: 0, steps_done: 2 })
+  expect(stats!.model_ms).toBeGreaterThanOrEqual(200)
+}, 10_000)

@@ -51,3 +51,33 @@ test("a pointer arriving shows near its place; on another device's pointer nothi
   // a change far from the place does not count
   expect(changedNear(screen([HOME]), screen([HOME, [400, 1000, 21]]), 500, 450)).toBe(0)
 })
+
+/**
+ * An iPhone with no phone behind it: what it is sent is kept, and its screen shows the pointer at each place in
+ * `seen` in turn ([x, y] in pixels, or nothing).
+ */
+async function aimed(seen: ([number, number] | undefined)[]) {
+  const { IPhone } = await import("../src/device/iphone/phone.ts")
+  const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
+  const sent: string[] = []
+  const looks = [screen([HOME]), ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
+  Object.assign(phone, {
+    aim: { corrections: 0, notFound: 0, gaveUp: 0 },
+    input: async (line: string) => void sent.push(line),
+    frame: async () => new Uint8Array(),
+    gray: async () => looks.shift() ?? screen(),
+  })
+  await (phone as unknown as { point(x: number, y: number): Promise<void> }).point(500, 500)
+  return { aim: phone.aim, moves: sent.filter((line) => line.startsWith("move")).length, looksLeft: looks.length }
+}
+
+test("the pointer is counted as given up only when it is still off after its last correction", async () => {
+  // Off three times: two corrections, then one more look finds it still off.
+  expect(await aimed([[275, 555], [275, 555], [275, 555]])).toEqual({ aim: { corrections: 2, notFound: 0, gaveUp: 1 }, moves: 3, looksLeft: 0 })
+  // The last correction put it right: not given up.
+  expect(await aimed([[275, 555], [275, 555], [240, 520]])).toEqual({ aim: { corrections: 2, notFound: 0, gaveUp: 0 }, moves: 3, looksLeft: 0 })
+  // Right after one correction: no more looks.
+  expect(await aimed([[275, 555], [240, 520], [275, 555]])).toEqual({ aim: { corrections: 1, notFound: 0, gaveUp: 0 }, moves: 2, looksLeft: 1 })
+  // Not seen at first: nothing to correct.
+  expect(await aimed([undefined])).toEqual({ aim: { corrections: 0, notFound: 1, gaveUp: 0 }, moves: 1, looksLeft: 0 })
+}, 10_000)

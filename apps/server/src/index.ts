@@ -1,7 +1,7 @@
 export { createApp, type AppOptions } from "./app.ts"
 export { connect, running, serveCommand, stopServer } from "./client.ts"
 export { lastRuns, nextRuns, phoneFor, Scheduler } from "./scheduler.ts"
-export { installService, uninstallService } from "./service.ts"
+export { installService, serviceEnv, uninstallService } from "./service.ts"
 export { BusyError, runRecord } from "./runs.ts"
 export { IPhoneWatch, NotReadyError } from "./phones.ts"
 export { readServerInfo, serve, webAddress, webDoor, type ServerInfo } from "./serve.ts"

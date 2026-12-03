@@ -109,8 +109,16 @@ const TAG = Symbol.for("manina.failure")
  * was as the error goes up. Returns the error.
  */
 export function coded<E>(error: E, code: FailureCode, stage: Stage, more: { status?: number; retries?: number } = {}): E {
-  if (error && typeof error === "object" && !Object.hasOwn(error, TAG)) Object.defineProperty(error, TAG, { value: { code, stage, ...more } satisfies FailureInfo })
+  const status = httpStatus(more.status)
+  const retries = Number.isInteger(more.retries) && more.retries! >= 0 ? more.retries : undefined
+  const info: FailureInfo = { code, stage, ...(status ? { status } : {}), ...(retries !== undefined ? { retries } : {}) }
+  if (error && typeof error === "object" && !Object.hasOwn(error, TAG)) Object.defineProperty(error, TAG, { value: info })
   return error
+}
+
+/** An HTTP status a model or the account answered with: a whole number from 400 to 599, else undefined. */
+export function httpStatus(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599 ? value : undefined
 }
 
 /** What `coded` said about an error, if anything. */
@@ -160,8 +168,11 @@ const link = word(["mirroring", "bluetooth"])
 export const EVENTS = {
   /** Which commands are run, from which coding agent, whether they work, and when not, what failed and where, as codes. */
   cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number },
-  /** Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command that worked. */
-  phone_used: { via: way, agent },
+  /**
+   * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
+   * that worked, with whether that command did something on the phone (a tap, typing) or only looked at it.
+   */
+  phone_used: { via: way, agent, acted: boolean },
   /** Where a task is refused before its first step, and why. */
   run_not_started: { via: way, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES) },
   /**
@@ -263,20 +274,32 @@ type ValueOf<S> = S extends { kind: "word"; words: infer W extends Words } ? W[n
 export type Props<E extends EventName> = { [K in keyof (typeof EVENTS)[E]]?: ValueOf<(typeof EVENTS)[E][K]> }
 export type Value = string | number | boolean
 
-/** What goes with every event: the version, the operating system and the processor, and PostHog's own two. */
+/**
+ * What goes with every event: the version, the operating system and the processor, and PostHog's own three:
+ * the library, no person profile (`$process_person_profile` false), and no place looked up from the address the
+ * batch came from (`$geoip_disable` true). The last two are always so: the sender refuses a batch otherwise.
+ */
 export const BASE = {
   version: word([VERSION]),
   os: word(["darwin", "linux", "win32", "other"]),
   arch: word(["arm64", "x64", "other"]),
   $lib: word(["manina-cli"]),
   $process_person_profile: boolean,
+  $geoip_disable: boolean,
 } as const satisfies Record<string, Spec>
 
 /** A word from a list, or `otherwise` for anything else. */
 export const oneOf = <W extends Words>(words: W, value: unknown, otherwise: W[number]): W[number] => (typeof value === "string" && words.includes(value) ? value : otherwise)
 
 export function base(): Record<string, Value> {
-  return { version: VERSION, os: oneOf(BASE.os.words, process.platform, "other"), arch: oneOf(BASE.arch.words, process.arch, "other"), $lib: "manina-cli", $process_person_profile: false }
+  return {
+    version: VERSION,
+    os: oneOf(BASE.os.words, process.platform, "other"),
+    arch: oneOf(BASE.arch.words, process.arch, "other"),
+    $lib: "manina-cli",
+    $process_person_profile: false,
+    $geoip_disable: true,
+  }
 }
 
 function fits(spec: Spec, value: unknown): boolean {
@@ -301,16 +324,23 @@ export function invalid(event: string, props: Record<string, unknown>): string |
 export type StatsSink = (event: EventName, props: Record<string, Value>) => void
 
 let sink: StatsSink | undefined
+let onHold: (() => void) | undefined
 let heldOff = false
+let offHere: () => string | undefined = () => statsOffByEnv()
 
-/** Where stats go from this process; none: nowhere. */
-export function setStatsSink(next: StatsSink | undefined): void {
+/**
+ * Where stats go from this process; none: nowhere. `hold` is called when a client whose stats are off speaks to
+ * this process: it drops what was noted and not sent, and stops what is being sent.
+ */
+export function setStatsSink(next: StatsSink | undefined, hold?: () => void): void {
   sink = next
+  onHold = hold
 }
 
 /** A client whose stats are off spoke to this process: nothing more is sent from it until it ends. */
 export function holdStatsOff(on = true): void {
   heldOff = on
+  if (on) onHold?.()
 }
 
 export function statsHeldOff(): boolean {
@@ -331,6 +361,18 @@ export function stat<E extends EventName>(event: E, props: Props<E>): void {
   sink(event, { ...(props as Record<string, Value>) })
 }
 
+/**
+ * Why this program's own stats are off, for a client to tell the server it talks to (which may be another
+ * build): its environment, by default; the program says more (`telemetry.ts`: no key, `manina telemetry off`).
+ */
+export function statsOffHere(): string | undefined {
+  return offHere()
+}
+
+export function setStatsOffHere(why: () => string | undefined): void {
+  offHere = why
+}
+
 /** Why stats are off from this process's environment, or undefined. */
 export function statsOffByEnv(env: Record<string, string | undefined> = process.env): string | undefined {
   if (env.DO_NOT_TRACK && env.DO_NOT_TRACK !== "0") return "DO_NOT_TRACK is set"
@@ -339,14 +381,21 @@ export function statsOffByEnv(env: Record<string, string | undefined> = process.
   return undefined
 }
 
+/** The names of the variables each coding agent sets for the commands it runs. */
+const AGENT_NAMES: [Agent, string[]][] = [
+  ["claude_code", ["CLAUDECODE"]],
+  ["codex", ["CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI"]],
+  ["other", ["AI_AGENT", "GEMINI_CLI", "CURSOR_AGENT"]],
+]
+
 /**
- * The coding agent this process runs under, from the variables each one sets for the commands it runs; only the
- * names are looked at, never the values. "other": one that says it is an agent without saying which.
+ * The coding agent this process runs under, from the variables each one sets for the commands it runs: whether
+ * a variable of that name is set, whatever its value (an empty one too). No value is read, and none is sent.
+ * "other": one that says it is an agent without saying which.
  */
 export function codingAgent(env: Record<string, string | undefined> = process.env): Agent {
-  if (env.CLAUDECODE) return "claude_code"
-  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX || env.CODEX_CI) return "codex"
-  if (env.AI_AGENT || env.GEMINI_CLI || env.CURSOR_AGENT) return "other"
+  const names = new Set(Object.keys(env))
+  for (const [agent, wanted] of AGENT_NAMES) if (wanted.some((name) => names.has(name))) return agent
   return "none"
 }
 
@@ -378,7 +427,8 @@ export function funnelSteps(event: EventName, props: Record<string, Value>): Fun
   if (event === "pairing_started") steps.push("pairing_started")
   if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
   if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
-  if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone")) steps.push("first_action")
+  // Something done on the phone: an action in a task, or a direct command that tapped or typed (not one that only looked).
+  if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
   if (event === "run_ended" && props.status === "done") steps.push("first_done")
   return steps
 }

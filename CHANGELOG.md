@@ -8,8 +8,11 @@
   what failed and where, the step and its kind of action, and counts and times for its steps; the kind of model;
   when a task is stopped or changed; pairing and the iPhone's connection; the first time each step of getting
   started happens, and the first use of each day. Runs started from the page and from schedules are counted too.
-  The notice is shown once more, and nothing is sent before it. `DO_NOT_TRACK` and `MANINA_TELEMETRY` set where a
-  command runs turn the server's stats off too, and `manina schedule install` keeps them for the background server.
+  The notice is shown once more, and nothing is sent before it. Each event's time is sent to the hour, and PostHog
+  is told to look up no place from the address. `cli_run_ended` is now `run_ended`, sent by the server for every
+  task. Off stops everything: what is waiting is dropped and the sender checks each batch again before it sends; a
+  command whose stats are off (any switch, or a build from source) turns off the stats of a server already running,
+  and `manina schedule install` keeps the switches (CI too) for the background server.
 - **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
   Apache-2.0 four years after each version is first published under BUSL. The AirPlay receiver stays GPL-3.0.
   Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their MIT licence.

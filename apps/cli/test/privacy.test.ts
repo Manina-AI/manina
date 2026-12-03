@@ -81,7 +81,7 @@ beforeAll(() => {
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
   api = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" }, { [STATS_HEADERS.way]: "run", [STATS_HEADERS.agent]: "claude_code" })
   stats.notice(() => {})
-  setStatsSink(stats.track)
+  setStatsSink(stats.track, stats.hold)
 })
 afterAll(() => {
   setStatsSink(undefined)
@@ -89,8 +89,11 @@ afterAll(() => {
   provider.stop(true)
 })
 
+/** The id of every task started here, kept as each starts: none of them may be sent. */
+const ids: string[] = []
 async function task(body: object) {
   const { id } = await api.post<{ id: string }>("/runs", body)
+  ids.push(id)
   return { id, result: await runs.get(id)!.finished }
 }
 
@@ -145,6 +148,7 @@ test("a task that is stopped, and one that cannot start", async () => {
   let let_go!: () => void
   hold = new Promise((resolve) => (let_go = resolve))
   const { id } = await api.post<{ id: string }>("/runs", { goal: "SECRET-GOAL: stop me, Alice" })
+  ids.push(id)
   await Bun.sleep(300)
   await api.post(`/runs/${id}/stop`)
   let_go()
@@ -167,19 +171,28 @@ test("nothing from the goal, the screen, the apps, the messages, the phone or an
   // Nor this computer's paths, the run's ids, or the key the model was called with.
   expect(text).not.toContain(config)
   expect(text).not.toContain(tmpdir())
-  for (const live of runs.going()) expect(text).not.toContain(live.id)
+  expect(ids).toHaveLength(4)
+  for (const id of ids) {
+    expect(text).not.toContain(id)
+    expect(text).not.toContain(id.slice(0, 8))
+  }
   for (const e of all) {
     expect(invalid(e.event, e.properties)).toBeUndefined()
     for (const value of Object.values(e.properties)) expect(["string", "number", "boolean"]).toContain(typeof value)
   }
 })
 
-test("a client whose stats are off by its environment holds them off in the server", async () => {
+test("a client whose stats are off holds them off in the server: what the server was holding is dropped, and nothing more is noted", async () => {
+  sent()
   const before = bodies.length
+  // The server has noted a task that came in from the page, not sent yet.
+  stat("phone_used", { via: "web", agent: "none" })
+  expect(stats.pending()).toBeGreaterThan(0)
   try {
     const quiet = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" }, { [STATS_HEADERS.off]: "1" })
     await quiet.get("/health")
     expect(statsHeldOff()).toBe(true)
+    expect(stats.pending()).toBe(0)
     stat("phone_used", { via: "run", agent: "none" })
     stats.flush()
     expect(bodies.length).toBe(before)

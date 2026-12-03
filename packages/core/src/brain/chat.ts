@@ -1,6 +1,6 @@
 import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
-import { coded, httpCode } from "../stats.ts"
+import { coded, httpCode, httpStatus } from "../stats.ts"
 import { ProviderError, type Actor, type Planner } from "./types.ts"
 
 /**
@@ -31,9 +31,10 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
     if (out.stopReason === "error" || out.stopReason === "aborted") {
       const late = timeout.aborted && !signal?.aborted
       const error = new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`, late)
-      // The status, as a number, from what pi-ai noted of the error, else from the start of its message ("429 …").
-      const noted = out.diagnostics?.map((d) => d.error?.code).find((code) => typeof code === "number" && code >= 400 && code < 600) as number | undefined
-      const status = noted ?? Number(/^(?:Error: )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1] ?? 0)
+      // The status the provider answered with: from the start of the message its SDK made ("429 …"), else a code
+      // pi-ai noted of the error, taken only when it is a whole number an HTTP status can be.
+      const said = httpStatus(Number(/^(?:Error: )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1]))
+      const status = said ?? out.diagnostics?.map((d) => httpStatus(d.error?.code)).find((code) => code !== undefined)
       throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", status ? { status } : {})
     }
     return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()

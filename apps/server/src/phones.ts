@@ -52,7 +52,9 @@ export class IPhoneWatch {
     clearInterval(this.timer)
   }
 
+  /** Pairing was opened. Opened again while it is open, it is the same pairing: one start, one end, timed from the first. */
   paired(): void {
+    if (this.pairing !== undefined) return
     this.pairing = this.now()
     stat("pairing_started", {})
   }

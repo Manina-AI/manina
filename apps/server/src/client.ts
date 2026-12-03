@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
 import { openSync } from "node:fs"
 import { join } from "node:path"
-import { codingAgent, configDir, statsOffByEnv, VERSION, type Way } from "@manina/core"
+import { codingAgent, configDir, statsOffHere, VERSION, type Way } from "@manina/core"
 import { Connection, STATS_HEADERS } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { readServerInfo, type ServerInfo } from "./serve.ts"
@@ -9,10 +9,23 @@ import { installService, servicePid } from "./service.ts"
 
 const endpoint = (info: ServerInfo) => ({ url: `http://127.0.0.1:${info.port}`, token: info.token })
 
+/**
+ * What every request of this client tells the server, for the usage stats: the coding agent it runs under, the
+ * way in when it uses the phone, and that this client's stats are off, for any reason this program has (its
+ * environment, `manina telemetry off`, a build from source with no key). The server it reaches may be another
+ * build that has been running since before: from the first request that says so, it sends nothing until it ends.
+ */
+export function statsHeaders(way?: Way): Record<string, string> {
+  const headers: Record<string, string> = { [STATS_HEADERS.agent]: codingAgent() }
+  if (way) headers[STATS_HEADERS.way] = way
+  if (statsOffHere()) headers[STATS_HEADERS.off] = "1"
+  return headers
+}
+
 async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefined> {
   if (!info) return undefined
   try {
-    const health = await new Connection(endpoint(info)).get<Health>("/health", AbortSignal.timeout(2000))
+    const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000))
     return { ...info, version: health.version, schedules: health.schedules }
   } catch {
     return undefined
@@ -33,15 +46,11 @@ async function current(): Promise<ServerInfo | undefined> {
 
 /**
  * Connect to the server on this computer, starting it when it is not running (or is another version). It
- * stays up after the client leaves: it is what holds the phone. Each request tells it, for the usage stats, the
- * way in (`way`, when this client uses the phone), the coding agent this runs under, and whether this client's
- * stats are off by its environment: then the server sends none from then on.
+ * stays up after the client leaves: it is what holds the phone. Each request carries `statsHeaders`, the first
+ * one (whether it is running) too.
  */
 export async function connect(way?: Way): Promise<Connection> {
-  const headers: Record<string, string> = { [STATS_HEADERS.agent]: codingAgent() }
-  if (way) headers[STATS_HEADERS.way] = way
-  if (statsOffByEnv()) headers[STATS_HEADERS.off] = "1"
-  return new Connection(endpoint((await current()) ?? (await alone(start))), headers)
+  return new Connection(endpoint((await current()) ?? (await alone(start))), statsHeaders(way))
 }
 
 /**
@@ -93,7 +102,7 @@ export function running(): Promise<ServerInfo | undefined> {
 export async function stopServer(): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
-  await new Connection(endpoint(info)).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
+  await new Connection(endpoint(info), statsHeaders()).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
   // Its process is what has to be gone: a server that is slow to answer is still there.
   for (let i = 0; i < 100 && exists(info.pid); i++) await Bun.sleep(100)
   if (exists(info.pid)) throw new Error(`the manina server did not end (pid ${info.pid})`)
