@@ -71,12 +71,10 @@ and add what went wrong to `skills/phone/references/pitfalls.md` in words an age
 On 2026-12-02, an iPhone 15 Pro Max (iOS 26.7.3, set to Chinese) from a Mac, no provider connected:
 
 - Claude Code 2.1.322, the skill in the project's `.claude/skills`: asked for the iOS version, it loaded the
-  skill, opened Settings > General > About, answered 26.7.3 and went Home. 15 turns, 65 s. Its first `open
-  Settings` found nothing (the app is 设置) and a tap on the first search result opened a web search; the skill
-  now says to use the phone's language. (`open` has since been taken out: with no model, it could not be sure
-  what it typed into or which app it opened. The skill now gets into an app by its icon, or through `manina run`.)
+  earlier skill, reached Settings > General > About, answered 26.7.3 and went Home in 15 turns (65 s).
+  Searching for the English app name on the Chinese phone led to a web result.
 - Codex 0.173.0, the skill in the project's `.agents/skills`, `-s workspace-write` with network access on: the
   same task, the same answer.
 
-Not tried: an Android phone; an agent meeting a passcode screen; the skill installed in the personal directories
-rather than a project's.
+These trials predate the current instructions for finding apps by their icons or delegating to `manina run`.
+The current navigation instructions, a passcode prompt, personal skill directories and Android still need an agent trial.

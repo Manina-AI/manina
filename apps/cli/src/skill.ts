@@ -269,7 +269,7 @@ export function skillCommand(out: Output, args: string[]): void {
   if (sub !== "install" && sub !== "uninstall") throw new UsageError(USAGE)
   const a = parse(rest, { to: "value", force: true }, USAGE)
   const to = a.value("to")
-  if (to === "" || a.rest.some((agent) => !AGENTS[agent]) || (to !== undefined && a.rest.length > 0)) throw new UsageError(USAGE)
+  if (to === "" || a.rest.some((agent) => !Object.hasOwn(AGENTS, agent)) || (to !== undefined && a.rest.length > 0)) throw new UsageError(USAGE)
   const force = a.flag("force")
   const asked =
     to !== undefined

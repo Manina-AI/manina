@@ -5,12 +5,7 @@ description: Use a real phone (iPhone or Android) yourself through the manina co
 
 # Using a phone
 
-You drive the phone the way a person does: look at the screen, do one thing, look again. `manina` gives you the
-picture and does the thing; you decide. No other model is involved, and nothing here needs a key or an account,
-except when you hand a whole task to Manina (below).
-
-The phone is someone's real phone, with their messages, money and accounts on it. Read
-[When to stop](#when-to-stop) before the first tap.
+The direct commands need no Manina account or model. Check [When to stop](#when-to-stop) before the first tap.
 
 ## Before anything
 
@@ -20,26 +15,22 @@ manina devices --json
 
 - An Android phone must say `device`. `unauthorized`: ask the person to unlock it and tap Allow.
 - An iPhone must say `device`. `not connected` or `not mirroring`: read [references/iphone.md](references/iphone.md).
-- No `manina`, or a command below is unknown: this manina is older than these commands. `manina help` lists the
-  ones it has.
+- If a command is unknown, `manina help` lists the commands in this installation.
 
-With one phone, `--phone` can be left out. If more than one phone is listed, the first look names the one to use,
-as `devices` lists it (`iphone`, or `android:SERIAL`):
+With several phones, select the one the user meant (`iphone` or `android:SERIAL`) on the first screenshot.
 
 ```sh
 manina screen /tmp/phone.jpg --text --json --phone iphone
 ```
 
-and every command after it takes `--phone` with the `data.phone` that `screen` gave back, so a place seen on one
-phone is never tapped on another.
+Use `--phone` with the returned `data.phone` on subsequent commands, including `run`.
 
 ## The loop
 
 1. **Look.** `manina screen FILE --text --json` writes a picture to FILE and prints
    `{"status":"ok","data":{"file":…,"phone":…,"width":…,"height":…,"text":[{"text":…,"x":…,"y":…},…]}}`:
-   `data.file` is the picture, `data.phone` the phone it shows, and `data.text` every piece of text on the screen
-   with its middle `x`,`y`. Open `data.file` and look at it. The text list is quick and exact for what is
-   written; icons, switches and layout are only in the picture.
+   Open `data.file`. OCR can miss or misread labels. Confirm each target in the picture before using its
+   `x`,`y`. If the OCR helper is unavailable, omit `--text` and use the picture.
 2. **Do one thing.**
 
    | Command | |
@@ -47,32 +38,25 @@ phone is never tapped on another.
    | `manina tap X Y` | a tap |
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
-   | `manina type "text"` | into the field that has the keyboard. Tap the field first. Chinese works |
+   | `manina type "text"` | tap the intended field, look for focus and the keyboard, then type. Use `manina type -- "--json"` for literal text beginning with `--` |
    | `manina back`, `manina home` | |
 
-   A refusal exits with code 1, its reason on stderr, or with `--json` as `{"status":"error","error":"…"}` (and
-   `{"status":"ok",…}` when done). Read the reason: it says what was wrong.
+   A refusal exits with code 1. Read stderr or the JSON response `{"status":"error","error":"…"}`.
 3. **Look again.** Never assume it worked: take a new `screen` and check that it shows what you meant. A place
    is only good for the picture it came from.
 
 **Places are pixels of the picture `screen` wrote**, from its top left corner, within `width` x `height`. If your
-viewer shows the picture at another size, scale back to those numbers before you tap. Prefer the `x`,`y` from
-`--text` when the thing has text on it.
+viewer resizes the picture, scale back to those dimensions before tapping.
 
 ## Getting around
 
-- **Getting into an app.** There is no command that opens one. Either:
-  - hand the whole task to Manina: `manina run "Open Settings and read the iOS version under General > About"`.
-    Manina's own model does it (it opens apps itself) and needs a model connected (`manina auth list` says
-    whether one is); it exits 0 only when the task is done. Look at the screen after.
-  - or step by step: `manina home`, look, and `tap` the app's name under its icon, **as this phone shows it**
-    (设置 on a phone set to Chinese, Settings on one set to English). Not there: `swipe left` for the next page;
-    past the last one is the App Library, whose names you tap the same way. Do not type into its search field,
-    or Spotlight's, unless the picture shows that field with the keyboard up: what you type goes wherever the
-    keyboard is.
+- To delegate the task, use `manina run "Open Settings and read the iOS version under General > About"`.
+  This uses the configured model (`manina auth list` lists connections). Check the result on screen.
+- To enter an app yourself on iPhone, use `manina home`, look with `screen --text`, and tap the icon whose
+  label matches the app in the phone's language (for example, 设置). Swipe left through pages to the App
+  Library if needed. Only type into a search field when the picture shows that field focused with the keyboard up.
 - An app opens where it was left, not on its first page. Look before you act.
 - Something not on the screen: `swipe up` and look again, a few times, before deciding it is not there.
-- A text field: tap it, look (the keyboard should be up), then `type`.
 
 Phone-specific ways (Control Centre, the app switcher, what `back` is): [references/iphone.md](references/iphone.md),
 [references/android.md](references/android.md). Things that have gone wrong before:
@@ -91,8 +75,8 @@ Stop and ask the person, saying what is on the screen, before you:
 Also stop when:
 
 - the same action has not changed the screen twice. Say what you see instead of trying a third time.
-- a command is refused because *another manina run is using this phone*: something else is driving it.
-- the screen shows something private that has nothing to do with the task. Go back; do not read it out.
+- a command reports that another run or command is using this phone.
+- the screen shows private content unrelated to the task. Stop interacting and leave those details out of your reply.
 
 When you are done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen
 unless the person wants it left where it is.

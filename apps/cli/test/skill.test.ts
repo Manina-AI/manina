@@ -111,6 +111,10 @@ function manina(home: string, args: string[], env: Record<string, string> = {}) 
 const home = () => mkdtempSync(join(tmpdir(), "manina-skill-"))
 const read = (...path: string[]) => readFileSync(join(...path), "utf8")
 
+test("an unknown agent name gets the installer usage", () => {
+  expect(() => skillCommand(new Output(true), ["install", "constructor"])).toThrow("manina skill install")
+})
+
 test("install writes the skill under the directory named, with a note of what it wrote", () => {
   const dir = home()
   skillCommand(new Output(true), ["install", "--to", dir])

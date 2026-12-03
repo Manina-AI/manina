@@ -25,8 +25,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
-  the App Library, every app in folders by kind. Its search field, like Spotlight's, takes what you type only
-  when the picture shows it with the keyboard up.
+  the App Library. Only type after you see the intended field focused and the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.
 - **A sheet or a menu** you did not want: tap an empty place outside it, and look.
 - The picture shows a grey round button near the right edge (AssistiveTouch) and, while a command runs, a small
@@ -34,7 +33,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 
 ## Typing
 
-- `type` writes English through the English keyboard and Chinese through the system pinyin keyboard, and checks
-  what it wrote. Both keyboards must be among the phone's keyboards; if not, it says so.
+- English uses the English keyboard. Chinese uses Simplified Pinyin. Enable the keyboards needed for your
+  text. Check the field after typing. Plain ASCII returns without reading it back.
 - Full-width punctuation is typed as its half-width mark, and emoji are left out.
 - A dozen mixed characters take up to a minute. Do not send a second `type` before the first returns.
