@@ -1,0 +1,448 @@
+// Anonymous usage stats: every event Manina may send, and every property each one may carry, declared here and
+// nowhere else. A value is a boolean, a number, or one of the words listed for it in this file: nothing a person
+// typed or a phone showed can become one (no goal, message, app name, path, model name, error text, screen text,
+// phone name or identifier, coordinates). `stat` refuses anything else, and under `bun test` it throws, so a test
+// that sends something undeclared fails.
+//
+// Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
+// turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
+
+import { VERSION } from "./version.ts"
+
+type Words = readonly string[]
+type Spec = { kind: "word"; words: Words } | { kind: "number" } | { kind: "boolean" }
+
+const word = <const W extends Words>(words: W) => ({ kind: "word", words }) as const
+const number = { kind: "number" } as const
+const boolean = { kind: "boolean" } as const
+
+/**
+ * The ways in to the phone. "api": a program of its own that talks to the server (`manina serve --ensure`).
+ * A new way in is one more word here.
+ */
+export const WAYS = ["run", "tui", "web", "schedule", "phone", "api"] as const
+export type Way = (typeof WAYS)[number]
+
+/** The coding agent a command was run from, as its own environment says; "other": one that says it is an agent. */
+export const AGENTS = ["claude_code", "codex", "other", "none"] as const
+export type Agent = (typeof AGENTS)[number]
+
+/** The commands, by name; anything else typed is "unknown". */
+export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
+  // the phone by hand: a picture of the screen, and one thing done on it
+  "screen", "tap", "press", "swipe", "back", "home", "type",
+  // a coding agent's skill for them
+  "skill",
+  "unknown",
+] as const
+/** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
+export const WITH_SUBCOMMAND: readonly string[] = ["auth", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
+export const SUBCOMMANDS = ["", "login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
+
+/**
+ * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,
+ * from manina.json, is "custom", whatever its name.
+ */
+export const PROVIDERS = [
+  "manina", "typesafe", "openai", "openai-codex", "anthropic", "google", "deepseek", "openrouter", "xai", "mistral", "groq", "cerebras",
+  "together", "fireworks", "moonshotai", "moonshotai-cn", "zai", "minimax", "minimax-cn", "nvidia", "huggingface", "baseten",
+  "vercel-ai-gateway", "custom", "none",
+] as const
+export type ProviderWord = (typeof PROVIDERS)[number]
+
+export const STATUSES = ["done", "needs", "error", "stopped", "max_steps"] as const
+
+/**
+ * What failed, fine enough to act on: given where an error is thrown or caught (`coded`), or told from our own
+ * error classes. "none": nothing failed (a task that is done). Anything else is "other".
+ */
+export const FAILURES = [
+  "none",
+  // a task, when it is refused before its first step
+  "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
+  // a direct phone command when more than one phone could be meant and none was named
+  "several_phones",
+  "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
+  // the phone: the screen
+  "screenshot_failed", "mirroring_lost", "video_helper_stopped", "ocr_failed",
+  // the phone: Bluetooth, the pointer and the keyboard
+  "bluetooth_lost", "bluetooth_ack_timeout", "bluetooth_report_refused", "input_invalid",
+  "spotlight_failed", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen",
+  // the phone, when nothing above says more
+  "unsupported", "phone_error",
+  // the models
+  "model_refused", "model_auth", "model_rate_limited", "model_unavailable", "model_unreachable", "model_output_unreadable", "model_error",
+  // the Manina account
+  "signed_out", "out_of_credit", "plan_limit", "account_not_open", "account_unavailable",
+  "timeout",
+  // how a task that is not done ended without an error
+  "stopped", "max_steps", "stuck", "unsure", "offscreen", "lost", "final_step", "phone_couldnt", "needs_person",
+  // a command: typed wrong, or the server could not be reached or refused it
+  "usage", "server_unreachable", "server_refused",
+  "other",
+] as const
+export type FailureCode = (typeof FAILURES)[number]
+
+/** Where in Manina's own code it failed: one fixed name per place an error is thrown or caught. */
+export const STAGES = [
+  "none", "run.start", "run.screen", "run.model", "run.phone", "run.decide", "run.plan",
+  "brain.resolve", "phones.pick", "phones.ready",
+  "iphone.host", "iphone.frame", "iphone.video", "iphone.ocr", "iphone.radio", "iphone.input", "iphone.open", "iphone.keyboard", "iphone.type",
+  "provider.http", "provider.chat", "provider.answer", "manina.api", "manina.session",
+  "cli", "server", "other",
+] as const
+export type Stage = (typeof STAGES)[number]
+
+/** The class of an error that maps to no code: one of ours, a built-in one, else "other". Never its message. */
+export const ERROR_CLASSES = [
+  "none", "InputError", "ProviderError", "ApiError", "InvalidAnswerError", "SignedOutError", "UnsupportedError", "NotReadyError", "BusyError",
+  "UsageError", "ServerError", "Error", "TypeError", "DOMException", "other",
+] as const
+export type ErrorClass = (typeof ERROR_CLASSES)[number]
+
+/** What is known of a failure: all of it words and numbers. */
+export interface FailureInfo {
+  code: FailureCode
+  stage: Stage
+  /** The HTTP status a model or the account answered with. */
+  status?: number
+  /** How many times the call was tried again before it failed. */
+  retries?: number
+}
+
+const TAG = Symbol.for("manina.failure")
+
+/**
+ * Say what an error is, where it is thrown or caught: the first place to say so wins, so a cause stays what it
+ * was as the error goes up. Returns the error.
+ */
+export function coded<E>(error: E, code: FailureCode, stage: Stage, more: { status?: number; retries?: number } = {}): E {
+  const status = httpStatus(more.status)
+  const retries = Number.isInteger(more.retries) && more.retries! >= 0 ? more.retries : undefined
+  const info: FailureInfo = { code, stage, ...(status ? { status } : {}), ...(retries !== undefined ? { retries } : {}) }
+  if (error && typeof error === "object" && !Object.hasOwn(error, TAG)) Object.defineProperty(error, TAG, { value: info })
+  return error
+}
+
+/** An HTTP status a model or the account answered with: a whole number from 400 to 599, else undefined. */
+export function httpStatus(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599 ? value : undefined
+}
+
+/** What `coded` said about an error, if anything. */
+export function codeOf(error: unknown): FailureInfo | undefined {
+  return error && typeof error === "object" && Object.hasOwn(error, TAG) ? ((error as Record<symbol, FailureInfo>)[TAG] as FailureInfo) : undefined
+}
+
+/** An error made from another keeps what was said about the other. */
+export function recoded<E>(from: unknown, to: E): E {
+  const info = codeOf(from)
+  return info ? coded(to, info.code, info.stage, info) : to
+}
+
+/** What an HTTP status from a model provider says. */
+export function httpCode(status: number): FailureCode {
+  if (status === 401 || status === 403) return "model_auth"
+  if (status === 429) return "model_rate_limited"
+  if (status >= 500) return "model_unavailable"
+  return "model_refused"
+}
+
+/** The kinds of action a step can be. "none": it failed before one was chosen. */
+export const ACTION_KINDS = ["tap", "swipe", "type", "open", "back", "home", "wait", "done", "handback", "none"] as const
+export type ActionKind = (typeof ACTION_KINDS)[number]
+
+/** What was still missing when a pairing ended; "none" when nothing was. */
+export const MISSING = ["none", "bluetooth_off", "bluetooth_permission", "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device"] as const
+export type Missing = (typeof MISSING)[number]
+
+/** How long something lasted, or how long ago it was. */
+export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
+export type Span = (typeof SPANS)[number]
+
+/** The first time each of these happened on this computer. */
+export const FUNNEL = ["first_run", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
+export type FunnelStep = (typeof FUNNEL)[number]
+
+/** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
+export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const
+
+const way = word(WAYS)
+const agent = word(AGENTS)
+const phone = word(["iphone", "android", "other"])
+const link = word(["mirroring", "bluetooth"])
+
+/** Every event, with every property it may carry. */
+export const EVENTS = {
+  /** Which commands are run, from which coding agent, whether they work, and when not, what failed and where, as codes. */
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number },
+  /**
+   * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
+   * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
+   */
+  phone_used: { via: way, agent, acted: boolean },
+  /** Where a task is refused before its first step, and why. */
+  run_not_started: { via: way, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES) },
+  /**
+   * How a task ended, on which kind of model, and how its steps went: counts and totals for the whole task, in
+   * place of one event per step.
+   */
+  run_ended: {
+    via: way,
+    agent,
+    phone,
+    status: word(STATUSES),
+    /**
+     * For a task that is not done, what ended it ("none" for done), where in Manina's code, the class of the
+     * error when no code says more, and the HTTP status a model answered with.
+     */
+    failure_code: word(FAILURES),
+    failure_stage: word(STAGES),
+    error_class: word(ERROR_CLASSES),
+    http_status: number,
+    /**
+     * The step that ended it: its number, its kind of action, how often the call was tried again and how often the
+     * same plan step was tried in a row, the model's own confidence in it when it gives one, the steps done
+     * before it, and how long it took (ms, to 100).
+     */
+    failed_step: number,
+    failed_action: word(ACTION_KINDS),
+    call_retries: number,
+    step_attempts: number,
+    failed_confidence: number,
+    steps_done: number,
+    last_step_ms: number,
+    /** Planner calls that failed while the task went on, and the last one's code. */
+    plan_failures: number,
+    plan_failure_code: word(FAILURES),
+    /** "auto": a planner wrote the steps; "own": the person did. */
+    planner: word(["auto", "own"]),
+    /** Whether the model that looks at the screen is the Manina account's, or a provider of the person's own. */
+    model: word(["manina", "own"]),
+    actor: word(PROVIDERS),
+    plan_model: word(PROVIDERS),
+    mode: word(["ask", "auto", "always"]),
+    attended: boolean,
+    seconds: number,
+    /** Steps decided, and actions done on the phone by Manina, by kind. */
+    steps: number,
+    actions: number,
+    taps: number,
+    swipes: number,
+    types: number,
+    opens: number,
+    backs: number,
+    homes: number,
+    waits: number,
+    /** Steps the person did on the phone when asked. */
+    by_person: number,
+    /** Steps the model was unsure of. */
+    unsure: number,
+    /** Actions after which the screen was the same; and of them, taps. */
+    unchanged: number,
+    taps_unchanged: number,
+    /** iPhone: taps whose pointer had to be moved again, and the moves in all. */
+    taps_corrected: number,
+    pointer_corrections: number,
+    /**
+     * iPhone: times the pointer was not seen on the screen to correct its aim; and times it gave up, when one
+     * correction still left it off, so the second and last was made (whether that one landed is not looked at).
+     */
+    pointer_not_found: number,
+    pointer_gave_up: number,
+    /** Plans written again, by the run or for a message. */
+    replans: number,
+    /** Messages that changed the task; those sent after its last step. */
+    messages: number,
+    late_messages: number,
+    /** Time reading the screen, waiting on the planner, waiting on the model that looks, and acting on the phone (ms, to 100). */
+    screen_ms: number,
+    plan_ms: number,
+    model_ms: number,
+    phone_ms: number,
+  },
+  /** When and how the person steps in while a task runs, at which step. */
+  run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
+  /** How often pairing an iPhone is begun. */
+  pairing_started: {},
+  /** Whether pairing gets all the way, and what was missing when it did not. */
+  pairing_ended: { result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS) },
+  /**
+   * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.
+   * The first mirroring since a start, with pairing closed, is mirroring chosen again after a restart.
+   */
+  iphone_connected: { link, first_since_start: boolean, while_pairing: boolean },
+  /**
+   * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
+   * "server_stopped", it was still up when the server stopped (its time is how long it was used).
+   */
+  iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]) },
+  /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
+  funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean },
+  /** Who comes back: the first event of each day, with the days since the first run. */
+  active_day: { days_since_first: number, new_install: boolean },
+} as const satisfies Record<string, Record<string, Spec>>
+
+export type EventName = keyof typeof EVENTS
+type ValueOf<S> = S extends { kind: "word"; words: infer W extends Words } ? W[number] : S extends { kind: "number" } ? number : S extends { kind: "boolean" } ? boolean : never
+export type Props<E extends EventName> = { [K in keyof (typeof EVENTS)[E]]?: ValueOf<(typeof EVENTS)[E][K]> }
+export type Value = string | number | boolean
+
+/**
+ * What goes with every event: the version, the operating system and the processor, and PostHog's own three:
+ * the library, no person profile (`$process_person_profile` false), and no place looked up from the address the
+ * batch came from (`$geoip_disable` true). The last two are always so: the sender refuses a batch otherwise.
+ */
+export const BASE = {
+  version: word([VERSION]),
+  os: word(["darwin", "linux", "win32", "other"]),
+  arch: word(["arm64", "x64", "other"]),
+  $lib: word(["manina-cli"]),
+  $process_person_profile: boolean,
+  $geoip_disable: boolean,
+} as const satisfies Record<string, Spec>
+
+/** A word from a list, or `otherwise` for anything else. */
+export const oneOf = <W extends Words>(words: W, value: unknown, otherwise: W[number]): W[number] => (typeof value === "string" && words.includes(value) ? value : otherwise)
+
+export function base(): Record<string, Value> {
+  return {
+    version: VERSION,
+    os: oneOf(BASE.os.words, process.platform, "other"),
+    arch: oneOf(BASE.arch.words, process.arch, "other"),
+    $lib: "manina-cli",
+    $process_person_profile: false,
+    $geoip_disable: true,
+  }
+}
+
+function fits(spec: Spec, value: unknown): boolean {
+  if (spec.kind === "boolean") return typeof value === "boolean"
+  if (spec.kind === "number") return typeof value === "number" && Number.isFinite(value)
+  return typeof value === "string" && spec.words.includes(value)
+}
+
+/** What is wrong with an event, or undefined when every part of it is declared and every value fits. */
+export function invalid(event: string, props: Record<string, unknown>): string | undefined {
+  if (!Object.hasOwn(EVENTS, event)) return `undeclared event "${event}"`
+  const specs: Record<string, Spec> = { ...BASE, ...EVENTS[event as EventName] }
+  for (const [name, value] of Object.entries(props)) {
+    const spec = specs[name]
+    if (!spec || !Object.hasOwn(specs, name)) return `undeclared property "${name}" of "${event}"`
+    if (!fits(spec, value)) return `a value of "${name}" of "${event}" that is not declared`
+  }
+  return undefined
+}
+
+/** Takes an event that was checked. */
+export type StatsSink = (event: EventName, props: Record<string, Value>) => void
+
+let sink: StatsSink | undefined
+let onHold: (() => void) | undefined
+let heldOff = false
+let offHere: () => string | undefined = () => statsOffByEnv()
+
+/**
+ * Where stats go from this process; none: nowhere. `hold` is called when a client whose stats are off speaks to
+ * this process: it drops what was noted and not sent, and stops what is being sent.
+ */
+export function setStatsSink(next: StatsSink | undefined, hold?: () => void): void {
+  sink = next
+  onHold = hold
+}
+
+/** A client whose stats are off spoke to this process: nothing more is sent from it until it ends. */
+export function holdStatsOff(on = true): void {
+  heldOff = on
+  if (on) onHold?.()
+}
+
+export function statsHeldOff(): boolean {
+  return heldOff
+}
+
+/** Running under `bun test`: there, something undeclared throws, so the test that sends it fails. */
+const testing = () => process.env.NODE_ENV === "test" && /\.test\.[jt]sx?$/.test(typeof Bun === "undefined" ? "" : Bun.main)
+
+/** Note one event. Anything undeclared is dropped, and under `bun test` it throws. */
+export function stat<E extends EventName>(event: E, props: Props<E>): void {
+  const problem = invalid(event, props as Record<string, unknown>)
+  if (problem) {
+    if (testing()) throw new Error("usage stats: " + problem)
+    return
+  }
+  if (heldOff || !sink) return
+  sink(event, { ...(props as Record<string, Value>) })
+}
+
+/**
+ * Why this program's own stats are off, for a client to tell the server it talks to (which may be another
+ * build): its environment, by default; the program says more (`telemetry.ts`: no key, `manina telemetry off`).
+ */
+export function statsOffHere(): string | undefined {
+  return offHere()
+}
+
+export function setStatsOffHere(why: () => string | undefined): void {
+  offHere = why
+}
+
+/** Why stats are off from this process's environment, or undefined. */
+export function statsOffByEnv(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (env.DO_NOT_TRACK && env.DO_NOT_TRACK !== "0") return "DO_NOT_TRACK is set"
+  if (env.MANINA_TELEMETRY === "0" || env.MANINA_TELEMETRY === "off") return "MANINA_TELEMETRY is off"
+  if (env.CI) return "running in CI"
+  return undefined
+}
+
+/** The names of the variables each coding agent sets for the commands it runs. */
+const AGENT_NAMES: [Agent, string[]][] = [
+  ["claude_code", ["CLAUDECODE"]],
+  ["codex", ["CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI"]],
+  ["other", ["AI_AGENT", "GEMINI_CLI", "CURSOR_AGENT"]],
+]
+
+/**
+ * The coding agent this process runs under, from the variables each one sets for the commands it runs: whether
+ * a variable of that name is set, whatever its value (an empty one too). No value is read, and none is sent.
+ * "other": one that says it is an agent without saying which.
+ */
+export function codingAgent(env: Record<string, string | undefined> = process.env): Agent {
+  const names = new Set(Object.keys(env))
+  for (const [agent, wanted] of AGENT_NAMES) if (wanted.some((name) => names.has(name))) return agent
+  return "none"
+}
+
+/** The word for a model provider: "manina" for the account, a built-in provider's id, else "custom". */
+export function providerWord(spec: string | undefined, own: Record<string, unknown> = {}): ProviderWord {
+  if (!spec || spec === "none") return "none"
+  if (spec === "manina") return "manina"
+  const id = spec.split("/")[0]!
+  if (Object.hasOwn(own, id)) return "custom"
+  return oneOf(PROVIDERS, id, "custom")
+}
+
+/** A length of time as a span. */
+export function span(ms: number): Span {
+  const minutes = ms / 60_000
+  if (!(minutes >= 1)) return "under_1m"
+  if (minutes < 5) return "1_5m"
+  if (minutes < 15) return "5_15m"
+  if (minutes < 60) return "15_60m"
+  if (minutes < 360) return "1_6h"
+  if (minutes < 1440) return "6_24h"
+  if (minutes < 10080) return "1_7d"
+  return "over_7d"
+}
+
+/** The steps of the way in that an event marks, each sent once per computer. */
+export function funnelSteps(event: EventName, props: Record<string, Value>): FunnelStep[] {
+  const steps: FunnelStep[] = ["first_run"]
+  if (event === "pairing_started") steps.push("pairing_started")
+  if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
+  if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
+  // Something done on the phone: an action in a task, or a direct command that tapped or typed (not one that only looked).
+  if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
+  if (event === "run_ended" && props.status === "done") steps.push("first_done")
+  return steps
+}

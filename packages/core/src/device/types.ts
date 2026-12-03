@@ -16,6 +16,11 @@ export interface Device {
   readonly source: string
   /** When input and screen use separate connections, check that they reach the same phone. */
   verify?(): Promise<boolean>
+  /**
+   * iPhone, since the phone was started: how many times the pointer was moved again to correct its aim, was not
+   * found on the screen to be corrected, and was still off when correcting gave up.
+   */
+  readonly aim?: { readonly corrections: number; readonly notFound: number; readonly gaveUp: number }
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>

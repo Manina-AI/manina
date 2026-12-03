@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { coded } from "../../stats.ts"
 import { macos } from "./macos.ts"
 
 /**
@@ -51,7 +52,7 @@ export function nativePath(name: string): string {
     resolve(import.meta.dir, "../../../../../.build/native"),
   ].filter((place): place is string => Boolean(place))
   for (const place of places) if (existsSync(join(place, name))) return join(place, name)
-  throw new Error(`the ${name.split("/").pop()} helper is missing (looked in ${places.join(", ")}): build it with ./native/build.sh`)
+  throw coded(new Error(`the ${name.split("/").pop()} helper is missing (looked in ${places.join(", ")}): build it with ./native/build.sh`), "helper_missing", "iphone.host")
 }
 
 export function hasNative(name: string): boolean {

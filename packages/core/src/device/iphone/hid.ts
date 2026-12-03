@@ -1,6 +1,8 @@
 // The keyboard and pointer as the reports a phone reads: a relative mouse (report 2), a keyboard (1) and
 // consumer keys (3).
 
+import { recoded } from "../../stats.ts"
+
 /** The command cannot be carried out, with why. */
 export class InputError extends Error {}
 
@@ -156,7 +158,7 @@ export class Pointer {
           const [modifier, key] = asciiKey(char)
           await this.stroke(1, Uint8Array.of(modifier, 0, key, 0, 0, 0, 0, 0), 10)
         } catch (error) {
-          if (error instanceof InputError) throw new InputError(`typed ${i} of ${chars.length}: ${error.message}`)
+          if (error instanceof InputError) throw recoded(error, new InputError(`typed ${i} of ${chars.length}: ${error.message}`))
           throw error
         }
       }

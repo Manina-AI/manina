@@ -3,7 +3,7 @@
 A coding agent (Claude Code, Codex) can use the phone itself: it looks at the screen and decides, and `manina`
 shows it the screen and does what it says. No model of Manina's is involved. Two things make that up:
 
-- **The commands** `screen`, `tap`, `press`, `swipe`, `back`, `home`, `type`, `open` (`apps/cli/src/phone.ts`,
+- **The commands** `screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` (`apps/cli/src/phone.ts`,
   `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`, `packages/core/src/device/view.ts`).
   They call the `Device` and nothing else.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
@@ -73,7 +73,8 @@ On 2026-12-02, an iPhone 15 Pro Max (iOS 26.7.3, set to Chinese) from a Mac, no 
 - Claude Code 2.1.322, the skill in the project's `.claude/skills`: asked for the iOS version, it loaded the
   skill, opened Settings > General > About, answered 26.7.3 and went Home. 15 turns, 65 s. Its first `open
   Settings` found nothing (the app is 设置) and a tap on the first search result opened a web search; the skill
-  now says to use the phone's language.
+  now says to use the phone's language. (`open` has since been taken out: with no model, it could not be sure
+  what it typed into or which app it opened. The skill now gets into an app by its icon, or through `manina run`.)
 - Codex 0.173.0, the skill in the project's `.agents/skills`, `-s workspace-write` with network access on: the
   same task, the same answer.
 

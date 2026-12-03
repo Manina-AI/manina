@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto"
 import { closeSync, openSync, renameSync, writeFileSync } from "node:fs"
 import { unlink } from "node:fs/promises"
-import { webAddress, webDoor, type ServerInfo } from "@manina/server"
+import { statsHeaders, webAddress, webDoor, type ServerInfo } from "@manina/server"
 
 /**
  * Whether the server that is running has the page. One started by a manina from before the page existed answers
@@ -14,7 +14,7 @@ import { webAddress, webDoor, type ServerInfo } from "@manina/server"
 export async function hasPage(info: Pick<ServerInfo, "port">): Promise<boolean> {
   let page: Response
   try {
-    page = await fetch(`http://127.0.0.1:${info.port}/web/`, { signal: AbortSignal.timeout(30_000) })
+    page = await fetch(`http://127.0.0.1:${info.port}/web/`, { headers: statsHeaders(), signal: AbortSignal.timeout(30_000) })
   } catch (error) {
     throw new Error("the Manina server did not send the page: " + (error as Error).message)
   }

@@ -1,9 +1,10 @@
 import { Database, SQLiteError } from "bun:sqlite"
 import { openSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, VERSION } from "@manina/core"
+import { configDir, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
+import { statsHeaders } from "./stats-headers.ts"
 import { readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
 
@@ -12,17 +13,23 @@ const endpoint = (info: ServerInfo) => ({ url: `http://127.0.0.1:${info.port}`, 
 async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefined> {
   if (!info) return undefined
   try {
-    const health = await new Connection(endpoint(info)).get<Health>("/health", AbortSignal.timeout(2000))
+    const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000))
     return { ...info, version: health.version, schedules: health.schedules }
   } catch {
     return undefined
   }
 }
 
+/**
+ * Said to a server that a program started (a command that needed one, or the login service), not a person: it is
+ * not counted as a command in the usage stats.
+ */
+export const BACKGROUND = "--background"
+
 /** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
 export function serveCommand(schedules = false): string[] {
   const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
-  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", ...(schedules ? ["--schedules"] : [])]
+  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", BACKGROUND, ...(schedules ? ["--schedules"] : [])]
 }
 
 /** The running server of this version, if there is one. */
@@ -33,10 +40,11 @@ async function current(): Promise<ServerInfo | undefined> {
 
 /**
  * Connect to the server on this computer, starting it when it is not running (or is another version). It
- * stays up after the client leaves: it is what holds the phone.
+ * stays up after the client leaves: it is what holds the phone. Each request carries `statsHeaders`, the first
+ * one (whether it is running) too.
  */
-export async function connect(): Promise<Connection> {
-  return new Connection(endpoint((await current()) ?? (await alone(start))))
+export async function connect(way?: Way): Promise<Connection> {
+  return new Connection(endpoint((await current()) ?? (await alone(start))), statsHeaders(way))
 }
 
 /**
@@ -88,7 +96,7 @@ export function running(): Promise<ServerInfo | undefined> {
 export async function stopServer(): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
-  await new Connection(endpoint(info)).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
+  await new Connection(endpoint(info), statsHeaders()).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
   // Its process is what has to be gone: a server that is slow to answer is still there.
   for (let i = 0; i < 100 && exists(info.pid); i++) await Bun.sleep(100)
   if (exists(info.pid)) throw new Error(`the manina server did not end (pid ${info.pid})`)

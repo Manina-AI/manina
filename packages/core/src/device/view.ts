@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { coded } from "../stats.ts"
+import { InputError } from "./iphone/hid.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 
 /**
@@ -26,7 +28,7 @@ export function toFrame(x: number, y: number, frameWidth: number, frameHeight: n
 }
 
 /** A place that is not on the picture. */
-export class OutsideError extends Error {
+export class OutsideError extends InputError {
   constructor(x: number, y: number, width: number, height: number) {
     super(`${x},${y} is not on the screen: the picture is ${width} x ${height} (see \`manina screen\`)`)
   }
@@ -60,24 +62,25 @@ export interface Seen {
   bottom: number
 }
 
-/** This computer has nothing that reads text off a picture. */
-export class NoReaderError extends Error {
-  constructor() {
+/** This computer has nothing that reads text off a picture: a Mac without its helper, or another computer. */
+export class NoReaderError extends InputError {
+  constructor(mac: boolean) {
     super("this computer cannot read the text on a picture (it needs the Mac helper: ./native/build.sh, or a release for macOS); look at the picture instead")
+    coded(this, mac ? "helper_missing" : "unsupported", "iphone.ocr")
   }
 }
 
 /** The text on a view, top to bottom, read by the computer's own text recognition (the helper's `ocr`). */
 export async function readView(view: View): Promise<Seen[]> {
   const host = iphoneHost()
-  if (!host || !hasNative(host.helper)) throw new NoReaderError()
+  if (!host || !hasNative(host.helper)) throw new NoReaderError(host !== undefined)
   const dir = mkdtempSync(join(tmpdir(), "manina-view-"))
   const path = join(dir, "screen.jpg")
   try {
     writeFileSync(path, view.picture, { mode: 0o600 })
     const proc = Bun.spawn([nativePath(host.helper), "ocr", path], { stdout: "pipe", stderr: "pipe", timeout: 30_000 })
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
-    if (code !== 0) throw new Error("reading the screen failed: " + stderr.trim())
+    if (code !== 0) throw coded(new Error("reading the screen failed: " + stderr.trim()), "ocr_failed", "iphone.ocr")
     const tokens = JSON.parse(stdout) as { text: string; left: number; top: number; right: number; bottom: number }[]
     const px = (part: number, size: number) => Math.round(part * size)
     return tokens

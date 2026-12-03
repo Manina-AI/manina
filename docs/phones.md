@@ -16,8 +16,9 @@ the Windows plan with BlueZ in place of WinRT; nobody has asked for it.
 ## How the code is laid out for this
 
 The four routes are **not** four implementations. A phone is one `Device`
-(`packages/core/src/device/types.ts`): a picture of the screen, and tap, press, swipe, back, home, type, open. The run
-loop, the server and the command line know nothing else about a phone.
+(`packages/core/src/device/types.ts`): a picture of the screen, and tap, press, swipe, back, home, type, open (an
+iPhone also counts how often its pointer's aim was corrected, for the usage stats). The run loop, the server and the
+command line know nothing else about a phone.
 
 ```
 packages/core/src/device/
@@ -30,8 +31,6 @@ packages/core/src/device/
                   the keyboard reaches the phone that mirrors
     hid.ts        keyboard and pointer reports
     pinyin.ts     which keys make which characters, and reading the candidate bar
-    spotlight.ts  opening an app through Spotlight; with no model looking, which apps it lists, read from
-                  its text and the shape of their icons
     pointing.ts   finding the pointer on the mirrored picture
     radio.ts      ┐
     video.ts      ├ talk to the native programs through pipes (docs/native-programs.md)

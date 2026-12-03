@@ -1,13 +1,18 @@
 import type { Intent } from "@manina/contracts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
+import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { Session, SignedOutError } from "./session.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
 /** A refused call, with what the person can do about it. */
+/** What each kind of refusal is, for the usage stats. */
+const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_credit", limit: "plan_limit", soon: "account_not_open", input: "model_refused", unavailable: "account_unavailable" }
+
 export class ApiError extends Error {
-  constructor(readonly kind: Kind, readonly status = 0) {
+  /** `timedOut`: no answer came in time. */
+  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false) {
     super(
       {
         signin: "signed out: run `manina auth login manina`",
@@ -18,6 +23,7 @@ export class ApiError extends Error {
         unavailable: `Manina is unavailable right now (${status})`,
       }[kind],
     )
+    coded(this, timedOut ? "timeout" : CODES[kind], "manina.api", status ? { status } : {})
   }
 }
 
@@ -85,7 +91,7 @@ export class Client {
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
     } catch (error) {
-      if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable")
+      if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
       throw error
     }
     if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)

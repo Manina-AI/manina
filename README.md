@@ -109,7 +109,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask`, or `manina ask "what did the price say?"` (in the terminal of `manina run`: `? what did the price say?`) |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
-| Look at the screen and act on it yourself, with no model | `manina screen shot.jpg --text`, then `manina tap 211 405`, `manina type "hello"`, `manina open Settings` |
+| Look at the screen and act on it yourself, with no model | `manina screen shot.jpg --text`, then `manina tap 211 405`, `manina type "hello"` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
@@ -285,9 +285,7 @@ it is mirroring.
   Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
   `MANINA_POINTER="x0 width height"` (in pointer units).
 - **Opening an app** goes home with a swipe up from the home bar, brings up Spotlight with Cmd+Space, types the
-  app's name once Spotlight's search field has come up empty with the keyboard, and taps its icon. It never sends
-  a key that deletes text: when the field holds an earlier search it is emptied with Esc, and when what came up
-  is not plainly Spotlight it is closed with Esc and nothing is typed.
+  app's name and taps its icon.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
 - **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
@@ -307,7 +305,7 @@ it is mirroring.
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`open APP` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `open` taps an app only when Spotlight lists it as an app under exactly that name, as the phone shows it (`open 设置` on a phone in Chinese), with an app's icon (an app's shortcuts are never tapped); otherwise it taps nothing and fails, naming the apps it saw. It types only into Spotlight's field come up empty, and sends no key that deletes text. It taps once, and fails saying so when the app is not then seen to open (Spotlight still on the screen, the Home Screen back, or the screen not readable). `screen --text` and `open` on an iPhone need the macOS helper |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. There is no command to open an app: go Home and tap its icon, or give the whole task to `manina run`. `screen --text` needs the macOS helper |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
@@ -346,13 +344,30 @@ Release builds send anonymous usage stats to PostHog.
 
 | | |
 |---|---|
-| Sent | the command run (`run`, `iphone pair`, …) and whether it worked; how each run ends (status, number of steps, seconds, Android or iPhone, planned or your own steps); the version and the OS |
+| Sent | the command run (`run`, `iphone pair`, …; not the server a command started), whether it worked and, when it did not, a code for why (for a task, the one the server counts), where in Manina, the kind of error (one of a fixed list of class names) and the HTTP status; the coding agent it was run from (Claude Code, Codex, another, none), told by the names of the variables it sets, never their values |
+| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (and whether it tapped or typed, or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
+| | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
+| | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
+| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | when you stop a task, change it or say no to a question, and at which step |
+| | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
+| | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |
+| | the version, the OS, the processor (arm64, x64) and the fixed library name (`$lib` is `manina-cli`) |
+| | with each event: the random id, and the time to the hour |
 | Never sent | goals, steps, screens, apps, accounts, keys, devices or error messages |
-| The id | a random one made on this computer |
-| Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0` |
+| How | every value is yes or no, a number, or a word from a fixed list in `packages/core/src/stats.ts`; a test fails if anything else would be sent, and the sender checks each batch once more before it sends it |
+| PostHog | told to make no person profile (`$process_person_profile`) and to look up no place from the address the stats come from (`$geoip_disable`); it still sees that address, as any server does, and notes when it got them |
+| The id | a random one made on this computer, in `telemetry.json` in the config dir |
+| Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0`; they are off in CI |
 
-The first command that sends says so, and `manina telemetry` says whether they are on. Builds from source have no
-key and send nothing.
+The first command you run says so, and says so again when what is sent has changed; nothing is sent before it has
+been shown.
+`manina telemetry` says whether they are on. Builds from source have no key and send nothing.
+
+Off means nothing more goes out: what was waiting to be sent is dropped, and a batch on its way is checked again
+and not sent. Nothing noted before stats were turned off is sent, even when they are on again by then. A command whose stats are off (by any switch, or a build from source) tells the server it talks to,
+which sends nothing more until it is started again; `manina schedule install` keeps the environment's switches
+for the background server. An unreadable `telemetry.json` counts as off until `manina telemetry on`.
 
 ## How it works
 
@@ -428,7 +443,7 @@ program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull re
 `gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a
 manual run follows the same publishing rules as a tag push. `bun run build [TARGET...]` builds the archives here.
 A published build gets the PostHog project key for usage stats from the repository variable `MANINA_TELEMETRY_KEY`
-(PostHog project "Manina CLI"). See `apps/cli/src/telemetry.ts`.
+(PostHog project "Manina CLI"). See `apps/cli/src/telemetry.ts`, and `packages/core/src/stats.ts` for what may be sent.
 
 </details>
 

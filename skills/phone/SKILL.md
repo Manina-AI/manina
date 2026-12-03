@@ -6,7 +6,8 @@ description: Use a real phone (iPhone or Android) yourself through the manina co
 # Using a phone
 
 You drive the phone the way a person does: look at the screen, do one thing, look again. `manina` gives you the
-picture and does the thing; you decide. No other model is involved, and nothing here needs a key or an account.
+picture and does the thing; you decide. No other model is involved, and nothing here needs a key or an account,
+except when you hand a whole task to Manina (below).
 
 The phone is someone's real phone, with their messages, money and accounts on it. Read
 [When to stop](#when-to-stop) before the first tap.
@@ -47,7 +48,6 @@ phone is never tapped on another.
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
    | `manina type "text"` | into the field that has the keyboard. Tap the field first. Chinese works |
-   | `manina open 设置` | an app, by the name under its icon **as this phone shows it**: 设置 on a phone set to Chinese, Settings on one set to English. Look at the screen's language first. On an iPhone it taps only an app Spotlight lists, with its icon, under exactly that name |
    | `manina back`, `manina home` | |
 
    A refusal exits with code 1, its reason on stderr, or with `--json` as `{"status":"error","error":"…"}` (and
@@ -61,20 +61,18 @@ viewer shows the picture at another size, scale back to those numbers before you
 
 ## Getting around
 
-- Start a task from a known place: `manina home`, then `manina open APP`.
+- **Getting into an app.** There is no command that opens one. Either:
+  - hand the whole task to Manina: `manina run "Open Settings and read the iOS version under General > About"`.
+    Manina's own model does it (it opens apps itself) and needs a model connected (`manina auth list` says
+    whether one is); it exits 0 only when the task is done. Look at the screen after.
+  - or step by step: `manina home`, look, and `tap` the app's name under its icon, **as this phone shows it**
+    (设置 on a phone set to Chinese, Settings on one set to English). Not there: `swipe left` for the next page;
+    past the last one is the App Library, whose names you tap the same way. Do not type into its search field,
+    or Spotlight's, unless the picture shows that field with the keyboard up: what you type goes wherever the
+    keyboard is.
 - An app opens where it was left, not on its first page. Look before you act.
 - Something not on the screen: `swipe up` and look again, a few times, before deciding it is not there.
 - A text field: tap it, look (the keyboard should be up), then `type`.
-- When `open` fails, its error says whether it tapped:
-  - *was not opened … Nothing was tapped*: it could not be sure which app is meant. The error names the apps the
-    search shows (on an iPhone, `"Settings" was not opened: the apps Spotlight shows are "设置". Nothing was
-    tapped`), and the search is left open. If one of those is the app you meant, `open` it by that name. Do not
-    tap the first result instead: it may be a web search, an app's shortcut (New Note, Directions) or another app.
-  - *Nothing was typed or tapped*: the search did not come up empty, so nothing was typed (`open` never sends a
-    key that deletes text); what came up was closed with Esc. Look at the screen.
-  - *was tapped once on its icon … but the app was not seen to open* (or *may not have arrived*): it tapped once,
-    and the screen after was still the search, the Home Screen, kept changing, or could not be read. Look before
-    anything else, and do not `open` again: the app may have opened late.
 
 Phone-specific ways (Control Centre, the app switcher, what `back` is): [references/iphone.md](references/iphone.md),
 [references/android.md](references/android.md). Things that have gone wrong before:

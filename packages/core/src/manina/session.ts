@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
+import { coded } from "../stats.ts"
 import { account as savedAccount, removeCredential, saveCredential, type AccountCredential, type Env } from "../auth.ts"
 
 type Account = AccountCredential
@@ -52,7 +53,7 @@ export class Session {
     // Revoked, or the account's password or sign-in providers changed.
     if ([400, 401, 403].includes(res.status)) throw new SignedOutError()
     const out = res.ok ? ((await res.json().catch(() => ({}))) as Record<string, string>) : {}
-    if (!out.id_token) throw new Error(`sign-in refresh failed (${res.status})`)
+    if (!out.id_token) throw coded(new Error(`sign-in refresh failed (${res.status})`), "account_unavailable", "manina.session", { status: res.status })
     this.idToken = out.id_token
     this.expires = Date.now() + Number(out.expires_in || 0) * 1000
     if (out.refresh_token && out.refresh_token !== this.account.refresh) {

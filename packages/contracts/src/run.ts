@@ -49,7 +49,11 @@ export type RunEvent =
   | { type: "note"; text: string }
   /** The run took up a message sent to it: from its next step on, the message counts with the goal. */
   | { type: "message"; text: string }
-  | { type: "end"; result: RunResult }
+  /**
+   * The server adds, for a run that is not done, what ended it as the usage stats say it (codes from
+   * packages/core/src/stats.ts): a command that ran it counts its own failure the same.
+   */
+  | { type: "end"; result: RunResult; failure?: { code: string; stage: string; error_class: string; http_status?: number } }
 
 /**
  * A run's events as clients follow them: the run's own, a question for the person, and what that question was

@@ -1,4 +1,4 @@
-import { MODES, VERSION, type Mode } from "@manina/core"
+import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
 import { connect, running, serve, stopServer, webAddress } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
@@ -42,7 +42,6 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
-  open APP                         by the name on its icon
                                    (all take --phone; with several phones it has to be said)
   skill install [claude] [codex]   let a coding agent use the phone with the commands above: puts the skill that tells it
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
@@ -59,7 +58,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
-  telemetry [on | off]             anonymous usage stats (commands, how runs end): whether they are sent, or turn them on or off
+  telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   version
@@ -67,22 +66,37 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   --json on any command prints JSON.
 `
 
-/** The interface was what ran: said in the usage stats in place of a command. */
-export const ran = { interface: false }
+/**
+ * For the usage stats: whether the interface was what ran (said in place of a command), and what made the
+ * command fail (as codes, never its message).
+ */
+export const ran: { interface: boolean; failed?: unknown } = { interface: false }
 
-/** One command; `connectTo` reaches the server (a test gives its own, so that no server is started). */
-export async function main(argv: string[], connectTo: () => Promise<Connection> = connect): Promise<number> {
-  const end = argv.indexOf("--")
-  const options = end < 0 ? argv : argv.slice(0, end)
-  const out = new Output(options.includes("--json"))
-  const [command, ...args] = [...options.filter((arg) => arg !== "--json"), ...(end < 0 ? [] : argv.slice(end))]
+/** How each CLI request that uses the phone identifies itself to the server. */
+const WAY_IN = new Map<string, Way>([
+  ["run", "run"],
+  ["intents run", "run"],
+  ["find", "phone"],
+  ["iphone shot", "phone"],
+  ["iphone input", "phone"],
+  ...PHONE_COMMANDS.map((name) => [name, "phone"] as const),
+])
+const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
+
+/**
+ * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
+ * the way in (a test gives its own, so that no server is started).
+ */
+export async function main(argv: string[], connectTo: (way?: Way) => Promise<Connection> = connect): Promise<number> {
+  const [command, ...args] = commandArgs(argv)
+  const out = new Output(json(argv))
   try {
     switch (command) {
       case undefined:
         // In a terminal, with nothing asked for: the interface to stay in.
         if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
           ran.interface = true
-          return await (await import("./tui/index.tsx")).tui(await connectTo())
+          return await (await import("./tui/index.tsx")).tui(await connectTo("tui"))
         }
         process.stdout.write(USAGE)
         return 0
@@ -146,7 +160,7 @@ export async function main(argv: string[], connectTo: () => Promise<Connection> 
         return 0
       }
     }
-    const api = await connectTo()
+    const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
       case "auth":
         await auth(api, out, args)
@@ -178,7 +192,6 @@ export async function main(argv: string[], connectTo: () => Promise<Connection> 
       case "back":
       case "home":
       case "type":
-      case "open":
         await phone(api, out, command, args)
         return 0
       case "intents":
@@ -198,6 +211,22 @@ export async function main(argv: string[], connectTo: () => Promise<Connection> 
     }
     throw new UsageError(`unknown command "${command}" (manina help)`)
   } catch (error) {
+    ran.failed = error
     return out.fail(error)
   }
+}
+
+/** What comes before any "--": after it everything is typed text, "--json" too. */
+function optionsOf(argv: string[]): string[] {
+  const end = argv.indexOf("--")
+  return end < 0 ? argv : argv.slice(0, end)
+}
+
+/** Whether JSON was asked for, before any "--". */
+export const json = (argv: string[]) => optionsOf(argv).includes("--json")
+
+/** The command line without "--json" before any "--": the command, then what it takes. */
+export function commandArgs(argv: string[]): string[] {
+  const options = optionsOf(argv)
+  return [...options.filter((arg) => arg !== "--json"), ...argv.slice(options.length)]
 }

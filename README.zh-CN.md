@@ -97,7 +97,7 @@ manina run "打开设置，进入 WLAN"
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
 | 问正在执行的任务做到哪了 | `manina ask`，或 `manina ask "价格显示的是多少？"`（在 `manina run` 的终端里：`? 价格显示的是多少？`） |
 | 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
-| 自己看屏幕、自己操作，不经过任何模型 | `manina screen shot.jpg --text`，然后 `manina tap 211 405`、`manina type "你好"`、`manina open 设置` |
+| 自己看屏幕、自己操作，不经过任何模型 | `manina screen shot.jpg --text`，然后 `manina tap 211 405`、`manina type "你好"` |
 | 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
 | 查看运行记录 | `manina history` |
@@ -255,7 +255,7 @@ manina iphone pair
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
-| `screen [文件] [--text]`<br>`tap X Y`<br>`press X Y [--for 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`open App名` | 给自己看屏幕、自己做决定的人或程序（你、脚本、coding agent）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`open` 只在 Spotlight 把它列为 App、名字和给的完全一样（按手机上显示的名字，中文手机上是 `open 设置`）、上面或旁边是 App 图标时才点（App 的快捷操作一律不点）；否则什么都不点，报错并列出看到的 App。它只在 Spotlight 的搜索框空着弹出时才输入，从不发送删除文字的按键。它只点一次；点了之后没看到 App 打开（Spotlight 还在屏幕上、回到了主屏幕，或读不出屏幕），会报错并说明已经点过一次。`screen --text` 和 iPhone 上的 `open` 需要 macOS 辅助程序 |
+| `screen [文件] [--text]`<br>`tap X Y`<br>`press X Y [--for 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"` | 给自己看屏幕、自己做决定的人或程序（你、脚本、coding agent）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。没有打开 App 的命令：回到主屏幕点它的图标，或者把整个任务交给 `manina run`。`screen --text` 需要 macOS 辅助程序 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
@@ -287,12 +287,25 @@ manina iphone pair
 
 | | |
 |---|---|
-| 发送 | 运行了哪条命令（`run`、`iphone pair` 等）、是否成功；每次任务怎么结束（状态、步数、秒数、Android 还是 iPhone、自动规划还是你自己的步骤）；版本号和操作系统 |
+| 发送 | 运行了哪条命令（`run`、`iphone pair` 等；命令自动启动的服务进程不算）、是否成功，失败时的原因代码（任务的原因代码与服务进程记的相同）、出错在 Manina 的哪一处、错误的种类（固定列表里的类名）和 HTTP 状态码；从哪个编程 agent 运行（Claude Code、Codex、其他、无），只看它设置的环境变量的名字，不看值 |
+| | 每次使用手机，以及从哪里进来：`manina run` 的任务、终端界面、网页、定时任务、直接操作手机的命令（以及它是点了、输入了，还是只看了看），或别的程序。配对和投屏脚本也会调用底层的 `iphone input`，它只计入命令次数 |
+| | 没能开始的任务：从哪里进来、错误种类、出错阶段，以及原因代码（手机正忙、没有模型、没配对、没在镜像等） |
+| | 每次任务怎么结束（状态、秒数、Android 还是 iPhone、自动规划还是你自己的步骤、模式、有没有人能回答它的提问）；没有完成时，结束它的原因代码、出错在 Manina 的哪一处、错误的种类、模型返回的 HTTP 状态码、停在第几步、那一步的动作类型、重试次数、同一步试了几次、模型自己给出的把握、那一步用了多久，以及已完成的步数 |
+| | 每次任务各步的次数和耗时：各类动作的次数、你代做的步数、屏幕没变的次数、指针校正、重新规划和规划失败、你发的消息；读屏幕、规划、等模型和操作手机各用的时间（精确到 100 毫秒）；模型是 Manina 账号的还是你自己的服务商（内置服务商给出名字，否则为 "custom"） |
+| | 你停止任务、改变任务或对提问说“否”，以及在第几步 |
+| | iPhone 的配对和连接：开始、完成或还缺什么，镜像和蓝牙的连上与断开，以及持续了多久（按区间：不到 1 分钟、1–5 分钟……超过一周）；服务进程停止时仍连着的，单独标明 |
+| | 上手过程中每一步第一次发生，以及每天第一次使用，带上距第一次运行的时间，以及这台电脑是不是从会计数的版本开始用的（新安装） |
+| | 版本号、操作系统和处理器（arm64、x64） |
+| | 每个事件都带：随机标识，以及精确到小时的时间 |
 | 从不发送 | 任务目标、步骤内容、屏幕、App、账号、密钥、设备或错误信息 |
-| 标识 | 本机随机生成 |
-| 关闭 | `manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0` |
+| 怎样保证 | 每个值只能是是或否、数字，或 `packages/core/src/stats.ts` 里固定列表中的词；发出其他任何东西，测试就会失败，发送前还会把每一批再检查一遍 |
+| PostHog | 固定的库名（`$lib` 为 `manina-cli`）。让它不建个人档案（`$process_person_profile`），也不按发来的 IP 地址查位置（`$geoip_disable`）；和任何服务器一样，它仍能看到这个地址，并记下收到的时间 |
+| 标识 | 本机随机生成，存在配置目录的 `telemetry.json` 里 |
+| 关闭 | `manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0`；在 CI 里默认关闭 |
 
-第一次发送时会提示，`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
+第一次运行命令时会提示，发送的内容有变化时会再提示一次；提示真正显示出来之前什么也不发送。`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
+
+关闭之后就不再发出任何东西：还没发的会被丢掉，正在发的那一批发出前会再检查一次，不再发送。关闭之前记下的，即使到发送时统计又打开了，也不会发送。统计关闭（任何一种方式，或从源码构建）的命令会告诉它连上的服务进程，服务进程在重新启动之前不再发送；`manina schedule install` 会把环境里的关闭设置带给后台服务进程。`telemetry.json` 读不出来时按关闭处理，直到 `manina telemetry on`。
 
 ## 工作方式
 
@@ -356,7 +369,7 @@ CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。�
 
 `gh workflow run release --ref 分支` 会在全部平台上构建和测试，不会发布。手动选择版本 tag 则沿用推送 tag 的发布规则。
 `bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量
-`MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `apps/cli/src/telemetry.ts`。
+`MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `apps/cli/src/telemetry.ts`；可以发送什么见 `packages/core/src/stats.ts`。
 
 </details>
 

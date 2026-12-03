@@ -24,11 +24,9 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 - **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
-- **`open`** goes to the Home Screen, searches with Spotlight, and taps the app only when Spotlight lists it as an
-  app, with its icon, under exactly the name given, as the phone shows it. Otherwise it fails, naming the apps it
-  saw, and taps nothing. It types only into Spotlight's field come up empty, and never deletes text; when it is
-  not sure the search came up, it closes it with Esc and types nothing. When it did tap, once, and the app was not
-  seen to open after (or the screen could not be read), its error says so: look at the screen.
+- **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
+  the App Library, every app in folders by kind. Its search field, like Spotlight's, takes what you type only
+  when the picture shows it with the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.
 - **A sheet or a menu** you did not want: tap an empty place outside it, and look.
 - The picture shows a grey round button near the right edge (AssistiveTouch) and, while a command runs, a small

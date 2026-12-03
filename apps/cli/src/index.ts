@@ -1,23 +1,25 @@
 #!/usr/bin/env bun
-import { main, ran } from "./main.ts"
-import { PHONE_COMMANDS } from "./phone.ts"
-import { flush, send, SEND, track } from "./telemetry.ts"
-
-const COMMANDS = new Set(["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", "skill", ...PHONE_COMMANDS])
-/** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
-const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry", "skill"])
-const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
+import { stat } from "@manina/core"
+import { commandStat, isServing } from "./command-stats.ts"
+import { commandArgs, main, ran } from "./main.ts"
+import { runFailure } from "./tasks.ts"
+import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
 
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
   process.exit(0)
 }
-const code = await main(argv)
 // the command and its subcommand by name only: never the goal, a path or anything else typed
-const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
-const name = ran.interface ? "tui" : command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
-if (name !== "telemetry" || argv[1] === "on")
-  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: WITH_SUBCOMMAND.has(name) && SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
+const args = commandArgs(argv)
+const [command, sub] = args
+// Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
+// by a person says so (the server, started by a command, never does: it sends nothing until one has).
+sendStats()
+if (command !== "telemetry" && !isServing(args)) notice()
+const code = await main(argv)
+if (command === "telemetry" && sub === "on") notice()
+const event = commandStat(args, { code, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
+if (event) stat("cli_command", event)
 flush()
 process.exit(code)

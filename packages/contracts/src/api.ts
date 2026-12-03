@@ -16,6 +16,9 @@ export interface Health {
 /** A refusal, with any status that is not 2xx. */
 export interface Refusal {
   error: string
+  /** What failed and where, as the words of the usage stats' lists (packages/core/src/stats.ts), when known. */
+  code?: string
+  stage?: string
 }
 
 /** The answer of a call that only does something. */
@@ -203,7 +206,6 @@ export const actBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
   z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
-  z.object({ op: z.literal("open"), app: z.string().trim().min(1).max(100), phone: z.string().optional() }),
 ])
 export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
