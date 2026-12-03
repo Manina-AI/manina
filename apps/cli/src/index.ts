@@ -5,6 +5,7 @@ import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
+import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { devices, find, history, intents, runCommand, runFailure, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
 import { commandStat, isServing } from "./command-stats.ts"
 import { hasPage, openPage } from "./web.ts"
@@ -35,6 +36,13 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
+  screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
+                                   with where each piece is. No model sees it, and none decides what the next ones do:
+  tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels)
+  swipe up|down|left|right         move the content that way
+  back | home
+  type "TEXT"                      into the field that has the keyboard
+                                   (all take --phone; with several phones it has to be said)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents run NAME|ID [--phone P]  run one now
@@ -66,6 +74,7 @@ const WAY_IN = new Map<string, Way>([
   ["find", "phone"],
   ["iphone shot", "phone"],
   ["iphone input", "phone"],
+  ...PHONE_COMMANDS.map((name) => [name, "phone"] as const),
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
@@ -164,6 +173,15 @@ async function main(argv: string[], json: boolean): Promise<number> {
       case "find":
         await find(api, out, args)
         return 0
+      case "screen":
+      case "tap":
+      case "press":
+      case "swipe":
+      case "back":
+      case "home":
+      case "type":
+        await phone(api, out, command, args)
+        return 0
       case "intents":
       case "intent":
         return await intents(api, out, args)
@@ -191,14 +209,17 @@ if (argv[0] === SEND) {
   await send()
   process.exit(0)
 }
-// the command and its subcommand by name only: never the goal, a path or anything else typed
-const args = argv.filter((arg) => arg !== "--json")
+// the command and its subcommand by name only: never the goal, a path or anything else typed.
+// After "--" everything is typed text, "--json" too.
+const end = argv.indexOf("--")
+const options = end < 0 ? argv : argv.slice(0, end)
+const args = [...options.filter((arg) => arg !== "--json"), ...(end < 0 ? [] : argv.slice(end))]
 const [command, sub] = args
 // Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
 if (command !== "telemetry" && !isServing(args)) notice()
-const code = await main(args, argv.includes("--json"))
+const code = await main(args, options.includes("--json"))
 if (command === "telemetry" && sub === "on") notice()
 const event = commandStat(args, { code, failed, run: runFailure(), interfaceRan })
 if (event) stat("cli_command", event)

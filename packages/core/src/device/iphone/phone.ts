@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import type { Device } from "../types.ts"
+import type { Device, DirectDevice } from "../types.ts"
 import { configDir } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
@@ -338,6 +338,30 @@ export class IPhone implements Device {
     await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
   }
 
+  /** The phone for a client that chooses its own actions. Back uses the edge swipe. */
+  unaided(): DirectDevice {
+    return {
+      name: this.name,
+      id: this.id,
+      source: this.source,
+      verify: () => this.verify(),
+      frame: () => this.frame(),
+      tap: (x, y) => this.tap(x, y),
+      press: (x, y, ms) => this.press(x, y, ms),
+      swipe: (direction) => this.swipe(direction),
+      back: () => this.goBack(),
+      home: () => this.home(),
+      type: (text) => this.type(text),
+    }
+  }
+
+  async press(x: number, y: number, ms: number): Promise<void> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    await this.input(`press_for ${ms}`)
+    await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
+  }
+
   async swipe(direction: Direction): Promise<void> {
     const [dx, dy] = FLICKS[direction]
     await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), false)
@@ -351,9 +375,13 @@ export class IPhone implements Device {
     await this.input("flick 0 -1000 40")
   }
 
-  async back(): Promise<void> {
+  back(): Promise<void> {
+    return this.goBack(this.locate)
+  }
+
+  private async goBack(locate?: Locator): Promise<void> {
     // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
-    const spot = await this.locate?.(await this.frame(), "the back arrow or close button at the top left corner")
+    const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
     await this.point(0, 500, false)
     await this.input("flick 400 0 20") // the edge swipe that goes back

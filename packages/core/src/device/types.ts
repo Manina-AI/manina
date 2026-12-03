@@ -14,6 +14,8 @@ export interface Device {
   readonly id: string
   /** "adb" or "iphone", the way run records name the kind of phone. */
   readonly source: string
+  /** When input and screen use separate connections, check that they reach the same phone. */
+  verify?(): Promise<boolean>
   /**
    * iPhone, since the phone was started: how many times the pointer was moved again to correct its aim, was not
    * found on the screen to be corrected, and was still off when correcting gave up.
@@ -22,6 +24,8 @@ export interface Device {
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** A long press there, held for `ms`. */
+  press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
   back(signal?: AbortSignal): Promise<void>
@@ -29,6 +33,9 @@ export interface Device {
   type(text: string, signal?: AbortSignal): Promise<void>
   open(app: string, signal?: AbortSignal): Promise<void>
 }
+
+/** The operations available to a client that drives the phone without a model. */
+export type DirectDevice = Omit<Device, "open">
 
 export type { DeviceInfo } from "@manina/contracts"
 

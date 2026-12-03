@@ -12,6 +12,7 @@ import { holdStatsOff, setStatsSink, setStatsOffHere, statsHeldOff, statsOffByEn
 import { createApp, serviceEnv, statsHeaders } from "@manina/server"
 import { iphone } from "../src/iphone.ts"
 import { Output } from "../src/output.ts"
+import { phone } from "../src/phone.ts"
 import { find } from "../src/tasks.ts"
 
 const CLI = join(import.meta.dir, "..", "src", "index.ts")
@@ -116,14 +117,15 @@ test("the background service keeps stats off when any switch turned them off whe
   expect(serviceEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" })
 })
 
-test("phone use counts a screenshot and the result of a find; raw keyboard and pointer reports are command totals only", async () => {
+test("phone use counts a screenshot, the result of a find and each direct command; raw keyboard and pointer reports are command totals only", async () => {
   const acted: unknown[] = []
   const out = new Output(false)
   out.print = () => {}
   let tapped = false
   const api = {
     bytes: async () => new Uint8Array(),
-    post: async () => ({ x: 0, y: 0, on_screen: tapped, present_prob: Number(tapped), tapped }),
+    get: async () => ({ phone: "iphone", name: "", width: 1, height: 1, picture: "" }),
+    post: async (path: string) => (path === "/phones/act" ? { ok: true, phone: "iphone" } : { x: 0, y: 0, on_screen: tapped, present_prob: Number(tapped), tapped }),
   } as unknown as Connection
   setStatsSink((event, props) => { if (event === "phone_used") acted.push(props.acted) })
   try {
@@ -134,6 +136,12 @@ test("phone use counts a screenshot and the result of a find; raw keyboard and p
     tapped = true
     await find(api, out, ["example", "--tap"])
     expect(acted).toEqual([false, false, true])
+    acted.length = 0
+    // A picture of the screen only looks; a tap or typing acts.
+    await phone(api, out, "screen", [join(mkdtempSync(join(tmpdir(), "manina-screen-")), "screen.jpg")])
+    await phone(api, out, "tap", ["1", "1"])
+    await phone(api, out, "type", ["hello"])
+    expect(acted).toEqual([false, true, true])
   } finally {
     setStatsSink(undefined)
   }

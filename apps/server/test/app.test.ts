@@ -6,7 +6,7 @@ import { deflateSync } from "node:zlib"
 import { coded, listRuns, readAct, type Actor, type Answerer, type Device } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
-import { createApp, NotReadyError, runRecord } from "../src/index.ts"
+import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
@@ -37,6 +37,7 @@ const device: Device = {
   source: "adb",
   frame: async () => blank(540, 1170),
   tap: async (x, y) => void did.push(`tap ${x} ${y}`),
+  press: async (x, y, ms) => void did.push(`press ${x} ${y} ${ms}`),
   swipe: async () => {},
   back: async () => void did.push("back"),
   home: async () => {},
@@ -54,7 +55,10 @@ const actor: Actor = {
 
 /** The model in the brain that answers questions about a run in these tests; none unless a test sets one. */
 let answerer: Answerer | undefined
-const { app } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor, answerer }) })
+/** A phone with a frame larger than the picture shown of it. */
+const big: Device = { ...device, name: "big phone", id: "android-big", frame: async () => blank(1080, 2400), swipe: async (direction, w, h) => void did.push(`swipe ${direction} ${w} ${h}`), type: async (text) => void did.push("type " + text), open: async (app) => void did.push("open " + app), home: async () => void did.push("home") }
+const pickOne = async (spec = "") => (spec === "android:big" ? { phone: spec, device: big } : { phone: "android:test", device })
+const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
 beforeAll(() => {
@@ -110,11 +114,18 @@ test("the page for a browser is sent without the token, and what it then asks st
   expect((await app.request("/web/../health")).status).toBe(401)
   expect((await app.request("/web/", { method: "POST" })).status).toBe(401)
   expect((await app.request("/devices")).status).toBe(401)
+  for (const [path, method] of [["/phones/screen", "GET"], ["/phones/act", "POST"]] as const) {
+    expect((await app.request(path, { method })).status).toBe(401)
+    const headers = { Authorization: "Bearer secret", Origin: "https://other.example" }
+    expect((await app.request("http://other.example" + path, { method, headers })).status).toBe(403)
+    const preflight = await app.request(path, { method: "OPTIONS", headers: { Origin: headers.Origin, "Access-Control-Request-Headers": "authorization" } })
+    expect(preflight.headers.get("access-control-allow-origin")).toBeNull()
+  }
 }, 30_000)
 
 test("nothing the server says is kept by a browser: a picture, a list, a refusal", async () => {
   const auth = { headers: { Authorization: "Bearer secret" } }
-  for (const path of ["/health", "/history", "/devices", "/iphone/screen", "/nothing"]) expect([path, (await app.request(path, auth)).headers.get("cache-control")]).toEqual([path, "no-store"])
+  for (const path of ["/health", "/history", "/devices", "/iphone/screen", "/phones/screen", "/nothing"]) expect([path, (await app.request(path, auth)).headers.get("cache-control")]).toEqual([path, "no-store"])
   expect((await app.request("/health")).headers.get("cache-control")).toBe("no-store")
   expect((await app.request("/")).headers.get("cache-control")).toBe("no-store")
   // a run's event stream too
@@ -172,6 +183,88 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   await api.post(`/runs/${id}/stop`)
   expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
   script = []
+})
+
+test("the screen is a picture with its size and its phone, and a place on it is the same place on the phone", async () => {
+  const screen = await api.get("/phones/screen?phone=android:big")
+  expect([screen.phone, screen.name, screen.width, screen.height]).toEqual(["android:big", "big phone", 702, 1560])
+  expect(await new Bun.Image(Buffer.from(screen.picture, "base64")).metadata()).toMatchObject({ width: 702, height: 1560, format: "jpeg" })
+  did.length = 0
+  expect(await api.post("/phones/act", { op: "tap", x: 351, y: 780, phone: "android:big" })).toEqual({ ok: true, phone: "android:big" })
+  await api.post("/phones/act", { op: "press", x: 351, y: 780, phone: "android:big" })
+  await api.post("/phones/act", { op: "swipe", direction: "up", phone: "android:big" })
+  await api.post("/phones/act", { op: "type", text: "你好 ok", phone: "android:big" })
+  await api.post("/phones/act", { op: "home", phone: "android:big" })
+  await api.post("/phones/act", { op: "back" })
+  expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "swipe up 1080 2400", "type 你好 ok", "home", "back"])
+  await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
+  await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
+})
+
+test("the direct action endpoint refuses an unknown operation before touching the phone", async () => {
+  did.length = 0
+  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
+  expect(did).toEqual([])
+})
+
+test("a phone a run is driving is not acted on by hand", async () => {
+  script = [{ op: "TAP", x: 1, y: 1 }]
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "hold the phone", mode: "always" })
+  await expect(api.post("/phones/act", { op: "home" })).rejects.toThrow("another manina run")
+  await expect(api.get("/phones/screen")).rejects.toThrow("another manina run")
+  expect((await api.get("/phones/screen?phone=android:big")).phone).toBe("android:big")
+  gate = undefined
+  open()
+  await follow(id)
+  expect((await api.post("/phones/act", { op: "home" })).ok).toBe(true)
+})
+
+test("a manual operation holds its phone from verification through completion", async () => {
+  const checking = Promise.withResolvers<void>()
+  const verified = Promise.withResolvers<boolean>()
+  const typing = Promise.withResolvers<void>()
+  const typed = Promise.withResolvers<void>()
+  let checks = 0
+  const phone: Device = {
+    ...device,
+    verify: () => { checks++; checking.resolve(); return verified.promise },
+    type: () => { typing.resolve(); return typed.promise },
+  }
+  const { app } = createApp({ token: "test", pickDevice: async () => phone,
+    pickOne: async () => ({ phone: "iphone", device: phone }), resolveBrain: () => ({ actor }) })
+  const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  const first = post("/phones/act", { op: "type", text: "hello" })
+  try {
+    await checking.promise
+    expect((await post("/phones/act", { op: "home" })).status).toBe(409)
+    verified.resolve(true)
+    await typing.promise
+    expect((await post("/runs", { goal: "start" })).status).toBe(409)
+    expect(checks).toBe(1)
+  } finally {
+    verified.resolve(true)
+    typed.resolve()
+  }
+  expect((await first).status).toBe(200)
+  phone.verify = async () => false
+  expect((await post("/phones/act", { op: "home" })).status).toBeGreaterThanOrEqual(400)
+  phone.verify = async () => true
+  expect((await post("/phones/act", { op: "home" })).status).toBe(200)
+})
+
+test("a tap on an old orientation needs a new screen", async () => {
+  await api.get("/phones/screen?phone=android:big")
+  const frame = big.frame
+  big.frame = async () => blank(2400, 1080)
+  try {
+    await expect(api.post("/phones/act", { op: "tap", x: 150, y: 200, phone: "android:big" })).rejects.toThrow("screen size changed")
+    await api.get("/phones/screen?phone=android:big")
+    expect((await api.post("/phones/act", { op: "tap", x: 150, y: 200, phone: "android:big" })).ok).toBe(true)
+  } finally {
+    big.frame = frame
+  }
 })
 
 test("a message reaches a running task before its next step, a live run is listed, and an ended run takes none", async () => {
@@ -458,4 +551,30 @@ test("a request refused for what the person can see to (no phone, a phone not re
   expect((await post("/runs", { goal: "g" }))[0]).toBe(200)
   expect(await post("/runs", { goal: "g" })).toEqual([409, "busy", "run.start"])
   release()
+})
+
+test("a direct phone command refused for what the person can see to is a 409 with its code too", async () => {
+  let pickOne: () => Promise<{ phone: string; device: Device }> = async () => ({ phone: "android:test", device })
+  const { app: refusing } = createApp({ token: "secret", pickDevice: async () => device, pickOne: () => pickOne(), resolveBrain: () => ({ actor }) })
+  const act = async (body: object) => {
+    const res = await refusing.request("http://127.0.0.1/phones/act", { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const { code, stage } = (await res.json()) as { code: string; stage: string }
+    return [res.status, code, stage]
+  }
+  pickOne = async () => {
+    throw new SeveralError(["iphone", "android:abc"])
+  }
+  expect(await act({ op: "home" })).toEqual([409, "several_phones", "phones.pick"])
+  pickOne = async () => {
+    throw new Error("no Android phone: plug it in with USB debugging on")
+  }
+  expect(await act({ op: "home" })).toEqual([409, "no_phone", "phones.pick"])
+  // The keyboard reaches another phone than the one that mirrors: nothing is done.
+  did.length = 0
+  pickOne = async () => ({ phone: "iphone", device: { ...device, id: "other", verify: async () => false } })
+  expect(await act({ op: "back" })).toEqual([409, "other_device", "phones.ready"])
+  expect(did).toEqual([])
+  // A place that is not on the picture is the asker's mistake, not a refusal.
+  pickOne = async () => ({ phone: "android:test", device })
+  expect((await act({ op: "tap", x: 100_000, y: 1 }))[0]).toBe(422)
 })

@@ -1,4 +1,4 @@
-import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
+import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, InputError, makeShot, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -10,6 +10,14 @@ const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
 export function phoneSpec(spec: string): [kind: string, id: string] {
   const at = spec.indexOf(":")
   return at < 0 ? [spec, ""] : [spec.slice(0, at), spec.slice(at + 1)]
+}
+
+/** More than one phone is reachable and none was named: a place on one phone's picture is never tried on another. */
+export class SeveralError extends Error {
+  constructor(phones: string[]) {
+    super(`several phones: say which with --phone (${phones.join(", ")})`)
+    coded(this, "several_phones", "phones.pick")
+  }
 }
 
 /** The phone cannot be used yet, and why, as a kind. */
@@ -189,14 +197,36 @@ export class Phones {
     return this.ready()
   }
 
-  private async ready(): Promise<IPhone> {
+  /**
+   * The phone to act on by hand, with its --phone value. With none named it is the only phone there is: between
+   * several, none is guessed. The client chooses every action.
+   */
+  async one(spec?: string): Promise<{ phone: string; device: DirectDevice }> {
+    let chosen = spec
+    if (chosen === undefined) {
+      const { devices, problems } = await this.list()
+      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "android" ? "android:" + d.id : "iphone"))
+      if (names.length > 1) throw new SeveralError(names)
+      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
+      chosen = names[0]!
+    }
+    if (chosen === "iphone") {
+      if (!this.held && !hostsIphone()) throw new NotReadyError("not_paired", "no paired iPhone: see `manina devices`")
+      return { phone: chosen, device: this.ready().unaided() }
+    }
+    if (phoneSpec(chosen)[0] !== "android") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL] or iphone`), "no_phone", "phones.pick")
+    const device = await this.pick(chosen)
+    return { phone: device.source === "adb" ? "android:" + device.id.replace(/^android-/, "") : chosen, device }
+  }
+
+  private ready(): IPhone {
     const phone = this.iphone()
     const status = phone.status()
     if (!status.paired) throw new NotReadyError("not_paired", "no iPhone has paired with this Mac: run `manina iphone pair`")
     if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
     if (!status.mirroring) throw new NotReadyError("not_mirroring", "the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > Manina")
-    // the keyboard may be on another device than the phone that mirrors: nothing is tapped before it is checked
-    if (!(await phone.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
+    // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
+    // check moves the pointer, which nothing else may do meanwhile.
     return phone
   }
 

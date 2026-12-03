@@ -4,5 +4,5 @@ export { BACKGROUND, connect, running, serveCommand, stopServer } from "./client
 export { lastRuns, nextRuns, phoneFor, Scheduler } from "./scheduler.ts"
 export { installService, serviceEnv, uninstallService } from "./service.ts"
 export { BusyError, runRecord } from "./runs.ts"
-export { IPhoneWatch, NotReadyError } from "./phones.ts"
+export { IPhoneWatch, NotReadyError, SeveralError } from "./phones.ts"
 export { readServerInfo, serve, webAddress, webDoor, type ServerInfo } from "./serve.ts"

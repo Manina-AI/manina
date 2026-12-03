@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `manina screen`, `tap`, `press`, `swipe`, `back`, `home` and `type` act on the phone for whoever looks at its
+  screen and decides themselves: a script, a coding agent, you. `screen` writes a picture (and with `--text` lists
+  the text on it with where each piece is); the others take places on that picture. No model is asked and nothing
+  is written to the history. With several phones, `--phone` has to be said (409, `several_phones`, otherwise).
+  The usage stats count them as commands, and as the phone used from a direct command, acting or (`screen`) only
+  looking: never a place, a picture or what was typed.
 - Usage stats say more, still as numbers, yes or no, and words from a fixed list (`packages/core/src/stats.ts`), never
   goals, screens, apps or error messages: the way in to the phone (a task, the terminal interface, the page, a
   schedule, a direct phone command) and the coding agent a command came from; how each task ends, with a code for

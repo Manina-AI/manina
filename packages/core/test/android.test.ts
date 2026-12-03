@@ -32,10 +32,12 @@ test("taps, swipes and ASCII text go through `input`", async () => {
   const phone = await openAndroid("", run)
   expect([phone.id, phone.name, phone.source]).toEqual(["android-abc123", "Android Mi 14", "adb"])
   await phone.tap(10, 20)
+  await phone.press(10, 20, 800)
   await phone.swipe("up", 1000, 2000)
   await phone.type("a b$c")
   expect(calls.slice(1)).toEqual([
     "-s abc123 shell input tap 10 20",
+    "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1440 500 600 320",
     "-s abc123 shell input text a%sb\\$c",
   ])

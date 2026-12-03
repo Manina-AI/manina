@@ -9,17 +9,23 @@ export function parse<S extends Spec>(args: string[], spec: S, usage: string) {
   const rest: string[] = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
-    if (!arg.startsWith("--") || arg === "--") {
+    if (arg === "--") {
+      rest.push(...args.slice(i + 1))
+      break
+    }
+    if (!arg.startsWith("--")) {
       rest.push(arg)
       continue
     }
     const [name, inline] = arg.slice(2).split(/=(.*)/s, 2) as [string, string | undefined]
     const kind = spec[name]
-    if (!kind) throw new UsageError(usage)
-    if (kind === true) flags[name] = true
-    else {
+    if (!Object.hasOwn(spec, name)) throw new UsageError(usage)
+    if (kind === true) {
+      if (inline !== undefined) throw new UsageError(usage)
+      flags[name] = true
+    } else {
       const value = inline ?? args[++i]
-      if (value === undefined) throw new UsageError(usage)
+      if (value === undefined || (inline === undefined && value.startsWith("--"))) throw new UsageError(usage)
       flags[name] = value
     }
   }

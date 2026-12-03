@@ -28,7 +28,11 @@ export const AGENTS = ["claude_code", "codex", "other", "none"] as const
 export type Agent = (typeof AGENTS)[number]
 
 /** The commands, by name; anything else typed is "unknown". */
-export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry", "unknown"] as const
+export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
+  // the phone by hand: a picture of the screen, and one thing done on it
+  "screen", "tap", "press", "swipe", "back", "home", "type",
+  "unknown",
+] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
 export const WITH_SUBCOMMAND: readonly string[] = ["auth", "intents", "iphone", "schedule", "history", "telemetry"]
 export const SUBCOMMANDS = ["", "login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
@@ -54,6 +58,8 @@ export const FAILURES = [
   "none",
   // a task, when it is refused before its first step
   "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
+  // a direct phone command when more than one phone could be meant and none was named
+  "several_phones",
   "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
   // the phone: the screen
   "screenshot_failed", "mirroring_lost", "video_helper_stopped", "ocr_failed",

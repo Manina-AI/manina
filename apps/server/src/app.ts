@@ -2,10 +2,10 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, oneOf, readConfig, forget,
-  resolveBrain, saveKey, Session, signIn, toDevice, VERSION, WAYS, writeConfig,
+  account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, oneOf, readConfig,
+  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { Phones } from "./phones.ts"
@@ -24,6 +24,8 @@ export interface AppOptions extends Partial<RunDeps> {
   schedules?: boolean
   /** Called when a client asks the server to end. */
   shutdown?: () => void
+  /** The phone to act on by hand, and its --phone value (tests give their own). */
+  pickOne?: (spec?: string) => Promise<{ phone: string; device: DirectDevice }>
 }
 
 /** A sign-in that is under way, or how it ended: which attempt it is, and how to stop it. */
@@ -210,6 +212,43 @@ export function createApp(options: AppOptions) {
     return c.json({ ok: true })
   })
 
+  // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
+  // No model is asked anything, nothing is written to the history, and a phone a run is driving is left alone.
+  const pickOne = (spec?: string) =>
+    (options.pickOne ?? ((spec) => phones.one(spec)))(spec).catch((error: unknown) => {
+      throw coded(error, "no_phone", "phones.pick")
+    })
+  /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
+  const frames = new Map<string, [width: number, height: number]>()
+  app.get("/phones/screen", async (c) => {
+    const { phone, device } = await pickOne(c.req.query("phone"))
+    using held = await runs.hold(device)
+    const view = await makeView(await device.frame())
+    const text = c.req.query("text") ? await readView(view) : undefined
+    frames.set(device.id, [view.frameWidth, view.frameHeight])
+    return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
+  })
+  app.post("/phones/act", async (c) => {
+    const body = actBody.parse(await c.req.json())
+    const { phone, device } = await pickOne(body.phone)
+    using held = await runs.hold(device)
+    const size = async () => {
+      const { width, height } = await new Bun.Image(await device.frame()).metadata()
+      const shown = frames.get(device.id)
+      if (body.op !== "swipe" && shown && (shown[0] !== width || shown[1] !== height)) {
+        throw new InputError("the screen size changed: run `manina screen` again before tapping")
+      }
+      return [width, height] as const
+    }
+    if (body.op === "tap") await device.tap(...toFrame(body.x, body.y, ...(await size())))
+    else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
+    else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
+    else if (body.op === "back") await device.back()
+    else if (body.op === "home") await device.home()
+    else await device.type(body.text)
+    return c.json({ ok: true, phone })
+  })
+
   app.post("/runs", async (c) => {
     const live = await runs.start(runBody.parse(await c.req.json()), {
       way: oneOf(WAYS, c.req.header(STATS_HEADERS.way), "api"),
@@ -276,6 +315,7 @@ export function createApp(options: AppOptions) {
   app.post("/find", async (c) => {
     const body = findBody.parse(await c.req.json())
     const device = await deps.pickDevice(body.phone)
+    using held = await runs.hold(device)
     const shot = await makeShot(await device.frame())
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
     const [x, y] = toDevice(shot, hit.point.x, hit.point.y)

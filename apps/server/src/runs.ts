@@ -1,8 +1,8 @@
 import { hostname } from "node:os"
 import type { LiveRun, Progress, QuestionAnswered, RunRequest, ServerEvent, Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, describeFailure, formatPlan, IPhone, MODES, oneOf, planLines, providerWord, readConfig, run, saveRun, Session, stat,
-  type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Way,
+  account, answerAbout, Client, coded, describeFailure, formatPlan, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { NotReadyError } from "./phones.ts"
 
@@ -48,9 +48,10 @@ export interface RunDeps {
 
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
-  constructor() {
-    super("another manina run is using this phone; wait for it or stop it")
-    coded(this, "busy", "run.start")
+  /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
+  constructor(owner: "run" | "command" = "run", stage: Stage = "run.start") {
+    super(owner === "run" ? "another manina run is using this phone; wait for it or stop it" : "another manina command is using this phone; wait for it to finish")
+    coded(this, "busy", stage)
   }
 }
 
@@ -75,9 +76,25 @@ export class EndedError extends Error {
 /** The runs this server is doing or just did. One at a time per phone. */
 export class Runs {
   private runs = new Map<string, Live>()
-  private busy = new Set<string>()
+  private busy = new Map<string, "run" | "command">()
 
   constructor(private deps: RunDeps) {}
+
+  /** Hold the phone before verification, which can itself move the pointer. */
+  async hold(device: Pick<Device, "id" | "verify">, owner: "run" | "command" = "command"): Promise<Disposable> {
+    const current = this.busy.get(device.id)
+    if (current) throw new BusyError(current, owner === "run" ? "run.start" : "server")
+    this.busy.set(device.id, owner)
+    const release = () => { this.busy.delete(device.id) }
+    try {
+      // the keyboard may be on another device than the phone that mirrors: nothing is done before it is checked
+      if (device.verify && !(await device.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
+      return { [Symbol.dispose]: release }
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
 
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest, origin: Origin = { way: "api", agent: "none" }): Promise<Live> {
@@ -93,8 +110,17 @@ export class Runs {
       .then(() => this.deps.resolveBrain())
       .catch(refused("no_model"))
     const device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
-    if (this.busy.has(device.id)) refused("busy")(new BusyError())
-    this.busy.add(device.id)
+    // Busy is said on the error itself; a phone found not to be the one that mirrors is not ready.
+    const held = await this.hold(device, "run").catch(refused("no_phone"))
+    try {
+      return this.startOn(request, origin, brain, device, held)
+    } catch (error) {
+      held[Symbol.dispose]()
+      throw error
+    }
+  }
+
+  private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable): Live {
     stat("phone_used", { via: origin.way, agent: origin.agent })
     const mode = request.mode ?? readConfig().mode
     let counted: RunStats | undefined
@@ -149,7 +175,7 @@ export class Runs {
         return result
       })
       .finally(() => {
-        this.busy.delete(device.id)
+        held[Symbol.dispose]()
         setTimeout(() => this.runs.delete(live.id), 10 * 60_000).unref()
       })
     this.runs.set(live.id, live)
@@ -273,8 +299,9 @@ export class Runs {
 export const REFUSALS: readonly FailureCode[] = [
   "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
   "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
-  // a direct phone command when a link is down (outside a task, nothing else went wrong)
-  "mirroring_lost", "bluetooth_lost",
+  // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
+  // phone could be meant
+  "mirroring_lost", "bluetooth_lost", "several_phones",
 ]
 
 export const SERVER_ERRORS: Parameters<typeof describeFailure>[2] = [

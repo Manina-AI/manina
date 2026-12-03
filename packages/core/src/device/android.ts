@@ -77,6 +77,11 @@ class Android implements Device {
     return this.shell(["input", "tap", String(x), String(y)], signal)
   }
 
+  /** A swipe that goes nowhere is a press held for as long as the swipe takes. */
+  press(x: number, y: number, ms: number, signal?: AbortSignal) {
+    return this.shell(["input", "swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
+  }
+
   swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
     return this.shell(["input", "swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
   }

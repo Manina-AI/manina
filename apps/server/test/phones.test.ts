@@ -46,6 +46,19 @@ test("a preview only returns a picture from the same mirroring session", async (
   expect(await phones.screen()).toEqual(jpeg)
 })
 
+test("manual selection refuses ambiguity, missing phones and an invalid explicit iPhone", async () => {
+  const phones = new Phones(() => { throw new Error("manual selection needs no brain") })
+  phones.list = async () => ({ devices: [
+    { platform: "iphone", id: "iphone", state: "device" },
+    { platform: "android", id: "192.168.1.5:5555", state: "device" },
+  ], problems: [] })
+  await expect(phones.one()).rejects.toThrow("iphone, android:192.168.1.5:5555")
+  await expect(phones.one("iphone:wrong")).rejects.toThrow("unknown phone")
+  await expect(phones.one("")).rejects.toThrow("unknown phone")
+  phones.list = async () => ({ devices: [], problems: [] })
+  await expect(phones.one()).rejects.toThrow("no phone available")
+})
+
 test("the iPhone's links and pairing are followed as kinds and spans, and stop counting when the server stops", () => {
   const sent: [string, object][] = []
   setStatsSink((event, props) => sent.push([event, props]))
