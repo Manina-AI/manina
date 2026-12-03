@@ -181,18 +181,24 @@ A run ends as one of:
 | `max_steps` | it was not done within `--max-steps` steps |
 
 - Before a run ends as `done`, a message you sent meanwhile is taken up, and the planner, when there is one, is
-  shown the screen and asked whether it shows the goal done (at most three times a run). When it does not, its
-  plan for what is left is followed, and the actor's record of what it has done so far starts over, so the steps
-  that made it think the task done do not lead it there again. If it then says done again with nothing done
+  shown the screen and asked whether it shows the goal done (at most three checks a run, these and the ones
+  below). When it does not, its plan for what is left is followed, and the actor's record of what it has done so
+  far starts over (the planner keeps all of it), so the steps that made it think the task done do not lead it
+  there again. If it then says done again with nothing done
   since, the run does not take its word: it asks you (with nobody to ask it ends as `needs`). A message sent while
   the first plan is written is planned with before anything is done.
-- A goal that begins by opening an app ("打开地图，…", "Open Settings and …") starts from the Home Screen, so what
-  the last run left on the screen is not taken for this one's work. Your own steps (`--steps`) start where the
-  phone is.
+- A goal that begins by opening an app ("打开地图，…", "Open Settings and …", on an iPhone also "打开 Safari, …")
+  starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
+  steps (`--steps`) start where the phone is.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (the edge
   swipe on an iPhone), else it plans again from the screen, else it asks you (with nobody to ask it ends as
   `needs`, stuck).
+- Where it goes to another page and back three times in a row (into a setting and out again, and in again), or
+  it has done the plan's last step and goes back to an earlier one, the planner is asked whether the screen shows
+  the goal done: when it does, the run ends as `done`; else its plan for what is left is followed. Going back and
+  forth with no checks left, it asks you (with nobody to ask it ends as `needs`, stuck).
+- A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
@@ -362,7 +368,7 @@ Release builds send anonymous usage stats to PostHog.
 | | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (and whether it tapped or typed, or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
 | | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
 | | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
-| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, checks of the screen before done and how many found it not done, times a task stopped repeating on a screen, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, checks of the screen against the goal (before done, or when it went back and forth) and how many found it not done, times a task stopped repeating on a screen, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
 | | when you stop a task, change it or say no to a question, and at which step |
 | | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
 | | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |

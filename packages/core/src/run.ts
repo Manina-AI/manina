@@ -99,7 +99,7 @@ export interface RunStats {
   pointer_not_found: number
   pointer_gave_up: number
   replans: number
-  /** Times the planner checked the screen before the run ended as done, and of them, times it was not done. */
+  /** Times the planner checked the screen against the goal (before done, or going back and forth or past the plan), and of them, times it was not done. */
   done_checks: number
   not_done: number
   /** Times the run stopped repeating on a screen that stayed the same: it went back, planned again or asked. */
@@ -155,7 +155,7 @@ const IDLE_LIMIT = 5
 const GUESSING = 0.05
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
-/** Checks of the screen before ending as done, at most, in one run: each is one planner call. */
+/** Checks of the screen against the goal, at most, in one run: each is one planner call. */
 const MAX_CHECKS = 3
 /** Steps in a row that came back to the screen of two steps before (A B A B A) before it is going back and forth. */
 const BOUNCES = 3
@@ -242,7 +242,7 @@ class Loop {
   private bounces = 0
   /** The plan whose last step the actor chose, and the actions done by then: done after it, the plan is through. */
   private finished?: { plan: string; acted: number }
-  /** Checks of the screen before ending as done, and how many actions had been done at the last one. */
+  /** Checks of the screen against the goal, and how many actions had been done at the last one. */
   private checks = 0
   private checkedAt = -1
   private counts: RunStats = {

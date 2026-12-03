@@ -254,7 +254,7 @@ export const EVENTS = {
     pointer_gave_up: number,
     /** Plans written again, by the run or for a message. */
     replans: number,
-    /** Times the planner checked the screen before the task ended as done; and of them, times it was not done. */
+    /** Times the planner checked the screen against the goal (before done, or when the task went back and forth or past its plan); and of them, times it was not done. */
     done_checks: number,
     not_done: number,
     /** Times the task stopped repeating on a screen that stayed the same: it went back, planned again or asked. */

@@ -9,7 +9,11 @@
   with nothing done since is not taken at its word, and the run asks you or, with nobody to ask, ends as `needs`
   with the new failure code `not_done`. A goal that begins by opening an app starts from the Home Screen. Two taps at the same place that
   change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
-  goes back), then a new plan, then a question to you, instead of more of the same. The usage stats count the
+  goes back), then a new plan, then a question to you, instead of more of the same. Going to another page and
+  back three times in a row, or going back to an earlier step after the plan's last one, has the planner check
+  the screen against the goal, and done is done. An unsure wait waits instead of asking you. On an iPhone, a step
+  or goal that opens one of iOS's own apps by its English name ("打开 Safari", "Open App Store") goes through
+  Spotlight, and an app name ends at the first clause ("打开时钟，用秒表…" opens 时钟). The usage stats count the
   checks, the checks that found it not done, and the times a task stopped repeating.
 - `manina skill install` lets Claude Code and Codex use the phone themselves: it puts a skill where each reads
   skills, which tells the agent how to look at the screen and act on it with `screen`, `tap`, `type` and the
