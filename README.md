@@ -175,14 +175,17 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same; or one that keeps trying the same thing on a screen that stays the same (see below) |
+| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same; or one that keeps trying the same thing on a screen that stays the same, or says done again where the planner found it not done (see below) |
 | `error` | something failed |
 | `stopped` | you pressed Ctrl-C |
 | `max_steps` | it was not done within `--max-steps` steps |
 
 - Before a run ends as `done`, a message you sent meanwhile is taken up, and the planner, when there is one, is
-  shown the screen and asked whether it shows the goal done. When it does not, its plan for what is left is
-  followed. A message sent while the first plan is written is planned with before anything is done.
+  shown the screen and asked whether it shows the goal done (at most three times a run). When it does not, its
+  plan for what is left is followed, and the actor's record of what it has done so far starts over, so the steps
+  that made it think the task done do not lead it there again. If it then says done again with nothing done
+  since, the run does not take its word: it asks you (with nobody to ask it ends as `needs`). A message sent while
+  the first plan is written is planned with before anything is done.
 - A goal that begins by opening an app ("打开地图，…", "Open Settings and …") starts from the Home Screen, so what
   the last run left on the screen is not taken for this one's work. Your own steps (`--steps`) start where the
   phone is.

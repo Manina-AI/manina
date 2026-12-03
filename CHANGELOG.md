@@ -5,7 +5,9 @@
 - A run takes up a message that comes while its last step is decided, instead of ending without it, and one that
   comes while the first plan is written goes into that plan. Before ending as done, the planner is shown the
   screen and asked whether it shows the goal done; when not, its plan for what is left is followed (at most three
-  checks a run). A goal that begins by opening an app starts from the Home Screen. Two taps at the same place that
+  checks a run), and the actor's record of its steps starts over from that screen; an actor that says done again
+  with nothing done since is not taken at its word, and the run asks you or, with nobody to ask, ends as `needs`
+  with the new failure code `not_done`. A goal that begins by opening an app starts from the Home Screen. Two taps at the same place that
   change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
   goes back), then a new plan, then a question to you, instead of more of the same. The usage stats count the
   checks, the checks that found it not done, and the times a task stopped repeating.

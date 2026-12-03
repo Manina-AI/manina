@@ -551,3 +551,54 @@ test("a third tap where two taps changed nothing is not made: the run plans agai
   expect(stats!.taps).toBeLessThanOrEqual(4)
   expect(replans).toBeGreaterThanOrEqual(1)
 }, 30_000)
+
+// On the real phone, "open Settings, go into General, then back to the top of Settings": back at the top, the actor
+// went into General again, and back, six times; each screen changed, so nothing else stopped it.
+test("going back and forth between two screens: the planner checks the screen, and done is done", async () => {
+  const { device, did } = phone()
+  let screen = 0
+  const two: Device = { ...device, tap: async (x, y) => (did.push(`tap ${x} ${y}`), screen++, undefined), frame: async () => png(540, 1170, (_, y) => (y < 300 + 400 * (screen % 2) ? 255 : 0)) }
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer(screen % 2 === 0 ? { step: "step 1", step_text: '点"通用"', point: { x: 270, y: 500 }, present_prob: 0.9 } : { step: "step 2", step_text: '点左上角"设置"', point: { x: 40, y: 80 }, present_prob: 0.9 }),
+    locate: nowhere,
+  }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : '1. 点"通用"\n2. 点左上角"设置"') }
+  let stats: RunStats | undefined
+  const events: RunEvent[] = []
+  const result = await run({ actor, planner }, two, { goal: "进入通用，再返回设置", maxSteps: 20, onStats: (s) => (stats = s), onEvent: (e) => events.push(e) })
+  expect(result.status).toBe("done")
+  // A B A B A: on the fifth screen, the fourth tap is not made.
+  expect(did).toHaveLength(4)
+  expect(asked).toEqual(["plan", "check bouncing"])
+  expect(events.some((e) => e.type === "note" && e.text === "it is going back and forth between two screens: checking the screen against the goal")).toBe(true)
+  expect(stats).toMatchObject({ stalls: 1, done_checks: 1, not_done: 0 })
+  // A plan for what is left is followed, with the actor's history started over; going back and forth on, the next
+  // checks find it not done as well, and with none left the run is stuck.
+  screen = 0
+  did.length = 0
+  asked.length = 0
+  const histories: string[] = []
+  const busy: Actor = { ...actor, act: async (input) => (histories.push(input.history), actor.act(input)) }
+  const left: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind), '1. 点"通用"\n2. 点"关于本机"') }
+  const stuck = await run({ actor: busy, planner: left }, two, { goal: "进入通用，再进入关于本机", maxSteps: 40, onStats: (s) => (stats = s) })
+  expect(stuck.status).toBe("needs")
+  expect(stats).toMatchObject({ failure_code: "stuck", stalls: 4, done_checks: 3, not_done: 3 })
+  expect(asked).toEqual(["plan", "check", "check", "check"])
+  expect(histories[5]).toBe("")
+}, 60_000)
+
+test("a small change and back again (a digit on a calculator, a toggle) is not going back and forth", async () => {
+  const { device, did } = phone()
+  let screen = 0
+  // A box about 1% of the screen, there and gone.
+  const blink: Device = { ...device, tap: async (x, y) => (did.push(`tap ${x} ${y}`), screen++, undefined), frame: async () => png(540, 1170, (x, y) => (screen % 2 && x < 100 && y > 500 && y < 560 ? 255 : 0)) }
+  const actor: Actor = { id: "a", act: async () => (did.length < 6 ? answer({ step_text: "Tap", point: { x: 100 + 100 * (did.length % 4), y: 800 }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : "1. Tap") }
+  const result = await run({ actor, planner }, blink, { goal: "g", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toHaveLength(6)
+  expect(asked).toEqual(["plan", "check done"])
+}, 30_000)

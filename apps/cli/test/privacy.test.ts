@@ -65,7 +65,8 @@ const actor: Actor = {
 }
 const planner: Planner = {
   id: "my-lab/SECRET-planner",
-  plan: async ({ ask }) => (ask.kind === "type" ? "hunter2 SECRET-TYPED" : '1. 打开微信 SECRET-PLAN\n2. 点 Alice 的对话\n3. 输入"hunter2 recipe"'),
+  // A check before done finds it done: the screen here is a test pattern, and the plan is not what is checked.
+  plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : ask.kind === "type" ? "hunter2 SECRET-TYPED" : '1. 打开微信 SECRET-PLAN\n2. 点 Alice 的对话\n3. 输入"hunter2 recipe"'),
 }
 
 const { app, runs } = createApp({
@@ -125,7 +126,7 @@ test("a task that is done, with a message that changed it", async () => {
   expect(result.status).toBe("done")
   expect(did).toEqual(["open 微信 SECRET-SCREEN-TEXT", "tap 120 300", "type hunter2 SECRET-TYPED"])
   const done = ended("done")[0]!.properties
-  expect(done).toMatchObject({ via: "run", agent: "claude_code", phone: "iphone", failure_code: "none", actor: "deepseek", plan_model: "custom", model: "own", opens: 1, taps: 1, types: 1, actions: 3, messages: 1 })
+  expect(done).toMatchObject({ via: "run", agent: "claude_code", phone: "iphone", failure_code: "none", actor: "deepseek", plan_model: "custom", model: "own", opens: 1, taps: 1, types: 1, actions: 3, messages: 1, done_checks: 1, not_done: 0, stalls: 0 })
   expect(sent().filter((e) => e.event === "run_corrected").map((e) => e.properties)).toMatchObject([{ via: "run", kind: "message", step: 1 }])
 }, 30_000)
 

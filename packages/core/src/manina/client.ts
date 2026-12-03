@@ -35,6 +35,8 @@ const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit",
  */
 export interface Ask {
   kind: "plan" | "replan" | "type" | "open" | "check"
+  /** What led to a check: the executor says done (the default), or it goes back and forth between two screens. */
+  why?: "done" | "bouncing"
   plan?: string
   history?: string
   step?: string
@@ -44,6 +46,10 @@ export interface Ask {
 export const CHECK =
   '{"action": "done"} -> the executor says the goal is done. Check the screen against the goal: if it shows the whole goal done by the actions above, ' +
   'not something left on the phone from before, answer {"plan": ["DONE"]}; otherwise write the plan for what is left.'
+/** The same, when the executor goes back and forth between two screens. */
+export const CHECK_BOUNCING =
+  '{"action": "check"} -> the executor keeps going back and forth between two screens. Check the screen against the goal: if it shows the whole goal done ' +
+  'by the actions above, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen.'
 
 export type { Intent, Schedule } from "@manina/contracts"
 
@@ -118,7 +124,7 @@ export class Client {
   async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
     const check = ask.kind === "check"
     const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
-    const history = check ? [ask.history, CHECK].filter(Boolean).join("\n") : ask.history
+    const history = check ? [ask.history, ask.why === "bouncing" ? CHECK_BOUNCING : CHECK].filter(Boolean).join("\n") : ask.history
     if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
