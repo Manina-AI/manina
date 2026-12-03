@@ -7,10 +7,12 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { STATS_HEADERS } from "@manina/client"
-import { holdStatsOff, setStatsOffHere, statsHeldOff, statsOffByEnv, VERSION } from "@manina/core"
-import { createApp, serviceEnv } from "@manina/server"
-import { statsHeaders } from "../../server/src/client.ts"
+import { STATS_HEADERS, type Connection } from "@manina/client"
+import { holdStatsOff, setStatsSink, setStatsOffHere, statsHeldOff, statsOffByEnv, VERSION } from "@manina/core"
+import { createApp, serviceEnv, statsHeaders } from "@manina/server"
+import { iphone } from "../src/iphone.ts"
+import { Output } from "../src/output.ts"
+import { find } from "../src/tasks.ts"
 
 const CLI = join(import.meta.dir, "..", "src", "index.ts")
 const { app } = createApp({ token: "secret", resolveBrain: () => ({ actor: { id: "none", act: async () => ({}) as never, locate: async () => ({}) as never } }), pickDevice: async () => ({}) as never })
@@ -58,6 +60,14 @@ function heldOffByEach() {
 test("DO_NOT_TRACK where `manina web --no-open` runs: every request it makes says so, and the running server stops its stats", async () => {
   await cli(["web", "--no-open"], { env: { DO_NOT_TRACK: "1" } })
   expect(requests.some((r) => r.path === "/health")).toBe(true)
+  expect(requests).toContainEqual({ path: "/web/", token: false, off: true })
+  heldOffByEach()
+}, 30_000)
+
+test("starting a server while one already runs carries the off flag on its health check", async () => {
+  const { code } = await cli(["serve"], { source: true })
+  expect(code).toBe(0)
+  expect(requests).toEqual([{ path: "/health", token: true, off: true }])
   heldOffByEach()
 }, 30_000)
 
@@ -104,4 +114,27 @@ test("the background service keeps stats off when any switch turned them off whe
   expect(serviceEnv({ PATH: "/bin", DO_NOT_TRACK: "1" })).toEqual({ PATH: "/bin", MANINA_TELEMETRY: "0" })
   expect(serviceEnv({ PATH: "/bin", MANINA_TELEMETRY: "off", MANINA_CONFIG_DIR: "/c" })).toEqual({ PATH: "/bin", MANINA_CONFIG_DIR: "/c", MANINA_TELEMETRY: "0" })
   expect(serviceEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" })
+})
+
+test("phone use counts a screenshot and the result of a find; raw keyboard and pointer reports are command totals only", async () => {
+  const acted: unknown[] = []
+  const out = new Output(false)
+  out.print = () => {}
+  let tapped = false
+  const api = {
+    bytes: async () => new Uint8Array(),
+    post: async () => ({ x: 0, y: 0, on_screen: tapped, present_prob: Number(tapped), tapped }),
+  } as unknown as Connection
+  setStatsSink((event, props) => { if (event === "phone_used") acted.push(props.acted) })
+  try {
+    await iphone(api, out, ["input", "home"])
+    expect(acted).toEqual([])
+    await iphone(api, out, ["shot", join(mkdtempSync(join(tmpdir(), "manina-shot-")), "shot.jpg")])
+    await find(api, out, ["example", "--tap"])
+    tapped = true
+    await find(api, out, ["example", "--tap"])
+    expect(acted).toEqual([false, false, true])
+  } finally {
+    setStatsSink(undefined)
+  }
 })

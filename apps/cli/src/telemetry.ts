@@ -57,7 +57,7 @@ interface State {
 }
 
 /** The file as it is: none yet, one that cannot be read (stats are off then, until they are turned on), or a state. */
-type Read = { missing: true } | { broken: true } | { state: State }
+type Read = { missing: true } | { broken: true } | { state: State; repairedId: boolean }
 
 const DAY_MS = 86_400_000
 const file = () => join(configDir(), "telemetry.json")
@@ -79,7 +79,9 @@ function read(now: number): Read {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { broken: true }
   const r = raw as Record<string, unknown>
-  const state: State = { id: typeof r.id === "string" && UUID.test(r.id) ? r.id : randomUUID() }
+  if (Object.hasOwn(r, "off") && typeof r.off !== "boolean") return { broken: true }
+  const id = typeof r.id === "string" && UUID.test(r.id) ? r.id : undefined
+  const state: State = { id: id ?? randomUUID() }
   if (r.off === true) state.off = true
   if (r.noticed === true || typeof r.noticed === "number") state.noticed = r.noticed
   // Made by a version that did not count from the first run: an upgrade, counted from now.
@@ -88,7 +90,7 @@ function read(now: number): Read {
   if (r.upgraded === true) state.upgraded = true
   if (Array.isArray(r.funnel)) state.funnel = r.funnel.filter((step): step is string => (FUNNEL as readonly unknown[]).includes(step))
   if (typeof r.day === "string") state.day = r.day
-  return { state }
+  return { state, repairedId: id === undefined }
 }
 
 /** Write the state whole, under another name first: a reader never sees half of it. */
@@ -212,7 +214,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const steps = funnelSteps(event, properties).filter((step) => !done.has(step))
           const today = new Date(at).toLocaleDateString("sv")
           const day = state.day !== today
-          if (steps.length || day) write({ ...state, funnel: [...done, ...steps], day: today })
+          if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], day: today })
           return { id: state.id, since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps }
         })
       } catch {

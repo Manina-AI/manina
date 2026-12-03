@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import { describeSchedule, findIntent, MODES, parseSchedule, type Intent, type Mode, type RunResult } from "@manina/core"
+import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
 import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
@@ -146,7 +146,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       else if (event.type === "message") out.say(indent("you: " + event.text))
       else if (event.type === "step") {
         const s = event.step
-        out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (screen ${s.capture_ms} ms, act ${s.act_ms} ms)`)
+        out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
         asking = { ask: event, shown: performance.now(), code: event.final ? io.code() : undefined }
         if (asking.code) codes.add(asking.code)
@@ -248,6 +248,7 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone") })
+  stat("phone_used", { via: "phone", agent: codingAgent(), acted: hit.tapped === true })
   const { tapped, ...data } = hit
   out.print(data, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}`)
 }

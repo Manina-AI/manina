@@ -170,7 +170,7 @@ export const EVENTS = {
   cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
-   * that worked, with whether that command did something on the phone (a tap, typing) or only looked at it.
+   * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
    */
   phone_used: { via: way, agent, acted: boolean },
   /** Where a task is refused before its first step, and why. */

@@ -91,6 +91,18 @@ test("a notice seen before this version is shown again, an upgrade is not a new 
   expect(state().id).toBe(sent[0]!.distinct_id)
 })
 
+test("a repaired id is saved before sending even when today and the first run were already counted", () => {
+  const now = new Date()
+  writeFileSync(stateFile(), JSON.stringify({ id: "old-id", noticed: 2, first: now.toISOString(), day: now.toLocaleDateString("sv"), funnel: ["first_run"] }))
+  const s = stats({ now: () => now.getTime() })
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.sent()).toHaveLength(1)
+  expect(state().id).toMatch(UUID)
+  expect(s.sent()[0]!.distinct_id).toBe(state().id)
+  expect(checkBatch(s.bodies[0]!, { key: "test-key", env: {} })).toBe(s.bodies[0]!)
+})
+
 test("each step of the way in is sent once, the first event of a day says how long since the first run, and all of it is declared", () => {
   let now = Date.parse("2026-12-01T10:17:23.456Z")
   const s = stats({ now: () => now })
@@ -204,6 +216,20 @@ test("a stats file that cannot be read turns stats off and is not written over, 
   s.setOff(false)
   expect(s.offBecause()).toBeUndefined()
   expect(state().id).toMatch(UUID)
+})
+
+test("an invalid saved opt-out stays untouched until an explicit opt-in", () => {
+  const raw = JSON.stringify({ id: crypto.randomUUID(), off: "true", noticed: 2 })
+  writeFileSync(stateFile(), raw)
+  const s = stats()
+  s.notice(() => { throw new Error("unexpected notice") })
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.offBecause()).toContain("could not be read")
+  expect(s.bodies).toEqual([])
+  expect(readFileSync(stateFile(), "utf8")).toBe(raw)
+  s.setOff(false)
+  expect(s.offBecause()).toBeUndefined()
 })
 
 test("an off setting that cannot be saved is an error, never taken as done", () => {
