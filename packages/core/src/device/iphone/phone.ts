@@ -410,7 +410,7 @@ export class IPhone implements Device {
 
   /**
    * With nobody looking, the app of exactly this name where Spotlight lists apps (`spotlightApps`), tapped once
-   * two readings agree on its place, and done when Spotlight no longer shows it there; otherwise nothing is
+   * two readings agree on its place, and done when Spotlight no longer lists it; otherwise nothing is
    * tapped and the error says what was shown. Enter is no way in: with the pinyin keyboard up it commits the
    * letters typed instead of opening the first result.
    */
@@ -422,12 +422,13 @@ export class IPhone implements Device {
       if (look) await Bun.sleep(seen ? 400 : 1000) // the results may still be coming in, or moving
       now = spotlightApps(await this.read(), app)
       if (now.spot && seen && near(now.spot, seen)) {
-        for (let tap = 0; tap < 2; tap++) {
-          await this.tapAt(...now.spot)
+        let spot: [number, number] | undefined = now.spot
+        for (let tap = 0; spot && tap < 2; tap++) {
+          await this.tapAt(...spot)
           await Bun.sleep(1500)
-          const after = spotlightApps(await this.read(), app).spot
-          if (!after || !near(after, now.spot)) return
+          spot = spotlightApps(await this.read(), app).spot // still listed: the tap did not take
         }
+        if (!spot) return
         throw new InputError(`"${app}" was tapped twice in Spotlight and Spotlight still shows it: look at the screen`)
       }
       seen = now.spot ?? seen
