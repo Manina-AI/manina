@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { holdStatsOff, invalid, setStatsSink } from "@manina/core"
@@ -231,6 +231,22 @@ test("a notice that could not be shown is not taken as shown: nothing is sent, a
   s.track("cli_command", command)
   s.flush()
   expect(s.sent().map((e) => e.event)).toContain("cli_command")
+})
+
+test("the CLI retries the notice after stderr could not be written", () => {
+  const cli = [process.execPath, "--define", 'MANINA_TELEMETRY_KEY="test-key"', join(import.meta.dir, "../src/index.ts")]
+  const env = { ...process.env, CI: "", DO_NOT_TRACK: "0", MANINA_TELEMETRY: "1", HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "" }
+  const fd = openSync(import.meta.filename, "r")
+  try {
+    expect(Bun.spawnSync([...cli, "version"], { env, stderr: fd }).exitCode).toBe(0)
+  } finally {
+    closeSync(fd)
+  }
+  expect(existsSync(stateFile())).toBe(false)
+  const retry = Bun.spawnSync([...cli, "--json", "telemetry", "on"], { env, stderr: "pipe" })
+  expect(retry.exitCode).toBe(0)
+  expect(retry.stderr.toString()).toContain("anonymous usage stats")
+  expect(state().noticed).toBe(2)
 })
 
 test("held off by a client whose stats are off, the server drops what is waiting and stops the senders going", () => {

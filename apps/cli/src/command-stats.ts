@@ -7,6 +7,13 @@ import { UsageError } from "./args.ts"
 import { BACKGROUND } from "@manina/server"
 import type { runFailure } from "./tasks.ts"
 
+const aliases = new Map([["--version", "version"], ["-h", "help"], ["--help", "help"], ["schedules", "schedule"], ["intent", "intents"]])
+
+/** The server itself, as distinct from a client asking it to start or stop. */
+export function isServing(argv: string[]): boolean {
+  return argv[0] === "serve" && !argv.includes("--stop") && !argv.includes("--ensure")
+}
+
 /**
  * What made a command fail, in the usage stats' words, never its message: `error` is what it threw, if anything,
  * and `run` what ended the run it followed (`runFailure`).
@@ -46,10 +53,10 @@ export function commandFailure(error: unknown, run?: ReturnType<typeof runFailur
  * person ran, and the one that started or stopped it is counted already).
  */
 export function commandStat(argv: string[], o: { code: number; failed?: unknown; run?: ReturnType<typeof runFailure>; interfaceRan?: boolean }): Props<"cli_command"> | undefined {
-  const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
-  if (command === "serve" && argv.includes(BACKGROUND)) return undefined
+  const [command = "help", sub = ""] = argv
+  if (isServing(argv) && argv.includes(BACKGROUND)) return undefined
   if (command === "telemetry" && sub !== "on") return undefined
-  const name = o.interfaceRan ? "tui" : command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
+  const name = o.interfaceRan ? "tui" : aliases.get(command) ?? command
   const known = (COMMANDS as readonly string[]).includes(name)
   const subcommand = known && WITH_SUBCOMMAND.includes(name) && (SUBCOMMANDS as readonly string[]).includes(sub) ? (sub as (typeof SUBCOMMANDS)[number]) : ""
   return { command: known ? (name as (typeof COMMANDS)[number]) : "unknown", subcommand, ok: o.code === 0, agent: codingAgent(), ...(o.code === 0 ? {} : commandFailure(o.failed, o.run)) }

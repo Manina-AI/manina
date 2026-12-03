@@ -6,7 +6,7 @@ import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, runFailure, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
-import { commandStat } from "./command-stats.ts"
+import { commandStat, isServing } from "./command-stats.ts"
 import { hasPage, openPage } from "./web.ts"
 import { flush, notice, offBecause, send, SEND, sendStats, setOff } from "./telemetry.ts"
 
@@ -69,9 +69,9 @@ const WAY_IN = new Map<string, Way>([
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
-async function main(argv: string[]): Promise<number> {
-  const out = new Output(argv.includes("--json"))
-  const [command, ...args] = argv.filter((arg) => arg !== "--json")
+async function main(argv: string[], json: boolean): Promise<number> {
+  const out = new Output(json)
+  const [command, ...args] = argv
   try {
     switch (command) {
       case undefined:
@@ -192,15 +192,15 @@ if (argv[0] === SEND) {
   process.exit(0)
 }
 // the command and its subcommand by name only: never the goal, a path or anything else typed
-const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
+const args = argv.filter((arg) => arg !== "--json")
+const [command, sub] = args
 // Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
-const say = (text: string) => void process.stderr.write(text)
-if (command !== "telemetry" && command !== "serve") notice(say)
-const code = await main(argv)
-if (command === "telemetry" && argv[1] === "on") notice(say)
-const event = commandStat(argv, { code, failed, run: runFailure(), interfaceRan })
+if (command !== "telemetry" && !isServing(args)) notice()
+const code = await main(args, argv.includes("--json"))
+if (command === "telemetry" && sub === "on") notice()
+const event = commandStat(args, { code, failed, run: runFailure(), interfaceRan })
 if (event) stat("cli_command", event)
 flush()
 process.exit(code)

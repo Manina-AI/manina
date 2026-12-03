@@ -210,7 +210,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
      * Say once, before anything is sent, that stats are sent and how to turn them off. It is saved as shown
      * only once it was: a notice that could not be written is shown again, and nothing is sent meanwhile.
      */
-    notice(say: (text: string) => void) {
+    notice(say: (text: string) => void = (text) => writeFileSync(2, text)) {
       if (offBecause()) return
       const at = now()
       try {

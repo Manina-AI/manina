@@ -71,7 +71,7 @@ async function aimed(seen: ([number, number] | undefined)[]) {
       return look
     },
   })
-  await (phone as unknown as { point(x: number, y: number): Promise<void> }).point(500, 500)
+  await (phone as unknown as { tapAt(x: number, y: number): Promise<void> }).tapAt(500, 500)
   return { aim: phone.aim, sent }
 }
 
@@ -80,7 +80,8 @@ test("the pointer's aim is corrected twice at most, from one look each, and the 
   const off = await aimed([[275, 555], [275, 555]])
   expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
   expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(3)
-  expect(off.sent.at(-1)).toBe(off.sent.at(-2))
+  expect(off.sent.at(-2)).toBe(off.sent.at(-3))
+  expect(off.sent.at(-1)).toBe("click")
   // Right after one correction: no more looks, not given up.
   expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
   // Right at once.
