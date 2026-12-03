@@ -167,6 +167,7 @@ const WHY: Record<string, string> = {
   offscreen: "what Manina wants to tap isn't on the screen",
   lost: "Manina is lost on this screen",
   repeating: "Manina keeps trying the same thing here and the screen does not change",
+  notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
 }
 
 /** What ended a run, as codes and numbers. */
@@ -580,15 +581,18 @@ class Loop {
 
   /**
    * Before a run ends as done: what the person sent meanwhile is taken up, and the planner checks the screen
-   * against the goal, once per action done and at most MAX_CHECKS times. True when the run goes on.
+   * against the goal, at most MAX_CHECKS times. "go": the run goes on; "disputed": the planner found it not done,
+   * and the actor says done again with nothing done since.
    */
-  private async notDone(shot: Shot): Promise<boolean> {
+  private async verdict(shot: Shot): Promise<"done" | "go" | "disputed"> {
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) {
       await this.take(fresh, shot)
-      return true
+      return "go"
     }
-    if (!this.auto || !this.brain.planner || this.checkedAt === this.acted || this.checks >= MAX_CHECKS) return false
+    if (!this.auto || !this.brain.planner) return "done"
+    if (this.checkedAt === this.acted) return "disputed"
+    if (this.checks >= MAX_CHECKS) return "done"
     this.checks++
     this.checkedAt = this.acted
     this.counts.done_checks++
@@ -598,15 +602,18 @@ class Loop {
     const late = this.o.messages?.() ?? []
     if (late.length > 0) {
       await this.take(late, shot)
-      return true
+      return "go"
     }
     // No answer: the actor's word stands.
-    if (!next || isDonePlan(next)) return false
+    if (!next || isDonePlan(next)) return "done"
     this.counts.not_done++
     this.plan = next
     this.same = 0
+    // The actions that led the actor to think it done lead it there again (on the real phone, with the same screen
+    // and plan, it said done after two Opens and tapped AC with none): the new plan starts from this screen.
+    this.history = []
     this.emit({ type: "plan", plan: next, why: "the screen does not show the goal done yet" })
-    return true
+    return "go"
   }
 
   /**
@@ -679,7 +686,9 @@ class Loop {
   /** Do what the actor chose. `line` is the step in the plan's own words. False when the run ends here. */
   private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
     if (d.kind === "done") {
-      if (await this.notDone(shot)) return true
+      const verdict = await this.verdict(shot)
+      if (verdict === "go") return true
+      if (verdict === "disputed") return this.handBack("notdone", step, { code: "not_done", stage: "run.decide" })
       this.end("done", "done")
       return false
     }

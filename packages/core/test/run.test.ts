@@ -447,6 +447,8 @@ test("a message that comes while the first plan is written is planned with befor
   expect(plans[0]).toBe("1. Tap the second result")
 }, 20_000)
 
+const WHY_NOT_DONE = "the planner says the screen does not show the goal done, and Manina finds nothing more to do"
+
 // On the real phone the Calculator showed 1×34=34 for 12×34 and the run said done; the planner, which sees the
 // screen, is asked before a run ends as done, and its plan for what is left is followed.
 test("before it ends as done the planner checks the screen, and a plan for what is left is followed", async () => {
@@ -457,9 +459,10 @@ test("before it ends as done the planner checks the screen, and a plan for what 
     plan: async ({ ask }) => (asked.push(ask.kind), ask.kind !== "check" ? '1. 点"1"\n2. 点"2"' : checks++ === 0 ? '1. 点"AC"\n2. 点"1"\n3. 点"2"' : "1. DONE"),
   }
   let n = 0
+  const histories: string[] = []
   const actor: Actor = {
     id: "a",
-    act: async () => (++n === 1 || n === 3 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: '点"AC"', point: { x: 100, y: 100 * n }, present_prob: 0.9 })),
+    act: async ({ history }) => (histories.push(history), ++n === 1 || n === 3 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: '点"AC"', point: { x: 100, y: 100 * n }, present_prob: 0.9 })),
     locate: nowhere,
   }
   const { device, did } = phone(true)
@@ -471,12 +474,21 @@ test("before it ends as done the planner checks the screen, and a plan for what 
   expect(asked).toEqual(["plan", "check", "check"])
   expect(events.some((e) => e.type === "plan" && e.why === "the screen does not show the goal done yet")).toBe(true)
   expect(stats).toMatchObject({ done_checks: 2, not_done: 1, replans: 1 })
-  // The actor's word stands when it says done again with nothing done since, and with the person's own steps there is no planner to ask.
+  // The actor's history starts over with the plan for what is left: the actions that led it to say done would again.
+  expect(histories).toEqual(["", "", '{"action": "tap", "x": 185, "y": 171} -> screen changed'])
+  // The actor says done again with nothing done since: not taken for done. Unattended, one new plan, then "needs".
   const insisting: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind), "1. Tap A") }
   asked.length = 0
   const done: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
-  expect((await run({ actor: done, planner: insisting }, phone(true).device, { goal: "g" })).status).toBe("done")
-  expect(asked).toEqual(["plan", "check"])
+  const disputed = await run({ actor: done, planner: insisting }, phone(true).device, { goal: "g", onStats: (s) => (stats = s) })
+  expect(disputed).toMatchObject({ status: "needs", text: WHY_NOT_DONE })
+  expect(stats).toMatchObject({ failure_code: "not_done", done_checks: 1, not_done: 1 })
+  expect(asked).toEqual(["plan", "check", "replan"])
+  // Attended, the person is asked.
+  const questions: string[] = []
+  await run({ actor: done, planner: insisting }, phone(true).device, { goal: "g", ask: async (q) => (questions.push(q), false) })
+  expect(questions).toEqual([`Needs you: ${WHY_NOT_DONE}. Do it on the phone, then continue?`])
+  // With the person's own steps there is no planner to ask: the actor's word stands.
   asked.length = 0
   expect((await run({ actor: done, planner: insisting }, phone(true).device, { goal: "g", steps: "Tap A" })).status).toBe("done")
   expect(asked).toEqual([])

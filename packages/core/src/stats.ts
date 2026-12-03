@@ -77,6 +77,8 @@ export const FAILURES = [
   "timeout",
   // how a task that is not done ended without an error
   "stopped", "max_steps", "stuck", "unsure", "offscreen", "lost", "final_step", "phone_couldnt", "needs_person",
+  // ... and when the planner found the goal not done, and the model that looks found nothing more to do
+  "not_done",
   // a command: typed wrong, or the server could not be reached or refused it
   "usage", "server_unreachable", "server_refused",
   "other",
