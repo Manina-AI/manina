@@ -13,8 +13,8 @@ bun test
 
 `bun run dev` is the command line from source, and takes any of its commands. `export MANINA_CONFIG_DIR=$(mktemp -d)`
 first keeps what you try in that shell away from your own saved credentials, history, paired phone and running
-server. It does not hide keys set in the environment, and `manina schedule install` still changes the one login
-service of your account.
+server. Environment keys still apply. Both `manina schedule install` and `manina schedule uninstall` change the
+login service for your OS account across config directories.
 
 If `manina schedule install` was run from a checkout made before the programs moved to `apps/`, the login service
 still names `packages/cli/src/index.ts`: run `bun run dev schedule install` once more.

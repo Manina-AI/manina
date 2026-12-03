@@ -18,14 +18,15 @@ agent 可以自己一步步操作手机，也可以把整个任务交给 Manina 
 
 </div>
 
-<!-- 官网、文档、演示视频链接预留，发布时补上。 -->
+先在 Mac 上[安装带手机 skill 的版本](#1-安装)，然后运行：
 
 ```sh
-npm i -g manina
-manina iphone pair             # 一次即可：iPhone 和这台 Mac 配对，并把屏幕镜像过来
-manina skill install           # 教 Claude Code 和 Codex 使用手机
-manina auth login manina       # 给 `manina run` 用：Manina 自己的模型
+manina iphone pair             # 按提示在 iPhone 上配对并开启屏幕镜像
+manina skill install           # 给 Claude Code 和 Codex 安装 skill
+manina auth login manina       # 可选：把整个任务交给 Manina 自己的模型
 ```
+
+在这个终端里新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
 
 **目录：** [快速上手](#快速上手) · [使用手机的两种方式](#使用手机的两种方式) · [做之前会问什么](#做之前会问什么) ·
 [限制](#限制) · [命令](#命令) · [你的数据](#你的数据) · [工作方式](#工作方式) · [高级：自己的模型服务](#高级自己的模型服务) ·
@@ -35,20 +36,20 @@ manina auth login manina       # 给 `manina run` 用：Manina 自己的模型
 
 ### 1. 安装
 
+`main` 已包含手机 skill 和直接操作命令。截至 `0.2.1-rc.4` 的发布版都早于这两项功能。构建这个版本需要有权访问仓库。
+在 Mac 上构建需要 [Bun](https://bun.sh) 1.4 或更新版本、Xcode Command Line Tools 和 Homebrew 依赖（`brew install cmake pkg-config openssl libplist`）。然后运行：
+
 ```sh
-npm i -g manina
+git clone https://github.com/Manina-AI/manina.git
+cd manina
+bun install --frozen-lockfile
+target="darwin-$(bun -p 'process.arch')"
+bun run build "$target"
+tar -xzf dist/*/"manina-$target.tar.gz" -C .build
+export PATH="$PWD/.build/manina-$target:$PATH"
 ```
 
-需要 Node.js 18 或更新版本；用 iPhone 还需要一台 Mac（见[限制](#限制)）。
-
-<details>
-<summary>不用 npm，或从源码运行</summary>
-
-- **压缩包：** 从 [release](https://github.com/Manina-AI/manina/releases) 下载，解压后把 `manina` 放进 `PATH`。在 Mac
-  上要把 `native/` 留在它旁边，驱动 iPhone 靠的就是它。
-- **源码：** 见[开发](#开发)。
-
-</details>
+请把解压出的目录保留在 agent 的 `PATH` 中，让 `manina` 和驱动 iPhone 的辅助程序保持相邻。需要已发布的版本时，可用 `npm i -g manina`（Node.js 18 或更新版本），也可解压对应的[发布包](https://github.com/Manina-AI/manina/releases)。用 `manina help` 可查看已安装版本支持的命令。
 
 ### 2. 配对 iPhone
 
@@ -77,7 +78,7 @@ manina iphone pair
 <summary>iPhone 是怎么被操作的</summary>
 
 - **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）。
-- **打开 App：** 在 `manina run` 里，从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称，再点搜索结果里的图标。
+- **打开 App：** 在 `manina run` 里，从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称；能定位到图标就点它，否则按回车。
 - **文字**可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
 - **网络：** 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。
 - **macOS 更新：** 配对用到了 CoreBluetooth 的一个非公开类，macOS 更新后这里可能需要调整。
@@ -90,7 +91,7 @@ manina iphone pair
 manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：manina skill install claude
 ```
 
-它把一个 skill 放到 agent 读取 skill 的位置，教 agent 下面两种方式。skill 会要求 agent 在发送、发布、付款、删除你没有要求的东西之前，以及遇到锁屏密码时，停下来问你。它是一个文本文件，`manina skill show` 可以看全文，`manina skill uninstall` 可以再取出来。
+它把一个 skill 放到 agent 读取 skill 的位置，教 agent 下面两种方式。skill 会要求 agent 在发送、发布、付款、删除你没有要求的东西之前，以及遇到锁屏密码时，停下来问你。用 `manina skill show` 可以查看主要说明，`manina skill uninstall` 可以再取出来。
 
 ### 4. 登录 Manina
 
@@ -98,11 +99,9 @@ manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：
 manina auth login manina      # 在浏览器里打开登录页
 ```
 
-`manina run` 用它来规划和执行：Manina 自己的模型，从你的账号扣费。`manina auth list` 显示登录的是谁。下面第一种方式不需要账号。
+首次配置后，`manina run` 默认使用 Manina 自己的模型规划和执行，从你的账号扣费。`manina auth list` 显示已连接的账号和模型配置。直接操作手机无需 Manina 账号。
 
 ## 使用手机的两种方式
-
-在 Claude Code 或 Codex 的新会话里，让它在手机上做件事：“打开我手机上的设置，告诉我 iOS 版本”。agent 会用下面两种方式之一。
 
 ### agent 自己操作
 
@@ -130,7 +129,7 @@ manina run "打开设置，进入 WLAN"
 </p>
 <p align="center"><sub>终端界面（<code>manina</code>）和浏览器页面（<code>manina web</code>）里的同一个任务：目标、计划、每个动作一行，发送前要输入四位确认码。图中的任务和手机画面是示意。</sub></p>
 
-你自己也可以发起和跟随运行。在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/models`、`/use`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；在别处用 `manina run` 发起的任务，打开时会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
+你自己也可以发起和跟随运行。在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/models`、`/use`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；打开时如果只有一个任务在运行，它会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
 
 也可以用浏览器：`manina web` 打开一个页面，同一个任务以窗口的形式展开；任务在 iPhone 上执行时，旁边显示手机画面。不用另外安装：页面是 `manina` 的一部分，由这台电脑上的服务进程发出。它同样只是又一个客户端，终端和页面可以跟随同一个任务。
 
@@ -146,13 +145,13 @@ manina run "打开设置，进入 WLAN"
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
 | 查看运行记录 | `manina history` |
 
-命令加 `--json`，结果以 JSON 输出。全部命令见[命令](#命令)。
+命令加 `--json`，结果以 JSON 输出。选项和其他命令见[命令参考](#命令)。
 
 消息从运行的下一步起生效，正在做的那一步会先做完。由规划器写出的计划会带着消息重写；没有重写时（你自己给的 `--steps`、没有规划器，或规划器答不上来）计划保持不变，运行会说明，看屏幕的模型仍然会连同目标收到这条消息。同时有多个运行时用 `manina send "消息" --run ID` 指定其中一个（`manina runs` 列出它们和各自的 id）。一次运行最多接收 50 条消息，同时等待的不超过 10 条。
 
 消息不会被当作对运行提问的回答。Manina 没把握的步骤，提问接受在问题出现之后输入的 `y`、`n` 或回车。会发布、发送、付款或删除的步骤，提问时会给出一个四位数字的代码，只有输入这个代码才算同意：提前敲下的任何内容都不可能是它。另外，运行一旦收到过消息，`auto` 模式下每个这样的步骤都会先问你：消息可能已经收回了目标原本的要求，光看字面判断不了。
 
-`manina ask` 打印目标、计划、已决定的步骤和运行现在在做什么，不会暂停或改变运行。Manina 自己的模型不用文字回答问题，所以用 Manina 账号时，`manina ask "问题"` 会打印这些进度，并拒绝回答问题（见[高级](#高级自己的模型服务)）。
+`manina ask` 打印目标、计划、已决定的步骤和运行现在在做什么，不会暂停或改变运行。Manina 自己的模型不用文字回答问题，所以只连接了 Manina 账号时，`manina ask "问题"` 会返回错误，并提示用不带问题的 `manina ask` 查看进度（见[高级](#高级自己的模型服务)）。
 
 ## 做之前会问什么
 
@@ -183,19 +182,19 @@ manina run "打开设置，进入 WLAN"
 
 手机和 Mac 需要满足：
 
-- iPhone 和一台 Apple 芯片的 Mac 在同一个 Wi-Fi 下（试过的是这样的 Mac）。
+- iPhone 和 Mac 连接同一个 Wi-Fi。Apple 芯片 Mac 已用真机验证；Intel Mac 的发布包也包含相同的辅助程序，尚未用真 iPhone 验证。
 - iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina iphone status` 会说明。
 - 打开辅助触控，这样指针才会显示。
 - 输入中文时，iPhone 的键盘列表里要有简体拼音。
 - 手机已解锁：Manina 过不了锁屏密码。
 
-做不到的：
+使用时请注意：
 
 - 没有给 agent 打开 App 的命令：它回到主屏幕点 App 的图标，或者把任务交给 `manina run`。
 - 锁屏密码、密码、面容 ID 和验证码界面由你自己处理：skill 要求 agent 停在那里问你。
-- 一个服务进程持有手机：一台 Mac 上同时只运行一个 Manina 服务进程，所有命令都和它通信。手机本身同时只做一件事：一次运行或一条命令正在用它时，第二个会被拒绝。
+- 同一部 iPhone 请交给一个服务进程。客户端通过同一配置目录找到服务。一个任务或 agent 的直接命令占用手机期间，同一服务会拒绝第二个任务或直接命令。不同服务之间不共享这把锁。
 
-也可以用 Android 手机，在 macOS、Linux 或 Windows 上通过 `adb` 的 USB 调试连接：安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。两种手机都连着时，用 `--phone android[:序列号]` 或 `--phone iphone` 指定。
+Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真机验证。连接时安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。两种手机都连着时，用 `--phone android[:序列号]` 或 `--phone iphone` 指定。
 
 ## 命令
 
@@ -213,10 +212,10 @@ manina run "打开设置，进入 WLAN"
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
 | `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上） |
-| `skill install [claude] [codex] [--to 目录] [--force]`<br>`skill uninstall [claude] [codex] [--to 目录] [--force]`<br>`skill show` | [把手机交给 coding agent](#3-把手机交给-coding-agent)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。不是 Manina 写的 `phone` skill，或装好后被改过的，不会被覆盖或删除，除非加 `--force` |
+| `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to 目录 [--force]`<br>`skill show` | [把手机交给 coding agent](#3-把手机交给-coding-agent)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。指定目录时，用 `--to 目录` 代替 agent 名称。强制安装可以覆盖已有的 skill；卸载只移除 Manina 安装的文件 |
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
-| `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |
+| `serve [--schedules] [--stop]` | 服务进程（需要时自动启动）；`serve --ensure` 打印供客户端使用的地址和访问令牌 |
 | `help`<br>`version` | 命令列表（文本）；版本号 |
 
 | 设置 | |
@@ -227,12 +226,12 @@ manina run "打开设置，进入 WLAN"
 
 ## 你的数据
 
-- **用 Manina 账号执行 `manina run` 时**，目标和屏幕截图会发给 Manina 的服务，由它规划并选出每一步。意图由账号保存，每次运行也会出现在账号的历史记录里。
+- **用 Manina 账号执行 `manina run` 时**，目标和屏幕截图会发给 Manina 的服务，由它规划并选择动作。登录后，意图属于该账号。
 - **没有 Manina 账号时**，意图和运行记录只保存在这台电脑上；哪些内容会发给你自己的模型服务，见[高级](#高级自己的模型服务)。
 - **一次运行的记录**包括目标、计划和每一步，某一步键入的文字，以及运行中你发的消息（包括来得太晚、运行没来得及处理的）。它保存在配置目录的 `runs.jsonl` 里。
-- **登录后**，账号的历史记录里有目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
-- **屏幕截图**只有在 `MANINA_DEBUG` 指定了目录时才会保存到那里。
-- **`manina screen`** 把截图写到你指定的位置，否则写到临时目录里的同一个文件（下一次 `screen` 会覆盖它），只有你能读。它和其它直接操作手机的命令不会把任何内容发给 Manina 的模型，也不留记录：这样 `type` 的文字不会被保存。
+- **登录后**，CLI 也会尝试把运行同步到账号的历史记录。发送的内容包括目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
+- 将 `MANINA_DEBUG` 设为本地目录，可以保存运行时的调试截图。
+- **`manina screen`** 把截图写到你指定的位置，否则写到临时目录里的同一个文件（下一次 `screen` 会覆盖它），只有你能读。它和其它直接操作手机的命令不会把内容发给 Manina 的模型或写入运行历史，包括用 `type` 输入的文字。
 
 ### 使用统计
 
@@ -240,8 +239,8 @@ manina run "打开设置，进入 WLAN"
 
 | | |
 |---|---|
-| 发送 | 运行了哪条命令（`run`、`iphone pair` 等；命令自动启动的服务进程不算）、是否成功，失败时的原因代码（任务的原因代码与服务进程记的相同）、出错在 Manina 的哪一处、错误的种类（固定列表里的类名）和 HTTP 状态码；从哪个编程 agent 运行（Claude Code、Codex、其他、无），只看它设置的环境变量的名字，不看值 |
-| | 每次使用手机，以及从哪里进来：`manina run` 的任务、终端界面、网页、定时任务、直接操作手机的命令（以及它是点了、输入了，还是只看了看），或别的程序。配对和投屏脚本也会调用底层的 `iphone input`，它只计入命令次数 |
+| 发送 | 命令和已识别的子命令（如 `run`、`tap` 或 `skill install`；自动启动的服务进程不算）、是否成功，失败时的原因代码（任务的原因代码与服务进程记的相同）、出错在 Manina 的哪一处、错误的种类（固定列表里的类名）和 HTTP 状态码；从哪个编程 agent 运行（Claude Code、Codex、其他、无），只看它设置的环境变量的名字，不看值 |
+| | 每次使用手机，以及从哪里进来：`manina run` 的任务、终端界面、网页、定时任务、直接操作手机的命令（以及它执行了操作还是只看了屏幕），或别的程序。配对和投屏脚本也会调用底层的 `iphone input`，它只计入命令次数 |
 | | 没能开始的任务：从哪里进来、错误种类、出错阶段，以及原因代码（手机正忙、没有模型、没配对、没在镜像等） |
 | | 每次任务怎么结束（状态、秒数、Android 还是 iPhone、自动规划还是你自己的步骤、模式、有没有人能回答它的提问）；没有完成时，结束它的原因代码、出错在 Manina 的哪一处、错误的种类、模型返回的 HTTP 状态码、停在第几步、那一步的动作类型、重试次数、同一步试了几次、模型自己给出的把握、那一步用了多久，以及已完成的步数 |
 | | 每次任务各步的次数和耗时：各类动作的次数、你代做的步数、屏幕没变的次数、指针校正、重新规划和规划失败、你发的消息；读屏幕、规划、等模型和操作手机各用的时间（精确到 100 毫秒）；模型是 Manina 账号的还是你自己的服务商（内置服务商给出名字，否则为 "custom"） |
@@ -256,13 +255,13 @@ manina run "打开设置，进入 WLAN"
 | 标识 | 本机随机生成，存在配置目录的 `telemetry.json` 里 |
 | 关闭 | `manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0`；在 CI 里默认关闭 |
 
-第一次运行命令时会提示，发送的内容有变化时会再提示一次；提示真正显示出来之前什么也不发送。`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
+CLI 会在允许发送统计之前把提示写入标准错误输出；统计内容有变化时会再次提示。`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
 
 关闭之后就不再发出任何东西：还没发的会被丢掉，正在发的那一批发出前会再检查一次，不再发送。关闭之前记下的，即使到发送时统计又打开了，也不会发送。统计关闭（任何一种方式，或从源码构建）的命令会告诉它连上的服务进程，服务进程在重新启动之前不再发送；`manina schedule install` 会把环境里的关闭设置带给后台服务进程。`telemetry.json` 读不出来时按关闭处理，直到 `manina telemetry on`。
 
 ## 工作方式
 
-这台电脑上的一个服务进程持有手机并执行任务；每条命令都是它的客户端，它没在运行时会被自动启动。
+本机服务进程持有手机并执行任务，需要它的命令会自动启动它。`help`、`version` 和 `skill install` 等命令可以独立在本机运行。
 
 - 它只监听 `127.0.0.1`，每个 API 请求都要带配置目录里 `server.json`（权限 0600）中的令牌。
 - 发起任务的终端关闭后，任务继续执行。
@@ -276,7 +275,7 @@ manina run "打开设置，进入 WLAN"
 
 ## 高级：自己的模型服务
 
-`manina run` 是为 Manina 账号做的。它也可以用你自己的模型服务（API key）运行。这部分留作开发用途：新的工作不会放在这里，也不会再增加新的服务。如果你只是要用 Manina，可以跳过这一节。
+`manina run` 是为 Manina 账号做的。它也可以用你自己的模型服务（API key）运行。已有的服务商保留供开发使用，不再添加新的服务商。
 
 `manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。
 
@@ -293,7 +292,7 @@ manina run "打开设置，进入 WLAN"
 ```sh
 manina auth login deepseek
 manina auth login openrouter
-manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-chat
+manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-flash
 ```
 
 没有指定时：
@@ -303,7 +302,7 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 
 `--planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
 
-屏幕截图会发送给执行器，目标文字会发送给规划器。通用视觉模型点得准不准，取决于它在图片上定位的能力。
+执行器会收到截图和任务上下文。聊天模型担任规划器时会收到目标，重新规划时还会收到计划和近期动作。
 
 `manina auth login openai-codex` 用 ChatGPT 账号登录（和 Codex CLI 的登录方式一样），它的模型走这个套餐的 Codex 额度，而不是按 API key 计费。登录拿到的凭据保存在 `auth.json` 里并自动续期。这是一次独立的登录：不会动 Codex CLI 自己的登录，两边可以各自退出。登录页会让浏览器回到这台电脑的 1455 端口（Codex CLI 用的也是它）：端口被占用，或浏览器在另一台电脑上时，用 `--device` 改为输入代码登录。它的模型都能看图，所以都可以当执行器：
 

@@ -1,7 +1,7 @@
 # Coding agents and the phone
 
-A coding agent (Claude Code, Codex) has two ways to use the phone. It can hand the whole task to `manina run`,
-which Manina's own model (the Manina account) plans and carries out. Or it can use the phone itself: it looks at
+A coding agent (Claude Code, Codex) has two ways to use the phone. It can hand the whole task to `manina run`
+on the Manina account, where Manina's own model plans and carries it out. Or it can use the phone itself: it looks at
 the screen and decides, and `manina` shows it the screen and does what it says, with no model of Manina's
 involved. This document is about the second way, which two things make up:
 
