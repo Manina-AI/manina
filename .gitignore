@@ -1,6 +1,4 @@
 *.jpg
-# Pictures of real phone screens that tests read
-!/packages/core/test/fixtures/**/*.jpg
 /dist/
 /npm/README.md
 /npm/*.tgz

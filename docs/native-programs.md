@@ -86,9 +86,8 @@ Binary. Runs as long as `radio`.
 
 ### `manina-helper ocr PICTURE`
 
-The text on one picture (a JPEG file), for reading the keyboard's language and the pinyin candidate bar, for
-finding an app's name in Spotlight when no model looks, and for `manina screen --text`. Runs
-once and exits; the server allows 30 seconds.
+The text on one picture (a JPEG file), for reading the keyboard's language and the pinyin candidate bar, and for
+`manina screen --text`. Runs once and exits; the server allows 30 seconds.
 
 **Out:** one JSON array on stdout, exit 0:
 

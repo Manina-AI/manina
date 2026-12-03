@@ -203,7 +203,6 @@ export const actBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
   z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
-  z.object({ op: z.literal("open"), app: z.string().trim().min(1).max(100), phone: z.string().optional() }),
 ])
 export type ActRequest = z.infer<typeof actBody>
 export interface Acted {

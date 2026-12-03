@@ -97,7 +97,7 @@ manina run "打开设置，进入 WLAN"
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
 | 问正在执行的任务做到哪了 | `manina ask`，或 `manina ask "价格显示的是多少？"`（在 `manina run` 的终端里：`? 价格显示的是多少？`） |
 | 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
-| 自己看屏幕、自己操作，不经过任何模型 | `manina screen shot.jpg --text`，然后 `manina tap 211 405`、`manina type "你好"`、`manina open 设置` |
+| 自己看屏幕、自己操作，不经过任何模型 | `manina screen shot.jpg --text`，然后 `manina tap 211 405`、`manina type "你好"` |
 | 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
 | 查看运行记录 | `manina history` |
@@ -243,7 +243,7 @@ manina iphone pair
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
-| `screen [文件] [--text]`<br>`tap X Y`<br>`press X Y [--for 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`open App名` | 给自己看屏幕、自己做决定的人或程序（你、脚本、coding agent）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`open` 只在 Spotlight 把它列为 App、名字和给的完全一样（按手机上显示的名字，中文手机上是 `open 设置`）、上面或旁边是 App 图标时才点（App 的快捷操作一律不点）；否则什么都不点，报错并列出看到的 App。它只在 Spotlight 的搜索框空着弹出时才输入，从不发送删除文字的按键。它只点一次；点了之后没看到 App 打开（Spotlight 还在屏幕上、回到了主屏幕，或读不出屏幕），会报错并说明已经点过一次。`screen --text` 和 iPhone 上的 `open` 需要 macOS 辅助程序 |
+| `screen [文件] [--text]`<br>`tap X Y`<br>`press X Y [--for 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"` | 给自己看屏幕、自己做决定的人或程序（你、脚本、coding agent）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。没有打开 App 的命令：回到主屏幕点它的图标，或者把整个任务交给 `manina run`。`screen --text` 需要 macOS 辅助程序 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |

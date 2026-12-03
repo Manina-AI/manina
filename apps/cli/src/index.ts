@@ -41,7 +41,6 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
-  open APP                         by the name on its icon
                                    (all take --phone; with several phones it has to be said)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
@@ -169,7 +168,6 @@ async function main(argv: string[]): Promise<number> {
       case "back":
       case "home":
       case "type":
-      case "open":
         await phone(api, out, command, args)
         return 0
       case "intents":

@@ -109,7 +109,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask`, or `manina ask "what did the price say?"` (in the terminal of `manina run`: `? what did the price say?`) |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
-| Look at the screen and act on it yourself, with no model | `manina screen shot.jpg --text`, then `manina tap 211 405`, `manina type "hello"`, `manina open Settings` |
+| Look at the screen and act on it yourself, with no model | `manina screen shot.jpg --text`, then `manina tap 211 405`, `manina type "hello"` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
@@ -269,9 +269,7 @@ it is mirroring.
   Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
   `MANINA_POINTER="x0 width height"` (in pointer units).
 - **Opening an app** goes home with a swipe up from the home bar, brings up Spotlight with Cmd+Space, types the
-  app's name once Spotlight's search field has come up empty with the keyboard, and taps its icon. It never sends
-  a key that deletes text: when the field holds an earlier search it is emptied with Esc, and when what came up
-  is not plainly Spotlight it is closed with Esc and nothing is typed.
+  app's name and taps its icon.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
 - **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
@@ -291,7 +289,7 @@ it is mirroring.
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`open APP` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `open` taps an app only when Spotlight lists it as an app under exactly that name, as the phone shows it (`open 设置` on a phone in Chinese), with an app's icon (an app's shortcuts are never tapped); otherwise it taps nothing and fails, naming the apps it saw. It types only into Spotlight's field come up empty, and sends no key that deletes text. It taps once, and fails saying so when the app is not then seen to open (Spotlight still on the screen, the Home Screen back, or the screen not readable). `screen --text` and `open` on an iPhone need the macOS helper |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. There is no command to open an app: go Home and tap its icon, or give the whole task to `manina run`. `screen --text` needs the macOS helper |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |

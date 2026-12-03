@@ -9,7 +9,7 @@ import type { Output } from "./output.ts"
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
 // No model is asked anything by these commands.
 
-export const PHONE_COMMANDS = ["screen", "tap", "press", "swipe", "back", "home", "type", "open"] as const
+export const PHONE_COMMANDS = ["screen", "tap", "press", "swipe", "back", "home", "type"] as const
 
 const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   screen: "manina screen [FILE] [--text] [--phone P]",
@@ -19,7 +19,6 @@ const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   back: "manina back [--phone P]",
   home: "manina home [--phone P]",
   type: 'manina type "TEXT" [--phone P]',
-  open: "manina open APP [--phone P]",
 }
 
 /** A whole number that is a place on a picture. */
@@ -74,8 +73,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     body = { op: command, phone: chosen }
   } else {
     if (a.rest.length === 0) throw new UsageError(usage)
-    const words = a.rest.join(" ")
-    body = command === "type" ? { op: "type", text: words, phone: chosen } : { op: "open", app: words, phone: chosen }
+    body = { op: "type", text: a.rest.join(" "), phone: chosen }
   }
   const done = await api.post<Acted>("/phones/act", body)
   out.print(done, `ok  ${done.phone}`)
