@@ -201,9 +201,9 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
 })
 
-test("an app is not opened by hand: with no model, nothing is sure which app Spotlight would open", async () => {
+test("the direct action endpoint refuses an unknown operation before touching the phone", async () => {
   did.length = 0
-  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toThrow("bad request")
+  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
   expect(did).toEqual([])
 })
 

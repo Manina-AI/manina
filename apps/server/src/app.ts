@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, oneOf, readConfig,
-  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type Device,
+  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { Phones } from "./phones.ts"
@@ -25,7 +25,7 @@ export interface AppOptions extends Partial<RunDeps> {
   /** Called when a client asks the server to end. */
   shutdown?: () => void
   /** The phone to act on by hand, and its --phone value (tests give their own). */
-  pickOne?: (spec?: string) => Promise<{ phone: string; device: Device }>
+  pickOne?: (spec?: string) => Promise<{ phone: string; device: DirectDevice }>
 }
 
 /** A sign-in that is under way, or how it ended: which attempt it is, and how to stop it. */

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import type { Device } from "../types.ts"
+import type { Device, DirectDevice } from "../types.ts"
 import { configDir } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
@@ -338,11 +338,8 @@ export class IPhone implements Device {
     await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
   }
 
-  /**
-   * This phone with no model looking anything up, for whoever looks at the screen themselves: back is the edge
-   * swipe. Apps are not opened this way: with no model, nothing here can be sure which app Spotlight would open.
-   */
-  unaided(): Device {
+  /** The phone for a client that chooses its own actions. Back uses the edge swipe. */
+  unaided(): DirectDevice {
     return {
       name: this.name,
       id: this.id,
@@ -355,9 +352,6 @@ export class IPhone implements Device {
       back: () => this.goBack(),
       home: () => this.home(),
       type: (text) => this.type(text),
-      open: async () => {
-        throw new InputError("opening an app needs a model here: use `manina run`, or go Home and tap its icon")
-      },
     }
   }
 

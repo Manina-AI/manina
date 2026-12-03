@@ -34,6 +34,9 @@ export interface Device {
   open(app: string, signal?: AbortSignal): Promise<void>
 }
 
+/** The operations available to a client that drives the phone without a model. */
+export type DirectDevice = Omit<Device, "open">
+
 export type { DeviceInfo } from "@manina/contracts"
 
 /** Where a swipe starts and ends on a w x h screen. */
