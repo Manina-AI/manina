@@ -325,13 +325,14 @@ export class IPhone implements Device {
 
   /**
    * This phone with no model looking anything up, for whoever looks at the screen themselves: back is the edge
-   * swipe, and open takes Spotlight's first result.
+   * swipe, and open reads the app name from Spotlight locally.
    */
   unaided(): Device {
     return {
       name: this.name,
       id: this.id,
       source: this.source,
+      verify: () => this.verify(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
       press: (x, y, ms) => this.press(x, y, ms),

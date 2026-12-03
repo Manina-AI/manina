@@ -208,28 +208,25 @@ export function createApp(options: AppOptions) {
   const pickOne = options.pickOne ?? ((spec) => phones.one(spec))
   /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
   const frames = new Map<string, [width: number, height: number]>()
-  const free = async (spec?: string) => {
-    const one = await pickOne(spec)
-    if (runs.holds(one.device.id)) throw new BusyError()
-    return one
-  }
   app.get("/phones/screen", async (c) => {
-    const { phone, device } = await free(c.req.query("phone") || undefined)
+    const { phone, device } = await pickOne(c.req.query("phone"))
+    using held = await runs.hold(device)
     const view = await makeView(await device.frame())
-    frames.set(device.id, [view.frameWidth, view.frameHeight])
     const text = c.req.query("text") ? await readView(view) : undefined
+    frames.set(device.id, [view.frameWidth, view.frameHeight])
     return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
   })
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await c.req.json())
-    const { phone, device } = await free(body.phone)
+    const { phone, device } = await pickOne(body.phone)
+    using held = await runs.hold(device)
     const size = async () => {
-      let known = frames.get(device.id)
-      if (!known) {
-        const { width, height } = await new Bun.Image(await device.frame()).metadata()
-        frames.set(device.id, (known = [width, height]))
+      const { width, height } = await new Bun.Image(await device.frame()).metadata()
+      const shown = frames.get(device.id)
+      if (body.op !== "swipe" && shown && (shown[0] !== width || shown[1] !== height)) {
+        throw new InputError("the screen size changed: run `manina screen` again before tapping")
       }
-      return known
+      return [width, height] as const
     }
     if (body.op === "tap") await device.tap(...toFrame(body.x, body.y, ...(await size())))
     else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
@@ -306,6 +303,7 @@ export function createApp(options: AppOptions) {
   app.post("/find", async (c) => {
     const body = findBody.parse(await c.req.json())
     const device = await deps.pickDevice(body.phone)
+    using held = await runs.hold(device)
     const shot = await makeShot(await device.frame())
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
     const [x, y] = toDevice(shot, hit.point.x, hit.point.y)

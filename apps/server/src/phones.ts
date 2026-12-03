@@ -1,4 +1,4 @@
-import { androidDevices, IPhone, iphoneHost, iphonePaired, makeShot, OTHER_DEVICE, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
+import { androidDevices, IPhone, iphoneHost, iphonePaired, InputError, makeShot, openAndroid, type Brain, type Device, type DeviceInfo } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -91,27 +91,30 @@ export class Phones {
    * The phone to act on by hand, with its --phone value. With none named it is the only phone there is: between
    * several, none is guessed. No model looks anything up on it (an iPhone's back arrow, an app's icon).
    */
-  async one(spec = ""): Promise<{ phone: string; device: Device }> {
+  async one(spec?: string): Promise<{ phone: string; device: Device }> {
     let chosen = spec
-    if (!chosen) {
-      const { devices } = await this.list()
+    if (chosen === undefined) {
+      const { devices, problems } = await this.list()
       const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "android" ? "android:" + d.id : "iphone"))
       if (names.length > 1) throw new SeveralError(names)
-      chosen = names[0] ?? ""
+      if (!names.length) throw new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; "))
+      chosen = names[0]!
     }
-    if (phoneSpec(chosen)[0] === "iphone") return { phone: "iphone", device: (await this.ready()).unaided() }
+    if (chosen === "iphone") {
+      if (!this.held && !hostsIphone()) throw new InputError("no paired iPhone: see `manina devices`")
+      return { phone: chosen, device: this.ready().unaided() }
+    }
+    if (phoneSpec(chosen)[0] !== "android") throw new InputError(`unknown phone "${chosen}": use android[:SERIAL] or iphone`)
     const device = await this.pick(chosen)
     return { phone: device.source === "adb" ? "android:" + device.id.replace(/^android-/, "") : chosen, device }
   }
 
-  private async ready(): Promise<IPhone> {
+  private ready(): IPhone {
     const phone = this.iphone()
     const status = phone.status()
     if (!status.paired) throw new Error("no iPhone has paired with this Mac: run `manina iphone pair`")
     if (!status.keyboard) throw new Error(`the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
     if (!status.mirroring) throw new Error("the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > Manina")
-    // the keyboard may be on another device than the phone that mirrors: nothing is tapped before it is checked
-    if (!(await phone.verify())) throw new Error(OTHER_DEVICE)
     return phone
   }
 

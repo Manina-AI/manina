@@ -14,6 +14,8 @@ export interface Device {
   readonly id: string
   /** "adb" or "iphone", the way run records name the kind of phone. */
   readonly source: string
+  /** When input and screen use separate connections, check that they reach the same phone. */
+  verify?(): Promise<boolean>
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>

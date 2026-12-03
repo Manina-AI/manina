@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
@@ -71,12 +71,14 @@ export class NoReaderError extends Error {
 export async function readView(view: View): Promise<Seen[]> {
   const host = iphoneHost()
   if (!host || !hasNative(host.helper)) throw new NoReaderError()
-  const path = join(tmpdir(), `manina-view-${process.pid}-${Date.now()}.jpg`)
-  writeFileSync(path, view.picture, { mode: 0o600 })
+  const dir = mkdtempSync(join(tmpdir(), "manina-view-"))
+  const path = join(dir, "screen.jpg")
   try {
-    const done = Bun.spawnSync([nativePath(host.helper), "ocr", path], { timeout: 30_000 })
-    if (done.exitCode !== 0) throw new Error("reading the screen failed: " + done.stderr.toString().trim())
-    const tokens = JSON.parse(done.stdout.toString()) as { text: string; left: number; top: number; right: number; bottom: number }[]
+    writeFileSync(path, view.picture, { mode: 0o600 })
+    const proc = Bun.spawn([nativePath(host.helper), "ocr", path], { stdout: "pipe", stderr: "pipe", timeout: 30_000 })
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+    if (code !== 0) throw new Error("reading the screen failed: " + stderr.trim())
+    const tokens = JSON.parse(stdout) as { text: string; left: number; top: number; right: number; bottom: number }[]
     const px = (part: number, size: number) => Math.round(part * size)
     return tokens
       .map((t) => ({
@@ -90,6 +92,6 @@ export async function readView(view: View): Promise<Seen[]> {
       }))
       .sort((a, b) => a.top - b.top || a.left - b.left)
   } finally {
-    rmSync(path, { force: true })
+    rmSync(dir, { recursive: true, force: true })
   }
 }

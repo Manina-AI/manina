@@ -114,11 +114,18 @@ test("the page for a browser is sent without the token, and what it then asks st
   expect((await app.request("/web/../health")).status).toBe(401)
   expect((await app.request("/web/", { method: "POST" })).status).toBe(401)
   expect((await app.request("/devices")).status).toBe(401)
+  for (const [path, method] of [["/phones/screen", "GET"], ["/phones/act", "POST"]] as const) {
+    expect((await app.request(path, { method })).status).toBe(401)
+    const headers = { Authorization: "Bearer secret", Origin: "https://other.example" }
+    expect((await app.request("http://other.example" + path, { method, headers })).status).toBe(403)
+    const preflight = await app.request(path, { method: "OPTIONS", headers: { Origin: headers.Origin, "Access-Control-Request-Headers": "authorization" } })
+    expect(preflight.headers.get("access-control-allow-origin")).toBeNull()
+  }
 }, 30_000)
 
 test("nothing the server says is kept by a browser: a picture, a list, a refusal", async () => {
   const auth = { headers: { Authorization: "Bearer secret" } }
-  for (const path of ["/health", "/history", "/devices", "/iphone/screen", "/nothing"]) expect([path, (await app.request(path, auth)).headers.get("cache-control")]).toEqual([path, "no-store"])
+  for (const path of ["/health", "/history", "/devices", "/iphone/screen", "/phones/screen", "/nothing"]) expect([path, (await app.request(path, auth)).headers.get("cache-control")]).toEqual([path, "no-store"])
   expect((await app.request("/health")).headers.get("cache-control")).toBe("no-store")
   expect((await app.request("/")).headers.get("cache-control")).toBe("no-store")
   // a run's event stream too
@@ -207,6 +214,52 @@ test("a phone a run is driving is not acted on by hand", async () => {
   open()
   await follow(id)
   expect((await api.post("/phones/act", { op: "home" })).ok).toBe(true)
+})
+
+test("a manual operation holds its phone from verification through completion", async () => {
+  const checking = Promise.withResolvers<void>()
+  const verified = Promise.withResolvers<boolean>()
+  const typing = Promise.withResolvers<void>()
+  const typed = Promise.withResolvers<void>()
+  let checks = 0
+  const phone: Device = {
+    ...device,
+    verify: () => { checks++; checking.resolve(); return verified.promise },
+    type: () => { typing.resolve(); return typed.promise },
+  }
+  const { app } = createApp({ token: "test", pickDevice: async () => phone,
+    pickOne: async () => ({ phone: "iphone", device: phone }), resolveBrain: () => ({ actor }) })
+  const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  const first = post("/phones/act", { op: "type", text: "hello" })
+  try {
+    await checking.promise
+    expect((await post("/phones/act", { op: "home" })).status).toBe(409)
+    verified.resolve(true)
+    await typing.promise
+    expect((await post("/runs", { goal: "start" })).status).toBe(409)
+    expect(checks).toBe(1)
+  } finally {
+    verified.resolve(true)
+    typed.resolve()
+  }
+  expect((await first).status).toBe(200)
+  phone.verify = async () => false
+  expect((await post("/phones/act", { op: "home" })).status).toBeGreaterThanOrEqual(400)
+  phone.verify = async () => true
+  expect((await post("/phones/act", { op: "home" })).status).toBe(200)
+})
+
+test("a tap on an old orientation needs a new screen", async () => {
+  await api.get("/phones/screen?phone=android:big")
+  const frame = big.frame
+  big.frame = async () => blank(2400, 1080)
+  try {
+    await expect(api.post("/phones/act", { op: "tap", x: 150, y: 200, phone: "android:big" })).rejects.toThrow("screen size changed")
+    await api.get("/phones/screen?phone=android:big")
+    expect((await api.post("/phones/act", { op: "tap", x: 150, y: 200, phone: "android:big" })).ok).toBe(true)
+  } finally {
+    big.frame = frame
+  }
 })
 
 test("a message reaches a running task before its next step, a live run is listed, and an ended run takes none", async () => {

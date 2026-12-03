@@ -66,8 +66,10 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
 let interfaceRan = false
 
 async function main(argv: string[]): Promise<number> {
-  const out = new Output(argv.includes("--json"))
-  const [command, ...args] = argv.filter((arg) => arg !== "--json")
+  const end = argv.indexOf("--")
+  const options = end < 0 ? argv : argv.slice(0, end)
+  const out = new Output(options.includes("--json"))
+  const [command, ...args] = [...options.filter((arg) => arg !== "--json"), ...(end < 0 ? [] : argv.slice(end))]
   try {
     switch (command) {
       case undefined:

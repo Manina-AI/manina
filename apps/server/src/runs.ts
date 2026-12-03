@@ -1,6 +1,6 @@
 import { hostname } from "node:os"
 import type { LiveRun, Progress, QuestionAnswered, RunRequest, ServerEvent, Step } from "@manina/contracts"
-import { account, answerAbout, Client, formatPlan, planLines, readConfig, run, saveRun, Session, type Answerer, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
+import { account, answerAbout, Client, OTHER_DEVICE, formatPlan, planLines, readConfig, run, saveRun, Session, type Answerer, type Brain, type Device, type RunRecord, type RunResult } from "@manina/core"
 
 interface Live {
   id: string
@@ -37,8 +37,8 @@ export interface RunDeps {
 
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
-  constructor() {
-    super("another manina run is using this phone; wait for it or stop it")
+  constructor(owner: "run" | "command") {
+    super(owner === "run" ? "another manina run is using this phone; wait for it or stop it" : "another manina command is using this phone; wait for it to finish")
   }
 }
 
@@ -63,21 +63,39 @@ export class EndedError extends Error {
 /** The runs this server is doing or just did. One at a time per phone. */
 export class Runs {
   private runs = new Map<string, Live>()
-  private busy = new Set<string>()
+  private busy = new Map<string, "run" | "command">()
 
   constructor(private deps: RunDeps) {}
 
-  /** Whether a run is driving this phone now. */
-  holds(deviceId: string): boolean {
-    return this.busy.has(deviceId)
+  /** Hold the phone before verification, which can itself move the pointer. */
+  async hold(device: Device, owner: "run" | "command" = "command"): Promise<Disposable> {
+    const current = this.busy.get(device.id)
+    if (current) throw new BusyError(current)
+    this.busy.set(device.id, owner)
+    const release = () => { this.busy.delete(device.id) }
+    try {
+      if (device.verify && !(await device.verify())) throw new Error(OTHER_DEVICE)
+      return { [Symbol.dispose]: release }
+    } catch (error) {
+      release()
+      throw error
+    }
   }
 
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest): Promise<Live> {
     const brain = await this.deps.resolveBrain()
     const device = await this.deps.pickDevice(request.phone)
-    if (this.busy.has(device.id)) throw new BusyError()
-    this.busy.add(device.id)
+    const held = await this.hold(device, "run")
+    try {
+      return this.startOn(request, brain, device, held)
+    } catch (error) {
+      held[Symbol.dispose]()
+      throw error
+    }
+  }
+
+  private startOn(request: RunRequest, brain: Brain, device: Device, held: Disposable): Live {
     const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never }
     const push = (event: ServerEvent) => {
       live.events.push(event)
@@ -125,7 +143,7 @@ export class Runs {
         return result
       })
       .finally(() => {
-        this.busy.delete(device.id)
+        held[Symbol.dispose]()
         setTimeout(() => this.runs.delete(live.id), 10 * 60_000).unref()
       })
     this.runs.set(live.id, live)
