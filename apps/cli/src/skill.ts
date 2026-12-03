@@ -297,7 +297,7 @@ export function skillCommand(out: Output, args: string[]): void {
     // Someone else's skill of this name, or something else under that name, is not Manina's to take out, with
     // --force or without. Nothing is removed anywhere until every place is known.
     const left: { place: (typeof places)[number]; why: string }[] = []
-    const ours: { place: (typeof places)[number]; mark?: Mark }[] = []
+    const ours: { place: (typeof places)[number]; mark: Mark }[] = []
     const refused: string[] = []
     for (const place of places) {
       const found = kind(place.dir)
@@ -306,8 +306,8 @@ export function skillCommand(out: Output, args: string[]): void {
       else if (found !== "folder") left.push({ place, why: "a file, not a skill folder" })
       else {
         const { mark } = readMark(place.dir)
-        if (!mark && readdirSync(place.dir).length) left.push({ place, why: "a skill Manina did not install" })
-        else if (mark && !force && changed(place.dir, mark).length) refused.push(`${place.dir} was changed since Manina installed it (${changed(place.dir, mark).join(", ")})`)
+        if (!mark) left.push({ place, why: "a skill Manina did not install" })
+        else if (!force && changed(place.dir, mark).length) refused.push(`${place.dir} was changed since Manina installed it (${changed(place.dir, mark).join(", ")})`)
         else ours.push({ place, mark })
       }
     }
@@ -315,7 +315,7 @@ export function skillCommand(out: Output, args: string[]): void {
     // Every file of every place is checked, then moved aside; only when all have moved is any of them deleted.
     // A move that fails moves every one back, so a place is taken out whole or not at all, and so is the lot.
     const tops = new Map<string, string>() // each file, and the skill folder it is in
-    for (const { place, mark } of ours) for (const file of mark ? owned(place.dir, mark, force) : []) tops.set(file, place.dir)
+    for (const { place, mark } of ours) for (const file of owned(place.dir, mark, force)) tops.set(file, place.dir)
     const files = [...tops.keys()]
     const stuck = [...new Set(files.flatMap((file) => blocked(file) ?? []))]
     if (stuck.length) throw new Error(`nothing was taken out: ${stuck.join("; ")}`)
@@ -353,14 +353,6 @@ export function skillCommand(out: Output, args: string[]): void {
         prune(dirname(file), tops.get(file)!)
       } catch (error) {
         notes.push(`the empty folder ${dirname(file)} was left: ${plain(error)}`)
-      }
-    }
-    for (const { place, mark } of ours) {
-      if (mark) continue
-      try {
-        prune(place.dir, place.dir) // an empty folder of that name
-      } catch (error) {
-        notes.push(`the empty folder ${place.dir} was left: ${plain(error)}`)
       }
     }
     const lines = [...ours.map(({ place }) => "removed " + where(place)), ...left.map(({ place, why }) => `left ${where(place)}: ${why}`), ...notes]

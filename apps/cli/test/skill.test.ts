@@ -196,6 +196,18 @@ test("uninstall takes out only what install wrote, and with nothing there says n
   expect(manina(h, ["uninstall", "--to"]).code).toBe(1)
 })
 
+test("uninstall preserves an empty phone folder without an installation marker", () => {
+  const h = home()
+  const dir = join(h, SKILL)
+  mkdirSync(dir)
+  const { ino } = statSync(dir)
+  for (const flags of [[], ["--force"]]) {
+    const out = manina(h, ["uninstall", "--to", h, ...flags])
+    expect([out.code, out.out.trim()]).toEqual([0, `left ${dir}: a skill Manina did not install`])
+    expect(statSync(dir).ino).toBe(ino)
+  }
+})
+
 test("the note's file names are used only inside the skill: one pointing out of it makes the note not Manina's", () => {
   const h = home()
   const skills = join(h, "skills")
