@@ -30,7 +30,8 @@ packages/core/src/device/
                   the keyboard reaches the phone that mirrors
     hid.ts        keyboard and pointer reports
     pinyin.ts     which keys make which characters, and reading the candidate bar
-    spotlight.ts  which apps Spotlight lists, read from its text, for `open` when no model looks
+    spotlight.ts  opening an app through Spotlight; with no model looking, which apps it lists, read from
+                  its text and the shape of their icons
     pointing.ts   finding the pointer on the mirrored picture
     radio.ts      ┐
     video.ts      ├ talk to the native programs through pipes (docs/native-programs.md)

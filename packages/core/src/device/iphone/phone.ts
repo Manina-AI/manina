@@ -11,9 +11,9 @@ import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, runs, type Token } from "./pinyin.ts"
-import { changedNear, differs, pointerAt } from "./pointing.ts"
+import { changedNear, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
-import { spotlightApps, type SpotlightApps } from "./spotlight.ts"
+import { openFromSpotlight, type Locator, type Look, type SpotlightPhone } from "./spotlight.ts"
 import { Video } from "./video.ts"
 
 /** iphone.json in the config dir: this computer's identity towards the phone, and the phone it is paired with. */
@@ -28,8 +28,7 @@ interface Saved {
   denied?: string[]
 }
 
-/** Finds one thing on a picture of the screen: its place in thousandths, or undefined when it is not there. */
-export type Locator = (frame: Uint8Array, text: string) => Promise<[x: number, y: number] | undefined>
+export type { Locator } from "./spotlight.ts"
 
 export type { IPhoneStatus } from "@manina/contracts"
 
@@ -236,9 +235,9 @@ export class IPhone implements Device {
   }
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
-  private async read(): Promise<Token[]> {
+  private async read(frame?: Uint8Array): Promise<Token[]> {
     const path = join(tmpdir(), `manina-${process.pid}-${Date.now()}.jpg`)
-    writeFileSync(path, await this.frame(), { mode: 0o600 })
+    writeFileSync(path, frame ?? (await this.frame()), { mode: 0o600 })
     try {
       const done = Bun.spawnSync([this.helper, "ocr", path], { timeout: 30_000 })
       if (done.exitCode !== 0) throw new Error("reading the screen failed: " + done.stderr.toString().trim())
@@ -377,72 +376,33 @@ export class IPhone implements Device {
     await this.input("flick 400 0 20") // the edge swipe that goes back
   }
 
-  /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
+  /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results (`openFromSpotlight`). */
   open(app: string): Promise<void> {
     return this.openApp(app, this.locate)
   }
 
-  private async openApp(app: string, locate?: Locator): Promise<void> {
-    // Spotlight takes Latin letters from the keyboard: a name in Latin letters as it is, a Chinese one as its
-    // pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
-    const name = /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
-    if (!name) throw new InputError(`no keys for the app "${app}"`)
-    // Cmd+Space brings Spotlight up on the Home Screen only, and one flick may just close a sheet.
-    for (let attempt = 0; ; attempt++) {
-      if (attempt === 3) throw new InputError("Spotlight did not come up")
-      await this.home()
-      await Bun.sleep(1200)
-      const before = await this.gray(await this.frame(), true)
-      await this.input("key cmd+space")
-      await Bun.sleep(1200)
-      if (differs(before, await this.gray(await this.frame(), true))) break
+  private openApp(app: string, locate?: Locator): Promise<void> {
+    const phone: SpotlightPhone = {
+      home: () => this.home(),
+      input: (line) => this.input(line),
+      look: () => this.look(),
+      frame: () => this.frame(),
+      tapAt: (x, y) => this.tapAt(x, y),
+      sleep: (ms) => Bun.sleep(ms),
     }
-    // Spotlight may come back with the last search in the field: what is typed would be added to it.
-    await this.input("key cmd+a")
-    await this.input("key backspace")
-    await this.input("type " + name)
-    await Bun.sleep(1800)
-    if (!locate) return this.tapApp(app)
-    const spot = await locate(await this.frame(), `the app icon of "${app}" in the search results`)
-    if (spot) await this.tapAt(...spot)
-    else await this.input("key enter")
+    return openFromSpotlight(phone, app, locate)
   }
 
-  /**
-   * With nobody looking, the app of exactly this name where Spotlight lists apps (`spotlightApps`), tapped once
-   * two readings agree on its place, and done when Spotlight no longer lists it; otherwise nothing is
-   * tapped and the error says what was shown. Enter is no way in: with the pinyin keyboard up it commits the
-   * letters typed instead of opening the first result.
-   */
-  private async tapApp(app: string): Promise<void> {
-    const near = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) <= 15 && Math.abs(a[1] - b[1]) <= 15
-    let now: SpotlightApps | undefined
-    let seen: [number, number] | undefined // where it was last seen: a reading may miss it
-    for (let look = 0; look < 4; look++) {
-      if (look) await Bun.sleep(seen ? 400 : 1000) // the results may still be coming in, or moving
-      now = spotlightApps(await this.read(), app)
-      if (now.spot && seen && near(now.spot, seen)) {
-        let spot: [number, number] | undefined = now.spot
-        for (let tap = 0; spot && tap < 2; tap++) {
-          await this.tapAt(...spot)
-          await Bun.sleep(1500)
-          spot = spotlightApps(await this.read(), app).spot // still listed: the tap did not take
-        }
-        if (!spot) return
-        throw new InputError(`"${app}" was tapped twice in Spotlight and Spotlight still shows it: look at the screen`)
-      }
-      seen = now.spot ?? seen
-    }
-    const shown = !now?.field
-      ? "Spotlight's search field was not seen"
-      : seen
-        ? "it was not seen in the same place twice"
-        : now.apps.length
-          ? `the apps Spotlight shows are ${now.apps.map((name) => `"${name}"`).join(", ")}`
-          : "Spotlight shows no app"
-    throw new InputError(
-      `"${app}" was not opened: ${shown}. Nothing was tapped, and Spotlight is left open. An app is opened by the name the phone shows under its icon (in the phone's language), and only when Spotlight lists it as an app; otherwise look at the screen and tap it yourself`,
-    )
+  /** The text, the picture and a thumbnail of one frame, for `openFromSpotlight`. */
+  private async look(): Promise<Look> {
+    const frame = await this.frame()
+    const { width, height } = await new Bun.Image(frame).metadata()
+    const [tokens, picture, thumb] = await Promise.all([
+      this.read(frame),
+      new Bun.Image(frame).resize(720, Math.round((720 * height) / width), { fit: "fill" }).png().bytes().then(grayFromPng),
+      this.gray(frame, true),
+    ])
+    return { tokens, picture, thumb }
   }
 
   /**
