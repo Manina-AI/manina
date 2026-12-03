@@ -35,7 +35,8 @@ The README's [Development](README.md#development) section says what each directo
 has the rest.
 
 Which providers are offered is decided in `packages/core/src/models.ts`. A chat provider's models and endpoint come
-from pi-ai's factory for it: do not write them here.
+from pi-ai's factory for it: do not write them here. `manina run` is built for the Manina account: providers of
+your own are kept for development, and no new ones are added (issue #81).
 
 ## Phones and computers
 

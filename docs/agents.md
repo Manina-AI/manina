@@ -1,13 +1,16 @@
 # Coding agents and the phone
 
-A coding agent (Claude Code, Codex) can use the phone itself: it looks at the screen and decides, and `manina`
-shows it the screen and does what it says. No model of Manina's is involved. Two things make that up:
+A coding agent (Claude Code, Codex) has two ways to use the phone. It can hand the whole task to `manina run`,
+which Manina's own model (the Manina account) plans and carries out. Or it can use the phone itself: it looks at
+the screen and decides, and `manina` shows it the screen and does what it says, with no model of Manina's
+involved. This document is about the second way, which two things make up:
 
 - **The commands** `screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` (`apps/cli/src/phone.ts`,
   `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`, `packages/core/src/device/view.ts`).
   They call the `Device` and nothing else.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
-  how to use those commands, what each state of the phone means, and when to stop and ask the person.
+  how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
+  and when to stop and ask the person.
 
 ## The skill's format
 

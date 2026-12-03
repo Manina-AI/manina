@@ -51,7 +51,8 @@ viewer resizes the picture, scale back to those dimensions before tapping.
 ## Getting around
 
 - To delegate the task, use `manina run "Open Settings and read the iOS version under General > About"`.
-  This uses the configured model (`manina auth list` lists connections). Check the result on screen.
+  Manina's own model plans and carries it out, on the person's Manina account (`manina auth list` says whether
+  they are signed in). Check the result on screen.
 - To enter an app yourself on iPhone, use `manina home`, look with `screen --text`, and tap the icon whose
   label matches the app in the phone's language (for example, 设置). Swipe left through pages to the App
   Library if needed. Only type into a search field when the picture shows that field focused with the keyboard up.
