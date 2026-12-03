@@ -22,6 +22,11 @@ test("a server a program started is not counted as a command; the one that start
 test("a command is counted by name and subcommand only, with what failed as codes", () => {
   expect(commandStat(["run", "send Alice the recipe"], { code: 1, failed: new UsageError("x") })).toMatchObject({ command: "run", subcommand: "", ok: false, failure_code: "usage", failure_stage: "cli", error_class: "UsageError" })
   expect(commandStat(["iphone", "pair"], { code: 0 })).toMatchObject({ command: "iphone", subcommand: "pair" })
+  // A direct phone command by its name alone, never its places or text; `skill` with its subcommand.
+  expect(commandStat(["tap", "100", "200"], { code: 0 })).toMatchObject({ command: "tap", subcommand: "" })
+  expect(commandStat(["type", "my secret"], { code: 0 })).toMatchObject({ command: "type", subcommand: "" })
+  expect(commandStat(["skill", "install", "claude"], { code: 0 })).toMatchObject({ command: "skill", subcommand: "install" })
+  expect(commandStat(["open", "设置"], { code: 1 })).toMatchObject({ command: "unknown", subcommand: "" })
   expect(commandStat(["buy", "milk"], { code: 0 })).toMatchObject({ command: "unknown", subcommand: "" })
   expect(commandStat(["--version"], { code: 0 })).toMatchObject({ command: "version" })
   expect(commandStat(["--unknown", "run"], { code: 1 })).toMatchObject({ command: "unknown" })

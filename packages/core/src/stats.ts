@@ -31,10 +31,12 @@ export type Agent = (typeof AGENTS)[number]
 export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
   // the phone by hand: a picture of the screen, and one thing done on it
   "screen", "tap", "press", "swipe", "back", "home", "type",
+  // a coding agent's skill for them
+  "skill",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
-export const WITH_SUBCOMMAND: readonly string[] = ["auth", "intents", "iphone", "schedule", "history", "telemetry"]
+export const WITH_SUBCOMMAND: readonly string[] = ["auth", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
 export const SUBCOMMANDS = ["", "login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
 
 /**

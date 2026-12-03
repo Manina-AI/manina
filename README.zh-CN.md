@@ -112,6 +112,18 @@ manina run "打开设置，进入 WLAN"
 
 回答的模型属于这次运行开始时就确定的那套模型：执行器是聊天模型时由它回答，否则是规划器，再否则是已接入的 DeepSeek。（开始时这些都没有的运行，由之后接入的模型只根据步骤回答。）只有执行器会看到运行最近一次截取的屏幕，而且走的是这次运行自己每一步所用的同一个连接（地址和 key）：无论之后接入或改选了什么，提问都不会把一次运行的屏幕发到它原本不会去的地方。Manina 自己的模型和 Jev 不用文字回答：只接入了它们时，`manina ask` 仍会打印进度，带问题则会被拒绝。问题和回答不会保存。
 
+## 让 coding agent 用手机
+
+Claude Code 和 Codex 可以自己用手机：它们自己看屏幕、自己决定做什么，`manina` 负责把屏幕给它们看、替它们动手。不经过 Manina 的任何模型，所以不需要接入模型服务。
+
+```sh
+manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：manina skill install claude
+```
+
+然后在 agent 的新会话里说："打开我手机上的设置，告诉我 iOS 版本"。手机要像 `run` 那样先连好（见[连接手机](#2-连接手机)）。
+
+skill 会要求 agent 在发送、发布、付款、删除你没有要求的东西之前，以及遇到锁屏密码时，停下来问你。它是一个文本文件，`manina skill show` 可以看全文，`manina skill uninstall` 可以再取出来。agent 看到的屏幕内容会发给 agent 自己用的模型，和它读到的其它东西一样。
+
 ## 做之前会问什么
 
 一次运行不问你能做多少，由**模式**决定。用 `manina mode ask|auto|always` 设置，或在一次运行上加 `--mode`。
@@ -249,6 +261,7 @@ manina iphone pair
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
 | `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上） |
+| `skill install [claude] [codex] [--to 目录] [--force]`<br>`skill uninstall [claude] [codex] [--to 目录] [--force]`<br>`skill show` | [让 coding agent 用手机](#让-coding-agent-用手机)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。不是 Manina 写的 `phone` skill，或装好后被改过的，不会被覆盖或删除，除非加 `--force` |
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动） |
