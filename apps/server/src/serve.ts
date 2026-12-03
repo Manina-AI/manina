@@ -17,6 +17,18 @@ export interface ServerInfo {
 
 export const serverFile = () => join(configDir(), "server.json")
 
+/**
+ * The token follows the # so the browser omits it from its request for the page.
+ * Whoever has this address can use the server until it is started again.
+ */
+export const webAddress = (info: Pick<ServerInfo, "port" | "token">) => `http://127.0.0.1:${info.port}/web/#token=${info.token}`
+
+/**
+ * The file `manina web` sends a browser to, which sends it on to the page with the token: only this account can
+ * read it, like server.json. It is gone with the server whose token it holds.
+ */
+export const webDoor = () => join(configDir(), "web.html")
+
 export function readServerInfo(): ServerInfo | undefined {
   try {
     return JSON.parse(readFileSync(serverFile(), "utf8"))
@@ -27,7 +39,7 @@ export function readServerInfo(): ServerInfo | undefined {
 
 /**
  * Run the server until it is told to end: it holds the phones, does the runs, and answers the clients on this
- * computer. It listens on 127.0.0.1 only, and every request needs the token in server.json.
+ * computer. It listens on 127.0.0.1 only, and every API request needs the token in server.json.
  */
 export async function serve(options: { schedules?: boolean; port?: number } = {}): Promise<void> {
   const port = options.port ?? (Number(process.env.MANINA_PORT) || 0)
@@ -58,6 +70,9 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   scheduler?.stop()
   await runs.stopAll()
   await phones.stop()
-  if (readServerInfo()?.pid === process.pid) rmSync(serverFile(), { force: true })
+  if (readServerInfo()?.pid === process.pid) {
+    rmSync(serverFile(), { force: true })
+    rmSync(webDoor(), { force: true })
+  }
   await server.stop(true)
 }

@@ -13,6 +13,7 @@ import { InputError, Pointer } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, runs, type Token } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
+import { spotlightApps, type SpotlightApps } from "./spotlight.ts"
 import { Video } from "./video.ts"
 
 /** iphone.json in the config dir: this computer's identity towards the phone, and the phone it is paired with. */
@@ -221,6 +222,14 @@ export class IPhone implements Device {
     return picture
   }
 
+  /** A preview belongs to the mirroring session it was requested from, even if the decoder answers later. */
+  async mirroredFrame(): Promise<Uint8Array | undefined> {
+    if (!this.mirroring) return undefined
+    const session = this.session
+    const picture = await this.video.frame()
+    if (this.mirroring && this.session === session) return picture
+  }
+
   private async gray(picture: Uint8Array, thumb = false): Promise<Gray> {
     const image = new Bun.Image(picture)
     return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())
@@ -317,13 +326,14 @@ export class IPhone implements Device {
 
   /**
    * This phone with no model looking anything up, for whoever looks at the screen themselves: back is the edge
-   * swipe, and open takes Spotlight's first result.
+   * swipe, and open reads the app name from Spotlight locally.
    */
   unaided(): Device {
     return {
       name: this.name,
       id: this.id,
       source: this.source,
+      verify: () => this.verify(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
       press: (x, y, ms) => this.press(x, y, ms),
@@ -387,23 +397,51 @@ export class IPhone implements Device {
       await Bun.sleep(1200)
       if (differs(before, await this.gray(await this.frame(), true))) break
     }
+    // Spotlight may come back with the last search in the field: what is typed would be added to it.
+    await this.input("key cmd+a")
+    await this.input("key backspace")
     await this.input("type " + name)
     await Bun.sleep(1800)
-    const spot = locate ? await locate(await this.frame(), `the app icon of "${app}" in the search results`) : await this.named(app)
+    if (!locate) return this.tapApp(app)
+    const spot = await locate(await this.frame(), `the app icon of "${app}" in the search results`)
     if (spot) await this.tapAt(...spot)
-    else if (locate) await this.input("key enter")
-    else throw new InputError(`"${app}" is not among what Spotlight shows: look at the screen (the search may not have come up, or the app has another name)`)
+    else await this.input("key enter")
   }
 
   /**
-   * Where Spotlight shows the app of this name, read off the screen with nobody looking: the highest place its
-   * name stands by itself, below the status bar. Enter is no way in: with the pinyin keyboard up it commits the
+   * With nobody looking, the app of exactly this name where Spotlight lists apps (`spotlightApps`), tapped once
+   * two readings agree on its place, and done when Spotlight no longer shows it there; otherwise nothing is
+   * tapped and the error says what was shown. Enter is no way in: with the pinyin keyboard up it commits the
    * letters typed instead of opening the first result.
    */
-  private async named(app: string): Promise<[x: number, y: number] | undefined> {
-    const first = app.trim().split(/\s+/)[0]!.toLowerCase()
-    const seen = (await this.read().catch(() => [])).filter((t) => t.top > 0.06 && t.text.toLowerCase() === first).sort((a, b) => a.top - b.top)[0]
-    return seen && [Math.round(((seen.left + seen.right) / 2) * 1000), Math.round(((seen.top + seen.bottom) / 2) * 1000)]
+  private async tapApp(app: string): Promise<void> {
+    const near = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) <= 15 && Math.abs(a[1] - b[1]) <= 15
+    let now: SpotlightApps | undefined
+    let seen: [number, number] | undefined // where it was last seen: a reading may miss it
+    for (let look = 0; look < 4; look++) {
+      if (look) await Bun.sleep(seen ? 400 : 1000) // the results may still be coming in, or moving
+      now = spotlightApps(await this.read(), app)
+      if (now.spot && seen && near(now.spot, seen)) {
+        for (let tap = 0; tap < 2; tap++) {
+          await this.tapAt(...now.spot)
+          await Bun.sleep(1500)
+          const after = spotlightApps(await this.read(), app).spot
+          if (!after || !near(after, now.spot)) return
+        }
+        throw new InputError(`"${app}" was tapped twice in Spotlight and Spotlight still shows it: look at the screen`)
+      }
+      seen = now.spot ?? seen
+    }
+    const shown = !now?.field
+      ? "Spotlight's search field was not seen"
+      : seen
+        ? "it was not seen in the same place twice"
+        : now.apps.length
+          ? `the apps Spotlight shows are ${now.apps.map((name) => `"${name}"`).join(", ")}`
+          : "Spotlight shows no app"
+    throw new InputError(
+      `"${app}" was not opened: ${shown}. Nothing was tapped, and Spotlight is left open. An app is opened by the name the phone shows under its icon (in the phone's language), and only when Spotlight lists it as an app; otherwise look at the screen and tap it yourself`,
+    )
   }
 
   /**

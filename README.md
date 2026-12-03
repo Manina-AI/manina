@@ -12,7 +12,7 @@ No extra hardware: connect a model, and drive the phone directly.
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-connect-a-phone)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
-[![License](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
 
@@ -28,6 +28,13 @@ manina run "Open Settings and go to Wi-Fi"
 
 Each step, a **planner** writes the plan, an **actor** picks the next action from the current screen, and the phone
 does it. Sign in to Manina and both are your account's; or connect models of your own with an API key.
+
+<p align="center">
+  <img src="assets/terminal.png" alt="The terminal interface, waiting for a code before a step that sends" width="38%">
+  &nbsp;
+  <img src="assets/web.png" alt="The page in a browser on the same task, with the phone's screen beside it" width="59%">
+</p>
+<p align="center"><sub>The terminal interface (<code>manina</code>) and the page in a browser (<code>manina web</code>), on the same task: goal, plan, one line per action, and a four-digit code before a step that sends. The task and the phone screen in these two pictures are made up.</sub></p>
 
 **Contents:** [Get started](#get-started) · [What you can do](#what-you-can-do) ·
 [What it asks before doing](#what-it-asks-before-doing) · [Models](#models) · [iPhone](#iphone) ·
@@ -87,11 +94,16 @@ about it, and its own questions are answered in the same box; Esc stops it. `/he
 by `manina run` elsewhere is followed when you open it. A task that is waiting on a question when the last client
 following it leaves takes that as a no.
 
+Or in a browser: `manina web` opens a page with the same task set out in a window, and the phone's screen beside
+it while a task runs on an iPhone. Nothing more is installed for it: the page is part of `manina`, and the server
+on this computer sends it. It is one more client too, so the terminal and the page can follow the same task.
+
 ## What you can do
 
 | To | Run |
 |---|---|
 | Do one task | `manina run "Open Settings and go to Wi-Fi"` |
+| Start, follow and answer tasks in a browser, with the phone's screen beside them | `manina web` |
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Choose the phone (default: the Android phone, else the paired iPhone) | `manina run "..." --phone iphone` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
@@ -293,7 +305,7 @@ it is mirroring.
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`open APP` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`open APP` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `open` taps an app only when Spotlight lists it as an app under exactly that name, as the phone shows it (`open 设置` on a phone in Chinese); otherwise it taps nothing and fails, naming the apps it saw. `screen --text` and `open` on an iPhone need the macOS helper |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
@@ -301,6 +313,7 @@ it is mirroring.
 | `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
 | `skill install [claude] [codex] [--to DIR]`<br>`skill show` | [let a coding agent use the phone](#let-a-coding-agent-use-the-phone): puts the skill where the agent reads skills; prints it |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
+| `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed) |
 | `help`<br>`version` | the commands, as text; the version |
 
@@ -344,11 +357,19 @@ key and send nothing.
 A server on this computer holds the phones and does the runs; every command is its client and starts it when it is
 not running.
 
-- It listens on `127.0.0.1` only, and each request carries the token in `server.json` (0600) in the config dir.
+- It listens on `127.0.0.1` only. Each API request carries the token from `server.json` (0600) in the config dir.
 - A run goes on when the terminal that started it closes.
 - A run's events (plan, steps, questions, end) are a server-sent event stream, so another client can follow and
   answer it.
 - `manina serve --stop` ends the server.
+- The same server serves the page and its files under `/web/` without a token. The address `manina web` opens
+  carries the token after the `#`. The browser omits this part when it requests the page. The page keeps the token
+  for the tab and uses it for API requests. Whoever has that address can use the server until it restarts.
+- `manina web` does not give that address to the program that starts the browser, whose arguments other accounts
+  on the computer could read: it sends the browser to `web.html` (0600) in the config dir, which sends it on. The
+  file is removed when the server ends. Nothing the server answers is kept in a browser's cache.
+- A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
+  cannot reach the server by pointing a name of its own at this computer.
 
 `manina auth login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
@@ -360,6 +381,7 @@ With [Bun](https://bun.sh) 1.4 or later:
 ```sh
 bun install
 bun run dev version            # run from source: bun run dev <command>
+bun run web                    # open the page from source (built on the first request for a page file)
 bun run build                  # or build the programs into dist/VERSION/
 bun test && bun run typecheck  # check everything
 ```
@@ -373,7 +395,7 @@ apps/cli             the command line, and the interface it opens with no comman
 apps/server          the HTTP API and event stream, the scheduler, the background service
 packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
 packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types
-apps/desktop         the desktop app (Electron): a window on the same session the terminal interface draws; `bun run desktop` from source
+apps/web             the page `manina web` opens (React): a view of the same session the terminal interface draws; the server sends it, and the compiled program carries it
 packages/client      what every client shares: the connection (nothing but fetch), how answers are read, the session an interface is a view of
 native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
 native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
@@ -397,15 +419,27 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
-A pull request that touches the workflow, `scripts/`, `native/` or `npm/` runs the same builds and publishes
-nothing. `bun run build [TARGET...]` builds the archives here. A published build gets the PostHog project key of
-the usage stats from the repository variable `MANINA_TELEMETRY_KEY` (PostHog project "Manina CLI"); see
-`apps/cli/src/telemetry.ts`.
+CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
+the release workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` also builds and runs the Linux x64
+program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
+
+`gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a
+manual run follows the same publishing rules as a tag push. `bun run build [TARGET...]` builds the archives here.
+A published build gets the PostHog project key for usage stats from the repository variable `MANINA_TELEMETRY_KEY`
+(PostHog project "Manina CLI"). See `apps/cli/src/telemetry.ts`.
 
 </details>
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The AirPlay receiver in `native/airplay` links
-[UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see [its licence](native/airplay/LICENSE): it is
-built and shipped as its own program, which the server starts and talks to over a pipe.
+Manina uses the [Business Source License 1.1](LICENSE) for versions after 0.2.0, including development snapshots
+distributed with this licence. You can copy, modify and redistribute Manina. Production use is allowed, including
+within your organization. Offering Manina to third parties, hosted or embedded, as a paid product that competes
+with Manina AI’s own requires a separate licence. BUSL is source-available. Four years after Manina AI first
+publishes a version under BUSL, that version becomes open source under the [Apache License 2.0](LICENSES/Apache-2.0.txt).
+
+Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their [MIT licence](LICENSES/MIT.txt).
+
+The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
+[its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
+to over a pipe.

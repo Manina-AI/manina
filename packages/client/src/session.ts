@@ -1,9 +1,9 @@
 // An interface's state and what it does, with nothing of the screen in it: a view draws `view` and hands over
-// what was typed. The terminal interface (apps/cli/src/tui) and the desktop app (apps/desktop) are views of it.
+// what was typed. The terminal interface (apps/cli/src/tui) and the page in a browser (apps/web) are views of it.
 
 import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
-import { MODES, type Mode } from "@manina/contracts"
+import { MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 
 /** One line of what has happened, kept above the input box. */
@@ -11,6 +11,14 @@ export interface Line {
   n: number
   kind: "info" | "goal" | "plan" | "step" | "note" | "you" | "answer" | "ask" | "done" | "problem"
   text: string
+  /** The session's greeting, for a view that already shows the version and help. */
+  opening?: true
+  /** A question without the session's answer instructions. */
+  question?: string
+  /** The action a "step" line tells, for a view that sets it in columns. */
+  step?: Step
+  /** How the task ended, on the line that says so. */
+  status?: RunStatus
 }
 
 /** The run that is followed. */
@@ -21,6 +29,8 @@ export interface Following {
   phase: "starting" | "planning" | "acting" | "asking"
   steps: number
   since: number
+  /** The plan it is on now; "" before the first one is written. */
+  plan: string
   /**
    * The question it waits on, and when it was shown. `code`: it is before a step that publishes, sends, pays or
    * deletes, and only that code typed back is a yes. `sent`: an answer is on its way.
@@ -28,11 +38,36 @@ export interface Following {
   asking?: { id: number; question: string; code?: string; shown: number; sent?: boolean }
 }
 
+/** What a task would be done with: the parts of `View.status`, for a view that sets them apart. */
+export interface Setup {
+  phone: string
+  actor: string
+  planner: string
+  mode: Mode
+  /** A provider is connected. */
+  connected: boolean
+}
+
+/** How the task last followed here ended. */
+export interface Ended {
+  goal: string
+  phone: string
+  plan: string
+  status: RunStatus
+  text?: string
+  steps: number
+  seconds: number
+}
+
 export interface View {
   lines: Line[]
   run?: Following
+  /** The task last followed here, once it has ended and until the next one starts. */
+  ended?: Ended
   /** Under the input box: the phone, who acts and plans, the mode. */
   status: string
+  /** The same, in parts; nothing until the server has said. */
+  setup?: Setup
   /** Questions about the run that a model is answering. */
   answering: number
   /** The program should end. */
@@ -63,7 +98,7 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
 
 const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
-/** What a session needs of the server: a Connection, or anything that reaches one (the desktop app's window asks its main process). */
+/** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
 export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">
 
 export class Session {
@@ -96,8 +131,8 @@ export class Session {
     this.view = { ...this.view, ...change }
     for (const listener of this.listeners) listener()
   }
-  private say(kind: Line["kind"], text: string) {
-    this.set({ lines: [...this.view.lines, { n: this.n++, kind, text: printable(text) }] })
+  private say(kind: Line["kind"], text: string, more: Pick<Line, "step" | "status" | "opening" | "question"> = {}) {
+    this.set({ lines: [...this.view.lines, { n: this.n++, kind, text: printable(text), ...more }] })
   }
   private run(change: Partial<Following>) {
     if (this.view.run) this.set({ run: { ...this.view.run, ...change } })
@@ -119,7 +154,7 @@ export class Session {
 
   /** What is connected and which task is going on, when the interface opens. */
   async open(): Promise<void> {
-    this.say("info", `manina ${this.options.version} · type a goal, or /help`)
+    this.say("info", `manina ${this.options.version} · type a goal, or /help`, { opening: true })
     await this.attempt(async () => {
       await this.refresh()
       const { runs } = await this.api.get<LiveRuns>("/runs")
@@ -136,7 +171,8 @@ export class Session {
     const connected = auth.providers.some((p) => p.connected)
     const actor = auth.config.actor ?? "default"
     const planner = auth.config.planner ?? "default"
-    this.set({ status: connected ? `${phone} · actor ${actor} · planner ${planner} · mode ${auth.config.mode ?? "ask"}` : `${phone} · nothing is connected: /login` })
+    const mode = auth.config.mode ?? "ask"
+    this.set({ setup: { phone, actor, planner, mode, connected }, status: connected ? `${phone} · actor ${actor} · planner ${planner} · mode ${mode}` : `${phone} · nothing is connected: /login` })
   }
 
   /**
@@ -209,10 +245,10 @@ export class Session {
     if (this.view.run) return this.say("problem", "a task is going on here: /stop it, or type a message to change it")
     this.say("goal", task.goal)
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
-    this.set({ run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now() } })
+    this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "" } })
     try {
       const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || undefined), attended: true })
-      this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true)
+      this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
     } catch (error) {
       this.set({ run: undefined })
       this.say("problem", (error as Error).message)
@@ -220,7 +256,7 @@ export class Session {
   }
 
   /** Follow a task to its end: its events become lines, and its questions wait in `view.run.asking`. */
-  private follow(run: LiveRun, started = false): void {
+  private follow(run: LiveRun, started = false, suppliedSteps = false): void {
     // Leaving a task that waits on a question, as its last follower, answers it no: the one that is followed is
     // not left to be followed again.
     if (this.view.run?.id === run.id) return this.say("info", "that task is the one followed here")
@@ -229,11 +265,24 @@ export class Session {
     // Codes are for one task's questions.
     this.codes.clear()
     if (!started) this.say("goal", `${run.goal}  (going on since before, on ${run.phone})`)
-    this.set({ run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: this.now() } })
+    const start = Date.parse(run.at)
+    const since = started ? this.view.run?.since : undefined
+    const elapsed = Number.isFinite(start) ? Math.max(0, Date.now() - start) : 0
+    this.set({ ended: undefined, run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: since ?? this.now() - elapsed, plan: "" } })
+    // A supplied plan never produces a plan event. Read the snapshot beside the replay, without delaying
+    // subscription to a waiting question or overwriting a newer plan, another run, or its ending.
+    if (!started || suppliedSteps) {
+      void this.api.get<Progress>(`/runs/${run.id}`, unfollow.signal).then((progress) => {
+        if (!unfollow.signal.aborted && this.view.run?.id === run.id && !this.view.run.plan && progress.plan) {
+          this.run({ plan: printable(progress.plan) })
+        }
+      }).catch(() => {})
+    }
     void (async () => {
       let ended = false
       try {
         for await (const event of this.api.events(run.id, unfollow.signal)) {
+          if (unfollow.signal.aborted) return
           this.take(event)
           ended ||= event.type === "end"
         }
@@ -254,18 +303,19 @@ export class Session {
     if (event.type === "planning") this.run({ phase: "planning" })
     else if (event.type === "plan") {
       this.say("plan", `${event.why ?? "plan"}:\n${indent(event.plan)}`)
-      this.run({ phase: "acting" })
+      this.run({ phase: "acting", plan: printable(event.plan) })
     } else if (event.type === "note") this.say("note", indent(event.text))
     else if (event.type === "message") this.say("you", event.text)
     else if (event.type === "step") {
       const s = event.step
-      this.say("step", `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.value ? ` "${s.value}"` : ""}${s.by === "you" ? "  (you)" : ""}`)
+      this.say("step", `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.value ? ` "${s.value}"` : ""}${s.by === "you" ? "  (you)" : ""}`, { step: s })
       this.run({ phase: "acting", steps: s.n })
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
       if (code) this.codes.add(code)
-      this.say("ask", event.question + (code ? `  Type ${code} to do it, or n.` : "  y or n"))
-      this.run({ phase: "asking", asking: { id: event.id, question: printable(event.question), code, shown: this.now() } })
+      const question = printable(event.question)
+      this.say("ask", question + (code ? `  Type ${code} to do it, or n.` : "  y or n"), { question })
+      this.run({ phase: "asking", asking: { id: event.id, question, code, shown: this.now() } })
     } else if (event.type === "answered") {
       this.say("you", event.yes ? "yes" : "no")
       this.run({ phase: "acting" })
@@ -275,8 +325,12 @@ export class Session {
   private ended(result: RunResult): void {
     let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
     if (result.text && result.text !== result.status) text += " · " + result.text
-    this.say(result.status === "done" ? "done" : "problem", text)
-    this.set({ run: undefined })
+    this.say(result.status === "done" ? "done" : "problem", text, { status: result.status })
+    const run = this.view.run
+    this.set({
+      run: undefined,
+      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text: result.text && result.text !== result.status ? printable(result.text) : undefined, steps: result.steps.length, seconds: result.seconds },
+    })
   }
 
   /** A question about the task, answered beside it; with no question, how far it is. */

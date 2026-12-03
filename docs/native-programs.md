@@ -8,7 +8,7 @@ where they are, under the native directory (`MANINA_NATIVE`, else `native/` besi
 
 | Program | Mac | Source | Spoken to by |
 |---|---|---|---|
-| the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts` |
+| the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts`, `view.ts` |
 | the receiver | `receiver` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
 
 Both write diagnostics to stderr, which the server passes through. The receiver and the helper's long-running

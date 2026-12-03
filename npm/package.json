@@ -2,14 +2,15 @@
   "name": "manina",
   "version": "0.2.0",
   "description": "opencode for phone use: Manina runs tasks on your phone from the terminal.",
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "bin": {
     "manina": "bin/manina.js"
   },
   "files": [
     "bin/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSES/"
   ],
   "os": [
     "darwin",

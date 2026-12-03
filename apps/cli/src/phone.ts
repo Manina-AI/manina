@@ -1,6 +1,6 @@
-import { writeFileSync } from "node:fs"
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, ActRequest, Screen } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
@@ -32,14 +32,22 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   const usage = USAGE[command]
   if (command === "screen") {
     const a = parse(args, { text: true, phone: "value" }, usage)
-    if (a.rest.length > 1) throw new UsageError(usage)
+    if (a.value("phone") === "" || a.rest.length > 1) throw new UsageError(usage)
     const query = new URLSearchParams()
     if (a.value("phone")) query.set("phone", a.value("phone")!)
     if (a.flag("text")) query.set("text", "1")
     const { picture, ...screen } = await api.get<Screen>("/phones/screen" + (query.size ? "?" + query : ""))
     // A picture of someone's phone: theirs to read only.
     const file = a.rest[0] ?? join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
-    writeFileSync(file, Buffer.from(picture, "base64"), { mode: 0o600 })
+    // Replacing the entry also resets permissions on an existing file and avoids following a link.
+    const scratch = mkdtempSync(join(dirname(file), ".manina-screen-"))
+    try {
+      const pictureFile = join(scratch, "screen.jpg")
+      writeFileSync(pictureFile, Buffer.from(picture, "base64"), { mode: 0o600 })
+      renameSync(pictureFile, file)
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
     const lines = [`${file}  ${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
     for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     out.print({ file, ...screen }, lines.join("\n"))
@@ -47,6 +55,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   }
   const a = parse(args, command === "press" ? { phone: "value", for: "value" } : { phone: "value" }, usage)
   const chosen = a.value("phone")
+  if (chosen === "") throw new UsageError(usage)
   let body: ActRequest
   if (command === "tap" || command === "press") {
     if (a.rest.length !== 2) throw new UsageError(usage)

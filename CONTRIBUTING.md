@@ -48,12 +48,18 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 ## A pull request
 
 - One change per pull request, with a test for what it changes when the change can be tested without a phone.
-- `bun run typecheck` and `bun test` pass. A pull request that touches `scripts/`, `native/`, `npm/` or the release
-  workflow is also built and started on every platform by CI.
+- `bun run typecheck` and `bun test` pass: CI runs them on every pull request, and not again when it is merged. A
+  pull request that touches `scripts/`, `native/`, `npm/`, `third-party-licenses/` or the release workflow is also
+  built and started on Linux x64, and on an Apple Silicon Mac when it changes `native/` or `scripts/`. A tag builds
+  every platform. Run `gh workflow run release --ref BRANCH` to check all platforms before tagging.
 - Say what you ran and saw, and what you could not check: most of the iPhone path can only be checked on a phone.
 - A line in `CHANGELOG.md` under Unreleased when people who use Manina would notice the change.
 
 ## Licence
 
-Contributions are under the repository's [MIT licence](LICENSE). `native/airplay` links UxPlay and is under
-[GPL-3.0](native/airplay/LICENSE); changes there are under that licence.
+When you submit a contribution for inclusion in the parts of Manina covered by the [Business Source License 1.1](LICENSE),
+you license your contribution to Manina AI under the [Apache License 2.0](LICENSES/Apache-2.0.txt). This lets Manina AI
+distribute Manina as a whole under BUSL while preserving the Apache licence and applicable notices for your contribution.
+
+Contributions to separately licensed components follow their own licences. In particular, changes to the AirPlay
+receiver in `native/airplay`, which links UxPlay, are under [GPL-3.0](native/airplay/LICENSE).
