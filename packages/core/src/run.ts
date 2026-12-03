@@ -12,7 +12,7 @@ import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { describeFailure } from "./failure.ts"
 import { ApiError } from "./manina/client.ts"
-import { makeShot, moved, screenChanged, toDevice, type Shot } from "./shot.ts"
+import { makeShot, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import type { ActionKind, ErrorClass, FailureCode, Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
@@ -463,7 +463,7 @@ class Loop {
     // on the real phone, a page come back to was up to 0.7% off the first time (a row's highlight fading, an
     // animation ending) where the two pages were 27% apart, and a digit typed on a calculator moves 0.3-1.2%.
     const before = this.seen.length === 2 ? this.seen[0] : undefined
-    const back = before && this.last && moved(this.last, shot) >= OTHER_PAGE && moved(before, shot) <= SAME_PAGE
+    const back = before && this.last && screenMoved(this.last, shot) >= OTHER_PAGE && screenMoved(before, shot) <= SAME_PAGE
     this.bounces = back ? this.bounces + 1 : 0
     this.seen = [...this.seen.slice(-1), shot]
     if (this.last && this.action) {
@@ -741,7 +741,7 @@ class Loop {
     // A step "打开X" naming an app we know always goes through Open (Spotlight on iPhone, the launcher on
     // Android), whatever op the actor picked: tapping for it on the Home Screen loops. Not twice in a row for
     // the same app.
-    const app = appFromStep(text)
+    const app = appFromStep(text, this.device.source === "iphone")
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
     // mode says not to: "always", or "auto" with a goal that itself asks for that step and no message since

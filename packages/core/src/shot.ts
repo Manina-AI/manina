@@ -48,11 +48,11 @@ export function toDevice(shot: Shot, x: number, y: number): [number, number] {
  * 0.00%; 0.1% is the line.
  */
 export function screenChanged(before: Shot, after: Shot): boolean {
-  return moved(before, after) > 0.001
+  return screenMoved(before, after) > 0.001
 }
 
 /** The share of the screen that differs between two shots, as `screenChanged` counts it; 1 when they can't be compared. */
-export function moved(before: Shot, after: Shot): number {
+export function screenMoved(before: Shot, after: Shot): number {
   const [a, b] = [before.thumb.data, after.thumb.data]
   if (a.length !== b.length || a.length === 0) return 1
   const start = Math.ceil((a.length / THUMB_W) * 0.04) * THUMB_W

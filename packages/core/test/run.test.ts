@@ -498,13 +498,13 @@ test("before it ends as done the planner checks the screen, and a plan for what 
 test("a goal that begins by opening an app starts from the Home Screen, unless the person wrote the steps", async () => {
   const first: string[][] = []
   const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
-  for (const [goal, steps] of [["打开地图，搜索附近的咖啡店", undefined], ["Open Settings and go to Wi-Fi", undefined], ["Open About phone", undefined], ["打开地图，搜索咖啡店", "点搜索框"]] as const) {
+  for (const [goal, steps] of [["打开地图，搜索附近的咖啡店", undefined], ["Open Settings and go to Wi-Fi", undefined], ["Open About phone", undefined], ["打开地图，搜索咖啡店", "点搜索框"], ["打开Safari，访问 en.wikipedia.org", undefined]] as const) {
     const { device, did } = phone(true)
     let stats: RunStats | undefined
     await run({ actor }, device, { goal, steps, onStats: (s) => (stats = s) })
     first.push([...did, `homes ${stats!.homes}`])
   }
-  expect(first).toEqual([["home", "homes 1"], ["home", "homes 1"], ["homes 0"], ["homes 0"]])
+  expect(first).toEqual([["home", "homes 1"], ["home", "homes 1"], ["homes 0"], ["homes 0"], ["home", "homes 1"]])
 }, 20_000)
 
 // On the real phone, to go back from Settings › General the actor was lost (confidence about 0.0005) step after step

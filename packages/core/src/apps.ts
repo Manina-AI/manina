@@ -77,11 +77,15 @@ export function appNames(pkg: string): string[] {
   return apps.find((row) => row[0] === pkg)?.slice(1) ?? []
 }
 
-/** The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". */
-export function appFromStep(step: string): string {
+/**
+ * The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". `ios`: also the names iOS
+ * shows its own apps under ("打开 Safari", "Open App Store"), which an Android phone may not have.
+ */
+export function appFromStep(step: string, ios = false): string {
   const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(step.trim())
   const name = m?.[1]?.trim() ?? ""
-  return name && (name in IOS_APPS || appPackages(name).length > 0) ? name : ""
+  const own = ios && Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
+  return name && (name in IOS_APPS || own || appPackages(name).length > 0) ? name : ""
 }
 
 /**
@@ -89,7 +93,7 @@ export function appFromStep(step: string): string {
  * Not "Open About phone": a step may name an app in part, a goal must name it whole.
  */
 export function appFromGoal(goal: string): string {
-  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "")
+  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "", true)
   const forms = [...Object.keys(IOS_APPS), ...Object.values(IOS_APPS), ...apps.flatMap((row) => row.slice(1))].map(clean)
   return name && forms.includes(clean(name)) ? name : ""
 }

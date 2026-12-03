@@ -27,6 +27,10 @@ test("steps name apps and text", () => {
   expect(appFromStep("Open Settings")).toBe("Settings")
   expect(appFromStep("打开 某个不存在的应用")).toBe("")
   expect(appFromStep("打开备忘录")).toBe("备忘录")
+  // iOS's own apps by the names it shows them under: on an iPhone only, where Spotlight finds them so.
+  expect(appFromStep("打开 Safari")).toBe("")
+  expect(appFromStep("打开 Safari", true)).toBe("Safari")
+  expect(appFromStep("Open App Store", true)).toBe("App Store")
   expect(appPackages("微信")[0]).toBe("com.tencent.mm")
   expect(textFromStep(`输入"你好"`)).toBe("你好")
   expect(textFromStep("Type hello world")).toBe("hello world")
