@@ -2,6 +2,7 @@ import { account } from "../auth.ts"
 import { readConfig } from "../config.ts"
 import { Client, Session } from "../manina/client.ts"
 import { findModel, findScreenModel, models } from "../models.ts"
+import { coded } from "../stats.ts"
 import { answerAbout, chatActor, chatPlanner, sayWith } from "./chat.ts"
 import { maninaBrain } from "./manina.ts"
 import { typesafeActor } from "./typesafe.ts"
@@ -29,7 +30,7 @@ export function splitModel(spec: string): [provider: string, model: string] {
 export async function resolveBrain(): Promise<Brain> {
   const config = readConfig()
   const all = models()
-  const login = (id: string) => new Error(`"${id}" is not connected: manina auth login ${id}`)
+  const login = (id: string) => coded(new Error(`"${id}" is not connected: manina auth login ${id}`), "model_not_connected", "brain.resolve")
   const key = async (id: string) => (await all.getAuth(id).catch(() => undefined))?.auth.apiKey
 
   const maninaAccount = () => {
@@ -38,10 +39,10 @@ export async function resolveBrain(): Promise<Brain> {
   }
   const chat = async (spec: string, role: "actor" | "planner") => {
     const [id, modelId] = splitModel(spec)
-    if (!all.getProvider(id)) throw new Error(`manina.json names "${spec}" as the ${role}: there is no provider "${id}" (manina models)`)
-    if (!modelId) throw new Error(`manina.json names "${spec}" as the ${role}: say which model, as ${id}/MODEL (manina models ${id})`)
+    if (!all.getProvider(id)) throw coded(new Error(`manina.json names "${spec}" as the ${role}: there is no provider "${id}" (manina models)`), "model_misconfigured", "brain.resolve")
+    if (!modelId) throw coded(new Error(`manina.json names "${spec}" as the ${role}: say which model, as ${id}/MODEL (manina models ${id})`), "model_misconfigured", "brain.resolve")
     const model = findModel(id, modelId)
-    if (!model) throw new Error(`manina.json names "${spec}" as the ${role}: "${id}" has no chat models`)
+    if (!model) throw coded(new Error(`manina.json names "${spec}" as the ${role}: "${id}" has no chat models`), "model_misconfigured", "brain.resolve")
     const connected = await all.checkAuth(id).catch(() => undefined)
     if (!connected) throw login(id)
     // A key is taken now, with the address: the two stay a pair for as long as this brain is used. What a
@@ -56,7 +57,7 @@ export async function resolveBrain(): Promise<Brain> {
   let actor: Actor
   let answerer: Answerer | undefined
   const wanted = config.actor ?? (account() ? "manina" : (await key("typesafe")) ? "typesafe" : undefined)
-  if (!wanted) throw new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina auth use --actor PROVIDER/MODEL`")
+  if (!wanted) throw coded(new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina auth use --actor PROVIDER/MODEL`"), "no_model", "brain.resolve")
   const [id, modelId] = splitModel(wanted)
   const screen = findScreenModel(id, modelId)
   if (wanted === "manina") actor = maninaAccount()

@@ -25,6 +25,8 @@ export function installService(command: string[]): string {
   const log = join(configDir(), "server.log")
   const env: Record<string, string> = { PATH: process.env.PATH ?? "" }
   if (process.env.MANINA_CONFIG_DIR) env.MANINA_CONFIG_DIR = process.env.MANINA_CONFIG_DIR
+  // Usage stats turned off in the environment stay off in the background.
+  for (const name of ["DO_NOT_TRACK", "MANINA_TELEMETRY"]) if (process.env[name]) env[name] = process.env[name]!
   if (process.platform === "darwin") {
     sh(["launchctl", "unload", "-w", OLD_PLIST])
     rmSync(OLD_PLIST, { force: true })

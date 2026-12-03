@@ -10,8 +10,10 @@ import { appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
+import { describeFailure } from "./failure.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, toDevice, type Shot } from "./shot.ts"
+import type { ActionKind, ErrorClass, FailureCode, Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
@@ -50,8 +52,70 @@ export interface RunOptions {
   /** Each picture of the screen the run reads, as it is sent to the model. */
   onShot?: (shot: Shot) => void
   onEvent?: (event: RunEvent) => void
+  /** How the steps went, in counts and totals, once the run is over: for the usage stats. */
+  onStats?: (stats: RunStats) => void
   signal?: AbortSignal
 }
+
+/**
+ * A run's steps in counts and totals, and what ended it as codes and numbers: nothing of what the steps said or
+ * did. An error on the phone that nothing coded is "phone_error": whoever holds the phone can tell more.
+ */
+export interface RunStats {
+  failure_code: FailureCode
+  failure_stage: Stage
+  error_class: ErrorClass
+  /** 0 when no model answered with one. */
+  http_status: number
+  /** The step that ended the run (the step it was at), its kind of action, and how it went. */
+  failed_step: number
+  failed_action: ActionKind
+  call_retries: number
+  step_attempts: number
+  /** The model's own confidence in that step's action; absent when it gave none. */
+  failed_confidence?: number
+  steps_done: number
+  last_step_ms: number
+  plan_failures: number
+  plan_failure_code: FailureCode
+  steps: number
+  /** Actions done on the phone by Manina, and by kind. */
+  actions: number
+  taps: number
+  swipes: number
+  types: number
+  opens: number
+  backs: number
+  homes: number
+  waits: number
+  by_person: number
+  unsure: number
+  /** Actions after which the screen was the same; and of them, taps. */
+  unchanged: number
+  taps_unchanged: number
+  taps_corrected: number
+  pointer_corrections: number
+  /** iPhone: times the pointer was not found on the screen to correct its aim, and times correcting it gave up. */
+  pointer_not_found: number
+  pointer_gave_up: number
+  replans: number
+  messages: number
+  screen_ms: number
+  plan_ms: number
+  model_ms: number
+  phone_ms: number
+}
+
+/** What the loop does to the phone; the time it takes is the run's time on the phone. */
+const ACTIONS = new Set(["tap", "swipe", "back", "home", "type", "open"])
+
+/** The part of a step that was going on, and what failed when nothing says more. */
+const PHASES = {
+  screen: { code: "screenshot_failed", stage: "run.screen" },
+  model: { code: "model_error", stage: "run.model" },
+  phone: { code: "phone_error", stage: "run.phone" },
+} as const satisfies Record<string, { code: FailureCode; stage: Stage }>
+type Phase = keyof typeof PHASES
 
 /** Steps that cannot be taken back: they are the person's to take unless they said otherwise. */
 const FINAL = [
@@ -87,6 +151,18 @@ const WHY: Record<string, string> = {
   lost: "Manina is lost on this screen",
 }
 
+/** What ended a run that ends with nothing more to say. */
+const ENDS: Record<RunStatus, { code: FailureCode; stage: Stage }> = {
+  done: { code: "none", stage: "none" },
+  stopped: { code: "stopped", stage: "run.decide" },
+  max_steps: { code: "max_steps", stage: "run.decide" },
+  needs: { code: "needs_person", stage: "run.decide" },
+  error: { code: "other", stage: "other" },
+}
+
+/** The kind of each reason for handing a step back. */
+const WHY_KIND: Record<string, FailureCode> = { unsure: "unsure", offscreen: "offscreen", lost: "lost" }
+
 /** Run the task to its end. */
 export async function run(brain: Brain, device: Device, options: RunOptions): Promise<RunResult> {
   const loop = new Loop(brain, device, options)
@@ -118,8 +194,44 @@ class Loop {
   private previous = ""
   /** What the person sent while it ran, in the order it was taken up. */
   private said: string[] = []
+  private phase: Phase = "screen"
+  private counts: RunStats = {
+    failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
+    step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
+    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, unsure: 0, unchanged: 0, taps_unchanged: 0,
+    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
+  }
+  private planned = false
+  /** The step it is at, the kind of action it is on, and the plan step the model chose before this one, and how often in a row. */
+  private at = 0
+  private kind: ActionKind = "none"
+  private planStep = ""
+  private attempts = 0
+  private confidence?: number
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
+    // Every action on the phone is timed.
+    this.device = new Proxy(device, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key, target)
+        if (typeof value !== "function") return value
+        if (!ACTIONS.has(String(key))) return value.bind(target)
+        return async (...args: unknown[]) => {
+          const started = Date.now()
+          this.kind = String(key) as ActionKind
+          const aim = target.aim && { ...target.aim }
+          try {
+            return await value.apply(target, args)
+          } finally {
+            this.counts.phone_ms += Date.now() - started
+            if (aim && target.aim) {
+              this.counts.pointer_not_found += target.aim.notFound - aim.notFound
+              this.counts.pointer_gave_up += target.aim.gaveUp - aim.gaveUp
+            }
+          }
+        }
+      },
+    })
     const own = Boolean(o.steps?.trim())
     this.auto = !own && Boolean(brain.planner)
     if (own) this.plan = formatPlan(planLines(o.steps!))
@@ -138,14 +250,25 @@ class Loop {
   }
 
   private emit(event: RunEvent) {
+    if (event.type === "plan") {
+      if (this.planned) this.counts.replans++
+      this.planned = true
+    }
     this.o.onEvent?.(event)
   }
   private note(text: string) {
     this.emit({ type: "note", text })
   }
-  private end(status: RunStatus, text: string) {
+  /** How the run ends: its status, the text said with it, and what ended it, as codes. */
+  private end(status: RunStatus, text: string, failure: { code: FailureCode; stage: Stage; errorClass?: ErrorClass; status?: number; retries?: number } = ENDS[status]) {
     this.result.status = status
     this.result.text = text
+    const c = this.counts
+    c.failure_code = failure.code
+    c.failure_stage = failure.stage
+    c.error_class = failure.errorClass ?? "none"
+    c.http_status = failure.status ?? 0
+    c.call_retries = failure.retries ?? 0
   }
   private get mode(): Mode {
     // A mode the config file misspells is the careful one.
@@ -169,19 +292,23 @@ class Loop {
         break
       }
       let more = false
+      const stepStarted = Date.now()
       try {
         const before = this.acted
         more = await this.step(n)
+        this.counts.steps_done++
         // Waiting and planning again on a screen that stays the same are not progress: a run that only does those is stuck.
         this.idle = this.acted === before && !this.changed ? this.idle + 1 : 0
         if (more && this.idle >= IDLE_LIMIT) {
-          this.end("needs", `nothing was done on the phone for ${IDLE_LIMIT} steps in a row: stuck on this screen`)
+          this.end("needs", `nothing was done on the phone for ${IDLE_LIMIT} steps in a row: stuck on this screen`, { code: "stuck", stage: "run.decide" })
           more = false
         }
       } catch (error) {
-        if (!this.stopped) this.end("error", (error as Error).message)
+        if (!this.stopped) this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
         more = false
         if (!this.stopped) break
+      } finally {
+        this.counts.last_step_ms = Date.now() - stepStarted
       }
       if (this.stopped) {
         this.end("stopped", "stopped")
@@ -196,6 +323,24 @@ class Loop {
     }
     this.result.plan = this.plan
     this.result.seconds = (Date.now() - started) / 1000
+    if (this.o.onStats) {
+      const c = this.counts
+      const ms = (value: number) => Math.round(value / 100) * 100
+      this.o.onStats({
+        ...c,
+        failed_step: this.at,
+        failed_action: this.kind,
+        step_attempts: this.attempts,
+        ...(this.confidence != null ? { failed_confidence: Math.round(this.confidence * 100) / 100 } : {}),
+        steps: this.result.steps.length,
+        messages: this.said.length,
+        screen_ms: ms(c.screen_ms),
+        plan_ms: ms(c.plan_ms),
+        model_ms: ms(c.model_ms),
+        phone_ms: ms(c.phone_ms),
+        last_step_ms: ms(c.last_step_ms),
+      })
+    }
     this.emit({ type: "end", result: this.result })
     return this.result
   }
@@ -204,6 +349,7 @@ class Loop {
     if (!this.auto || !this.brain.planner) return ""
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
+    const started = Date.now()
     try {
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
@@ -215,24 +361,37 @@ class Loop {
         this.auto = false
         this.note((error as Error).message)
       } else this.note("planner unavailable, carrying on: " + (error as Error).message)
+      this.counts.plan_failures++
+      this.counts.plan_failure_code = describeFailure(error, { code: "model_error", stage: "run.plan" }).code
       return ""
+    } finally {
+      this.counts.plan_ms += Date.now() - started
     }
   }
 
   private async step(n: number): Promise<boolean> {
     const captureStart = Date.now()
+    this.phase = "screen"
+    this.at = n
+    this.kind = "none"
+    this.confidence = undefined
     let shot: Shot
     try {
       shot = await makeShot(await this.device.frame(this.o.signal))
     } catch (error) {
-      throw new Error("couldn't read the screen: " + (error as Error).message)
+      throw new Error("couldn't read the screen: " + (error as Error).message, { cause: error })
     }
+    this.counts.screen_ms += Date.now() - captureStart
     this.current = shot
     this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     if (this.last && this.action) {
       this.same = this.changed ? 0 : this.same + 1
       this.history.push(historyLine(this.action, this.changed))
+      if (!this.changed && this.action.action !== "wait") {
+        this.counts.unchanged++
+        if (this.action.action === "tap") this.counts.taps_unchanged++
+      }
       this.previous = this.action.action
       this.action = undefined
     }
@@ -257,6 +416,7 @@ class Loop {
       mkdirSync(debug, { recursive: true })
       writeFileSync(join(debug, `${this.result.id.slice(0, 8)}-${String(n).padStart(2, "0")}.jpg`), Buffer.from(shot.base64, "base64"), { mode: 0o600 })
     }
+    this.phase = "model"
     const answer = await this.brain.actor.act({
       goal: this.goal,
       shot,
@@ -266,9 +426,16 @@ class Loop {
       signal: this.o.signal,
     })
     const step: Step = { n, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
+    this.counts.model_ms += step.act_ms
+    this.phase = "phone"
     if (answer.stepText) step.text = answer.stepText
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
+    if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
+    this.kind = decision.kind
+    this.confidence = answer.confidence ?? undefined
+    this.attempts = answer.step && answer.step === this.planStep ? this.attempts + 1 : 1
+    this.planStep = answer.step
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(this.plan)
@@ -319,7 +486,7 @@ class Loop {
   }
 
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
-  private async handBack(reason: string, step: Step): Promise<boolean> {
+  private async handBack(reason: string, step: Step, code: FailureCode = WHY_KIND[reason] ?? "needs_person"): Promise<boolean> {
     const message = WHY[reason] ?? reason
     const ask = this.mode === "ask" ? this.o.ask : undefined
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
@@ -334,10 +501,11 @@ class Loop {
       }
     }
     if (!(await ask?.(`Needs you: ${message}. Do it on the phone, then continue?`))) {
-      this.end("needs", message)
+      this.end("needs", message, { code, stage: "run.decide" })
       return false
     }
     step.by = "you"
+    this.counts.by_person++
     this.acted++
     return true
   }
@@ -345,7 +513,12 @@ class Loop {
   private record(action: Action) {
     this.action = action
     this.retried = false
-    if (action.action !== "wait") this.acted++
+    if (action.action !== "wait") {
+      this.acted++
+      this.counts.actions++
+    }
+    const kind = ({ tap: "taps", swipe: "swipes", type: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
+    this.counts[kind]++
   }
 
   /** Do what the actor chose. `line` is the step in the plan's own words. False when the run ends here. */
@@ -369,7 +542,7 @@ class Loop {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
       if (final && !(this.mode === "auto" && this.said.length === 0 && finals.every((step) => goalAsks(this.o.goal, step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
-        this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`)
+        this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`, { code: "final_step", stage: "run.decide" })
         return false
       }
     }
@@ -406,7 +579,7 @@ class Loop {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
           if (!(await this.o.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`))) {
-            this.end("needs", `${WHY.unsure}: ${answer.op} ${text}`)
+            this.end("needs", `${WHY.unsure}: ${answer.op} ${text}`, { code: "unsure", stage: "run.decide" })
             return false
           }
         }
@@ -426,7 +599,7 @@ class Loop {
       } catch (error) {
         if (this.stopped) throw error
         this.note("the phone couldn't: " + (error as Error).message)
-        const more = await this.handBack(`${kind} "${value}"`, step)
+        const more = await this.handBack(`${kind} "${value}"`, step, "phone_couldnt")
         // Done by the person, it is as much a part of the run's history as when the phone did it.
         if (step.by !== "you") return more
       }
@@ -437,7 +610,13 @@ class Loop {
 
     try {
       if (d.kind === "tap") {
+        const before = this.device.aim?.corrections ?? 0
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
+        const moved = (this.device.aim?.corrections ?? 0) - before
+        if (moved > 0) {
+          this.counts.taps_corrected++
+          this.counts.pointer_corrections += moved
+        }
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
         await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
@@ -447,7 +626,7 @@ class Loop {
         this.record({ action: "back" })
       }
     } catch (error) {
-      if (error instanceof UnsupportedError) return this.handBack(`${answer.op} ${text}`, step)
+      if (error instanceof UnsupportedError) return this.handBack(`${answer.op} ${text}`, step, "phone_couldnt")
       throw error
     }
     return true

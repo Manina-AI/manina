@@ -1,5 +1,6 @@
 import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
+import { coded, httpCode } from "../stats.ts"
 import { ProviderError, type Actor, type Planner } from "./types.ts"
 
 /**
@@ -27,7 +28,14 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
       { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(key ? { apiKey: key } : {}) },
     )
-    if (out.stopReason === "error" || out.stopReason === "aborted") throw new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`)
+    if (out.stopReason === "error" || out.stopReason === "aborted") {
+      const late = timeout.aborted && !signal?.aborted
+      const error = new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`, late)
+      // The status, as a number, from what pi-ai noted of the error, else from the start of its message ("429 …").
+      const noted = out.diagnostics?.map((d) => d.error?.code).find((code) => typeof code === "number" && code >= 400 && code < 600) as number | undefined
+      const status = noted ?? Number(/^(?:Error: )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1] ?? 0)
+      throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", status ? { status } : {})
+    }
     return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
   }
 }
@@ -142,5 +150,5 @@ export function json(text: string): any {
       }
     }
   }
-  throw new ProviderError("the model's answer was not JSON: " + text.slice(0, 200))
+  throw coded(new ProviderError("the model's answer was not JSON: " + text.slice(0, 200)), "model_output_unreadable", "provider.answer")
 }

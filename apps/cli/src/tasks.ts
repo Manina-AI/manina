@@ -8,7 +8,6 @@ import { readLine, type Output } from "./output.ts"
 
 // The rules for answers are the client package's: the interface and the page in a browser go by the same ones.
 export { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS }
-import { track } from "./telemetry.ts"
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
@@ -214,13 +213,6 @@ export function report(out: Output, result: RunResult): number {
   let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
   if (result.text && result.text !== result.status) text += " · " + result.text
   out.print(result, text)
-  track("cli_run_ended", {
-    status: result.status,
-    phone: result.phone.startsWith("iPhone") ? "iphone" : "android",
-    planner: result.planner,
-    steps: result.steps.length,
-    seconds: Math.round(result.seconds),
-  })
   return result.status === "done" ? 0 : 1
 }
 

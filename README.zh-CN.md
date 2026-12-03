@@ -271,12 +271,20 @@ manina iphone pair
 
 | | |
 |---|---|
-| 发送 | 运行了哪条命令（`run`、`iphone pair` 等）、是否成功；每次任务怎么结束（状态、步数、秒数、Android 还是 iPhone、自动规划还是你自己的步骤）；版本号和操作系统 |
+| 发送 | 运行了哪条命令（`run`、`iphone pair` 等）、是否成功，失败时的原因代码；从哪个编程 agent 运行（Claude Code、Codex、其他、无） |
+| | 每次使用手机，以及从哪里进来：`manina run` 的任务、终端界面、网页、定时任务、直接操作手机的命令，或别的程序 |
+| | 每次任务怎么结束（状态、秒数、Android 还是 iPhone、自动规划还是你自己的步骤、模式）；没有完成时，结束它的原因代码、出错在 Manina 的哪一处、模型返回的 HTTP 状态码、停在第几步、那一步的动作类型、重试次数、模型自己给出的把握，以及已完成的步数 |
+| | 每次任务各步的次数和耗时：各类动作的次数、屏幕没变的次数、指针校正、重新规划、你发的消息；模型是 Manina 账号的还是你自己的服务商（内置服务商给出名字，否则为 "custom"） |
+| | 你停止任务、改变任务或对提问说“否”，以及在第几步 |
+| | iPhone 的配对和连接：开始、完成或还缺什么，镜像和蓝牙的连上与断开，以及持续了多久 |
+| | 上手过程中每一步第一次发生，以及每天第一次使用，带上距第一次运行的时间 |
+| | 版本号和操作系统 |
 | 从不发送 | 任务目标、步骤内容、屏幕、App、账号、密钥、设备或错误信息 |
+| 怎样保证 | 每个值只能是是或否、数字，或 `packages/core/src/stats.ts` 里固定列表中的词；发出其他任何东西，测试就会失败 |
 | 标识 | 本机随机生成 |
 | 关闭 | `manina telemetry off`、`DO_NOT_TRACK=1` 或 `MANINA_TELEMETRY=0` |
 
-第一次发送时会提示，`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
+第一次运行命令时会提示，发送的内容有变化时会再提示一次；提示之前什么也不发送。`manina telemetry` 查看是否开启。从源码构建的版本没有 key，不发送任何东西。
 
 ## 工作方式
 
@@ -340,7 +348,7 @@ CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。�
 
 `gh workflow run release --ref 分支` 会在全部平台上构建和测试，不会发布。手动选择版本 tag 则沿用推送 tag 的发布规则。
 `bun run build [目标...]` 在本机构建压缩包。发布的版本从仓库变量
-`MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `apps/cli/src/telemetry.ts`。
+`MANINA_TELEMETRY_KEY`（PostHog 项目 “Manina CLI”）拿到使用统计的 key，见 `apps/cli/src/telemetry.ts`；可以发送什么见 `packages/core/src/stats.ts`。
 
 </details>
 

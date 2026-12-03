@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Usage stats say more, still as numbers, yes or no, and words from a fixed list (`packages/core/src/stats.ts`), never
+  goals, screens, apps or error messages: the way in to the phone (a task, the terminal interface, the page, a
+  schedule, a direct phone command) and the coding agent a command came from; how each task ends, with a code for
+  what failed and where, the step and its kind of action, and counts and times for its steps; the kind of model;
+  when a task is stopped or changed; pairing and the iPhone's connection; the first time each step of getting
+  started happens, and the first use of each day. Runs started from the page and from schedules are counted too.
+  The notice is shown once more, and nothing is sent before it. `DO_NOT_TRACK` and `MANINA_TELEMETRY` set where a
+  command runs turn the server's stats off too, and `manina schedule install` keeps them for the background server.
 - **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
   Apache-2.0 four years after each version is first published under BUSL. The AirPlay receiver stays GPL-3.0.
   Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their MIT licence.

@@ -1,6 +1,7 @@
 import type { ActResult } from "../act.ts"
 import type { Ask, Located } from "../manina/client.ts"
 import type { Shot } from "../shot.ts"
+import { coded, httpCode } from "../stats.ts"
 
 export type { Ask, Located }
 
@@ -34,8 +35,12 @@ export interface Answerer {
   vision: boolean
 }
 
-/** A call the provider refused or could not take. */
-export class ProviderError extends Error {}
+/** A call the provider refused or could not take; `timedOut` when no answer came in time. */
+export class ProviderError extends Error {
+  constructor(message: string, readonly timedOut = false) {
+    super(message)
+  }
+}
 
 /** POST JSON with a bearer key (none when `key` is ""); 429, 503 and 529 are tried again, three times. */
 export async function postJson(url: string, key: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<any> {
@@ -50,13 +55,16 @@ export async function postJson(url: string, key: string, body: unknown, headers:
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
     } catch (error) {
-      if (signal?.aborted || attempt === 3) throw new ProviderError(`${url}: ${(error as Error).message}`)
+      if (signal?.aborted || attempt === 3) {
+        const late = timeout.aborted && !signal?.aborted
+        throw coded(new ProviderError(`${url}: ${(error as Error).message}`, late), late ? "timeout" : "model_unreachable", "provider.http", { retries: attempt })
+      }
       await Bun.sleep(2000)
       continue
     }
     if (res.ok) return res.json()
     if (![429, 503, 529].includes(res.status) || attempt === 3) {
-      throw new ProviderError(`${url}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`)
+      throw coded(new ProviderError(`${url}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`), httpCode(res.status), "provider.http", { status: res.status, retries: attempt })
     }
     await Bun.sleep(2000 * (attempt + 1))
   }

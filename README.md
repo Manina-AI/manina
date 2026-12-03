@@ -322,13 +322,21 @@ Release builds send anonymous usage stats to PostHog.
 
 | | |
 |---|---|
-| Sent | the command run (`run`, `iphone pair`, …) and whether it worked; how each run ends (status, number of steps, seconds, Android or iPhone, planned or your own steps); the version and the OS |
+| Sent | the command run (`run`, `iphone pair`, …), whether it worked and, when it did not, a code for why; the coding agent it was run from (Claude Code, Codex, another, none) |
+| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command, or another program |
+| | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode) and, when it is not done, a code for what ended it, where in Manina, the HTTP status a model answered with, the step it was at, its kind of action, retries, the model's own confidence and the steps done |
+| | counts and times for each task's steps: actions by kind, how often the screen stayed the same, pointer corrections, new plans, your messages; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | when you stop a task, change it or say no to a question, and at which step |
+| | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted |
+| | the first time each step of getting started happens, and the first use of each day, with the time since the first run |
+| | the version and the OS |
 | Never sent | goals, steps, screens, apps, accounts, keys, devices or error messages |
+| How | every value is yes or no, a number, or a word from a fixed list in `packages/core/src/stats.ts`; a test fails if anything else would be sent |
 | The id | a random one made on this computer |
 | Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0` |
 
-The first command that sends says so, and `manina telemetry` says whether they are on. Builds from source have no
-key and send nothing.
+The first command you run says so, and says so again when what is sent has changed; nothing is sent before.
+`manina telemetry` says whether they are on. Builds from source have no key and send nothing.
 
 ## How it works
 
@@ -404,7 +412,7 @@ program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull re
 `gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a
 manual run follows the same publishing rules as a tag push. `bun run build [TARGET...]` builds the archives here.
 A published build gets the PostHog project key for usage stats from the repository variable `MANINA_TELEMETRY_KEY`
-(PostHog project "Manina CLI"). See `apps/cli/src/telemetry.ts`.
+(PostHog project "Manina CLI"). See `apps/cli/src/telemetry.ts`, and `packages/core/src/stats.ts` for what may be sent.
 
 </details>
 

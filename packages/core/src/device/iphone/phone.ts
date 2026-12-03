@@ -14,6 +14,7 @@ import { candidates, choose, keyboardLanguage, letters, runs, type Token } from 
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
+import { coded } from "../../stats.ts"
 
 /** iphone.json in the config dir: this computer's identity towards the phone, and the phone it is paired with. */
 interface Saved {
@@ -76,6 +77,8 @@ export class IPhone implements Device {
   readonly source = "iphone"
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
   locate?: Locator
+  /** How many times the pointer was moved again to correct its aim, was not found to be corrected, and was still off when correcting gave up. */
+  readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
 
   private saved = load()
   private helper: string
@@ -101,7 +104,7 @@ export class IPhone implements Device {
 
   constructor() {
     const host = iphoneHost()
-    if (!host) throw new Error("an iPhone is driven from a Mac: this computer can drive Android phones")
+    if (!host) throw coded(new Error("an iPhone is driven from a Mac: this computer can drive Android phones"), "no_phone", "iphone.host")
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
     const receiver = nativePath(host.receiver)
@@ -217,7 +220,7 @@ export class IPhone implements Device {
 
   async frame(): Promise<Uint8Array> {
     const picture = await this.video.frame()
-    if (!picture) throw new Error(NO_PICTURE)
+    if (!picture) throw coded(new Error(NO_PICTURE), "mirroring_lost", "iphone.frame")
     return picture
   }
 
@@ -240,7 +243,7 @@ export class IPhone implements Device {
     writeFileSync(path, await this.frame(), { mode: 0o600 })
     try {
       const done = Bun.spawnSync([this.helper, "ocr", path], { timeout: 30_000 })
-      if (done.exitCode !== 0) throw new Error("reading the screen failed: " + done.stderr.toString().trim())
+      if (done.exitCode !== 0) throw coded(new Error("reading the screen failed: " + done.stderr.toString().trim()), "ocr_failed", "iphone.ocr")
       return JSON.parse(done.stdout.toString())
     } finally {
       rmSync(path, { force: true })
@@ -260,10 +263,15 @@ export class IPhone implements Device {
     for (let round = 0; before && round < 2; round++) {
       await Bun.sleep(300)
       const seen = pointerAt(before, await this.gray(await this.frame()), x, y)
-      if (!seen) return
+      if (!seen) {
+        this.aim.notFound++
+        return
+      }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+      if (round === 1) this.aim.gaveUp++
+      this.aim.corrections++
       await this.input(`move ${dx} ${dy} 10`)
     }
   }
@@ -349,10 +357,10 @@ export class IPhone implements Device {
     // Spotlight takes Latin letters from the keyboard: a name in Latin letters as it is, a Chinese one as its
     // pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
     const name = /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
-    if (!name) throw new InputError(`no keys for the app "${app}"`)
+    if (!name) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
     // Cmd+Space brings Spotlight up on the Home Screen only, and one flick may just close a sheet.
     for (let attempt = 0; ; attempt++) {
-      if (attempt === 3) throw new InputError("Spotlight did not come up")
+      if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
       await this.home()
       await Bun.sleep(1200)
       const before = await this.gray(await this.frame(), true)
@@ -422,7 +430,7 @@ export class IPhone implements Device {
   async type(text: string): Promise<void> {
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
-      if (!(await this.setKeyboard("english"))) throw new InputError("the keyboard could not be brought to English")
+      if (!(await this.setKeyboard("english"))) throw coded(new InputError("the keyboard could not be brought to English"), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
     const { pieces } = runs(text)
@@ -434,11 +442,11 @@ export class IPhone implements Device {
       if (kind === "latin") {
         // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
         // taken with the keys before it.
-        if (!(await this.setKeyboard("english"))) throw new InputError("the keyboard could not be brought to English")
+        if (!(await this.setKeyboard("english"))) throw coded(new InputError("the keyboard could not be brought to English"), "keyboard_not_english", "iphone.keyboard")
         await this.keys(piece)
         continue
       }
-      if (!(await this.setKeyboard("pinyin"))) throw new InputError("the keyboard could not be brought to Simplified Pinyin (add it in the iPhone's keyboard settings)")
+      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError("the keyboard could not be brought to Simplified Pinyin (add it in the iPhone's keyboard settings)"), "keyboard_not_pinyin", "iphone.keyboard")
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
@@ -461,7 +469,7 @@ export class IPhone implements Device {
         const found = choose(bar, wanted)
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"})`)
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"})`), "candidate_not_found", "iphone.type")
         }
         // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
         // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
@@ -479,6 +487,6 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const shown = (await this.read()).map((token) => token.text).join("")
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
-    if (missing.length) throw new InputError("typed, but not seen on the screen afterwards: " + missing.join(", "))
+    if (missing.length) throw coded(new InputError("typed, but not seen on the screen afterwards: " + missing.join(", ")), "typed_not_seen", "iphone.type")
   }
 }

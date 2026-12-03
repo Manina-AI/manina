@@ -1,8 +1,8 @@
 import { Database, SQLiteError } from "bun:sqlite"
 import { openSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, VERSION } from "@manina/core"
-import { Connection } from "@manina/client"
+import { codingAgent, configDir, statsOffByEnv, VERSION, type Way } from "@manina/core"
+import { Connection, STATS_HEADERS } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
@@ -33,10 +33,15 @@ async function current(): Promise<ServerInfo | undefined> {
 
 /**
  * Connect to the server on this computer, starting it when it is not running (or is another version). It
- * stays up after the client leaves: it is what holds the phone.
+ * stays up after the client leaves: it is what holds the phone. Each request tells it, for the usage stats, the
+ * way in (`way`, when this client uses the phone), the coding agent this runs under, and whether this client's
+ * stats are off by its environment: then the server sends none from then on.
  */
-export async function connect(): Promise<Connection> {
-  return new Connection(endpoint((await current()) ?? (await alone(start))))
+export async function connect(way?: Way): Promise<Connection> {
+  const headers: Record<string, string> = { [STATS_HEADERS.agent]: codingAgent() }
+  if (way) headers[STATS_HEADERS.way] = way
+  if (statsOffByEnv()) headers[STATS_HEADERS.off] = "1"
+  return new Connection(endpoint((await current()) ?? (await alone(start))), headers)
 }
 
 /**

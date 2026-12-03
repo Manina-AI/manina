@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isFinalStep, listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent } from "../src/index.ts"
+import { ApiError, isFinalStep, listRuns, readAct, run, saveRun, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A fake phone; it counts what it was asked to do, and its screen changes only when `live`. */
@@ -297,3 +297,50 @@ test("a message starts the count of idle steps over: the changed task is not stu
   expect(did.length).toBe(1)
   expect(result.status).toBe("done")
 }, 40_000)
+
+test("a run's stats are counts, totals and codes: the actions by kind, the screen that stayed, the pointer's corrections, the planner's failures", async () => {
+  const script = [
+    answer({ step_text: "Tap A", point: { x: 100, y: 100 }, present_prob: 0.9, confidence: 0.9 }),
+    answer({ step_text: "Tap A", point: { x: 100, y: 100 }, present_prob: 0.9 }),
+    answer({ op: "SWIPE_UP", step: "step 2", step_text: "Scroll" }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  let plans = 0
+  const planner: Planner = {
+    id: "p",
+    plan: async () => {
+      if (plans++ === 0) throw new ApiError("unavailable", 503)
+      return "1. Tap A\n2. Scroll"
+    },
+  }
+  const { device } = phone()
+  const aim = { corrections: 0, notFound: 0, gaveUp: 0 }
+  const iphoneLike: Device = {
+    ...device,
+    aim,
+    tap: async (x, y) => {
+      await device.tap(x, y)
+      aim.corrections += 2
+      aim.gaveUp++
+    },
+  }
+  let stats: RunStats | undefined
+  const result = await run({ actor, planner }, iphoneLike, { goal: "g", onStats: (s) => (stats = s) })
+  expect(result.status).toBe("done")
+  expect(stats).toMatchObject({
+    failure_code: "none", failure_stage: "none", error_class: "none", steps: 4, actions: 3, taps: 2, swipes: 1, unchanged: 3, taps_unchanged: 2,
+    taps_corrected: 2, pointer_corrections: 4, pointer_gave_up: 2, plan_failures: 1, plan_failure_code: "account_unavailable", steps_done: 4,
+  })
+}, 20_000)
+
+test("a run that needs the person says why as a code, at which step and action", async () => {
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step_text: "点关于手机", point: null, present_prob: 0.1, confidence: 0.1 }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  let stats: RunStats | undefined
+  await run({ actor }, phone().device, { goal: "g", mode: "always", onStats: (s) => (stats = s) })
+  expect(stats).toMatchObject({ failure_code: "offscreen", failure_stage: "run.decide", failed_step: 1, failed_action: "handback", failed_confidence: 0.1, steps_done: 1 })
+})

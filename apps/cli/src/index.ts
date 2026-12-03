@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { MODES, VERSION, type Mode } from "@manina/core"
+import { codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, MODES, oneOf, stat, STAGES, SUBCOMMANDS, VERSION, WITH_SUBCOMMAND, type Mode, type Way } from "@manina/core"
+import { ServerError } from "@manina/client"
 import { connect, running, serve, stopServer, webAddress } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
@@ -7,7 +8,7 @@ import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
-import { flush, offBecause, send, SEND, setOff, track } from "./telemetry.ts"
+import { flush, notice, offBecause, send, SEND, sendStats, setOff } from "./telemetry.ts"
 
 const USAGE = `manina: let Manina AI use your phone from the terminal.
 
@@ -45,7 +46,7 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
-  telemetry [on | off]             anonymous usage stats (commands, how runs end): whether they are sent, or turn them on or off
+  telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   version
@@ -55,6 +56,21 @@ const USAGE = `manina: let Manina AI use your phone from the terminal.
 
 /** The interface was what ran: said in the usage stats in place of a command. */
 let interfaceRan = false
+/** What made the command fail, for the usage stats: as codes, never its message. */
+let failed: unknown
+
+/**
+ * The commands that use the phone, and the way in each one is ("command" or "command subcommand"): the server is
+ * told it with each request, and a direct phone command that worked is counted here. A new one is one line.
+ */
+const WAY_IN: Record<string, Way> = {
+  run: "run",
+  "intents run": "run",
+  find: "phone",
+  "iphone shot": "phone",
+  "iphone input": "phone",
+}
+const wayIn = (command = "", sub = "") => WAY_IN[`${command} ${sub}`] ?? WAY_IN[command]
 
 async function main(argv: string[]): Promise<number> {
   const out = new Output(argv.includes("--json"))
@@ -65,7 +81,7 @@ async function main(argv: string[]): Promise<number> {
         // In a terminal, with nothing asked for: the interface to stay in.
         if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
           interfaceRan = true
-          return await (await import("./tui/index.tsx")).tui(await connect())
+          return await (await import("./tui/index.tsx")).tui(await connect("tui"))
         }
         process.stdout.write(USAGE)
         return 0
@@ -126,7 +142,7 @@ async function main(argv: string[]): Promise<number> {
         return 0
       }
     }
-    const api = await connect()
+    const api = await connect(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
       case "auth":
         await auth(api, out, args)
@@ -168,25 +184,49 @@ async function main(argv: string[]): Promise<number> {
     }
     throw new UsageError(`unknown command "${command}" (manina help)`)
   } catch (error) {
+    failed = error
     return out.fail(error)
   }
 }
 
-const COMMANDS = new Set(["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry"])
-/** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question), never sent. */
-const WITH_SUBCOMMAND = new Set(["auth", "intents", "iphone", "schedule", "history", "telemetry"])
-const SUBCOMMANDS = new Set(["login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"])
+/** What made a command fail, in the usage stats' words. */
+function failure(error: unknown) {
+  if (error instanceof UsageError) return { failure_code: "usage", failure_stage: "cli", error_class: "UsageError" } as const
+  if (error instanceof ServerError) {
+    return {
+      failure_code: oneOf(FAILURES, error.code, "server_refused"),
+      failure_stage: oneOf(STAGES, error.stage, "server"),
+      error_class: "ServerError",
+      http_status: error.status,
+    } as const
+  }
+  // fetch's own failure: nothing answered.
+  if (error instanceof TypeError) return { failure_code: "server_unreachable", failure_stage: "cli", error_class: "TypeError" } as const
+  const { code, stage, errorClass, status } = describeFailure(error, { code: "other", stage: "cli" })
+  return { failure_code: code, failure_stage: stage, error_class: oneOf(ERROR_CLASSES, errorClass, "other"), ...(status ? { http_status: status } : {}) }
+}
 
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
   process.exit(0)
 }
-const code = await main(argv)
 // the command and its subcommand by name only: never the goal, a path or anything else typed
 const [command = "help", sub = ""] = argv.filter((arg) => !arg.startsWith("-"))
+// Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
+// by a person says so (the server, started by a command, never does: it sends nothing until one has).
+sendStats()
+const say = (text: string) => void process.stderr.write(text)
+if (command !== "telemetry" && command !== "serve") notice(say)
+const code = await main(argv)
+if (command === "telemetry" && argv[1] === "on") notice(say)
 const name = interfaceRan ? "tui" : command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
-if (name !== "telemetry" || argv[1] === "on")
-  track("cli_command", { command: COMMANDS.has(name) ? name : "unknown", subcommand: WITH_SUBCOMMAND.has(name) && SUBCOMMANDS.has(sub) ? sub : "", ok: code === 0 })
+if (name !== "telemetry" || argv[1] === "on") {
+  const agent = codingAgent()
+  const known = (COMMANDS as readonly string[]).includes(name)
+  const subcommand = known && WITH_SUBCOMMAND.includes(name) && (SUBCOMMANDS as readonly string[]).includes(sub) ? (sub as (typeof SUBCOMMANDS)[number]) : ""
+  stat("cli_command", { command: known ? (name as (typeof COMMANDS)[number]) : "unknown", subcommand, ok: code === 0, agent, ...(failed === undefined ? {} : failure(failed)) })
+  if (code === 0 && wayIn(name, sub) === "phone") stat("phone_used", { via: "phone", agent })
+}
 flush()
 process.exit(code)
