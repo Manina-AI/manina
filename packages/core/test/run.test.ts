@@ -602,3 +602,14 @@ test("a small change and back again (a digit on a calculator, a toggle) is not g
   expect(did).toHaveLength(6)
   expect(asked).toEqual(["plan", "check done"])
 }, 30_000)
+
+test("an unsure wait waits: nothing is done on the phone, and the person is not asked", async () => {
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 1 ? answer({ op: "WAIT", op_prob: 0.3, step_text: "Tap the list" }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const questions: string[] = []
+  let stats: RunStats | undefined
+  const result = await run({ actor }, phone().device, { goal: "g", steps: "Tap the list", ask: async (q) => (questions.push(q), false), onStats: (s) => (stats = s) })
+  expect(result.status).toBe("done")
+  expect(questions).toEqual([])
+  expect(stats).toMatchObject({ waits: 1, unsure: 1 })
+}, 20_000)

@@ -758,8 +758,11 @@ class Loop {
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
       // and the next frame shows that).
+      // A wait: nothing is done on the phone, so there is nothing to be sure of (on the real phone, an unsure wait
+      // while Weather came up asked the person). Waits in a row with nothing done end as stuck all the same.
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
+      else if (answer.op === "WAIT") d = { kind: "handback", reason: "wait" }
       else if (quoted) {
         try {
           await this.device.type(quoted, signal)
