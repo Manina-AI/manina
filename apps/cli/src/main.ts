@@ -3,6 +3,7 @@ import type { Connection } from "@manina/client"
 import { connect, running, serve, stopServer, webAddress } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
+import { doctor } from "./doctor.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
@@ -39,10 +40,16 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
                                    with where each piece is. No model sees it, and none decides what the next ones do:
   tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels)
+  tap --text "LABEL"               a tap on the one piece of text on the screen now that reads LABEL
+  drag X Y TO_X TO_Y [--hold MS]   press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
+                                   floating button, where swipe moves the content
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
+  wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
                                    (all take --phone; with several phones it has to be said)
+  doctor                           what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
+                                   account), with the next step for each
   skill install [claude] [codex]   let a coding agent use the phone with the commands above: puts the skill that tells it
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
   skill uninstall [claude] [codex]  take out what install wrote (--to DIR as well). A skill of that name Manina did not
@@ -152,6 +159,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "skill":
         skillCommand(out, args)
         return 0
+      case "doctor":
+        if (args.length) throw new UsageError("manina doctor")
+        return await doctor(out, connectTo)
       case "telemetry": {
         if (args[0] === "on" || args[0] === "off") setOff(args[0] === "off")
         else if (args[0] !== undefined) throw new UsageError("manina telemetry [on | off]")
@@ -188,10 +198,12 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "screen":
       case "tap":
       case "press":
+      case "drag":
       case "swipe":
       case "back":
       case "home":
       case "type":
+      case "wait":
         await phone(api, out, command, args)
         return 0
       case "intents":

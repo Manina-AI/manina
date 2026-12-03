@@ -1,7 +1,7 @@
 # An iPhone
 
 The phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer. Both
-have to be up before anything works. `manina iphone status --json` says which is not.
+have to be up before anything works. `manina doctor` says which is not, and `manina iphone status` shows the same.
 
 | `status` says | What to do |
 |---|---|
@@ -28,8 +28,10 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
   the App Library. Only type after you see the intended field focused and the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.
 - **A sheet or a menu** you did not want: tap an empty place outside it, and look.
-- The picture shows a grey round button near the right edge (AssistiveTouch) and, while a command runs, a small
-  round pointer. Neither is part of the app. Do not tap the grey button.
+- The picture shows a grey round button near an edge (AssistiveTouch) and, while a command runs, a small round
+  pointer. Neither is part of the app. Do not tap the grey button; when it covers a control, `drag` it aside
+  ([pitfalls.md](pitfalls.md)). The person can hide it while the pointer is connected: Settings > Accessibility >
+  Touch > AssistiveTouch > Always Show Menu, off.
 
 ## Typing
 

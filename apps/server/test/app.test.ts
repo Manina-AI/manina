@@ -38,6 +38,7 @@ const device: Device = {
   frame: async () => blank(540, 1170),
   tap: async (x, y) => void did.push(`tap ${x} ${y}`),
   press: async (x, y, ms) => void did.push(`press ${x} ${y} ${ms}`),
+  drag: async (x, y, toX, toY, hold) => void did.push(`drag ${x} ${y} ${toX} ${toY} ${hold}`),
   swipe: async () => {},
   back: async () => void did.push("back"),
   home: async () => {},
@@ -192,11 +193,14 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   did.length = 0
   expect(await api.post("/phones/act", { op: "tap", x: 351, y: 780, phone: "android:big" })).toEqual({ ok: true, phone: "android:big" })
   await api.post("/phones/act", { op: "press", x: 351, y: 780, phone: "android:big" })
+  await api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 0, toY: 1559, phone: "android:big" })
+  await api.post("/phones/act", { op: "drag", x: 0, y: 0, toX: 351, toY: 780, hold: 900, phone: "android:big" })
   await api.post("/phones/act", { op: "swipe", direction: "up", phone: "android:big" })
   await api.post("/phones/act", { op: "type", text: "你好 ok", phone: "android:big" })
   await api.post("/phones/act", { op: "home", phone: "android:big" })
   await api.post("/phones/act", { op: "back" })
-  expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "swipe up 1080 2400", "type 你好 ok", "home", "back"])
+  expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "drag 540 1200 0 2398 300", "drag 0 0 540 1200 900", "swipe up 1080 2400", "type 你好 ok", "home", "back"])
+  await expect(api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 702, toY: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
 })

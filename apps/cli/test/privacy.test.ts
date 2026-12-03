@@ -35,6 +35,7 @@ function phone(broken = false): Device {
       did.push(`tap ${x} ${y}`)
     },
     press: async (x, y) => void did.push(`press ${x} ${y}`),
+    drag: async (x, y) => void did.push(`drag ${x} ${y}`),
     swipe: async () => {},
     back: async () => {},
     home: async () => {},
@@ -193,11 +194,13 @@ test("each direct command counts only its name and whether it acted, including a
   const out = new Output(true)
   out.print = () => {}
   const args = {
-    screen: [join(config, "SECRET-screen.jpg")], tap: ["12", "34"], press: ["12", "34", "--for", "800"],
+    screen: [join(config, "SECRET-screen.jpg")], tap: ["12", "34"], press: ["12", "34", "--for", "800"], drag: ["12", "34", "56", "78", "--hold", "500"],
     swipe: ["up"], back: [], home: [], type: ["SECRET-TYPED"],
   }
+  // `wait` reads the text on the screen, which needs the Mac's helper: not here.
+  const direct = PHONE_COMMANDS.filter((name) => name !== "wait")
   const before = sent().length
-  for (const name of PHONE_COMMANDS) {
+  for (const name of direct) {
     const argv = [...args[name], "--phone", "SECRET-PHONE"]
     await directPhone(api, out, name, argv)
     stat("cli_command", commandStat([name, ...argv], { code: 0 })!)
@@ -208,11 +211,11 @@ test("each direct command counts only its name and whether it acted, including a
 
   const events = sent().slice(before)
   expect(events.filter((e) => e.event === "phone_used").map((e) => e.properties)).toMatchObject(
-    PHONE_COMMANDS.map((name) => ({ via: "phone", acted: name !== "screen" })),
+    direct.map((name) => ({ via: "phone", acted: name !== "screen" })),
   )
   const commands = events.filter((e) => e.event === "cli_command").map((e) => e.properties)
   expect(commands).toMatchObject([
-    ...PHONE_COMMANDS.map((command) => ({ command, subcommand: "", ok: true })),
+    ...direct.map((command) => ({ command, subcommand: "", ok: true })),
     { command: "home", ok: false, failure_code: "several_phones", failure_stage: "phones.pick", http_status: 409 },
   ])
 })

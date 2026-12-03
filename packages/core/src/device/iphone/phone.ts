@@ -43,6 +43,12 @@ const PAIRING_MS = 180_000
 const POINTER = [-71, 543, 1177] as const
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
+const NOT_ENGLISH =
+  "the keyboard could not be brought to English: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
+  "if it is up, add the English keyboard under Settings > General > Keyboard > Keyboards"
+const NOT_PINYIN =
+  "the keyboard could not be brought to Simplified Pinyin: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
+  "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
   "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
@@ -348,6 +354,7 @@ export class IPhone implements Device {
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
       press: (x, y, ms) => this.press(x, y, ms),
+      drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
       swipe: (direction) => this.swipe(direction),
       back: () => this.goBack(),
       home: () => this.home(),
@@ -360,6 +367,25 @@ export class IPhone implements Device {
     await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
     await this.input(`press_for ${ms}`)
     await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
+  }
+
+  /**
+   * The pointer to (x, y), the button held down, then moved to (toX, toY) at the speed `point` is measured at
+   * (no acceleration there: the distance comes out as asked), and let go.
+   */
+  async drag(x: number, y: number, toX: number, toY: number, hold: number): Promise<void> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
+    const [, across, down] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
+    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    await this.input("press")
+    try {
+      await Bun.sleep(hold)
+      await this.input(`move ${Math.round(((toX - x) * across) / width)} ${Math.round(((toY - y) * down) / height)} 10`)
+      await Bun.sleep(150)
+    } finally {
+      await this.input("release")
+    }
   }
 
   async swipe(direction: Direction): Promise<void> {
@@ -465,7 +491,7 @@ export class IPhone implements Device {
   async type(text: string): Promise<void> {
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
-      if (!(await this.setKeyboard("english"))) throw coded(new InputError("the keyboard could not be brought to English"), "keyboard_not_english", "iphone.keyboard")
+      if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
     const { pieces } = runs(text)
@@ -477,11 +503,11 @@ export class IPhone implements Device {
       if (kind === "latin") {
         // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
         // taken with the keys before it.
-        if (!(await this.setKeyboard("english"))) throw coded(new InputError("the keyboard could not be brought to English"), "keyboard_not_english", "iphone.keyboard")
+        if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
         await this.keys(piece)
         continue
       }
-      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError("the keyboard could not be brought to Simplified Pinyin (add it in the iPhone's keyboard settings)"), "keyboard_not_pinyin", "iphone.keyboard")
+      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
@@ -504,7 +530,7 @@ export class IPhone implements Device {
         const found = choose(bar, wanted)
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"})`), "candidate_not_found", "iphone.type")
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
         }
         // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
         // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
@@ -522,6 +548,6 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const shown = (await this.read()).map((token) => token.text).join("")
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
-    if (missing.length) throw coded(new InputError("typed, but not seen on the screen afterwards: " + missing.join(", ")), "typed_not_seen", "iphone.type")
+    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
   }
 }

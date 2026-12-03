@@ -63,13 +63,14 @@ manina iphone pair
 
 1. iPhone **「设置 → 蓝牙」**：选择 **Manina**（可能显示为这台 Mac 的名称），点「配对」。运行命令的终端有「辅助功能」权限时，Mac 自己弹出的请求会自动确认；否则请手动点「连接」。
 2. **「控制中心 → 屏幕镜像」**：选择 **Manina**。
-3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。
+3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。它的悬浮按钮可能挡住 App 里的按钮；同一页关掉「始终显示菜单」，连着指针时就不显示它。
 
 配对只需一次。之后手机会自行重连，只要它在镜像，Manina 就能用它。
 
 | 命令 | |
 |---|---|
 | `manina devices` | 这台电脑能连到的手机 |
+| `manina doctor` | 检查服务进程、蓝牙、镜像、读屏文字和账户，每项失败都给出下一步 |
 | `manina iphone status` | 说明还缺什么 |
 | `manina iphone shot 文件` | 保存当前屏幕 |
 | `manina iphone forget` | 之后不再接受任何手机，直到下一次 `pair` |
@@ -112,7 +113,7 @@ manina screen /tmp/phone.jpg --text   # 一张屏幕截图，以及图上的文�
 manina tap 211 405                    # 那张图上的一个位置
 ```
 
-其余命令是 `press`、`swipe`、`back`、`home` 和 `type`。不经过 Manina 的任何模型，不写入运行记录；agent 看到的屏幕内容会发给 agent 自己用的模型，和它读到的其它东西一样。你自己或脚本也可以这样用这些命令。
+其余命令是 `tap --text "标签"`、`press`、`drag`、`swipe`、`back`、`home`、`type` 和 `wait "文字"`。不经过 Manina 的任何模型，不写入运行记录；agent 看到的屏幕内容会发给 agent 自己用的模型，和它读到的其它东西一样。你自己或脚本也可以这样用这些命令。
 
 ### agent 把整个任务交出去
 
@@ -190,14 +191,16 @@ manina run "打开设置，进入 WLAN"
 手机和 Mac 需要满足：
 
 - iPhone 和 Mac 连接同一个 Wi-Fi。Apple 芯片 Mac 已用真机验证；Intel Mac 的发布包也包含相同的辅助程序，尚未用真 iPhone 验证。
-- iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina iphone status` 会说明。
-- 打开辅助触控，这样指针才会显示。
+- iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina doctor` 会说明。
+- 打开辅助触控，这样指针才会显示。它的悬浮按钮可能挡住某个按钮：agent 会用 `manina drag` 把它拖开，或者你在辅助触控设置里关掉「始终显示菜单」。
 - 输入中文时，iPhone 的键盘列表里要有简体拼音。
 - 手机已解锁：Manina 过不了锁屏密码。
 
 使用时请注意：
 
-- 没有给 agent 打开 App 的命令：它回到主屏幕点 App 的图标，或者把任务交给 `manina run`。
+- 没有给 agent 打开 App 的命令：它回到主屏幕点 App 的名字（`manina tap --text`），或者把任务交给 `manina run`。
+- `tap --text` 和 `wait` 依据 Mac 本机的文字识别，小字或花体字可能认错；它们需要 macOS 辅助程序。`drag` 以固定速度移动。
+- 在主屏幕上执行 `home` 可能会打开多任务界面；点一下空白处就关掉。
 - 锁屏密码、密码、面容 ID 和验证码界面由你自己处理：skill 要求 agent 停在那里问你。
 - 同一部 iPhone 请交给一个服务进程。客户端通过同一配置目录找到服务。一个任务或 agent 的直接命令占用手机期间，同一服务会拒绝第二个任务或直接命令。不同服务之间不共享这把锁。
 
@@ -213,7 +216,8 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
-| `screen [文件] [--text]`<br>`tap X Y`<br>`press X Y [--for 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text` 需要 macOS 辅助程序 |
+| `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字；`drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
+| `doctor` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
@@ -344,7 +348,7 @@ manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-
 
 ## 反馈
 
-遇到问题，或缺了什么？请在 [github.com/Manina-AI/manina/issues](https://github.com/Manina-AI/manina/issues) 提 issue。写明运行了什么、预期是什么、实际发生了什么；附上 `manina version` 和 `manina iphone status` 的输出会有帮助。
+遇到问题，或缺了什么？请在 [github.com/Manina-AI/manina/issues](https://github.com/Manina-AI/manina/issues) 提 issue。写明运行了什么、预期是什么、实际发生了什么；附上 `manina version` 和 `manina doctor` 的输出会有帮助。
 
 ## 开发
 

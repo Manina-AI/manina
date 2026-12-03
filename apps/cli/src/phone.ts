@@ -10,16 +10,44 @@ import type { Output } from "./output.ts"
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
 // No model is asked anything by these commands.
 
-export const PHONE_COMMANDS = ["screen", "tap", "press", "swipe", "back", "home", "type"] as const
+export const PHONE_COMMANDS = ["screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait"] as const
 
 const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   screen: "manina screen [FILE] [--text] [--phone P]",
-  tap: "manina tap X Y [--phone P]",
+  tap: 'manina tap X Y | --text "LABEL" [--phone P]',
   press: "manina press X Y [--for MS] [--phone P]",
+  drag: "manina drag X Y TO_X TO_Y [--hold MS] [--phone P]",
   swipe: "manina swipe up|down|left|right [--phone P]",
   back: "manina back [--phone P]",
   home: "manina home [--phone P]",
   type: 'manina type "TEXT" [--phone P]',
+  wait: 'manina wait "TEXT" [--gone] [--timeout SECONDS] [--phone P]',
+}
+
+type Seen = NonNullable<Screen["text"]>[number]
+
+/** Text as it is compared: case, width and spaces do not count (OCR is loose about all three). */
+const loose = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "")
+
+/**
+ * The pieces of text read off the screen that are `label`: those that are it exactly when there are any, else
+ * those that have it in them (OCR often runs a label together with what is beside it).
+ */
+export function lookUp(seen: readonly Seen[], label: string): Seen[] {
+  const wanted = loose(label)
+  if (!wanted) return []
+  const exact = seen.filter((piece) => loose(piece.text) === wanted)
+  return exact.length ? exact : seen.filter((piece) => loose(piece.text).includes(wanted))
+}
+
+const quoted = (text: string) => JSON.stringify(text)
+const places = (hits: readonly Seen[]) => hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
+
+/** The screen now with its text, which also tells the server the size of the picture taps are given on. */
+function read(api: Connection, chosen?: string): Promise<Screen> {
+  const query = new URLSearchParams({ text: "1" })
+  if (chosen) query.set("phone", chosen)
+  return api.get<Screen>("/phones/screen?" + query)
 }
 
 /** A whole number that is a place on a picture. */
@@ -54,7 +82,9 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     out.print({ file, ...screen }, lines.join("\n"))
     return
   }
-  const a = parse(args, command === "press" ? { phone: "value", for: "value" } : { phone: "value" }, usage)
+  if (command === "wait") return wait(api, out, args)
+  if (command === "tap" && args.some((arg) => arg === "--text" || arg.startsWith("--text="))) return tapText(api, out, args)
+  const a = parse(args, command === "press" ? { phone: "value", for: "value" } : command === "drag" ? { phone: "value", hold: "value" } : { phone: "value" }, usage)
   const chosen = a.value("phone")
   if (chosen === "") throw new UsageError(usage)
   let body: ActRequest
@@ -66,6 +96,11 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
       const held = (a as ReturnType<typeof parse<{ phone: "value"; for: "value" }>>).value("for")
       body = { op: "press", x, y, ms: held === undefined ? undefined : place(held, usage), phone: chosen }
     }
+  } else if (command === "drag") {
+    if (a.rest.length !== 4) throw new UsageError(usage)
+    const [x, y, toX, toY] = a.rest.map((word) => place(word, usage)) as [number, number, number, number]
+    const held = (a as ReturnType<typeof parse<{ phone: "value"; hold: "value" }>>).value("hold")
+    body = { op: "drag", x, y, toX, toY, hold: held === undefined ? undefined : place(held, usage), phone: chosen }
   } else if (command === "swipe") {
     const direction = a.rest[0]
     if (a.rest.length !== 1 || (direction !== "up" && direction !== "down" && direction !== "left" && direction !== "right")) throw new UsageError(usage)
@@ -80,4 +115,61 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   const done = await api.post<Acted>("/phones/act", body)
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
   out.print(done, `ok  ${done.phone}`)
+}
+
+/** A tap on the one piece of text that is LABEL, read off the screen now. */
+async function tapText(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = USAGE.tap
+  const a = parse(args, { text: "value", phone: "value" }, usage)
+  const label = a.value("text")
+  if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
+  const screen = await read(api, a.value("phone"))
+  const hits = lookUp(screen.text ?? [], label)
+  if (hits.length === 0) {
+    throw new Error(`${quoted(label)} is not on the screen as text: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`)
+  }
+  if (hits.length > 1) {
+    throw new Error(`${quoted(label)} is on the screen ${hits.length} times (at ${places(hits)}): look at the picture and tap the one you mean with \`manina tap X Y\``)
+  }
+  const [hit] = hits as [Seen]
+  const done = await api.post<Acted>("/phones/act", { op: "tap", x: hit.x, y: hit.y, phone: a.value("phone") ?? screen.phone })
+  stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
+  out.print({ ...done, text: hit.text, x: hit.x, y: hit.y }, `ok  ${done.phone}  tapped ${quoted(hit.text)} at ${hit.x} ${hit.y}`)
+}
+
+/** How long `wait` gives the screen by default, and at most. */
+export const WAIT = { seconds: 10, most: 120 }
+
+/** Until TEXT is on the screen (or, with --gone, no longer is), looking about once a second. */
+async function wait(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = USAGE.wait
+  const a = parse(args, { gone: true, timeout: "value", phone: "value" }, usage)
+  const label = a.rest.join(" ")
+  const given = a.value("timeout")
+  const seconds = given === undefined ? WAIT.seconds : Number(given)
+  if (!label.trim() || a.value("phone") === "" || !(seconds > 0 && seconds <= WAIT.most)) throw new UsageError(usage)
+  const gone = a.flag("gone")
+  const started = Date.now()
+  for (;;) {
+    const screen = await read(api, a.value("phone"))
+    const hits = lookUp(screen.text ?? [], label)
+    const waited = Math.round((Date.now() - started) / 100) / 10
+    if (gone ? hits.length === 0 : hits.length > 0) {
+      stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
+      const hit = hits[0]
+      out.print(
+        { phone: screen.phone, seconds: waited, ...(hit ? { text: hit.text, x: hit.x, y: hit.y } : {}) },
+        hit ? `${quoted(hit.text)} at ${hit.x} ${hit.y} after ${waited} s` : `${quoted(label)} is gone after ${waited} s`,
+      )
+      return
+    }
+    if (Date.now() - started >= seconds * 1000) {
+      throw new Error(
+        gone
+          ? `after ${seconds} s ${quoted(label)} is still on the screen (at ${places(hits)}): look with \`manina screen FILE\` to see why`
+          : `after ${seconds} s ${quoted(label)} is not on the screen: look with \`manina screen FILE --text\` to see what is (OCR may read it differently), or wait longer with --timeout`,
+      )
+    }
+    await Bun.sleep(700)
+  }
 }

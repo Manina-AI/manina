@@ -26,6 +26,11 @@ export interface Device {
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
   /** A long press there, held for `ms`. */
   press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
+  /**
+   * A press at (x, y), held for `hold` ms, then moved to (toX, toY) and let go there: what moves a thing that
+   * stays under the finger (a slider, a floating button) rather than the content.
+   */
+  drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
   back(signal?: AbortSignal): Promise<void>

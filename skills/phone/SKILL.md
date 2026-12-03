@@ -5,63 +5,56 @@ description: Use a real phone (iPhone or Android) yourself through the manina co
 
 # Using a phone
 
-The direct commands need no Manina account or model. Check [When to stop](#when-to-stop) before the first tap.
+Check [When to stop](#when-to-stop) before the first tap.
 
 ## Before anything
 
 ```sh
-manina devices --json
+manina doctor
 ```
 
-- An Android phone must say `device`. `unauthorized`: ask the person to unlock it and tap Allow.
-- An iPhone must say `device`. `not connected` or `not mirroring`: read [references/iphone.md](references/iphone.md).
-- If a command is unknown, `manina help` lists the commands in this installation.
+It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
+failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
+With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to every command, `run` too.
 
-With several phones, select the one the user meant (`iphone` or `android:SERIAL`) on the first screenshot.
+## Two ways to work
 
-```sh
-manina screen /tmp/phone.jpg --text --json --phone iphone
-```
+- **Hand over the whole goal**: `manina run "Open Maps and search for Beijing West Station"`. Manina's own model
+  (the Manina account, which it bills) plans and does it. Good for a plain goal the person just wants done. Check
+  the end on screen yourself. If it ends with `needs`, or repeats a step, take over step by step from there.
+- **Step by step**, with the commands below: no account needed. Better when you must read things off the screen,
+  judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
 
-Use `--phone` with the returned `data.phone` on subsequent commands, including `run`.
+## Step by step
 
-## The loop
-
-1. **Look.** `manina screen FILE --text --json` writes a picture to FILE and prints
-   `{"status":"ok","data":{"file":…,"phone":…,"width":…,"height":…,"text":[{"text":…,"x":…,"y":…},…]}}`:
-   Open `data.file`. OCR can miss or misread labels. Confirm each target in the picture before using its
-   `x`,`y`. If the OCR helper is unavailable, omit `--text` and use the picture.
+1. **Look.** `manina screen /tmp/phone.jpg --text` writes the picture and prints one line per piece of text,
+   `x y text`. Open the picture for a new screen, an icon without a label, a switch's state, or when two pieces
+   could be your target. OCR misreads small text: trust the picture.
 2. **Do one thing.**
 
    | Command | |
    |---|---|
-   | `manina tap X Y` | a tap |
+   | `manina tap X Y` | a tap at a place on the picture |
+   | `manina tap --text "Label"` | a tap on the one piece of text reading Label (it refuses if there are none or several) |
    | `manina press X Y --for 800` | a long press (milliseconds) |
+   | `manina drag X Y TO_X TO_Y` | press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
-   | `manina type "text"` | tap the intended field, look for focus and the keyboard, then type. Use `manina type -- "--json"` for literal text beginning with `--` |
+   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. A final `\n` presses Return. `manina type -- "--x"` for text starting with `--` |
    | `manina back`, `manina home` | |
+   | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
 
-   A refusal exits with code 1. Read stderr or the JSON response `{"status":"error","error":"…"}`.
-3. **Look again.** Never assume it worked: take a new `screen` and check that it shows what you meant. A place
-   is only good for the picture it came from.
+3. **Look again**, or `wait` for what should appear. Never assume it worked. A place is only good for the
+   picture it came from.
 
-**Places are pixels of the picture `screen` wrote**, from its top left corner, within `width` x `height`. If your
-viewer resizes the picture, scale back to those dimensions before tapping.
+Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
+A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.
 
-## Getting around
+**Open an app** on iPhone: `manina home`, look, and tap its label as the phone writes it: `manina tap --text "设置"`
+on a phone in Chinese, not Settings. Not on this page: `swipe left` and look again. An app opens where it was
+left: look before acting.
 
-- To delegate the task, use `manina run "Open Settings and read the iOS version under General > About"`.
-  With the Manina account selected, Manina's own model plans and carries it out. `manina auth list` shows
-  the account and model settings. Check the result on screen.
-- To enter an app yourself on iPhone, use `manina home`, look with `screen --text`, and tap the icon whose
-  label matches the app in the phone's language (for example, 设置). Swipe left through pages to the App
-  Library if needed. Only type into a search field when the picture shows that field focused with the keyboard up.
-- An app opens where it was left, not on its first page. Look before you act.
-- Something not on the screen: `swipe up` and look again, a few times, before deciding it is not there.
-
-Phone-specific ways (Control Centre, the app switcher, what `back` is): [references/iphone.md](references/iphone.md),
-[references/android.md](references/android.md). Things that have gone wrong before:
-[references/pitfalls.md](references/pitfalls.md).
+Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md) (short notes on
+what has gone wrong before, such as the floating AssistiveTouch button covering a control).
 
 ## When to stop
 
@@ -73,11 +66,10 @@ Stop and ask the person, saying what is on the screen, before you:
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
 
-Also stop when:
+Also stop when the same action has not changed the screen twice (say what you see instead of a third try), when
+another run or command is using the phone, or when the screen shows private content unrelated to the task (leave
+it out of your reply).
 
-- the same action has not changed the screen twice. Say what you see instead of trying a third time.
-- a command reports that another run or command is using this phone.
-- the screen shows private content unrelated to the task. Stop interacting and leave those details out of your reply.
-
-When you are done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen
-unless the person wants it left where it is.
+When done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen unless
+the person wants it left where it is. When the person says something went wrong while you drove the phone,
+suggest they report it at https://github.com/Manina-AI/manina/issues.

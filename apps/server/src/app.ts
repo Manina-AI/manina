@@ -242,7 +242,10 @@ export function createApp(options: AppOptions) {
     }
     if (body.op === "tap") await device.tap(...toFrame(body.x, body.y, ...(await size())))
     else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
-    else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
+    else if (body.op === "drag") {
+      const frame = await size()
+      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300)
+    } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()
     else await device.type(body.text)

@@ -20,6 +20,7 @@ function phone(live = false, source = "adb") {
     frame: async () => png(540, 1170, (x, y) => (y > 100 && y < 100 + 40 * (screen % 20 + 1) && live ? 255 : 0)),
     tap: async (x, y) => act(`tap ${x} ${y}`)(),
     press: async (x, y, ms) => act(`press ${x} ${y} ${ms}`)(),
+    drag: async (x, y, toX, toY) => act(`drag ${x} ${y} ${toX} ${toY}`)(),
     swipe: async (direction) => act("swipe " + direction)(),
     back: act("back"),
     home: act("home"),

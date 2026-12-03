@@ -73,31 +73,36 @@ test("every manina command line the skill shows is taken as written by the progr
   const picture = join(mkdtempSync(join(tmpdir(), "manina-skill-")), "phone.jpg")
   for (const example of shown) {
     // What the skill leaves for the agent to fill in, filled in.
-    const line = example.replace("/tmp/phone.jpg", picture).replace("FILE", picture).replace("X Y", "100 200")
+    const line = example.replace("/tmp/phone.jpg", picture).replace("FILE", picture).replace("X Y", "100 200").replace("TO_X TO_Y", "300 400")
     const ran = await dryRun(line)
-    // `manina help` answers by itself; every other one gets as far as asking the server, once.
+    // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
+    // other one gets as far as asking the server, once.
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
+    else if (line === "manina doctor") expect([ran.code, ran.said]).toEqual([1, expect.stringContaining("FAIL  phone      no phone found; stand-in server")])
     else expect({ line, asked: ran.asked.length, said: ran.said }).toEqual({ line, asked: 1, said: expect.stringContaining("stand-in server") })
   }
   // Every command that acts on the phone is shown, and asks for what the skill says it does.
   const named = new Set(shown.map((line) => words(line)[1]))
   for (const command of PHONE_COMMANDS) expect(named).toContain(command)
   expect((await dryRun("manina press 100 200 --for 800")).asked[0]!.body).toEqual({ op: "press", x: 100, y: 200, ms: 800, phone: undefined })
-  expect((await dryRun(`manina screen ${picture} --text --json --phone iphone`)).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
+  expect((await dryRun(`manina screen ${picture} --text --phone iphone`)).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
+  expect((await dryRun("manina drag 100 200 300 400 --hold 800")).asked[0]!.body).toEqual({ op: "drag", x: 100, y: 200, toX: 300, toY: 400, hold: 800, phone: undefined })
+  expect((await dryRun('manina tap --text "Done"')).asked[0]!.path).toBe("/phones/screen?text=1")
   // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
   // `open` is not a command (yet): the skill must not lead the agent to it.
-  for (const wrong of ["manina press 100 200 --hold 800", "manina tap 100 200 --for 800", "manina back now", "manina swipe upward", "manina screens", "manina open 设置"]) {
+  for (const wrong of ["manina press 100 200 --hold 800", "manina tap 100 200 --for 800", "manina drag 100 200 --for 800", "manina wait", "manina back now", "manina swipe upward", "manina screens", "manina open 设置"]) {
     const ran = await dryRun(wrong)
     expect({ wrong, code: ran.code, asked: ran.asked }).toEqual({ wrong, code: 1, asked: [] })
   }
 })
 
-test("with several phones, the skill names the phone at the first look and reads the answer from the JSON", () => {
+test("the skill starts from doctor, says how to name one of several phones, and where to report what went wrong", () => {
   const text = SKILL_FILES["SKILL.md"]!
-  expect(text).toContain("manina screen /tmp/phone.jpg --text --json --phone iphone")
-  expect(text).toContain("`data.phone`")
-  expect(text).toContain("`data.file`")
-  expect(text).toContain('{"status":"error"')
+  expect(text).toContain("manina doctor")
+  expect(text).toContain("`--phone iphone`")
+  expect(text).toContain("https://github.com/Manina-AI/manina/issues")
+  // Small enough to be read whole at the start of every task: the rest is in references/.
+  expect(text.length).toBeLessThan(5000)
 })
 
 /** `manina skill ARGS` as its own process, in a home of its own with the environment given. */

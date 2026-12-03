@@ -202,6 +202,7 @@ export interface Screen {
 export const actBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("tap"), x: z.number().int(), y: z.number().int(), phone: z.string().optional() }),
   z.object({ op: z.literal("press"), x: z.number().int(), y: z.number().int(), ms: z.number().int().min(100).max(10_000).optional(), phone: z.string().optional() }),
+  z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), phone: z.string().optional() }),
   z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),

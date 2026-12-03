@@ -5,9 +5,11 @@ on the Manina account, where Manina's own model plans and carries it out. Or it 
 the screen and decides, and `manina` shows it the screen and does what it says, with no model of Manina's
 involved. This document is about the second way, which two things make up:
 
-- **The commands** `screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` (`apps/cli/src/phone.ts`,
-  `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`, `packages/core/src/device/view.ts`).
-  They call the `Device` and nothing else.
+- **The commands** `screen`, `tap`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait`
+  (`apps/cli/src/phone.ts`, `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`,
+  `packages/core/src/device/view.ts`). They call the `Device` and nothing else. `tap --text` and `wait` are the
+  CLI reading `screen --text` and tapping or looking again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
+  server what is in the way, with the next step for each.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
   and when to stop and ask the person.
