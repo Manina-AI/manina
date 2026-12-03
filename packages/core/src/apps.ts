@@ -82,7 +82,9 @@ export function appNames(pkg: string): string[] {
  * shows its own apps under ("打开 Safari", "Open App Store"), which an Android phone may not have.
  */
 export function appFromStep(step: string, ios = false): string {
-  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(step.trim())
+  // Up to the first clause: a goal that is its own plan goes on after the app ("打开时钟，用秒表开始计时").
+  const first = step.trim().split(/[，,。;；!！\n]/)[0]!.trim()
+  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
   const own = ios && Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
   return name && (name in IOS_APPS || own || appPackages(name).length > 0) ? name : ""
