@@ -242,7 +242,7 @@ class Loop {
   private bounces = 0
   /** The plan whose last step the actor chose, and the actions done by then: done after it, the plan is through. */
   private finished?: { plan: string; acted: number }
-  /** Checks of the screen against the goal, and how many actions had been done at the last one. */
+  /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
   private counts: RunStats = {
@@ -528,7 +528,8 @@ class Loop {
     const decision = decide(answer)
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
     // Guessing again on a screen that stayed the same, or about to tap a third time where two taps changed nothing.
-    const guess = answer.confidence != null && answer.confidence < GUESSING
+    const unsureWait = this.device.source === "iphone" && answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
+    const guess = !unsureWait && answer.confidence != null && answer.confidence < GUESSING
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
@@ -555,6 +556,7 @@ class Loop {
       if (checked === "done") this.end("done", "done")
       else if (checked === "go") more = true
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
+      else if (unsureWait) more = await this.wait()
       else {
         if (this.auto && shouldReplan(decision, this.same)) {
           const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
@@ -621,6 +623,7 @@ class Loop {
         return true
       }
     }
+    this.retried = true
     return this.handBack("repeating", step, { code: "stuck", stage: "run.decide" })
   }
 
@@ -648,7 +651,6 @@ class Loop {
   private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | ""> {
     if (!this.auto || !this.brain.planner || this.checks >= MAX_CHECKS) return ""
     this.checks++
-    this.checkedAt = this.acted
     this.counts.done_checks++
     this.note(note)
     const next = await this.planner(shot, { kind: "check", why, plan: this.plan, history: historyText(this.history) })
@@ -660,6 +662,7 @@ class Loop {
     }
     if (!next) return ""
     if (isDonePlan(next)) return "done"
+    this.checkedAt = this.acted
     this.counts.not_done++
     this.plan = next
     this.same = 0
@@ -688,6 +691,10 @@ class Loop {
     this.repeats = 0
     this.guessing = 0
     this.tried = { back: false, replan: false }
+    this.checkedAt = -1
+    this.finished = undefined
+    this.seen = [shot]
+    this.bounces = 0
     // Nothing is planned yet: the first plan is written from the goal as it now stands.
     if (!this.plan) return
     const stays = ": it stays, and the message goes to each step with the goal"
@@ -769,11 +776,8 @@ class Loop {
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
       // and the next frame shows that).
-      // A wait: nothing is done on the phone, so there is nothing to be sure of (on the real phone, an unsure wait
-      // while Weather came up asked the person). Waits in a row with nothing done end as stuck all the same.
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
-      else if (answer.op === "WAIT") d = { kind: "handback", reason: "wait" }
       else if (quoted) {
         try {
           await this.device.type(quoted, signal)
@@ -783,11 +787,7 @@ class Loop {
         } catch {}
       }
     }
-    if (d.kind === "handback" && d.reason === "wait") {
-      await Bun.sleep(1000)
-      this.record({ action: "wait" })
-      return true
-    }
+    if (d.kind === "handback" && d.reason === "wait") return this.wait()
     if (d.kind === "handback" && d.reason === "home") {
       try {
         await this.device.home(signal)
@@ -853,6 +853,12 @@ class Loop {
       if (error instanceof UnsupportedError) return this.handBack(`${answer.op} ${text}`, step, couldNot(error))
       throw error
     }
+    return true
+  }
+
+  private async wait(): Promise<boolean> {
+    await Bun.sleep(1000)
+    this.record({ action: "wait" })
     return true
   }
 }

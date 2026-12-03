@@ -449,6 +449,37 @@ test("a message that comes while the first plan is written is planned with befor
 
 const WHY_NOT_DONE = "the planner says the screen does not show the goal done, and Manina finds nothing more to do"
 
+test("a changed goal gets its own done check even without another phone action", async () => {
+  for (const arrival of ["during check", "after dispute"]) {
+    const waiting: string[] = []
+    const checked: string[] = []
+    const updated = "Leave the screen as it is"
+    const planner: Planner = {
+      id: "p",
+      plan: async ({ ask, goal }) => {
+        if (ask.kind !== "check") return "1. Read the screen"
+        checked.push(goal)
+        if (checked.length > 1) return "DONE"
+        if (arrival === "during check") waiting.push(updated)
+        return "1. Tap the field"
+      },
+    }
+    const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const { device, did } = phone()
+    const result = await run({ actor, planner }, { ...device, source: "iphone" }, {
+      goal: "Read the value",
+      messages: () => waiting.splice(0),
+      onEvent: (event) => {
+        if (arrival === "after dispute" && event.type === "plan" && event.plan === "1. Tap the field") waiting.push(updated)
+      },
+    })
+    expect(result.status).toBe("done")
+    expect(checked).toHaveLength(2)
+    expect(checked[1]).toContain(updated)
+    expect(did).toEqual([])
+  }
+})
+
 // On the real phone the Calculator showed 1×34=34 for 12×34 and the run said done; the planner, which sees the
 // screen, is asked before a run ends as done, and its plan for what is left is followed.
 test("before it ends as done the planner checks the screen, and a plan for what is left is followed", async () => {
@@ -548,8 +579,8 @@ test("a third tap where two taps changed nothing is not made: the run plans agai
   const again = await run({ actor: tapper(), planner }, planned.device, { goal: "g", maxSteps: 20, mode: "always", onStats: (s) => (stats = s) })
   expect(again.status).toBe("needs")
   expect(stats!.failure_code).toBe("stuck")
-  expect(stats!.taps).toBeLessThanOrEqual(4)
-  expect(replans).toBeGreaterThanOrEqual(1)
+  expect(stats!.taps).toBe(2)
+  expect(replans).toBe(1)
 }, 30_000)
 
 // On the real phone, "open Settings, go into General, then back to the top of Settings": back at the top, the actor
@@ -604,14 +635,20 @@ test("a small change and back again (a digit on a calculator, a toggle) is not g
 }, 30_000)
 
 test("an unsure wait waits: nothing is done on the phone, and the person is not asked", async () => {
-  let n = 0
-  const actor: Actor = { id: "a", act: async () => (++n === 1 ? answer({ op: "WAIT", op_prob: 0.3, step_text: "Tap the list" }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const pending = ["Open Safari", "Tap Send"]
+  const actor: Actor = {
+    id: "a",
+    act: async () => pending.length ? answer({ op: "WAIT", op_prob: 0.03, confidence: 0.03, step_text: pending.shift() }) : answer({ op: "DONE", step: "done" }),
+    locate: nowhere,
+  }
+  const { device, did } = phone()
   const questions: string[] = []
   let stats: RunStats | undefined
-  const result = await run({ actor }, phone().device, { goal: "g", steps: "Tap the list", ask: async (q) => (questions.push(q), false), onStats: (s) => (stats = s) })
+  const result = await run({ actor }, { ...device, source: "iphone" }, { goal: "g", steps: "Tap Send", ask: async (q) => (questions.push(q), false), onStats: (s) => (stats = s) })
   expect(result.status).toBe("done")
   expect(questions).toEqual([])
-  expect(stats).toMatchObject({ waits: 1, unsure: 1 })
+  expect(did).toEqual([])
+  expect(stats).toMatchObject({ waits: 2, unsure: 2, stalls: 0 })
 }, 20_000)
 
 // On the real phone a stopwatch was started and stopped, the plan's last step, and then started and stopped again
