@@ -79,11 +79,11 @@ export function appNames(pkg: string): string[] {
 
 /**
  * The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". `ios`: also the names iOS
- * shows its own apps under ("打开 Safari", "Open App Store"), which an Android phone may not have.
+ * shows its own apps under ("打开 Safari", "Open App Store"), which an Android phone may not have, and the app of
+ * the first clause of a goal that is its own plan ("打开时钟，用秒表开始计时"). Android reads the whole step, as before.
  */
 export function appFromStep(step: string, ios = false): string {
-  // Up to the first clause: a goal that is its own plan goes on after the app ("打开时钟，用秒表开始计时").
-  const first = step.trim().split(/[，,。;；!！\n]/)[0]!.trim()
+  const first = ios ? step.trim().split(/[，,。;；!！\n]/)[0]!.trim() : step.trim()
   const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
   const own = ios && Object.values(IOS_APPS).some((form) => clean(form) === clean(name))

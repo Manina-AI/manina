@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { Output } from "../src/output.ts"
-import { follow } from "../src/tasks.ts"
+import { follow, report } from "../src/tasks.ts"
 
 const result: RunResult = { id: "run", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "done", seconds: 1, steps: [] }
 const step: ServerEvent = { type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } }
@@ -249,4 +249,9 @@ test("? and a question is asked beside the run at any time, also while the run a
   } finally {
     console.error = real
   }
+})
+
+test("only a run that ends as done exits 0: needs (a goal the planner did not confirm done) exits 1", () => {
+  expect(report(new Output(true), result)).toBe(0)
+  expect(report(new Output(true), { ...result, status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })).toBe(1)
 })

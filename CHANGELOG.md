@@ -2,12 +2,16 @@
 
 ## Unreleased
 
-- An iPhone run takes up a message that comes while its last step is decided, instead of ending without it, and one that
-  comes while the first plan is written goes into that plan. The run asks its planner to check completion. The Manina
-  account planner receives the screenshot and a chat planner receives text. Remaining steps become the plan (at most three
-  checks a run), and the actor's record of its steps starts over from that screen; an actor that says done again
-  with nothing done since is not taken at its word, and the run asks you or, with nobody to ask, ends as `needs`
-  with the new failure code `not_done`. A goal that begins by opening an app starts from the Home Screen. Two taps at the same place that
+- On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
+  instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
+  its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat
+  planner receives it for the check only when it is the actor's own model and takes pictures, and any other chat
+  planner is not asked to check. Remaining steps become the plan (at most three checks a run), and the actor's record
+  of its steps starts over from that screen. Only a confirmed check ends the run as done: an actor that says done
+  again with nothing done since, a check that fails or times out, or three checks that each found it not done lead
+  the run to ask you or, with nobody to ask, end as `needs` with the new failure code `not_done`. Going round the
+  plan with no checks left ends as `needs`, stuck, also with `--max-steps 0`. A goal that begins by opening an app
+  starts from the Home Screen. Two taps at the same place that
   change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
   goes back), then a new plan, then a question to you, instead of more of the same. Going to another page and
   back three times in a row, or going back to an earlier step after the plan's last one, has the planner check

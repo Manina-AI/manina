@@ -31,8 +31,9 @@ test("steps name apps and text", () => {
   expect(appFromStep("打开 Safari")).toBe("")
   expect(appFromStep("打开 Safari", true)).toBe("Safari")
   expect(appFromStep("Open App Store", true)).toBe("App Store")
-  // A goal with no plan written for it: the app is the first clause's.
-  expect(appFromStep("打开时钟，用秒表开始计时，然后停止")).toBe("时钟")
+  // A goal with no plan written for it, on an iPhone: the app is the first clause's. Android reads the whole step.
+  expect(appFromStep("打开时钟，用秒表开始计时，然后停止", true)).toBe("时钟")
+  expect(appFromStep("打开时钟，用秒表开始计时，然后停止")).toBe("时钟，用秒表开始计时，然后停止")
   expect(appPackages("微信")[0]).toBe("com.tencent.mm")
   expect(textFromStep(`输入"你好"`)).toBe("你好")
   expect(textFromStep("Type hello world")).toBe("hello world")

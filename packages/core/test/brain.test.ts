@@ -187,7 +187,10 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true } } } }, actor: "mine/org/seer" })
   expect(resolveBrain()).rejects.toThrow('"mine" is not connected')
   await saveKey("mine", "m")
-  expect(await resolveBrain()).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: expect.stringMatching(/^deepseek\//) } })
+  expect(await resolveBrain()).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: expect.stringMatching(/^deepseek\//), sees: false } })
+  // The planner is shown the screen for a check only when it is the very model the actor shows it to.
+  writeConfig({ ...readConfig(), planner: "mine/org/seer" })
+  expect((await resolveBrain()).planner).toMatchObject({ id: "mine/org/seer", sees: true })
   writeConfig({ ...readConfig(), planner: "none" })
   expect((await resolveBrain()).planner).toBeUndefined()
   writeConfig({ actor: "nowhere/model" })

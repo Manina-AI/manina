@@ -65,7 +65,8 @@ const actor: Actor = {
 }
 const planner: Planner = {
   id: "my-lab/SECRET-planner",
-  // A check before done finds it done: the screen here is a test pattern, and the plan is not what is checked.
+  sees: true,
+  // It sees the screen, so it checks before done; the check finds it done: the screen here is a test pattern, and the plan is not what is checked.
   plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : ask.kind === "type" ? "hunter2 SECRET-TYPED" : '1. 打开微信 SECRET-PLAN\n2. 点 Alice 的对话\n3. 输入"hunter2 recipe"'),
 }
 

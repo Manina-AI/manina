@@ -80,8 +80,9 @@ export async function resolveBrain(): Promise<Brain> {
   if (planning === "manina") planner = maninaAccount()
   else if (planning !== "none") {
     const model = await chat(planning, "planner")
-    planner = chatPlanner(planning, model.say)
-    // It gets the goal and what was done, never the screen: it answers from those.
+    // It gets the goal and what was done, and the screen only when it checks the goal done and is the very model
+    // the actor already shows the screen to: a planner of another provider never gets the screen.
+    planner = chatPlanner(planning, model.say, planning === wanted && !screen && model.vision)
     answerer ??= { id: planning, say: model.say, vision: false }
   }
   // The Manina account and Jev answer about a screen in their own fixed forms, not in words: DeepSeek, when

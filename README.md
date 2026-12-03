@@ -210,19 +210,23 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same; or one that keeps trying the same thing on a screen that stays the same, or says done again where the planner found it not done (see below) |
+| `needs` | a step was handed back: the actor is unsure, or the phone can't do it (in `ask` mode, with somebody to ask, you are asked instead). Also a run that is stuck, which it says: five steps in a row that do nothing on the phone, on a screen that stays the same; or one that keeps trying the same thing on a screen that stays the same, or keeps going round its plan; or, on an iPhone, a `done` the planner did not confirm (see below) |
 | `error` | something failed |
 | `stopped` | you pressed Ctrl-C |
 | `max_steps` | it was not done within `--max-steps` steps |
 
-On an iPhone:
+On an iPhone (an Android run does none of what follows):
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
-  With automatic planning it asks the planner to check completion up to three times per run, including the
-  checks for repeated steps below. The Manina account planner receives the screenshot. A chat planner
-  receives the goal, plan and recent actions as text. When the planner returns remaining steps, the actor
-  starts those steps with fresh history. The planner can still see the five most recent actions across
-  that reset. If the actor immediately says `done` again, the run asks for help or ends as `needs`.
+  With automatic planning and a planner that sees the screen, it asks the planner to check completion up to
+  three times per run, including the checks for repeated steps below. The Manina account planner receives the
+  screenshot. A chat planner receives the screenshot for a check only when it is the actor's own model and takes
+  pictures; any other chat planner is never sent the screen and is not asked to check, so the actor's `done`
+  stands. When the planner returns remaining steps, the actor starts those steps with fresh history. The
+  planner can still see the five most recent actions across that reset. The run ends as `done` only when the
+  check confirms it: if the actor says `done` again with nothing done since, a check fails (an error, a
+  timeout), or all three checks found the goal not done, the run asks for help or ends as `needs` with the
+  failure code `not_done`.
 - A goal that begins by opening an app ("打开地图，…", "Open Settings and …", on an iPhone also "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
   steps (`--steps`) start where the phone is.
@@ -233,7 +237,8 @@ On an iPhone:
 - Where it goes to another page and back three times in a row (into a setting and out again, and in again), or
   it has done the plan's last step and goes back to an earlier one, the planner is asked whether the screen shows
   the goal done: when it does, the run ends as `done`; else its plan for what is left is followed. Going back and
-  forth with no checks left, it asks you (with nobody to ask it ends as `needs`, stuck).
+  forth, or going round the plan again, with no checks left, it asks you (with nobody to ask it ends as `needs`,
+  stuck), with `--max-steps 0` too.
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
@@ -393,7 +398,8 @@ With nothing chosen:
 `--planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 
 The actor receives screenshots and task context. A chat planner receives the goal and, when replanning, the plan
-and recent actions.
+and recent actions. On an iPhone, a chat planner that is the actor's own model and takes pictures also receives the
+screenshot when it checks whether the goal is done; no other chat planner is sent the screen.
 
 `manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
 that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and
