@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { listRuns, readAct, type Actor, type Answerer, type Device } from "@manina/core"
+import { InputError, listRuns, readAct, type Actor, type Answerer, type Device } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, runRecord } from "../src/index.ts"
@@ -56,7 +56,10 @@ const actor: Actor = {
 /** The model in the brain that answers questions about a run in these tests; none unless a test sets one. */
 let answerer: Answerer | undefined
 /** A phone with a frame larger than the picture shown of it. */
-const big: Device = { ...device, name: "big phone", id: "android-big", frame: async () => blank(1080, 2400), swipe: async (direction, w, h) => void did.push(`swipe ${direction} ${w} ${h}`), type: async (text) => void did.push("type " + text), open: async (app) => void did.push("open " + app), home: async () => void did.push("home") }
+const big: Device = { ...device, name: "big phone", id: "android-big", frame: async () => blank(1080, 2400), swipe: async (direction, w, h) => void did.push(`swipe ${direction} ${w} ${h}`), type: async (text) => void did.push("type " + text), open: async (app) => {
+    if (app === "MissingApp") throw new InputError('"MissingApp" was not opened: Spotlight shows no app. Nothing was tapped')
+    did.push("open " + app)
+  }, home: async () => void did.push("home") }
 const pickOne = async (spec = "") => (spec === "android:big" ? { phone: spec, device: big } : { phone: "android:test", device })
 const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
@@ -200,6 +203,18 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "swipe up 1080 2400", "type 你好 ok", "open Settings", "home", "back"])
   await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
+})
+
+test("an app the phone cannot be sure of is refused with what was seen, and nothing is done", async () => {
+  did.length = 0
+  const refused = await app.request("/phones/act", {
+    method: "POST",
+    headers: { Authorization: "Bearer secret", "Content-Type": "application/json" },
+    body: JSON.stringify({ op: "open", app: "MissingApp", phone: "android:big" }),
+  })
+  expect(refused.status).toBe(422)
+  expect(await refused.json()).toEqual({ error: '"MissingApp" was not opened: Spotlight shows no app. Nothing was tapped' })
+  expect(did).toEqual([])
 })
 
 test("a phone a run is driving is not acted on by hand", async () => {

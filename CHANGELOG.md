@@ -5,7 +5,9 @@
 - `manina screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` and `open` act on the phone for whoever looks at
   its screen and decides themselves: a script, a coding agent, you. `screen` writes a picture (and with `--text`
   lists the text on it with where each piece is); the others take places on that picture. No model is asked and
-  nothing is written to the history. With several phones, `--phone` has to be said.
+  nothing is written to the history. With several phones, `--phone` has to be said. `open` taps an app only when
+  Spotlight lists it as an app under exactly that name, as the phone shows it (`open 设置` on a phone in Chinese);
+  otherwise it taps nothing and fails, naming the apps it saw.
 - **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
   Apache-2.0 four years after each version is first published under BUSL. The AirPlay receiver stays GPL-3.0.
   Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their MIT licence.
