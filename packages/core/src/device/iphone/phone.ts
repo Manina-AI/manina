@@ -78,8 +78,9 @@ export class IPhone implements Device {
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
   locate?: Locator
   /**
-   * How many times the pointer was moved again to correct its aim, was not found to be corrected, and was still
-   * off after the last correction (seen once more after it).
+   * For the usage stats, from the looks that correct the pointer's aim: how many times it was moved again to
+   * correct it; was not seen, so nothing was corrected; and gave up, when the first correction still left it 6
+   * pixels or more off, so the second and last was made (whether that one landed is not looked at).
    */
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
 
@@ -263,24 +264,22 @@ export class IPhone implements Device {
     await this.input("home")
     const before = correct ? await this.gray(await this.frame()) : undefined
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
-    // Two corrections at most. After the second, one more look, for the usage stats only: whether the pointer was
-    // still off when correcting gave up. Nothing is moved after it.
-    for (let round = 0; before && round < 3; round++) {
+    // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
+    // show and nothing else (no look is added for them, and nothing they count changes what is done).
+    for (let round = 0; before && round < 2; round++) {
       await Bun.sleep(300)
       const seen = pointerAt(before, await this.gray(await this.frame()), x, y)
       if (!seen) {
-        if (round < 2) this.aim.notFound++
+        this.aim.notFound++
         return
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
-      if (round === 2) {
-        this.aim.gaveUp++
-        return
-      }
-      this.aim.corrections++
       await this.input(`move ${dx} ${dy} 10`)
+      this.aim.corrections++
+      // The second and last correction: the first left the pointer off, and no more are made after this one.
+      if (round === 1) this.aim.gaveUp++
     }
   }
 

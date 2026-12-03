@@ -50,6 +50,10 @@ export interface Typing {
  * Start one task on the server and follow it to its end. What the person types while it runs is an answer when
  * the run is asking, and else a message that changes the task from its next step on.
  */
+/** What ended the last run this command followed when it was not done, as the server counted it for its stats. */
+let ended: Extract<ServerEvent, { type: "end" }>["failure"]
+export const runFailure = () => ended
+
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, ...typing }
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
@@ -152,7 +156,10 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         if (asking.code) codes.add(asking.code)
         io.prompt(event.question + hint(asking))
         if (silent) answer(asking, false, 3)
-      } else if (event.type === "end") return event.result
+      } else if (event.type === "end") {
+        ended = event.failure
+        return event.result
+      }
     }
   } finally {
     // Nothing more is taken from the terminal; what was taken is still sent and answered, or said not to be.

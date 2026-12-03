@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
-import { codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, MODES, oneOf, stat, STAGES, SUBCOMMANDS, VERSION, WITH_SUBCOMMAND, type Mode, type Way } from "@manina/core"
-import { ServerError } from "@manina/client"
+import { MODES, stat, VERSION, type Mode, type Way } from "@manina/core"
 import { connect, running, serve, stopServer, webAddress } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
-import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, runFailure, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { commandStat } from "./command-stats.ts"
 import { hasPage, openPage } from "./web.ts"
 import { flush, notice, offBecause, send, SEND, sendStats, setOff } from "./telemetry.ts"
 
@@ -186,23 +186,6 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-/** What made a command fail, in the usage stats' words. */
-function failure(error: unknown) {
-  if (error instanceof UsageError) return { failure_code: "usage", failure_stage: "cli", error_class: "UsageError" } as const
-  if (error instanceof ServerError) {
-    return {
-      failure_code: oneOf(FAILURES, error.code, "server_refused"),
-      failure_stage: oneOf(STAGES, error.stage, "server"),
-      error_class: "ServerError",
-      http_status: error.status,
-    } as const
-  }
-  // fetch's own failure: nothing answered.
-  if (error instanceof TypeError) return { failure_code: "server_unreachable", failure_stage: "cli", error_class: "TypeError" } as const
-  const { code, stage, errorClass, status } = describeFailure(error, { code: "other", stage: "cli" })
-  return { failure_code: code, failure_stage: stage, error_class: oneOf(ERROR_CLASSES, errorClass, "other"), ...(status ? { http_status: status } : {}) }
-}
-
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
@@ -217,12 +200,7 @@ const say = (text: string) => void process.stderr.write(text)
 if (command !== "telemetry" && command !== "serve") notice(say)
 const code = await main(argv)
 if (command === "telemetry" && argv[1] === "on") notice(say)
-const name = interfaceRan ? "tui" : command === "schedules" ? "schedule" : command === "intent" ? "intents" : command
-if (name !== "telemetry" || argv[1] === "on") {
-  const agent = codingAgent()
-  const known = (COMMANDS as readonly string[]).includes(name)
-  const subcommand = known && WITH_SUBCOMMAND.includes(name) && (SUBCOMMANDS as readonly string[]).includes(sub) ? (sub as (typeof SUBCOMMANDS)[number]) : ""
-  stat("cli_command", { command: known ? (name as (typeof COMMANDS)[number]) : "unknown", subcommand, ok: code === 0, agent, ...(failed === undefined ? {} : failure(failed)) })
-}
+const event = commandStat(argv, { code, failed, run: runFailure(), interfaceRan })
+if (event) stat("cli_command", event)
 flush()
 process.exit(code)

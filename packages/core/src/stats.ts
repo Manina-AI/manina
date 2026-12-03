@@ -236,7 +236,10 @@ export const EVENTS = {
     /** iPhone: taps whose pointer had to be moved again, and the moves in all. */
     taps_corrected: number,
     pointer_corrections: number,
-    /** iPhone: times the pointer was not seen on the screen to correct its aim, and times it was still off at the last correction. */
+    /**
+     * iPhone: times the pointer was not seen on the screen to correct its aim; and times it gave up, when one
+     * correction still left it off, so the second and last was made (whether that one landed is not looked at).
+     */
     pointer_not_found: number,
     pointer_gave_up: number,
     /** Plans written again, by the run or for a message. */
@@ -261,8 +264,11 @@ export const EVENTS = {
    * The first mirroring since a start, with pairing closed, is mirroring chosen again after a restart.
    */
   iphone_connected: { link, first_since_start: boolean, while_pairing: boolean },
-  /** A link to the iPhone went down while the server was up, and how long it had lasted. */
-  iphone_disconnected: { link, lasted: word(SPANS) },
+  /**
+   * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
+   * "server_stopped", it was still up when the server stopped (its time is how long it was used).
+   */
+  iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]) },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
   funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean },
   /** Who comes back: the first event of each day, with the days since the first run. */

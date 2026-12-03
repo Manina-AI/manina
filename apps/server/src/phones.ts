@@ -39,6 +39,7 @@ export class IPhoneWatch {
   private seen = { mirroring: false, bluetooth: false }
   private pairing?: number
   private timer?: ReturnType<typeof setInterval>
+  private stopped = false
 
   constructor(private status: () => IPhoneStatus, private now: () => number = Date.now) {}
 
@@ -47,9 +48,22 @@ export class IPhoneWatch {
     this.timer.unref?.()
   }
 
-  /** Stopped with the server: links that go down then are not lost. */
+  /**
+   * Stopped with the server: each link still up has lasted until now, and is said to have ended so (that it
+   * goes down then is the server's doing, not lost).
+   */
   stop(): void {
     clearInterval(this.timer)
+    this.timer = undefined
+    if (this.stopped) return
+    this.stopped = true
+    const now = this.now()
+    for (const link of ["mirroring", "bluetooth"] as const) {
+      const since = this.up[link]
+      if (since === undefined) continue
+      stat("iphone_disconnected", { link, lasted: span(now - since), ended: "server_stopped" })
+      this.up[link] = undefined
+    }
   }
 
   /** Pairing was opened. Opened again while it is open, it is the same pairing: one start, one end, timed from the first. */
@@ -70,6 +84,7 @@ export class IPhoneWatch {
   }
 
   check(): void {
+    if (this.stopped) return
     const s = this.status()
     const now = this.now()
     for (const [link, on] of [["mirroring", s.mirroring], ["bluetooth", s.keyboard]] as const) {
@@ -79,7 +94,7 @@ export class IPhoneWatch {
         stat("iphone_connected", { link, first_since_start: !this.seen[link], while_pairing: this.pairing !== undefined })
         this.seen[link] = true
       } else if (!on && since !== undefined) {
-        stat("iphone_disconnected", { link, lasted: span(now - since) })
+        stat("iphone_disconnected", { link, lasted: span(now - since), ended: "lost" })
         this.up[link] = undefined
       }
     }

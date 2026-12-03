@@ -10,6 +10,8 @@
 // Turning them off stops everything, at each step: what is noted and not sent yet is dropped, and the sender, a
 // process of its own, checks all of it once more just before it sends (the key, the environment, the setting, the
 // notice, and every event and its envelope), so a batch made before stats were turned off is not sent after.
+// That holds when they are on again by then too: the file keeps an epoch that every off changes, each event noted
+// carries the epoch it was noted in, and only those of the epoch the file says now are sent.
 
 import { Database } from "bun:sqlite"
 import { spawn, type ChildProcess } from "node:child_process"
@@ -54,6 +56,11 @@ interface State {
   upgraded?: boolean
   funnel?: string[]
   day?: string
+  /**
+   * Changed each time stats are turned off, and when the file is made anew: an event noted in another epoch was
+   * noted before stats were last turned off, and is never sent. Absent in a file of an older version: "".
+   */
+  epoch?: string
 }
 
 /** The file as it is: none yet, one that cannot be read (stats are off then, until they are turned on), or a state. */
@@ -62,6 +69,11 @@ type Read = { missing: true } | { broken: true } | { state: State; repairedId: b
 const DAY_MS = 86_400_000
 const file = () => join(configDir(), "telemetry.json")
 const seen = (state: State) => (state.noticed === true ? 1 : typeof state.noticed === "number" ? state.noticed : 0)
+const EPOCH = /^[0-9a-f]{12}$/
+const newEpoch = () => randomBytes(6).toString("hex")
+const epochOf = (state: State) => state.epoch ?? ""
+/** A file made anew, now. */
+const fresh = (at: number): State => ({ id: randomUUID(), first: new Date(at).toISOString(), epoch: newEpoch() })
 
 /** Read the file, keeping what it says and making good what an older version or a hand left out or wrong. */
 function read(now: number): Read {
@@ -90,6 +102,9 @@ function read(now: number): Read {
   if (r.upgraded === true) state.upgraded = true
   if (Array.isArray(r.funnel)) state.funnel = r.funnel.filter((step): step is string => (FUNNEL as readonly unknown[]).includes(step))
   if (typeof r.day === "string") state.day = r.day
+  if (typeof r.epoch === "string" && EPOCH.test(r.epoch)) state.epoch = r.epoch
+  // An epoch that is not one of ours: as unreadable, off until they are turned on (which begins a new one).
+  else if (Object.hasOwn(r, "epoch")) return { broken: true }
   return { state, repairedId: id === undefined }
 }
 
@@ -109,11 +124,15 @@ function write(state: State): void {
  * Read, decide and write as one step across every manina process on this computer (the server and each command
  * share the file): a write transaction on a database beside it, which ends with the process that holds it. What
  * one process saved (the setting above all) is never written over by another that read the file before.
+ *
+ * `work` only reads and writes the small file: nothing that waits (no output, network or other process) is
+ * done while it is held, so another process waits for it a few milliseconds. Waiting is synchronous, so it is
+ * given up after a second: an event is then not noted, and a setting is an error to try again.
  */
 function locked<T>(work: () => T): T {
   const db = new Database(join(configDir(), "telemetry.lock"))
   try {
-    db.run("PRAGMA busy_timeout = 5000")
+    db.run("PRAGMA busy_timeout = 1000")
     db.run("BEGIN IMMEDIATE")
     try {
       return work()
@@ -141,7 +160,8 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
     return undefined
   }
 
-  const queue: object[] = []
+  /** Each event noted and not sent yet, with the epoch it was noted in. */
+  const queue: { epoch: string; event: object }[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
 
   /** Drop what was noted and not sent, and stop what is being sent. */
@@ -152,13 +172,21 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
     options.recall?.()
   }
 
-  /** Send what was noted, from a process of its own: nothing waits for the network. Off by then, nothing is. */
+  /**
+   * Send what was noted, from a process of its own: nothing waits for the network. Off by then, nothing is; and
+   * of what was noted, only what was noted since stats were last turned off (in its epoch).
+   */
   const flush = () => {
     clearTimeout(timer)
     timer = undefined
     if (!queue.length) return
     if (offBecause()) return drop()
-    const body = JSON.stringify({ api_key: options.key, batch: queue.splice(0) })
+    const file = read(now())
+    if (!("state" in file)) return drop()
+    const epoch = epochOf(file.state)
+    const batch = queue.splice(0).filter((noted) => noted.epoch === epoch).map((noted) => noted.event)
+    if (!batch.length) return
+    const body = JSON.stringify({ api_key: options.key, epoch, batch })
     try {
       options.deliver(body)
     } catch {}
@@ -173,24 +201,28 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       const at = now()
       locked(() => {
         const file = read(at)
-        const state = "state" in file ? file.state : { id: randomUUID(), first: new Date(at).toISOString(), ...("broken" in file ? { upgraded: true } : {}) }
-        write({ ...state, off })
+        const state = "state" in file ? file.state : { ...fresh(at), ...("broken" in file ? { upgraded: true } : {}) }
+        // Off begins a new epoch: whatever was noted before, here or in another process, is never sent.
+        write({ ...state, off, ...(off ? { epoch: newEpoch() } : {}) })
       })
     },
-    /** Say once, before anything is sent, that stats are sent and how to turn them off. */
+    /**
+     * Say once, before anything is sent, that stats are sent and how to turn them off. It is saved as shown
+     * only once it was: a notice that could not be written is shown again, and nothing is sent meanwhile.
+     */
     notice(say: (text: string) => void) {
       if (offBecause()) return
       const at = now()
       try {
-        const shown = locked(() => {
+        const file = read(at)
+        if ("broken" in file || ("state" in file && (file.state.off || seen(file.state) >= NOTICE_VERSION))) return
+        say(NOTICE)
+        locked(() => {
           const file = read(at)
-          if ("broken" in file) return false
-          const state = "state" in file ? file.state : { id: randomUUID(), first: new Date(at).toISOString() }
-          if (state.off || seen(state) >= NOTICE_VERSION) return false
-          write({ ...state, noticed: NOTICE_VERSION })
-          return true
+          if ("broken" in file) return
+          const state = "state" in file ? file.state : fresh(at)
+          if (seen(state) < NOTICE_VERSION) write({ ...state, noticed: NOTICE_VERSION })
         })
-        if (shown) say(NOTICE)
       } catch {}
     },
     /**
@@ -203,7 +235,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       // The time is taken first: nothing is called out to while the file is held.
       const at = now()
       if (offBecause()) return
-      let noted: { id: string; since: number; fresh: boolean; day: boolean; steps: string[] } | undefined
+      let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[] } | undefined
       try {
         noted = locked(() => {
           const file = read(at)
@@ -215,7 +247,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const today = new Date(at).toLocaleDateString("sv")
           const day = state.day !== today
           if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], day: today })
-          return { id: state.id, since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps }
+          return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps }
         })
       } catch {
         return
@@ -225,7 +257,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
         const all = { ...props, ...base() }
         // Checked once more as it is sent: nothing undeclared goes out, whoever made it.
         if (invalid(name, all)) return
-        queue.push({ event: name, distinct_id: noted.id, timestamp: hour(at), properties: all })
+        queue.push({ epoch: noted.epoch, event: { event: name, distinct_id: noted.id, timestamp: hour(at), properties: all } })
       }
       if (noted.day) push("active_day", { days_since_first: Math.floor(noted.since / DAY_MS), new_install: noted.fresh })
       for (const step of noted.steps) push("funnel", { step, since_first: span(noted.since), new_install: noted.fresh })
@@ -245,8 +277,8 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
 
 /**
  * The batch as it may be sent, made again from what it says, or undefined when anything stops it: no key, stats
- * off by the environment or the setting, the notice not shown, the file unreadable, or anything in the batch that
- * is not what this program makes (another id, a time finer than the hour, an undeclared event, property or word,
+ * off by the environment or the setting, the notice not shown, the file unreadable, the batch noted before stats
+ * were last turned off (another epoch), or anything in the batch that is not what this program makes (another id, a time finer than the hour, an undeclared event, property or word,
  * PostHog's settings otherwise, a key of the envelope that is not one of ours).
  */
 export function checkBatch(body: string, o: { key: string; env?: Record<string, string | undefined>; now?: number }): string | undefined {
@@ -261,8 +293,9 @@ export function checkBatch(body: string, o: { key: string; env?: Record<string, 
     return undefined
   }
   const same = (value: object, keys: string[]) => Object.keys(value).sort().join() === [...keys].sort().join()
-  if (!parsed || typeof parsed !== "object" || !same(parsed, ["api_key", "batch"])) return undefined
-  const { api_key, batch } = parsed as { api_key: unknown; batch: unknown }
+  if (!parsed || typeof parsed !== "object" || !same(parsed, ["api_key", "epoch", "batch"])) return undefined
+  const { api_key, epoch, batch } = parsed as { api_key: unknown; epoch: unknown; batch: unknown }
+  if (epoch !== epochOf(file.state)) return undefined
   if (api_key !== o.key || !Array.isArray(batch) || batch.length === 0 || batch.length > MOST) return undefined
   const fixed = base()
   const events: object[] = []

@@ -69,7 +69,7 @@ test("the iPhone's links and pairing are followed as kinds and spans, and stop c
     status.mirroring = true
     watch.check()
     expect(sent.splice(0)).toEqual([
-      ["iphone_disconnected", { link: "mirroring", lasted: "5_15m" }],
+      ["iphone_disconnected", { link: "mirroring", lasted: "5_15m", ended: "lost" }],
       ["iphone_connected", { link: "mirroring", first_since_start: false, while_pairing: false }],
     ])
     // A pairing that runs out with the phone not mirroring: what was missing.
@@ -82,7 +82,7 @@ test("the iPhone's links and pairing are followed as kinds and spans, and stop c
     watch.check()
     expect(sent.splice(0)).toEqual([
       ["pairing_started", {}],
-      ["iphone_disconnected", { link: "mirroring", lasted: "under_1m" }],
+      ["iphone_disconnected", { link: "mirroring", lasted: "under_1m", ended: "lost" }],
       ["pairing_ended", { result: "timed_out", missing: "not_mirroring", took: "1_5m" }],
     ])
     // One that gets all the way.
@@ -95,7 +95,17 @@ test("the iPhone's links and pairing are followed as kinds and spans, and stop c
       ["iphone_connected", { link: "mirroring", first_since_start: false, while_pairing: true }],
       ["pairing_ended", { result: "succeeded", missing: "none", took: "under_1m" }],
     ])
+    // The server stops with both links up: each has lasted until now, and ended with the server. Once.
+    now += 20 * 60_000
     watch.stop()
+    watch.stop()
+    expect(sent.splice(0)).toEqual([
+      ["iphone_disconnected", { link: "mirroring", lasted: "15_60m", ended: "server_stopped" }],
+      ["iphone_disconnected", { link: "bluetooth", lasted: "15_60m", ended: "server_stopped" }],
+    ])
+    status.mirroring = false
+    watch.check()
+    expect(sent).toEqual([])
   } finally {
     setStatsSink(undefined)
   }

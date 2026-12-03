@@ -20,10 +20,16 @@ async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefin
   }
 }
 
+/**
+ * Said to a server that a program started (a command that needed one, or the login service), not a person: it is
+ * not counted as a command in the usage stats.
+ */
+export const BACKGROUND = "--background"
+
 /** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
 export function serveCommand(schedules = false): string[] {
   const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
-  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", ...(schedules ? ["--schedules"] : [])]
+  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", BACKGROUND, ...(schedules ? ["--schedules"] : [])]
 }
 
 /** The running server of this version, if there is one. */

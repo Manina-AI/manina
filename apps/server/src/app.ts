@@ -4,12 +4,12 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, oneOf, readConfig, forget,
+  account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, oneOf, readConfig, forget,
   resolveBrain, saveKey, Session, signIn, toDevice, VERSION, WAYS, writeConfig,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { Phones } from "./phones.ts"
-import { BusyError, EndedError, Runs, SERVER_ERRORS, TooManyError, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
 
@@ -39,7 +39,16 @@ interface Going {
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
-  const deps: RunDeps = { pickDevice: options.pickDevice ?? ((spec) => phones.pick(spec)), resolveBrain: brain }
+  const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
+  const deps: RunDeps = {
+    // No phone to be had (none plugged in or paired, or not ready) is a refusal the person can see to, whatever
+    // the picker threw: a code it gave says more, where it was given.
+    pickDevice: (spec) =>
+      pick(spec).catch((error: unknown) => {
+        throw coded(error, "no_phone", "phones.pick")
+      }),
+    resolveBrain: brain,
+  }
   const runs = new Runs(deps)
   /** The sign-in under way for each provider, or how its last one ended. */
   const signIns = new Map<string, Going>()
@@ -76,9 +85,10 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
-    const status = error instanceof BusyError || error instanceof EndedError ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
+    // A refusal that is the person's to see to (busy, no model, no phone ready) is not the server's fault: never 500.
+    const status = error instanceof BusyError || error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
     return c.json({ error: error.message, code, stage }, status)
   })
 

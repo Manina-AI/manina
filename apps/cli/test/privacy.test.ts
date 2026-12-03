@@ -10,6 +10,9 @@ import { Connection, STATS_HEADERS } from "@manina/client"
 import { holdStatsOff, invalid, postJson, readAct, setStatsSink, stat, statsHeldOff, type Actor, type Device, type Planner } from "@manina/core"
 import { createApp, NotReadyError } from "@manina/server"
 import { png } from "../../../packages/core/test/png.ts"
+import { commandFailure } from "../src/command-stats.ts"
+import { Output } from "../src/output.ts"
+import { follow, runFailure } from "../src/tasks.ts"
 import { makeStats } from "../src/telemetry.ts"
 
 /** What a run here sees and is told, none of which may be sent. */
@@ -68,6 +71,7 @@ const { app, runs } = createApp({
   resolveBrain: () => ({ actor, planner }),
   pickDevice: async (spec) => {
     if (spec === "away") throw new NotReadyError("not_mirroring", "SECRET: Alice's iPhone is not mirroring")
+    if (spec === "none") throw new Error("SECRET: no phone near Alice")
     return phone(spec === "broken")
   },
 })
@@ -144,22 +148,37 @@ test("a task whose model refuses: its code and HTTP status, never what it said",
   })
 }, 30_000)
 
-test("a task that is stopped, and one that cannot start", async () => {
+test("a task that is stopped, and ones that cannot start: the command that ran each counts the same failure as the server", async () => {
   let let_go!: () => void
   hold = new Promise((resolve) => (let_go = resolve))
-  const { id } = await api.post<{ id: string }>("/runs", { goal: "SECRET-GOAL: stop me, Alice" })
+  // Followed as `manina run` follows it.
+  const followed = follow(api, new Output(true), { goal: "SECRET-GOAL: stop me, Alice" }, { attended: false })
+  while (runs.going().length === 0) await Bun.sleep(20)
+  const { id } = runs.going()[0]!
   ids.push(id)
   await Bun.sleep(300)
+  // Another task for the same phone meanwhile: busy.
+  const busy = await api.post("/runs", { goal: "SECRET-GOAL: Alice again" }).catch((error) => error)
+  expect(commandFailure(busy, undefined)).toEqual({ failure_code: "busy", failure_stage: "run.start", error_class: "ServerError", http_status: 409 })
   await api.post(`/runs/${id}/stop`)
   let_go()
   hold = undefined
-  expect((await runs.get(id)!.finished).status).toBe("stopped")
-  expect(ended("stopped")[0]!.properties).toMatchObject({ failure_code: "stopped", failed_step: 1 })
+  expect((await followed).status).toBe("stopped")
+  const stopped = ended("stopped")[0]!.properties
+  expect(stopped).toMatchObject({ failure_code: "stopped", failed_step: 1 })
+  expect(commandFailure(undefined, runFailure()) as object).toEqual({ failure_code: "stopped", failure_stage: stopped.failure_stage, error_class: stopped.error_class })
   expect(sent().filter((e) => e.event === "run_corrected").at(-1)!.properties).toMatchObject({ via: "run", kind: "stop", step: 1 })
 
+  // Not ready, and no phone at all: refusals, never the server's fault, with the code the server counts.
   const refused = await api.post("/runs", { goal: "SECRET-GOAL: Alice", phone: "away" }).catch((error) => error)
-  expect(refused.code).toBe("not_mirroring")
-  expect(sent().find((e) => e.event === "run_not_started")!.properties).toMatchObject({ via: "run", agent: "claude_code", failure_code: "not_mirroring", failure_stage: "phones.ready", error_class: "NotReadyError" })
+  expect(commandFailure(refused, undefined)).toEqual({ failure_code: "not_mirroring", failure_stage: "phones.ready", error_class: "ServerError", http_status: 409 })
+  const none = await api.post("/runs", { goal: "SECRET-GOAL: Alice", phone: "none" }).catch((error) => error)
+  expect(commandFailure(none, undefined)).toEqual({ failure_code: "no_phone", failure_stage: "phones.pick", error_class: "ServerError", http_status: 409 })
+  expect(sent().filter((e) => e.event === "run_not_started").map((e) => e.properties)).toMatchObject([
+    { via: "run", agent: "claude_code", failure_code: "busy", failure_stage: "run.start", error_class: "BusyError" },
+    { via: "run", agent: "claude_code", failure_code: "not_mirroring", failure_stage: "phones.ready", error_class: "NotReadyError" },
+    { via: "run", agent: "claude_code", failure_code: "no_phone", failure_stage: "phones.pick", error_class: "Error" },
+  ])
 }, 30_000)
 
 test("nothing from the goal, the screen, the apps, the messages, the phone or an error is in what would be sent, and all of it is declared", () => {

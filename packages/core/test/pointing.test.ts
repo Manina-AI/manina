@@ -54,7 +54,7 @@ test("a pointer arriving shows near its place; on another device's pointer nothi
 
 /**
  * An iPhone with no phone behind it: what it is sent is kept, and its screen shows the pointer at each place in
- * `seen` in turn ([x, y] in pixels, or nothing).
+ * `seen` in turn ([x, y] in pixels, or nothing). A look more than those fails, as a frame that cannot be read.
  */
 async function aimed(seen: ([number, number] | undefined)[]) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
@@ -65,19 +65,27 @@ async function aimed(seen: ([number, number] | undefined)[]) {
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     input: async (line: string) => void sent.push(line),
     frame: async () => new Uint8Array(),
-    gray: async () => looks.shift() ?? screen(),
+    gray: async () => {
+      const look = looks.shift()
+      if (!look) throw new Error("the mirrored picture could not be read")
+      return look
+    },
   })
   await (phone as unknown as { point(x: number, y: number): Promise<void> }).point(500, 500)
-  return { aim: phone.aim, moves: sent.filter((line) => line.startsWith("move")).length, looksLeft: looks.length }
+  return { aim: phone.aim, sent }
 }
 
-test("the pointer is counted as given up only when it is still off after its last correction", async () => {
-  // Off three times: two corrections, then one more look finds it still off.
-  expect(await aimed([[275, 555], [275, 555], [275, 555]])).toEqual({ aim: { corrections: 2, notFound: 0, gaveUp: 1 }, moves: 3, looksLeft: 0 })
-  // The last correction put it right: not given up.
-  expect(await aimed([[275, 555], [275, 555], [240, 520]])).toEqual({ aim: { corrections: 2, notFound: 0, gaveUp: 0 }, moves: 3, looksLeft: 0 })
-  // Right after one correction: no more looks.
-  expect(await aimed([[275, 555], [240, 520], [275, 555]])).toEqual({ aim: { corrections: 1, notFound: 0, gaveUp: 0 }, moves: 2, looksLeft: 1 })
-  // Not seen at first: nothing to correct.
-  expect(await aimed([undefined])).toEqual({ aim: { corrections: 0, notFound: 1, gaveUp: 0 }, moves: 1, looksLeft: 0 })
+test("the pointer's aim is corrected twice at most, from one look each, and the stats count only what those looks saw", async () => {
+  // Off twice: two corrections, and given up; no third look (it would fail here), so what follows is done as before.
+  const off = await aimed([[275, 555], [275, 555]])
+  expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
+  expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(3)
+  expect(off.sent.at(-1)).toBe(off.sent.at(-2))
+  // Right after one correction: no more looks, not given up.
+  expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
+  // Right at once.
+  expect((await aimed([[240, 520]])).aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0 })
+  // Not seen at first, or after a correction: nothing more is corrected.
+  expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
+  expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0 })
 }, 10_000)

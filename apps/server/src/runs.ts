@@ -82,11 +82,16 @@ export class Runs {
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest, origin: Origin = { way: "api", agent: "none" }): Promise<Live> {
     const refused = (code: FailureCode) => (error: unknown): never => {
+      // Said on the error too: the answer to the client (409, see REFUSALS) has the same code as these stats.
+      coded(error, code, "run.start")
       const failure = describeFailure(error, { code, stage: "run.start" }, SERVER_ERRORS)
       stat("run_not_started", { via: origin.way, agent: origin.agent, failure_code: failure.code, failure_stage: failure.stage, error_class: failure.errorClass })
       throw error
     }
-    const brain = await Promise.resolve(this.deps.resolveBrain()).catch(refused("no_model"))
+    // Taken in a promise: one that throws at once is refused the same way.
+    const brain = await Promise.resolve()
+      .then(() => this.deps.resolveBrain())
+      .catch(refused("no_model"))
     const device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
     if (this.busy.has(device.id)) refused("busy")(new BusyError())
     this.busy.add(device.id)
@@ -134,11 +139,13 @@ export class Runs {
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late
         saveRun(result)
-        if (counted) stat("run_ended", ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length }))
+        const outcome = counted && ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length })
+        if (outcome) stat("run_ended", outcome)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
         for (const text of late) push({ type: "note", text: "the run ended before it took up your message: " + text })
-        push({ type: "end", result })
+        const failure = outcome && result.status !== "done" ? { code: outcome.failure_code, stage: outcome.failure_stage, error_class: outcome.error_class ?? "none", ...(outcome.http_status ? { http_status: outcome.http_status } : {}) } : undefined
+        push({ type: "end", result, ...(failure ? { failure } : {}) })
         return result
       })
       .finally(() => {
@@ -259,6 +266,17 @@ export class Runs {
 }
 
 /** The server's own error classes, as the usage stats name them. */
+/**
+ * Why a request is refused that is the person's to see to, not a fault: another task has the phone, no model or
+ * phone is ready. Answered with 409 and the code, so a client counts the same failure as the server does.
+ */
+export const REFUSALS: readonly FailureCode[] = [
+  "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
+  "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
+  // a direct phone command when a link is down (outside a task, nothing else went wrong)
+  "mirroring_lost", "bluetooth_lost",
+]
+
 export const SERVER_ERRORS: Parameters<typeof describeFailure>[2] = [
   [NotReadyError, "NotReadyError"],
   [BusyError, "BusyError"],

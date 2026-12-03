@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { holdStatsOff, invalid, setStatsSink } from "@manina/core"
@@ -24,6 +24,12 @@ function stats(options: { key?: string; env?: Record<string, string | undefined>
   return { ...s, bodies, sent, recalled: () => recalled }
 }
 const command = { command: "run", subcommand: "", ok: true, agent: "none" } as const
+/** A batch as the sender posts it: without the epoch it was noted in, which is for the sender alone. */
+const posted = (body: string) => {
+  const { epoch, ...rest } = JSON.parse(body)
+  expect(epoch).toBe(state().epoch ?? "")
+  return JSON.stringify(rest)
+}
 
 test("a build from source sends nothing, and says why", () => {
   const s = stats({ key: "" })
@@ -100,7 +106,7 @@ test("a repaired id is saved before sending even when today and the first run we
   expect(s.sent()).toHaveLength(1)
   expect(state().id).toMatch(UUID)
   expect(s.sent()[0]!.distinct_id).toBe(state().id)
-  expect(checkBatch(s.bodies[0]!, { key: "test-key", env: {} })).toBe(s.bodies[0]!)
+  expect(checkBatch(s.bodies[0]!, { key: "test-key", env: {} })).toBe(posted(s.bodies[0]!))
 })
 
 test("each step of the way in is sent once, the first event of a day says how long since the first run, and all of it is declared", () => {
@@ -130,7 +136,8 @@ test("each step of the way in is sent once, the first event of a day says how lo
   expect(sent.find((e) => e.properties.step === "pairing_started")!.properties).toMatchObject({ since_first: "1_5m", new_install: true })
   for (const e of sent) expect(invalid(e.event, e.properties)).toBeUndefined()
   const body = JSON.parse(s.bodies[0]!)
-  expect(Object.keys(body)).toEqual(["api_key", "batch"])
+  expect(Object.keys(body)).toEqual(["api_key", "epoch", "batch"])
+  expect(body.epoch).toBe(state().epoch)
   expect(Object.keys(body.batch[0]).sort()).toEqual(["distinct_id", "event", "properties", "timestamp"])
   expect(body.batch[0].distinct_id).toBe(state().id)
   // The time to the hour, never the minute or the millisecond; and PostHog makes no profile and looks up no place.
@@ -183,6 +190,47 @@ test("turned off in this process, what is waiting is dropped at once", () => {
   s.setOff(false)
   s.flush()
   expect(s.bodies).toEqual([])
+})
+
+test("turned off and on again by other processes, nothing noted before the off is sent, and what is noted after it is", () => {
+  const server = stats()
+  server.notice(() => {})
+  server.track("cli_command", command)
+  expect(server.pending()).toBe(3)
+  // Two other commands: `manina telemetry off`, then `manina telemetry on`.
+  stats().setOff(true)
+  stats().setOff(false)
+  expect(server.offBecause()).toBeUndefined()
+  // Noted after it was on again: this one goes, in the same batch as those from before the off, which do not.
+  server.track("phone_used", { via: "web", agent: "none" })
+  server.flush()
+  expect(server.sent().map((e) => e.event)).toEqual(["phone_used"])
+  expect(server.pending()).toBe(0)
+  // A batch made before the off is refused by the sender too.
+  const before = stats()
+  before.track("cli_command", command)
+  stats().setOff(true)
+  stats().setOff(false)
+  before.flush()
+  expect(before.bodies).toEqual([])
+})
+
+test("a notice that could not be shown is not taken as shown: nothing is sent, and it is shown at the next command", () => {
+  const s = stats()
+  s.notice(() => {
+    throw new Error("EPIPE")
+  })
+  expect(existsSync(stateFile()) ? state().noticed : undefined).toBeUndefined()
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.bodies).toEqual([])
+  const said: string[] = []
+  s.notice((text) => said.push(text))
+  expect(said).toHaveLength(1)
+  expect(state().noticed).toBe(2)
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.sent().map((e) => e.event)).toContain("cli_command")
 })
 
 test("held off by a client whose stats are off, the server drops what is waiting and stops the senders going", () => {
@@ -328,7 +376,7 @@ test("the sender posts a batch it has checked, made again from what it checked, 
   const { body } = batch()
   expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(true)
   expect(received).toEqual([`POST /batch/ ${checkBatch(body, { key: "test-key", env: {} })}`])
-  expect(JSON.parse(received[0]!.slice("POST /batch/ ".length))).toEqual(JSON.parse(body))
+  expect(received[0]!.slice("POST /batch/ ".length)).toBe(posted(body))
 })
 
 test("the sender posts nothing when stats were turned off after the batch was made, or anything is not as this program makes it", async () => {
@@ -357,10 +405,12 @@ test("the sender posts nothing when stats were turned off after the batch was ma
     ["not JSON", { body: "SECRET" }],
   ]
   for (const [why, o] of refused) expect([why, await send({ body, key: "test-key", env: {}, host: host(), ...o })]).toEqual([why, false])
-  // Turned off after the batch was made: by the setting, and the file unreadable.
+  // Turned off after the batch was made: by the setting, also when it is on again by the time it is sent, and the file unreadable.
   s.setOff(true)
   expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(false)
   s.setOff(false)
+  expect(s.offBecause()).toBeUndefined()
+  expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(false)
   writeFileSync(stateFile(), "{")
   expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(false)
   expect(received).toEqual([])
