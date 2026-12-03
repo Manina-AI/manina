@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { Connection } from "@manina/client"
+import { main } from "../src/main.ts"
 import { Output } from "../src/output.ts"
 import { PHONE_COMMANDS } from "../src/phone.ts"
 import { MARK, SKILL, SKILL_FILES, skillCommand } from "../src/skill.ts"
 
 const root = join(import.meta.dir, "../../..")
-const usage = Bun.spawnSync(["bun", join(root, "apps/cli/src/index.ts"), "help"]).stdout.toString()
 
 test("the skill is one both Claude Code and Codex take: a name that is its directory's, and a description", () => {
   const front = /^---\n([\s\S]*?)\n---\n/.exec(SKILL_FILES["SKILL.md"]!)![1]!
@@ -27,14 +29,66 @@ test("every file of the skill is in the program, and every file it links to is o
   }
 })
 
-test("every manina command the skill names is a command of this program", () => {
-  // the left column of the usage: "tap X Y | press X Y [--for MS]   a tap, ..." names tap and press
-  const known = new Set(usage.split("\n").filter((line) => /^  [a-z]/.test(line)).flatMap((line) => line.trim().split(/\s{2,}/)[0]!.split(" | ").map((part) => part.split(" ")[0]!)))
-  known.add("help") // what prints the usage
-  for (const command of PHONE_COMMANDS) expect(known).toContain(command)
-  const named = new Set(Object.values(SKILL_FILES).flatMap((text) => [...text.matchAll(/`manina ([a-z]+)\b/g)].map((m) => m[1]!)))
-  expect(named.size).toBeGreaterThan(8)
-  for (const command of named) expect(known).toContain(command)
+/** Every `manina …` the skill shows: in backticks, and on the lines of its code blocks. */
+function examples(): string[] {
+  const found = new Set<string>()
+  for (const text of Object.values(SKILL_FILES)) {
+    for (const [, line] of text.matchAll(/`(manina [^`\n]+)`/g)) found.add(line!)
+    for (const [, block] of text.matchAll(/```[a-z]*\n([\s\S]*?)```/g)) for (const line of block!.split("\n")) if (line.startsWith("manina ")) found.add(line.trim())
+  }
+  return [...found]
+}
+
+/** A command line split as a shell splits it: words, and "…" as one. */
+const words = (line: string) => [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!)
+
+/**
+ * Run a command line through the program's own `main`, with a stand-in for the server that notes the one request
+ * and answers none: no server is started and no phone is touched. What the program did before asking the server
+ * is all real, its argument parsing above all.
+ */
+async function dryRun(line: string): Promise<{ code: number; asked: { method: string; path: string; body?: unknown }[]; said: string }> {
+  const asked: { method: string; path: string; body?: unknown }[] = []
+  const request = (method: string) => async (path: string, body?: unknown) => {
+    asked.push({ method, path, body })
+    throw new Error("stand-in server")
+  }
+  // Not a promise itself: `then` is no request.
+  const api = new Proxy({}, { get: (_, method) => (method === "then" ? undefined : request(String(method))) }) as Connection
+  const said: string[] = []
+  const [log, error, write] = [console.log, console.error, process.stdout.write]
+  console.log = console.error = (...parts: unknown[]) => void said.push(parts.join(" "))
+  process.stdout.write = ((text: string) => (said.push(String(text)), true)) as typeof process.stdout.write
+  try {
+    const code = await main(words(line).slice(1), async () => api)
+    return { code, asked, said: said.join("\n") }
+  } finally {
+    ;[console.log, console.error, process.stdout.write] = [log, error, write]
+  }
+}
+
+test("every manina command line the skill shows is taken as written by the program's own argument parsing", async () => {
+  const shown = examples()
+  expect(shown.length).toBeGreaterThan(12)
+  const picture = join(mkdtempSync(join(tmpdir(), "manina-skill-")), "phone.jpg")
+  for (const example of shown) {
+    // What the skill leaves for the agent to fill in, filled in.
+    const line = example.replace("/tmp/phone.jpg", picture).replace("FILE", picture).replace("X Y", "100 200").replace("APP", "设置")
+    const ran = await dryRun(line)
+    // `manina help` answers by itself; every other one gets as far as asking the server, once.
+    if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
+    else expect({ line, asked: ran.asked.length, said: ran.said }).toEqual({ line, asked: 1, said: expect.stringContaining("stand-in server") })
+  }
+  // Every command that acts on the phone is shown, and asks for what the skill says it does.
+  const named = new Set(shown.map((line) => words(line)[1]))
+  for (const command of PHONE_COMMANDS) expect(named).toContain(command)
+  expect((await dryRun("manina press 100 200 --for 800")).asked[0]!.body).toEqual({ op: "press", x: 100, y: 200, ms: 800, phone: undefined })
+  expect((await dryRun(`manina screen ${picture} --text --json --phone iphone`)).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
+  // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
+  for (const wrong of ["manina press 100 200 --hold 800", "manina tap 100 200 --for 800", "manina back now", "manina swipe upward", "manina screens"]) {
+    const ran = await dryRun(wrong)
+    expect({ wrong, code: ran.code, asked: ran.asked }).toEqual({ wrong, code: 1, asked: [] })
+  }
 })
 
 test("with several phones, the skill names the phone at the first look and reads the answer from the JSON", () => {
@@ -43,20 +97,6 @@ test("with several phones, the skill names the phone at the first look and reads
   expect(text).toContain("`data.phone`")
   expect(text).toContain("`data.file`")
   expect(text).toContain('{"status":"error"')
-})
-
-test("every flag the skill gives a manina command is one that command takes", () => {
-  // --json is every command's, --phone every one that acts on a phone; the rest are in the command's usage line.
-  // a usage line's left column, for each command it names: "tap X Y | press X Y [--for MS]" for tap and for press
-  const columns = usage.split("\n").filter((line) => /^  [a-z]/.test(line)).flatMap((line) => line.trim().split(/\s{2,}/)[0]!.split(" | ").map((part) => [part.split(" ")[0]!, part] as const))
-  for (const text of Object.values(SKILL_FILES)) {
-    for (const [, command, rest] of text.matchAll(/manina ([a-z]+)([^`\n]*)/g)) {
-      for (const [flag] of rest!.matchAll(/--[a-z]+/g)) {
-        if (flag === "--json" || (flag === "--phone" && [...PHONE_COMMANDS, "find", "run"].includes(command!))) continue
-        expect(columns.filter(([name]) => name === command).map(([, part]) => part).join(" ")).toContain(flag)
-      }
-    }
-  }
 })
 
 /** `manina skill ARGS` as its own process, in a home of its own with the environment given. */
@@ -154,4 +194,125 @@ test("uninstall takes out only what install wrote, and with nothing there says n
   expect([nothing.code, nothing.out, nothing.err]).toEqual([0, "", ""])
   expect(manina(h, ["uninstall"]).code).toBe(0)
   expect(manina(h, ["uninstall", "--to"]).code).toBe(1)
+})
+
+test("the note's file names are used only inside the skill: one pointing out of it makes the note not Manina's", () => {
+  const h = home()
+  const skills = join(h, "skills")
+  expect(manina(h, ["install", "--to", skills]).code).toBe(0)
+  writeFileSync(join(h, "victim.txt"), "keep me\n")
+  const note = JSON.parse(read(skills, SKILL, MARK))
+  note.files["../../victim.txt"] = createHash("sha256").update("keep me\n").digest("hex")
+  writeFileSync(join(skills, SKILL, MARK), JSON.stringify(note))
+  for (const force of [[], ["--force"]]) {
+    const out = manina(h, ["uninstall", "--to", skills, ...force])
+    expect([out.code, out.out.trim()]).toEqual([0, `left ${join(skills, SKILL)}: a skill Manina did not install`])
+  }
+  expect(read(h, "victim.txt")).toBe("keep me\n")
+  expect(existsSync(join(skills, SKILL, "SKILL.md"))).toBe(true)
+  // install takes it for someone else's too, and only --force writes over it, inside the skill.
+  expect(manina(h, ["install", "--to", skills]).err).toContain("is not a note Manina wrote")
+  expect(manina(h, ["install", "--to", skills, "--force"]).code).toBe(0)
+  expect(read(h, "victim.txt")).toBe("keep me\n")
+})
+
+test("nothing is written through a symbolic link, with --force or without", () => {
+  const h = home()
+  const skills = join(h, "skills")
+  const elsewhere = join(h, "elsewhere")
+  mkdirSync(elsewhere)
+  expect(manina(h, ["install", "--to", skills]).code).toBe(0)
+  rmSync(join(skills, SKILL, "references"), { recursive: true })
+  symlinkSync(elsewhere, join(skills, SKILL, "references"))
+  const linked = manina(h, ["install", "--to", skills, "--force"])
+  expect(linked.code).toBe(1)
+  expect(linked.err).toContain(`nothing was installed: ${join(skills, SKILL, "references")} is a symbolic link. Move it out of the way first`)
+  expect(readdirSync(elsewhere)).toEqual([])
+  // The note itself, and the skill's own folder, as links.
+  rmSync(join(skills, SKILL, "references"))
+  writeFileSync(join(h, "note.json"), "{}")
+  rmSync(join(skills, SKILL, MARK))
+  symlinkSync(join(h, "note.json"), join(skills, SKILL, MARK))
+  expect(manina(h, ["install", "--to", skills, "--force"]).err).toContain(`${join(skills, SKILL, MARK)} is not a plain file`)
+  expect(read(h, "note.json")).toBe("{}")
+  const other = join(h, "other")
+  mkdirSync(join(other, "linked"), { recursive: true })
+  symlinkSync(join(other, "linked"), join(other, SKILL))
+  expect(manina(h, ["install", "--to", other, "--force"]).err).toContain(`${join(other, SKILL)} is a symbolic link: Manina writes no skill through one`)
+  expect(readdirSync(join(other, "linked"))).toEqual([])
+  const left = manina(h, ["uninstall", "--to", other, "--force"])
+  expect([left.code, left.out.trim()]).toEqual([0, `left ${join(other, SKILL)}: a symbolic link, not a skill Manina installed`])
+  expect(lstatSync(join(other, SKILL)).isSymbolicLink()).toBe(true)
+})
+
+test("an upgrade does not write over a file of the person's that the new version adds", () => {
+  const h = home()
+  const skills = join(h, "skills")
+  expect(manina(h, ["install", "--to", skills]).code).toBe(0)
+  // As if the version installed had no references/iphone.md, and the person put their own there.
+  const note = JSON.parse(read(skills, SKILL, MARK))
+  delete note.files["references/iphone.md"]
+  writeFileSync(join(skills, SKILL, MARK), JSON.stringify(note))
+  writeFileSync(join(skills, SKILL, "references", "iphone.md"), "mine\n")
+  const out = manina(h, ["install", "--to", skills])
+  expect(out.code).toBe(1)
+  expect(out.err).toContain(`${join(skills, SKILL, "references", "iphone.md")} is not Manina's, and this version would write over it`)
+  expect(read(skills, SKILL, "references", "iphone.md")).toBe("mine\n")
+  expect(manina(h, ["install", "--to", skills, "--force"]).code).toBe(0)
+  expect(read(skills, SKILL, "references", "iphone.md")).toBe(SKILL_FILES["references/iphone.md"]!)
+})
+
+test("a place that cannot take the skill is found before anything is written anywhere, even with --force", () => {
+  // A plain file named references, in someone's skill that --force would write over.
+  const h = home()
+  const theirs = join(h, "skills", SKILL)
+  mkdirSync(theirs, { recursive: true })
+  writeFileSync(join(theirs, "SKILL.md"), "theirs\n")
+  writeFileSync(join(theirs, "references"), "a file\n")
+  const forced = manina(h, ["install", "--to", join(h, "skills"), "--force"])
+  expect([forced.code, forced.err.trim()]).toEqual([1, `manina: nothing was installed: ${join(theirs, "references")} is a file, not a folder. Move it out of the way first`])
+  expect(readdirSync(theirs).sort()).toEqual(["SKILL.md", "references"])
+  expect(read(theirs, "SKILL.md")).toBe("theirs\n")
+  // Two agents, the second one's configuration folder a plain file: the first is not installed either.
+  const env = { CLAUDE_CONFIG_DIR: join(h, "claude-config"), CODEX_HOME: join(h, "codex-home") }
+  writeFileSync(join(h, "codex-home"), "a file\n")
+  const two = manina(h, ["install"], env)
+  expect([two.code, two.err.trim()]).toEqual([1, `manina: nothing was installed: ${join(h, "codex-home")} is a file, not a folder. Move it out of the way first`])
+  expect(existsSync(join(h, "claude-config"))).toBe(false)
+  // uninstall of a plain file named phone: left, said in a sentence.
+  writeFileSync(join(h, "skills2"), "")
+  mkdirSync(join(h, "s3"))
+  writeFileSync(join(h, "s3", SKILL), "a file\n")
+  const left = manina(h, ["uninstall", "--to", join(h, "s3")])
+  expect([left.code, left.out.trim(), left.err]).toEqual([0, `left ${join(h, "s3", SKILL)}: a file, not a skill folder`, ""])
+})
+
+test("a write that fails part way puts back what was there, in every place", () => {
+  const h = home()
+  const env = { CLAUDE_CONFIG_DIR: join(h, "claude-config"), CODEX_HOME: join(h, "codex-home") }
+  // The second place passes the checks but cannot be written: its skills folder is read-only.
+  mkdirSync(join(h, "codex-home", "skills"), { recursive: true })
+  chmodSync(join(h, "codex-home", "skills"), 0o500)
+  try {
+    const out = manina(h, ["install"], env)
+    expect(out.code).toBe(1)
+    expect(out.err.trim()).toBe(`manina: the skill could not be installed, and nothing was changed: ${join(h, "codex-home", "skills", SKILL)}: permission denied`)
+    expect(existsSync(join(h, "claude-config"))).toBe(false)
+  } finally {
+    chmodSync(join(h, "codex-home", "skills"), 0o700)
+  }
+  // An update over someone's skill (with --force) that fails: their files are as they were, and no note.
+  const theirs = join(h, "skills", SKILL)
+  mkdirSync(join(theirs, "references"), { recursive: true })
+  writeFileSync(join(theirs, "SKILL.md"), "theirs\n")
+  chmodSync(join(theirs, "references"), 0o500)
+  try {
+    const out = manina(h, ["install", "--to", join(h, "skills"), "--force"])
+    expect(out.code).toBe(1)
+    expect(out.err).toContain("permission denied")
+  } finally {
+    chmodSync(join(theirs, "references"), 0o700)
+  }
+  expect(readdirSync(theirs, { recursive: true }).sort()).toEqual(["SKILL.md", "references"])
+  expect(read(theirs, "SKILL.md")).toBe("theirs\n")
 })

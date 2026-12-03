@@ -25,8 +25,9 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
 - **`open`** goes to the Home Screen, searches with Spotlight, and taps the app only when Spotlight lists it as an
-  app under exactly the name given, as the phone shows it. Otherwise it fails, naming the apps it saw, and taps
-  nothing.
+  app, with its icon, under exactly the name given, as the phone shows it. Otherwise it fails, naming the apps it
+  saw, and taps nothing. When it did tap, once, and the app was not seen to open after, its error says so: look
+  at the screen.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.
 - **A sheet or a menu** you did not want: tap an empty place outside it, and look.
 - The picture shows a grey round button near the right edge (AssistiveTouch) and, while a command runs, a small

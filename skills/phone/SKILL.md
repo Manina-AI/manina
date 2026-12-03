@@ -47,7 +47,7 @@ phone is never tapped on another.
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
    | `manina type "text"` | into the field that has the keyboard. Tap the field first. Chinese works |
-   | `manina open 设置` | an app, by the name under its icon **as this phone shows it**: 设置 on a phone set to Chinese, Settings on one set to English. Look at the screen's language first. On an iPhone it taps only an app Spotlight lists under exactly that name |
+   | `manina open 设置` | an app, by the name under its icon **as this phone shows it**: 设置 on a phone set to Chinese, Settings on one set to English. Look at the screen's language first. On an iPhone it taps only an app Spotlight lists, with its icon, under exactly that name |
    | `manina back`, `manina home` | |
 
    A refusal exits with code 1, its reason on stderr, or with `--json` as `{"status":"error","error":"…"}` (and
@@ -65,10 +65,15 @@ viewer shows the picture at another size, scale back to those numbers before you
 - An app opens where it was left, not on its first page. Look before you act.
 - Something not on the screen: `swipe up` and look again, a few times, before deciding it is not there.
 - A text field: tap it, look (the keyboard should be up), then `type`.
-- `open` fails when it cannot be sure which app is meant: the error names the apps the search shows (on an
-  iPhone, `"Settings" was not opened: the apps Spotlight shows are "设置"`), nothing is tapped, and the search
-  is left open. If one of those is the app you meant, `open` it by that name. Do not tap the first result
-  instead: it may be a web search or another app.
+- When `open` fails, its error says whether it tapped:
+  - *was not opened … Nothing was tapped*: it could not be sure which app is meant. The error names the apps the
+    search shows (on an iPhone, `"Settings" was not opened: the apps Spotlight shows are "设置". Nothing was
+    tapped`), and the search is left open. If one of those is the app you meant, `open` it by that name. Do not
+    tap the first result instead: it may be a web search, an app's shortcut (New Note, Directions) or another app.
+  - *Nothing was typed or tapped*: the search did not come up. Look at the screen.
+  - *was tapped once on its icon … but the app was not seen to open*: it tapped the app once, and the screen
+    after was still the search or the Home Screen, or kept changing. Look before anything else: the app may have
+    opened late.
 
 Phone-specific ways (Control Centre, the app switcher, what `back` is): [references/iphone.md](references/iphone.md),
 [references/android.md](references/android.md). Things that have gone wrong before:

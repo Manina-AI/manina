@@ -39,16 +39,22 @@ Claude Code reads its user skills from `skills/` in its configuration directory,
 skill goes for a person who set `CODEX_HOME`.
 
 Beside the skill, `install` writes `.manina-skill.json`: each file it wrote, with its SHA-256. A `phone` directory
-without it is someone else's skill, and a file whose hash no longer matches was changed by someone: `install`
-writes over neither, and changes nothing anywhere, unless given `--force`. `skill uninstall` (same places, same
-`--to`) takes out only the files that note lists and the directories they leave empty, refuses a changed one
-unless given `--force`, never takes out someone else's skill, and says nothing when nothing is there.
+without it (or with one that names anything but plain relative paths inside the skill) is someone else's skill, a
+file whose hash no longer matches was changed by someone, and a file this version adds that is already there and
+not in the note is the person's: `install` writes over none of these unless given `--force`. Even with `--force`
+it writes nothing through a symbolic link, and puts no folder where a file is or file where a folder is. Every
+place named is checked before anything is written; then each file is written beside its place and renamed into
+it, the note last, and a failure part way puts back what was there, in every place. `skill uninstall` (same places,
+same `--to`) takes out only the plain files that note lists and the directories they leave empty, refuses a changed
+one unless given `--force`, never takes out someone else's skill, a link or a file named `phone`, and says nothing
+when nothing is there.
 
 ## Keeping it true
 
 `apps/cli/test/skill.test.ts` fails when: the frontmatter has another field or `name` is not the folder's; a file
-of the skill is not in the program, or a link in it goes nowhere; the skill names a `manina` command the usage
-does not have, or a flag that command does not take; `install` and `uninstall` miss the places above, write over a
+of the skill is not in the program, or a link in it goes nowhere; a `manina` command the skill shows is not
+taken, as written, by this program's own argument parsing (each is run with a stand-in for the server, and has to
+reach it without a usage error); `install` and `uninstall` miss the places above, write over a
 skill that is not Manina's or one changed since, or take out more than they wrote (each run in a home of its own).
 
 What a test cannot tell is whether an agent does the right thing with it. After changing the skill, run it:
