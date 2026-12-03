@@ -106,9 +106,9 @@ test("the search field is the magnifying glass with what was typed after it and 
   expect(apps("Google", "Google Keep", [...screen("Google"), ...page]).spot).toEqual([122, 469])
   // The same glass read as "〇", with that page's row above it.
   expect(apps("ditu", "地图")).toEqual({ field: true, apps: ["地图", "高德地图"], spot: [171, 164] })
-  expect(spotlightField(screen("Settings"))).toBe(true)
+  expect(spotlightField(screen("Settings"))).toBe("holding")
   // A search field with no keyboard under it takes no keys: an app's own search bar looks the same.
-  expect(spotlightField(screen("Settings").filter((t) => t.top < 0.62))).toBe(false)
+  expect(spotlightField(screen("Settings").filter((t) => t.top < 0.62))).toBeUndefined()
 })
 
 test("with no search field seen nothing is found, though the app is listed", () => {
@@ -125,34 +125,90 @@ test("an app shown twice as an app is not tapped: which one is meant cannot be t
 
 // `open` on a phone played from a script: each look is the next screen in the list.
 const thumb = (level: number): Gray => ({ width: 90, height: 195, data: new Uint8Array(90 * 195).fill(level) })
+const KEYBOARD = screen("Settings").filter((t) => t.top > 0.6)
 const HOME: Look = { tokens: [], picture: thumb(10), thumb: thumb(10) }
 const APP: Look = { tokens: [], picture: thumb(200), thumb: thumb(200) }
-const NOTE: Look = { tokens: screen("Settings").filter((t) => t.top > 0.6), picture: thumb(230), thumb: thumb(230) } // a text field with the keyboard up
+const NOTE: Look = { tokens: KEYBOARD, picture: thumb(230), thumb: thumb(230) } // a text field with the keyboard up
+// Spotlight just come up: its field (synthetic, at the place measured) shows only its placeholder.
+const field = (text: string): Token[] => [{ text: "Q", left: 0.053, top: 0.579, right: 0.116, bottom: 0.603 }, { text, left: 0.117, top: 0.578, right: 0.2, bottom: 0.603 }]
+const EMPTY: Look = { tokens: [...field("搜索"), ...KEYBOARD], picture: thumb(90), thumb: thumb(90) }
+// An ordinary editor that has just taken the keys: its line "1 Draft" stands where Spotlight's field would.
+const draft: Token[] = [{ text: "1", left: 0.05, top: 0.58, right: 0.08, bottom: 0.6 }, { text: "Draft", left: 0.1, top: 0.58, right: 0.25, bottom: 0.6 }]
+const EDITOR: Look = { tokens: [...draft, ...KEYBOARD], picture: thumb(240), thumb: thumb(240) }
 const spotlight = (typed: Name, tokens = screen(typed)): Look => ({ tokens, picture: picture(typed), thumb: thumb(100) })
 
-function phone(screens: Look[]) {
+function phone(screens: (Look | Error)[], tap?: Error) {
   const sent: string[] = []
   let shown = 0
   const fake: SpotlightPhone = {
     home: async () => void sent.push("home"),
     input: async (line) => void sent.push(line),
-    look: async () => screens[Math.min(shown++, screens.length - 1)]!,
+    look: async () => {
+      const next = screens[Math.min(shown++, screens.length - 1)]!
+      if (next instanceof Error) throw next
+      return next
+    },
     frame: async () => new Uint8Array(),
-    tapAt: async (x, y) => void sent.push(`tap ${x} ${y}`),
+    tapAt: async (x, y) => {
+      sent.push(`tap ${x} ${y}`)
+      if (tap) throw tap
+    },
     sleep: async () => {},
   }
   return { fake, sent }
 }
 
+/** Keys that delete what a text field holds: `open` sends none, whatever it sees. */
+const deleting = (sent: string[]) => sent.filter((line) => /cmd\+a|backspace|delete/.test(line))
+const model = async () => [500, 500] as [number, number]
+
+test("the field is Spotlight's only with its glass and the keyboard, and it is empty only with just its placeholder", () => {
+  expect(spotlightField(EMPTY.tokens)).toBe("empty")
+  expect(spotlightField([...field("Search"), ...KEYBOARD])).toBe("empty")
+  // The glass and the placeholder read as one word.
+  expect(spotlightField([{ text: "Q搜索", left: 0.053, top: 0.579, right: 0.2, bottom: 0.603 }, ...KEYBOARD])).toBe("empty")
+  expect(spotlightField([...field("搜索")])).toBeUndefined()
+  // A digit or letter alone at the left of an editor's line is no glass.
+  expect(spotlightField(EDITOR.tokens)).toBeUndefined()
+  expect(spotlightField([{ ...draft[0]!, text: "I" }, draft[1]!, ...KEYBOARD])).toBeUndefined()
+  expect(spotlightField([{ text: "Quick", left: 0.05, top: 0.58, right: 0.2, bottom: 0.6 }, ...KEYBOARD])).toBeUndefined()
+  // An earlier search in it.
+  expect(spotlightField([...field("Settings"), ...KEYBOARD])).toBe("holding")
+})
+
 test("nothing is typed when Spotlight's field does not come up, with a model looking or not", async () => {
   // The screen changes, but no search field with a keyboard shows: the keys could go into any text field.
-  for (const locate of [undefined, async () => [500, 500] as [number, number]]) {
+  for (const locate of [undefined, model]) {
     let asked = 0
     const { fake, sent } = phone([HOME, APP])
     const located = locate && (async () => (asked++, locate()))
     await expect(openFromSpotlight(fake, "设置", located)).rejects.toThrow("Nothing was typed or tapped")
     expect(sent.filter((line) => /cmd\+a|backspace|^type|^tap/.test(line))).toEqual([])
     expect(asked).toBe(0)
+  }
+})
+
+test("an editor line that comes up with the keyboard after Cmd+Space gets no key that deletes, and no text", async () => {
+  // A changed screen with "1 Draft" above a keyboard: closed with Esc, and refused, on both paths.
+  for (const locate of [undefined, model]) {
+    const { fake, sent } = phone([HOME, EDITOR, EDITOR])
+    await expect(openFromSpotlight(fake, "设置", locate)).rejects.toThrow("Nothing was typed or tapped")
+    expect(sent).toEqual(["home", "key cmd+space", "key esc", "key esc"])
+  }
+  // The same with a line like an earlier search in Spotlight's field: Esc empties no editor, so it is refused.
+  const held: Look = { ...EDITOR, tokens: [...field("Draft"), ...KEYBOARD] }
+  for (const locate of [undefined, model]) {
+    const { fake, sent } = phone([HOME, held, held, held])
+    await expect(openFromSpotlight(fake, "设置", locate)).rejects.toThrow("still held text after Esc")
+    expect(sent).toEqual(["home", "key cmd+space", "key esc", "key esc", "key esc"])
+  }
+})
+
+test("Spotlight come back with an earlier search is emptied with Esc, not by deleting", async () => {
+  for (const locate of [undefined, model]) {
+    const { fake, sent } = phone([HOME, spotlight("Settings"), EMPTY, spotlight("Settings"), spotlight("Settings"), APP, APP])
+    await openFromSpotlight(fake, "设置", locate)
+    expect(sent).toEqual(["home", "key cmd+space", "key esc", "type shezhi", locate ? "tap 500 500" : "tap 173 164"])
   }
 })
 
@@ -164,35 +220,58 @@ test("Spotlight is not called up over a text field that has the keyboard", async
 })
 
 test("open taps the app once, and is done when the next two looks are neither Spotlight nor the Home Screen", async () => {
-  const { fake, sent } = phone([HOME, spotlight("Settings"), spotlight("Settings"), spotlight("Settings"), APP, APP])
+  const { fake, sent } = phone([HOME, EMPTY, spotlight("Settings"), spotlight("Settings"), APP, APP])
   await openFromSpotlight(fake, "设置")
-  expect(sent).toEqual(["home", "key cmd+space", "key cmd+a", "key backspace", "type shezhi", "tap 173 164"])
+  expect(sent).toEqual(["home", "key cmd+space", "type shezhi", "tap 173 164"])
+  // An app that opens with its own editor and keyboard up is an app, not Spotlight.
+  const editing = phone([HOME, EMPTY, spotlight("Settings"), spotlight("Settings"), EDITOR, EDITOR])
+  await openFromSpotlight(editing.fake, "设置")
+  expect(deleting(editing.sent)).toEqual([])
 })
 
 test("reads that miss the app in between do not add up to a tap", async () => {
   const missed = spotlight("Settings", screen("Settings").filter((t) => t.text !== "设置"))
-  const { fake, sent } = phone([HOME, spotlight("Settings"), spotlight("Settings"), missed, spotlight("Settings"), missed, spotlight("Settings"), missed])
+  const { fake, sent } = phone([HOME, EMPTY, spotlight("Settings"), missed, spotlight("Settings"), missed, spotlight("Settings"), missed])
   await expect(openFromSpotlight(fake, "设置")).rejects.toThrow("Nothing was tapped")
   expect(sent.filter((line) => line.startsWith("tap"))).toEqual([])
 })
 
 test("a tap is no success while Spotlight is still there, though a read misses the app's name", async () => {
   const missed = spotlight("Google Maps", screen("Google Maps").filter((t) => t.text !== "Google" || t.top > 0.25))
-  const { fake, sent } = phone([HOME, spotlight("Google Maps"), spotlight("Google Maps"), spotlight("Google Maps"), missed, missed, missed])
+  const { fake, sent } = phone([HOME, EMPTY, spotlight("Google Maps"), spotlight("Google Maps"), missed, missed, missed])
   await expect(openFromSpotlight(fake, "Google Maps")).rejects.toThrow("tapped once on its icon in Spotlight, but the app was not seen to open: Spotlight is still open")
   expect(sent.filter((line) => line.startsWith("tap"))).toEqual(["tap 172 165"])
 })
 
+test("a tap is no success while Spotlight's results stay on the screen with its keyboard gone", async () => {
+  // The recorded keyboard-down Spotlight, its lower part changed (the keyboard going): the results are still there.
+  const down: Look = { ...spotlight("Notes, keyboard down"), thumb: thumb(150) }
+  const { fake, sent } = phone([HOME, EMPTY, spotlight("Notes"), spotlight("Notes"), down, down, down, down, down, down])
+  await expect(openFromSpotlight(fake, "备忘录")).rejects.toThrow("tapped once on its icon in Spotlight, but the app was not seen to open: Spotlight is still open")
+  expect(sent).toEqual(["home", "key cmd+space", "type beiwanglu", "tap 173 164"])
+})
+
 test("a tap is no success when the Home Screen comes back, or a new screen shows only once", async () => {
-  const home = phone([HOME, spotlight("Settings"), spotlight("Settings"), spotlight("Settings"), HOME])
+  const home = phone([HOME, EMPTY, spotlight("Settings"), spotlight("Settings"), HOME])
   await expect(openFromSpotlight(home.fake, "设置")).rejects.toThrow("the Home Screen came back")
-  const once = phone([HOME, spotlight("Settings"), spotlight("Settings"), spotlight("Settings"), APP, spotlight("Settings")])
+  const once = phone([HOME, EMPTY, spotlight("Settings"), spotlight("Settings"), APP, spotlight("Settings")])
   await expect(openFromSpotlight(once.fake, "设置")).rejects.toThrow("Spotlight is still open")
   expect(once.sent.filter((line) => line.startsWith("tap"))).toEqual(["tap 173 164"])
 })
 
+test("when the screen cannot be read after the tap, or the tap fails, the error still says it tapped", async () => {
+  const unread = phone([HOME, EMPTY, spotlight("Settings"), spotlight("Settings"), new Error("reading the screen failed: no frame")])
+  await expect(openFromSpotlight(unread.fake, "设置")).rejects.toThrow(
+    `"设置" was tapped once on its icon in Spotlight, but the app was not seen to open: the screen could not be read after the tap (reading the screen failed: no frame)`,
+  )
+  expect(unread.sent.filter((line) => line.startsWith("tap"))).toEqual(["tap 173 164"])
+  const lost = phone([HOME, EMPTY, spotlight("Settings"), spotlight("Settings")], new Error("the pointer did not answer"))
+  await expect(openFromSpotlight(lost.fake, "设置")).rejects.toThrow("a tap on its icon in Spotlight was sent but may not have arrived (the pointer did not answer)")
+})
+
 test("a Quick Action named as asked is refused with nothing tapped", async () => {
-  const { fake, sent } = phone([HOME, spotlight("Google Maps")])
+  const { fake, sent } = phone([HOME, EMPTY, spotlight("Google Maps")])
   await expect(openFromSpotlight(fake, "路线")).rejects.toThrow(`the apps Spotlight shows are "Google Maps", "Google Keep". Nothing was tapped`)
   expect(sent.filter((line) => line.startsWith("tap"))).toEqual([])
+  expect(deleting(sent)).toEqual([])
 })

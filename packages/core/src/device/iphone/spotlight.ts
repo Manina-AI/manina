@@ -2,7 +2,8 @@
 // for `manina open` when whoever asked looks at the screen themselves. A wrong tap on someone's phone is worse
 // than none, so an app is tapped only where Spotlight lists apps, under exactly the name asked for, on a picture
 // that is an app's icon; and `open` succeeds only when the screen after the tap is neither Spotlight nor the Home
-// Screen it started from. Otherwise it says so and taps nothing more.
+// Screen it started from. Otherwise it says so and taps nothing more. No key that deletes text is ever sent:
+// the name is typed only into Spotlight's field come up empty (`openFromSpotlight`).
 //
 // Measured on an iPhone 15 Pro Max with iOS 26.7 in Chinese (test/fixtures/spotlight.json and the pictures in
 // test/fixtures/spotlight/), in fractions of the screen: the search field sits just above the keyboard, its
@@ -75,19 +76,40 @@ function lines(tokens: Token[]): Line[] {
   return found.sort((a, b) => a.top - b.top || a.left - b.left)
 }
 
+/** What OCR reads Spotlight's magnifying glass as, compared as `same` makes them. */
+const GLASS = new Set(["q", "〇", "○", "o"])
+
+/** Spotlight's field with nothing typed shows this, as `same` makes it (iOS's own word for search). */
+const PLACEHOLDERS = new Set(["搜索", "搜尋", "search", "検索", "검색"])
+
 /**
- * The magnifying glass of Spotlight's field, read as one sign ("Q", or "〇") with what was typed right after it,
- * when the keyboard is up under it: where typed keys go. A letter standing alone at the left is a key, or a picture
- * in a row; a field with no keyboard (an app's own search bar, or Spotlight with the keyboard down) takes no keys.
+ * Spotlight's search field, when the keyboard is up under it: the magnifying glass, read as a sign of its own
+ * ("Q", or "〇") at the left margin, with what the field shows after it, between the results and the keyboard.
+ * `typed` is what the field shows: what was typed, or its placeholder when nothing was. A letter or digit standing
+ * alone at the left of an editor's line is no glass; a field with no keyboard (an app's own search bar, or
+ * Spotlight with the keyboard down) takes no keys.
  */
-function glass(tokens: Token[], all: Line[]): Line | undefined {
+function searchField(tokens: Token[], all: Line[]): (Line & { typed: string }) | undefined {
   if (keyboardLanguage(tokens) === undefined) return undefined
-  return all.find((l) => l.top > 0.3 && l.bottom < 0.65 && l.left < 0.13 && [...l.head].length === 1 && l.text !== l.head)
+  for (const l of all) {
+    if (l.top <= 0.3 || l.bottom >= 0.65 || l.left >= 0.13) continue
+    const head = same(l.head)
+    // The glass and the placeholder read as one word: "Q搜索".
+    const glued = [...head].length > 1 && GLASS.has([...head][0]!) && PLACEHOLDERS.has(same(l.text).slice([...head][0]!.length))
+    if (glued) return { ...l, typed: same(l.text).slice([...head][0]!.length) }
+    if ([...l.head].length === 1 && GLASS.has(head) && l.text !== l.head) return { ...l, typed: same(l.text.slice(l.head.length)) }
+  }
+  return undefined
 }
 
-/** Whether Spotlight's search field is on the screen with the keyboard under it. */
-export function spotlightField(tokens: Token[]): boolean {
-  return glass(tokens, lines(tokens.filter((t) => t.top > 0.06))) !== undefined
+/**
+ * The state of Spotlight's field on this screen, with the keyboard up under it: `empty` when it shows only its
+ * placeholder, the one state in which `open` types; `holding` when it shows something else (an earlier search, or
+ * whatever an editor's line holds); undefined when no such field is seen.
+ */
+export function spotlightField(tokens: Token[]): "empty" | "holding" | undefined {
+  const field = searchField(tokens, lines(tokens.filter((t) => t.top > 0.06)))
+  return field && (PLACEHOLDERS.has(field.typed) ? "empty" : "holding")
 }
 
 const thousandths = (x: number, y: number): [number, number] => [Math.round(x * 1000), Math.round(y * 1000)]
@@ -113,7 +135,7 @@ export function iconAt(picture: Gray, x: number, y: number, half: number): boole
 /** The apps Spotlight shows on this screen, read off its text and picture, and where `app` is if it is one of them, once. */
 export function spotlightApps(tokens: Token[], picture: Gray, app: string): SpotlightApps {
   const all = lines(tokens.filter((t) => t.top > 0.06)) // below the status bar
-  const field = glass(tokens, all)
+  const field = searchField(tokens, all)
   if (!field) return { field: false, apps: [] }
   // Only what stands above the search field: the field holds what was typed, and the keyboard is below it.
   const shown = all.filter((l) => l.bottom <= field.top + 0.005)
@@ -180,17 +202,26 @@ export interface SpotlightPhone {
   sleep(ms: number): Promise<void>
 }
 
+/** A short reason from an error, for a sentence of `open`'s own. */
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
 /**
  * Home, Spotlight, the app's name on the keyboard, then its icon in the results: found by `locate` when a model
- * looks, and otherwise only as `tapApp` finds it. Keys are typed only once Spotlight's field is seen to have come
- * up with the keyboard, on a screen where no keyboard was up before: Cmd+A and Backspace (Spotlight may come back
- * with the last search in the field) would otherwise empty whatever text field has the keys.
+ * looks, and otherwise only as `tapApp` finds it.
+ *
+ * No key that deletes is ever sent: whatever has the keys when this is wrong about the screen keeps its text.
+ * Cmd+Space goes only to a screen with no keyboard up. The name is typed only when, right after it, a screen that
+ * changed shows Spotlight's field with the keyboard under it and nothing in the field but its placeholder. When
+ * the field holds an earlier search, Esc (which clears Spotlight's field, and deletes nothing in an editor) is
+ * sent once, and the field has to show its placeholder after it. Anything else: Esc closes what came up, nothing
+ * is typed, and an error says so.
  */
 export async function openFromSpotlight(phone: SpotlightPhone, app: string, locate?: Locator): Promise<void> {
   // Spotlight takes Latin letters from the keyboard: a name in Latin letters as it is, a Chinese one as its
   // pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
   const name = /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
   if (!name) throw new InputError(`no keys for the app "${app}"`)
+  const refuse = (why: string) => new InputError(`"${app}" was not opened: ${why}. Nothing was typed or tapped; look at the screen`)
   // Cmd+Space brings Spotlight up on the Home Screen only, and one flick may just close a sheet.
   let home: Look | undefined
   for (let attempt = 0; attempt < 3 && !home; attempt++) {
@@ -200,15 +231,28 @@ export async function openFromSpotlight(phone: SpotlightPhone, app: string, loca
     if (keyboardLanguage(before.tokens) !== undefined) continue // a field of the app in front still has the keys
     await phone.input("key cmd+space")
     await phone.sleep(1200)
-    if (spotlightField((await phone.look()).tokens)) home = before
+    let after = await phone.look()
+    const came = differs(before.thumb, after.thumb)
+    if (!came && keyboardLanguage(after.tokens) === undefined) continue // nothing came up: not on the Home Screen yet
+    let field = came ? spotlightField(after.tokens) : undefined
+    if (field === "holding") {
+      // Spotlight came back with an earlier search: Esc empties its field.
+      await phone.input("key esc")
+      await phone.sleep(800)
+      after = await phone.look()
+      field = spotlightField(after.tokens)
+    }
+    if (field !== "empty") {
+      await close(phone)
+      throw refuse(
+        field === "holding"
+          ? "after Cmd+Space a field with the keyboard up still held text after Esc, so it may not be Spotlight's; Esc was sent to close it"
+          : "after Cmd+Space no empty Spotlight search field with the keyboard under it was seen; Esc was sent to close what came up",
+      )
+    }
+    home = before
   }
-  if (!home) {
-    throw new InputError(
-      `"${app}" was not opened: Spotlight's search field did not come up with the keyboard from the Home Screen. Nothing was typed or tapped; look at the screen`,
-    )
-  }
-  await phone.input("key cmd+a")
-  await phone.input("key backspace")
+  if (!home) throw refuse("Spotlight did not come up from the Home Screen")
   await phone.input("type " + name)
   await phone.sleep(1800)
   if (!locate) return tapApp(phone, app, home.thumb)
@@ -217,22 +261,50 @@ export async function openFromSpotlight(phone: SpotlightPhone, app: string, loca
   else await phone.input("key enter")
 }
 
+/** Esc, and once more if a keyboard is still up: Spotlight's first Esc may only empty its field. */
+async function close(phone: SpotlightPhone): Promise<void> {
+  await phone.input("key esc")
+  await phone.sleep(800)
+  if (keyboardLanguage((await phone.look()).tokens) !== undefined) await phone.input("key esc")
+}
+
+/**
+ * Whether a screen still shows Spotlight as it was when its app was tapped: a picture no different, its field
+ * with the same text, or any line it showed above the field (a heading, a name) with the same text at the same
+ * place. The keyboard going down moves none of those lines, so a screen with the keyboard gone, or changed in its
+ * lower part, is not taken for an app by that alone; an app showing one of those words at that very place is
+ * taken for Spotlight, and `open` then fails instead of claiming what it did not see.
+ */
+function stillSpotlight(was: { lines: Line[]; typed?: string; thumb: Gray }, seen: Look): boolean {
+  if (!differs(was.thumb, seen.thumb)) return true
+  const all = lines(seen.tokens.filter((t) => t.top > 0.06))
+  const field = searchField(seen.tokens, all)
+  if (field && was.typed !== undefined && field.typed === was.typed) return true
+  const kept = was.lines.filter((l) => all.some((n) => same(n.text) === same(l.text) && Math.abs(n.left - l.left) < 0.012 && Math.abs(n.top - l.top) < 0.012))
+  return kept.length > 0
+}
+
 /**
  * With nobody looking: the app of exactly this name where Spotlight lists apps (`spotlightApps`), tapped once
- * when two readings in a row agree on its place. Done when two looks in a row after the tap show neither
- * Spotlight nor the Home Screen `open` started from; otherwise an error says whether anything was tapped. Enter is
- * no way in: with the pinyin keyboard up it commits the letters typed instead of opening the first result.
+ * when two readings in a row agree on its place. Done when two looks in a row after the tap are neither
+ * Spotlight (`stillSpotlight`) nor the Home Screen `open` started from; otherwise an error says that it tapped
+ * once, and what was seen or why nothing could be. Enter is no way in: with the pinyin keyboard up it commits
+ * the letters typed instead of opening the first result.
  */
 async function tapApp(phone: SpotlightPhone, app: string, home: Gray): Promise<void> {
   const near = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) <= 15 && Math.abs(a[1] - b[1]) <= 15
   let now: SpotlightApps = { field: false, apps: [] }
   let previous: [number, number] | undefined
-  let tapped: { spot: [number, number]; spotlight: Gray } | undefined
+  let tapped: { spot: [number, number]; lines: Line[]; typed?: string; thumb: Gray } | undefined
   for (let look = 0; look < 5 && !tapped; look++) {
     if (look) await phone.sleep(600) // the results may still be coming in, or moving
     const seen = await phone.look()
     now = spotlightApps(seen.tokens, seen.picture, app)
-    if (now.spot && previous && near(now.spot, previous)) tapped = { spot: now.spot, spotlight: seen.thumb }
+    if (now.spot && previous && near(now.spot, previous)) {
+      const all = lines(seen.tokens.filter((t) => t.top > 0.06))
+      const field = searchField(seen.tokens, all)
+      tapped = { spot: now.spot, lines: all.filter((l) => field && l.bottom <= field.top + 0.005), typed: field?.typed, thumb: seen.thumb }
+    }
     previous = now.spot // a reading that misses it starts the count again
   }
   if (!tapped) {
@@ -248,17 +320,26 @@ async function tapApp(phone: SpotlightPhone, app: string, home: Gray): Promise<v
     )
   }
 
-  await phone.tapAt(...tapped.spot)
+  const unsure = (what: string) =>
+    new InputError(`"${app}" was tapped once on its icon in Spotlight, but the app was not seen to open: ${what}. Do not open it again before looking at the screen`)
+  try {
+    await phone.tapAt(...tapped.spot)
+  } catch (error) {
+    throw new InputError(`"${app}": a tap on its icon in Spotlight was sent but may not have arrived (${reason(error)}). Do not open it again before looking at the screen`)
+  }
   let opened = 0
   let still = "the screen did not settle"
   for (let check = 0; check < 6 && opened < 2; check++) {
-    await phone.sleep(check ? 600 : 1500)
-    const seen = await phone.look()
-    if (spotlightField(seen.tokens) || !differs(tapped.spotlight, seen.thumb)) [opened, still] = [0, "Spotlight is still open"]
+    let seen: Look
+    try {
+      await phone.sleep(check ? 600 : 1500)
+      seen = await phone.look()
+    } catch (error) {
+      throw unsure(`the screen could not be read after the tap (${reason(error)})`)
+    }
+    if (stillSpotlight(tapped, seen)) [opened, still] = [0, "Spotlight is still open"]
     else if (!differs(home, seen.thumb)) [opened, still] = [0, "the Home Screen came back"]
     else opened++
   }
-  if (opened < 2) {
-    throw new InputError(`"${app}" was tapped once on its icon in Spotlight, but the app was not seen to open: ${still}. Look at the screen before going on`)
-  }
+  if (opened < 2) throw unsure(still)
 }
