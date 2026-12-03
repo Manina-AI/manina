@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The README starts from what Manina is now: a plugin that lets Claude Code and Codex use an iPhone from a Mac,
+  either step by step themselves or by handing the whole task to `manina run` on the Manina account. It says
+  what the phone must be and what does not work (Limits), and where to report problems. Model providers of your
+  own for `manina run` moved to an advanced section: they still work, but are kept for development and get no new
+  providers.
 - `manina skill install` lets Claude Code and Codex use the phone themselves: it puts a skill where each reads
   skills, which tells the agent how to look at the screen and act on it with `screen`, `tap`, `type` and the
   rest, and to stop and ask before it sends, pays or deletes, and at a passcode. It follows `CLAUDE_CONFIG_DIR` and

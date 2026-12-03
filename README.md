@@ -2,32 +2,145 @@
 
 <h1>manina</h1>
 
-**opencode for phone use.**
+**Let your coding agent use your iPhone.**
 
-Say what you want done, and Manina does it on your phone, from the terminal.<br>
-No extra hardware: connect a model, and drive the phone directly.
+Manina is a plugin for coding agents (Claude Code, Codex) that lets them use a real iPhone from your Mac.<br>
+The phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer: no extra hardware.<br>
+The agent can act on the phone itself, step by step, or hand the whole task to Manina's own model.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#2-connect-a-phone)
-[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
+[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#2-pair-the-iphone)
 [![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
 
 </div>
 
-<!-- Links (site, docs, demo video) are reserved and will be added at launch. -->
+[Install the build with the phone skill](#1-install) on your Mac, then run these commands.
 
 ```sh
-npm i -g manina
-manina auth login
+manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
+manina skill install           # installs the skill for Claude Code and Codex
+manina auth login manina       # optional: delegate whole tasks to Manina's model
+```
+
+Start a new Claude Code or Codex session from that shell and ask, “Open Settings on my iPhone and tell me the iOS version.”
+
+**Contents:** [Get started](#get-started) · [Two ways to use the phone](#two-ways-to-use-the-phone) ·
+[What it asks before doing](#what-it-asks-before-doing) · [Limits](#limits) · [Commands](#commands) ·
+[Your data](#your-data) · [How it works](#how-it-works) · [Advanced: models of your own](#advanced-models-of-your-own) ·
+[Feedback](#feedback) · [Development](#development)
+
+## Get started
+
+### 1. Install
+
+The phone skill and direct commands are on `main`. Published versions through `0.2.1-rc.4` predate them.
+Building this version requires access to the repository.
+To build the Mac package, install [Bun](https://bun.sh) 1.4 or later, Xcode Command Line Tools and the Homebrew
+dependencies (`brew install cmake pkg-config openssl libplist`).
+
+```sh
+git clone https://github.com/Manina-AI/manina.git
+cd manina
+bun install --frozen-lockfile
+target="darwin-$(bun -p 'process.arch')"
+bun run build "$target"
+tar -xzf dist/*/"manina-$target.tar.gz" -C .build
+export PATH="$PWD/.build/manina-$target:$PATH"
+```
+
+Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. For a released
+version, use `npm i -g manina` (Node.js 18+) or unpack its [release archive](https://github.com/Manina-AI/manina/releases).
+`manina help` lists the commands in your installed version.
+
+### 2. Pair the iPhone
+
+On the Mac, on the same Wi-Fi as the phone:
+
+```sh
+manina iphone pair
+```
+
+For three minutes a phone may pair, and the first one that starts mirroring becomes the only one let in:
+
+1. On the iPhone, **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair. The
+   Mac's own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
+2. **Control Centre > Screen Mirroring > Manina**.
+3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows.
+
+Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring.
+
+| Command | |
+|---|---|
+| `manina devices` | the phones this computer reaches |
+| `manina iphone status` | says what is missing |
+| `manina iphone shot FILE` | saves the screen |
+| `manina iphone forget` | lets no phone in until the next `pair` |
+
+<details>
+<summary>How the iPhone is driven</summary>
+
+- **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
+  Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
+  `MANINA_POINTER="x0 width height"` (in pointer units).
+- **Opening an app**, in a `manina run`, goes home with a swipe up from the home bar, brings up Spotlight with
+  Cmd+Space, types the app's name and taps the icon if it can locate it, otherwise pressing Return.
+- **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
+  iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
+- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
+  again and start mirroring.
+- **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
+  here.
+
+</details>
+
+### 3. Give the phone to your coding agent
+
+```sh
+manina skill install      # for Claude Code and for Codex; `manina skill install claude` for one
+```
+
+This puts a skill where the agent reads skills: it teaches the agent both ways below. The skill tells the agent to
+stop and ask you before it sends, posts, pays or deletes anything you did not ask for, and at a passcode.
+`manina skill show` prints the main instructions, and `manina skill uninstall` removes the skill.
+
+### 4. Sign in to Manina
+
+```sh
+manina auth login manina      # opens the sign-in page in your browser
+```
+
+On a fresh setup, `manina run` now uses Manina's own model, billed to your account. `manina auth list` shows
+the connected account and model settings. Direct commands need no Manina account.
+
+## Two ways to use the phone
+
+### The agent acts itself
+
+The agent looks at the screen and decides each step; `manina` shows it the screen and does what it says.
+
+```sh
+manina screen /tmp/phone.jpg --text   # a picture of the screen, and the text on it with where each piece is
+manina tap 211 405                    # a place on that picture
+```
+
+The rest are `press`, `swipe`, `back`, `home` and `type`. No model of Manina's is involved, nothing is written to
+the history, and what the agent sees of your screen goes to the agent's own model, like anything else it reads.
+You can use these commands yourself, or from a script, the same way.
+
+### The agent hands over the whole task
+
+```sh
 manina run "Open Settings and go to Wi-Fi"
 ```
 
-Each step, a **planner** writes the plan, an **actor** picks the next action from the current screen, and the phone
-does it. Sign in to Manina and both are your account's; or connect models of your own with an API key.
+Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
+the current screen, and the phone does it. When the run ends, it prints its status (`done`, `needs`, ...), how
+many steps it took and how long; `--json` prints the whole result for the agent to read. The agent spends none of
+its own turns on the steps. This way runs on the [Manina account](#4-sign-in-to-manina).
 
 <p align="center">
   <img src="assets/terminal.png" alt="The terminal interface, waiting for a code before a step that sends" width="38%">
@@ -36,85 +149,31 @@ does it. Sign in to Manina and both are your account's; or connect models of you
 </p>
 <p align="center"><sub>The terminal interface (<code>manina</code>) and the page in a browser (<code>manina web</code>), on the same task: goal, plan, one line per action, and a four-digit code before a step that sends. The task and the phone screen in these two pictures are made up.</sub></p>
 
-**Contents:** [Get started](#get-started) · [What you can do](#what-you-can-do) ·
-[What it asks before doing](#what-it-asks-before-doing) · [Models](#models) · [iPhone](#iphone) ·
-[Commands](#commands) · [Your data](#your-data) · [How it works](#how-it-works) · [Development](#development)
-
-## Get started
-
-### 1. Install
-
-```sh
-npm i -g manina
-```
-
-This needs Node.js 18 or later.
-
-<details>
-<summary>Without npm, or from source</summary>
-
-- **An archive:** take one from [the releases](https://github.com/Manina-AI/manina/releases), unpack it and put
-  `manina` on your `PATH`. On a Mac, keep `native/` beside it: that is what drives an iPhone.
-- **From source:** see [Development](#development).
-
-</details>
-
-### 2. Connect a phone
-
-| Phone | From | How it connects | To set it up |
-|---|---|---|---|
-| Android | macOS, Linux, Windows | USB debugging over `adb` | install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging, plug the phone in |
-| iPhone | macOS | the phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer | `manina iphone pair`, see [iPhone](#iphone) |
-
-```sh
-manina devices        # the phones this computer reaches
-```
-
-Typing non-ASCII text (Chinese, for one) on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard).
-
-### 3. Connect a model
-
-```sh
-manina auth login     # choose Manina (opens the browser) or a provider of your own
-```
-
-A Manina account plans and acts with nothing more to set up. For your own API keys, see [Models](#models).
-
-### 4. Run a task
-
-```sh
-manina run "Open Settings and go to Wi-Fi"
-```
-
-Or stay in it: `manina` alone, in a terminal, opens an interface with an input box. Type a goal to start a task
-and watch its plan and steps come. While it runs, what you type is a message that changes it, `? QUESTION` asks
-about it, and its own questions are answered in the same box; Esc stops it. `/help` lists the rest: `/phone`,
-`/mode`, `/models`, `/use`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`,
-`/quit`. It is one more client of the same server: a task started in it goes on when you leave, and a task started
-by `manina run` elsewhere is followed when you open it. A task that is waiting on a question when the last client
-following it leaves takes that as a no.
+You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
+box. Type a goal to start a task and watch its plan and steps come. While it runs, what you type is a message that
+changes it, `? QUESTION` asks about it, and its own questions are answered in the same box; Esc stops it. `/help`
+lists the rest: `/phone`, `/mode`, `/models`, `/use`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`,
+`/follow ID`, `/history`, `/quit`. It is one more client of the same server: a task started in it goes on when you
+leave, and it follows an existing task automatically when exactly one is running. A task that is waiting on a
+question when the last client following it leaves takes that as a no.
 
 Or in a browser: `manina web` opens a page with the same task set out in a window, and the phone's screen beside
 it while a task runs on an iPhone. Nothing more is installed for it: the page is part of `manina`, and the server
 on this computer sends it. It is one more client too, so the terminal and the page can follow the same task.
-
-## What you can do
 
 | To | Run |
 |---|---|
 | Do one task | `manina run "Open Settings and go to Wi-Fi"` |
 | Start, follow and answer tasks in a browser, with the phone's screen beside them | `manina web` |
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
-| Choose the phone (default: the Android phone, else the paired iPhone) | `manina run "..." --phone iphone` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
-| Ask a running task how far it is | `manina ask`, or `manina ask "what did the price say?"` (in the terminal of `manina run`: `? what did the price say?`) |
+| Ask a running task how far it is | `manina ask` |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
-| Look at the screen and act on it yourself, with no model | `manina screen shot.jpg --text`, then `manina tap 211 405`, `manina type "hello"` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
 
-`--json` makes a command print its result as JSON. Every command is in [Commands](#commands).
+`--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
@@ -128,33 +187,9 @@ four-digit code and is a yes only for that code: nothing typed ahead of it can b
 message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
 words alone do not tell.
 
-`manina ask` alone prints the goal, the plan, the steps decided and what the run is doing now. With a question, a
-model answers in words from those, beside the run: the run is not paused or changed, and the phone is not touched.
-In the terminal of `manina run`, `? QUESTION` asks at any time, also before you answer a question of the run's own.
-
-The model that answers is part of what the run thinks with, settled when it starts: the actor when it is a chat
-model, else the planner, else DeepSeek when connected. (A run that started with none of these is answered by one
-connected since, from the steps alone.) Only the actor is shown the last picture of the screen the
-run took, over the same connection (address and key) the run's own steps use: a question never sends a run's screen
-anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev do not answer
-in words: with only those connected, `manina ask` still prints the progress and a question is refused. A question
-and its answer are not kept.
-
-## Let a coding agent use the phone
-
-Claude Code and Codex can use the phone themselves: they look at the screen and decide, and `manina` shows them
-the screen and does what they say. Nothing of Manina's models is involved, so it needs no provider.
-
-```sh
-manina skill install      # for Claude Code and for Codex; `manina skill install claude` for one
-```
-
-Then, in a new session of the agent: "open Settings on my phone and tell me the iOS version". The phone has to be
-connected as for `run` ([Connect a phone](#2-connect-a-phone)).
-
-The skill tells the agent to stop and ask you before it sends, posts, pays or deletes anything you did not ask
-for, and at a passcode. It is a text file: `manina skill show` prints it, and `manina skill uninstall` takes it out again. What the agent sees of your screen goes
-to the agent's own model, like anything else it reads.
+`manina ask` prints the goal, the plan, the steps decided and what the run is doing now, without pausing or
+changing it. Manina's own models do not answer questions in words, so with only the Manina account connected,
+`manina ask "QUESTION"` returns an error directing you to `manina ask` (see [Advanced](#advanced-models-of-your-own)).
 
 ## What it asks before doing
 
@@ -184,159 +219,75 @@ A run ends as one of:
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
 says so. `--max-steps 0` removes it.
 
-One run at a time per phone: a second one is refused.
+## Limits
 
-## Models
+What the phone and the Mac must be:
 
-`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one.
+- An iPhone and a Mac on the same Wi-Fi. The iPhone path has been tested on Apple silicon. The Intel
+  Mac package includes the same helpers, but control of a real iPhone on Intel is untested.
+- The iPhone mirroring to the Mac (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
+  server restarts, and `manina iphone status` says when it is not.
+- AssistiveTouch on, so the pointer shows.
+- For Chinese text, the Simplified Pinyin keyboard among the iPhone's keyboards.
+- The phone unlocked: Manina does not get past the Lock Screen's passcode.
 
-| Provider | Does | Connect with |
-|---|---|---|
-| `manina` | plans and acts, billed to your account | the sign-in page in your browser |
-| `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
-| `openai-codex` | plans and acts, on the Codex allowance of a ChatGPT plan | ChatGPT's sign-in page in your browser (`--device`: a code typed on any device) |
-| any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
-| an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
+When using the phone:
 
-A model is named `provider/model`. `manina models [PROVIDER]` lists them and marks the ones that take pictures.
+- There is no command for an agent to open an app: it goes Home and taps the app's icon, or hands the task to
+  `manina run`.
+- Passcode, password, Face ID and verification-code screens are yours to get past: the skill tells the agent to
+  stop there and ask you.
+- Use one server for a given iPhone. Clients find their server in the same config directory. Each server
+  refuses a second run or direct agent command on a busy phone. Separate servers do not share that lock.
 
-```sh
-manina auth login deepseek
-manina auth login openrouter
-manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-chat
-```
-
-With nothing chosen:
-
-- **the actor** is Manina when signed in, else TypeSafe when connected;
-- **the planner** is the Manina account's when it is the actor, else DeepSeek's when it is connected.
-
-`--planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
-
-Pictures of the screen go to the actor, and the goal goes to the planner. How well a general vision model taps
-depends on how well it points at things on a picture.
-
-`manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
-that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and
-renewed by itself. It is a sign-in of its own: the Codex CLI's is not touched, and each can be signed out without
-the other. The page sends the browser back to port 1455 on this computer, the one the Codex CLI uses: when that port
-is taken, or the browser is on another computer, `--device` signs in with a code instead. All its models take
-pictures, so any can be the actor:
-
-```sh
-manina auth login openai-codex
-manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-luna
-```
-
-<details>
-<summary>An API of your own, and <code>manina.json</code></summary>
-
-The choice is kept in `manina.json` in the config dir, where a provider of your own is written the way opencode's
-config takes one:
-
-```json
-{
-  "actor": "lab/qwen-vl",
-  "provider": { "lab": { "api": "https://lab.example/v1", "models": { "qwen-vl": { "vision": true } } } }
-}
-```
-
-| Your API speaks | `"npm"` | `api` is the root with this under it |
-|---|---|---|
-| OpenAI's chat completions | (none) | `/chat/completions` |
-| Anthropic's messages | `"@ai-sdk/anthropic"` | `/v1/messages` |
-| answers about a screen, the way Jev does | `"typesafe-system-one"` | `/systemone` |
-
-The last is then an actor like `typesafe`.
-
-Which providers are offered is decided in `packages/core/src/models.ts`; each built-in chat provider's models and
-how it is reached come from [pi-ai](https://github.com/earendil-works/pi), and TypeSafe is defined in that file.
-
-</details>
-
-## iPhone
-
-On a Mac on the same Wi-Fi as the phone:
-
-```sh
-manina iphone pair
-```
-
-For three minutes a phone may pair, and the first one that starts mirroring becomes the only one let in:
-
-1. On the iPhone, **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair. The
-   Mac's own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
-2. **Control Centre > Screen Mirroring > Manina**.
-3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows.
-
-Pairing is once. After that the phone reconnects by itself, and `manina run "..." --phone iphone` works whenever
-it is mirroring.
-
-| Command | |
-|---|---|
-| `manina iphone status` | says what is missing |
-| `manina iphone shot FILE` | saves the screen |
-| `manina iphone forget` | lets no phone in until the next `pair` |
-
-<details>
-<summary>How the iPhone is driven, and its limits</summary>
-
-- **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
-  Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
-  `MANINA_POINTER="x0 width height"` (in pointer units).
-- **Opening an app** goes home with a swipe up from the home bar, brings up Spotlight with Cmd+Space, types the
-  app's name and taps its icon.
-- **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
-  iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
-- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
-  again and start mirroring.
-- **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
-  here.
-
-</details>
+Android support uses `adb` on macOS, Linux or Windows and still needs a real-device trial. To connect, install
+[platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in. Typing
+non-ASCII text (Chinese, for one) on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard). With both
+kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 
 ## Commands
 
 | Command | |
 |---|---|
-| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]`<br>`auth use [--actor M] [--planner M\|none]` | what is connected on this computer, and which model acts and which plans (`auth use` takes at least one of the two) |
+| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]`<br>`auth use [--actor M] [--planner M\|none]` | sign in to the Manina account (`auth login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina`, and `auth use`, are for [models of your own](#advanced-models-of-your-own) |
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"` | the phone for whoever looks at its screen and decides themselves (you, a script, a coding agent): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. There is no command to open an app: go Home and tap its icon, or give the whole task to `manina run`. `screen --text` needs the macOS helper |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text` needs the macOS helper |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
 | `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
-| `skill install [claude] [codex] [--to DIR] [--force]`<br>`skill uninstall [claude] [codex] [--to DIR] [--force]`<br>`skill show` | [let a coding agent use the phone](#let-a-coding-agent-use-the-phone): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. A `phone` skill Manina did not write, or one changed since, is left as it is unless `--force` |
+| `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](#3-give-the-phone-to-your-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
-| `serve [--schedules] [--stop]` | the server (started when needed) |
+| `serve [--schedules] [--stop]` | the server (started when needed). `serve --ensure` prints its address and access token for a client |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is what `serve` says while it runs) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
 
 ## Your data
 
-- **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to the
-  models you connect is said under [Models](#models). Signed in, intents are the account's and each
-  run is also listed in its History.
+- **`manina run` with the Manina account** sends the goal and pictures of the screen to Manina's service, which
+  plans and picks actions. Signed-in intents belong to the account.
+- **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
+  provider of your own is said under [Advanced](#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
   while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
-- **Signed in,** the account's History gets the goal, the plan and what each step did, without the field of typed
-  text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
+- **Signed in,** the CLI also tries to sync the run to the account's History. It sends the goal, the plan and what each
+  step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
-- **Pictures of the screen** are kept only when `MANINA_DEBUG` names a directory for them.
+- Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
-  `screen` writes over, readable by you only. It and the commands that act on the phone yourself send nothing to
-  any model and leave no record: what you `type` that way is not kept.
+  `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
+  Manina's models or run history, including the text passed to `type`.
 
 ### Usage stats
 
@@ -344,8 +295,8 @@ Release builds send anonymous usage stats to PostHog.
 
 | | |
 |---|---|
-| Sent | the command run (`run`, `iphone pair`, …; not the server a command started), whether it worked and, when it did not, a code for why (for a task, the one the server counts), where in Manina, the kind of error (one of a fixed list of class names) and the HTTP status; the coding agent it was run from (Claude Code, Codex, another, none), told by the names of the variables it sets, never their values |
-| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (and whether it tapped or typed, or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
+| Sent | the command and recognized subcommand (such as `run`, `tap` or `skill install`; excludes automatically started servers), whether it worked and, when it did not, a code for why (for a task, the one the server counts), where in Manina, the kind of error (one of a fixed list of class names) and the HTTP status; the coding agent it was run from (Claude Code, Codex, another, none), told by the names of the variables it sets, never their values |
+| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (whether it acted or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
 | | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
 | | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
 | | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
@@ -360,8 +311,7 @@ Release builds send anonymous usage stats to PostHog.
 | The id | a random one made on this computer, in `telemetry.json` in the config dir |
 | Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0`; they are off in CI |
 
-The first command you run says so, and says so again when what is sent has changed; nothing is sent before it has
-been shown.
+The CLI writes a notice to stderr before stats can be sent and repeats it when what is sent changes.
 `manina telemetry` says whether they are on. Builds from source have no key and send nothing.
 
 Off means nothing more goes out: what was waiting to be sent is dropped, and a batch on its way is checked again
@@ -371,8 +321,8 @@ for the background server. An unreadable `telemetry.json` counts as off until `m
 
 ## How it works
 
-A server on this computer holds the phones and does the runs; every command is its client and starts it when it is
-not running.
+A local server holds the phones and does the runs. Commands that need it start it on demand. Commands such as
+`help`, `version` and `skill install` run locally on their own.
 
 - It listens on `127.0.0.1` only. Each API request carries the token from `server.json` (0600) in the config dir.
 - A run goes on when the terminal that started it closes.
@@ -390,6 +340,86 @@ not running.
 
 `manina auth login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
+
+## Advanced: models of your own
+
+`manina run` is built for the Manina account. It can also run on a model provider of your own, with an API key.
+Existing providers are kept for development. No new providers will be added.
+
+`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one.
+
+| Provider | Does | Connect with |
+|---|---|---|
+| `manina` | plans and acts, billed to your account | the sign-in page in your browser |
+| `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
+| `openai-codex` | plans and acts, on the Codex allowance of a ChatGPT plan | ChatGPT's sign-in page in your browser (`--device`: a code typed on any device) |
+| any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
+| an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
+
+A model is named `provider/model`. `manina models [PROVIDER]` lists them and marks the ones that take pictures.
+
+```sh
+manina auth login deepseek
+manina auth login openrouter
+manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-flash
+```
+
+With nothing chosen:
+
+- **the actor** is Manina when signed in, else TypeSafe when connected;
+- **the planner** is the Manina account's when it is the actor, else DeepSeek's when it is connected.
+
+`--planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
+
+The actor receives screenshots and task context. A chat planner receives the goal and, when replanning, the plan
+and recent actions.
+
+`manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
+that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and
+renewed by itself. It is a sign-in of its own: the Codex CLI's is not touched, and each can be signed out without
+the other. The page sends the browser back to port 1455 on this computer, the one the Codex CLI uses: when that port
+is taken, or the browser is on another computer, `--device` signs in with a code instead. All its models take
+pictures, so any can be the actor:
+
+```sh
+manina auth login openai-codex
+manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-luna
+```
+
+A question to a running task (`manina ask "what did the price say?"`, or `? QUESTION` in the terminal of
+`manina run`) is answered in words by a model that is part of what the run thinks with, settled when it starts: the
+actor when it is a chat model, else the planner, else DeepSeek when connected. (A run that started with none of
+these is answered by one connected since, from the steps alone.) Only the actor is shown the last picture of the
+screen the run took, over the same connection (address and key) the run's own steps use: a question never sends a
+run's screen anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev
+do not answer in words. A question and its answer are not kept.
+
+<details>
+<summary>An API of your own, and <code>manina.json</code></summary>
+
+The choice is kept in `manina.json` in the config dir, where a provider of your own is written like this:
+
+```json
+{
+  "actor": "lab/qwen-vl",
+  "provider": { "lab": { "api": "https://lab.example/v1", "models": { "qwen-vl": { "vision": true } } } }
+}
+```
+
+| Your API speaks | `"npm"` | `api` is the root with this under it |
+|---|---|---|
+| OpenAI's chat completions | (none) | `/chat/completions` |
+| Anthropic's messages | `"@ai-sdk/anthropic"` | `/v1/messages` |
+| answers about a screen, the way Jev does | `"typesafe-system-one"` | `/systemone` |
+
+The last is then an actor like `typesafe`.
+
+</details>
+
+## Feedback
+
+Something wrong, or missing? Open an issue at [github.com/Manina-AI/manina/issues](https://github.com/Manina-AI/manina/issues).
+Say what you ran, what you expected and what happened; `manina version` and `manina iphone status` help.
 
 ## Development
 
@@ -416,6 +446,7 @@ apps/web             the page `manina web` opens (React): a view of the same ses
 packages/client      what every client shares: the connection (nothing but fetch), how answers are read, the session an interface is a view of
 native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
 native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
+skills/phone         the skill `manina skill install` puts where a coding agent reads skills
 docs                 for whoever changes Manina: the layout for phones and computers, the plan, the native programs
 ```
 
