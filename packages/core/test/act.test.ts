@@ -42,14 +42,15 @@ test("steps name apps and text", () => {
 
 test("a step of the person's own types only what it says at its start, whole", () => {
   expect(typedText(`type "don't stop"`)).toBe("don't stop")
-  expect(typedText(`Type "say "hi" now"`)).toBe('say "hi" now')
+  expect(typedText(`Type "say \\"hi\\" now"`)).toBe('say "hi" now')
+  expect(typedText("输入“你好”")).toBe("你好")
   expect(typedText(`type "a \\"quote\\" and \\\\"`)).toBe('a "quote" and \\')
   expect(typedText(`type "open \\"`)).toBe("") // the last quote is part of the text: nothing closes it
   expect(typedText("type: hello world ")).toBe("hello world")
   expect(typedText(`输入"你好"`)).toBe("你好")
   expect(typedText("输入「你好」")).toBe("你好")
   expect(typedText("输入：你好")).toBe("你好")
-  for (const step of ["Focus the search field", "type into the field", "输入框获得焦点后继续", "Tap the field and type \"x\"", `type "hello" and send`, "type hello", `typed: x`]) {
+  for (const step of ["Focus the search field", "type into the field", "输入框获得焦点后继续", "Tap the field and type \"x\"", `type "hello" and send`, "type hello", `typed: x`, `type "tea" then tap "Search"`, `Type "say "hi" now"`, "type「x」", `输入"a"和"b"`]) {
     expect(typedText(step)).toBe("")
   }
 })

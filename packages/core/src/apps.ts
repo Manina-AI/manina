@@ -96,19 +96,18 @@ export function appFromGoal(goal: string): string {
 }
 
 /**
- * The text a step of the person's own types, only when the step starts by saying so: `type "TEXT"` (quoted to
- * the end of the line, \" for a quote that would end it), `type: TEXT` (the rest of the line), 输入"TEXT",
- * 输入「TEXT」 or 输入：TEXT. Else "": not "type" or 输入 later in a step, nor a word of 输入框.
+ * The text a step of the person's own types, only when the whole step says so: `type "TEXT"` (\" and \\ inside
+ * for a quote and a backslash), `type: TEXT` (the rest of the line), 输入"TEXT", 输入“TEXT”, 输入「TEXT」 or
+ * 输入：TEXT. Else "": not "type" or 输入 later in a step, nor a word of 输入框, nor a quote followed by more
+ * (`type "tea" then tap "Search"`).
  */
 export function typedText(step: string): string {
-  const m = /^(?:type|输入)\s*(?:[:：]\s*(.*)|"(.*)"|“(.*)”|「(.*)」)$/iu.exec(step.trim())
+  const m = /^(?:type\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)")|输入\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)"|“([^”]*)”|「([^」]*)」))$/iu.exec(step.trim())
   if (!m) return ""
-  const [, rest, ...quotes] = m
-  if (rest !== undefined) return rest.trim()
-  const quoted = quotes.find((q) => q !== undefined)
-  // A backslash before the last quote: that quote is part of the text, and nothing closes it.
-  if (quoted === undefined || /(?:^|[^\\])(?:\\\\)*\\$/.test(quoted)) return ""
-  return quoted.replace(/\\(["\\])/g, "$1")
+  const [, typeRest, typeQuoted, rest, quoted, curly, corner] = m
+  if (typeRest !== undefined || rest !== undefined) return (typeRest ?? rest)!.trim()
+  const escaped = typeQuoted ?? quoted
+  return escaped !== undefined ? escaped.replace(/\\(["\\])/g, "$1") : (curly ?? corner ?? "")
 }
 
 /** The text a step like 输入"你好" / Type "hello" quotes; unquoted only at the start. */

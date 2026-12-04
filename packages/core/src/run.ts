@@ -959,8 +959,9 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that).
-      const quoted = textFromStep(text)
+      // and the next frame shows that). With the person's own steps, only what their step says to type: never
+      // the actor's words for it.
+      const quoted = this.result.planner === "own" ? typedText(line) : textFromStep(text)
       if (app) d = { kind: "open" }
       else if (quoted) {
         try {

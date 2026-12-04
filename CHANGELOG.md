@@ -2,14 +2,17 @@
 
 ## Unreleased
 
-- iPhone Chinese typing takes the candidate that matches from the bar and taps it only once the pointer is seen
-  on it and the bar is unchanged under it, so a homophone next to it (工 for 公, 吐 for 图) is no longer taken.
-  Each run of Chinese must then be seen going into the field at one place, not just somewhere on the screen.
-  When a candidate cannot be taken for sure (the pointer not seen, a bar read as one text), it takes nothing and
-  says so. Switching to Simplified Pinyin or English goes on past Emoji, handwriting and other keyboards until it
-  reads the one wanted, reads it again before typing, and says which keyboards it went through when it cannot.
-- `manina run --steps` can type: a step of your own that starts `type "你好"`, `type: 你好`, `输入"你好"`,
-  `输入「你好」` or `输入：你好` types that text. Before, only the planner, which your own steps turn off, could
+- iPhone Chinese typing takes the candidate that matches from the bar, so a homophone next to it (工 for 公, 吐 for
+  图) is no longer taken: the first with Right and Return, another with Right to it and Return once the highlight
+  is seen on it, else with a click while the bar is still in place. Each part of Chinese is then checked in the
+  field it went into, on that field's own line: suggestions and titles are not looked at, and 視 for 视 or ， for ,
+  read there are the same text. Seen wrong (another word of the bar, or pinyin left over), it is deleted and typed
+  again once; when it cannot be told, typing goes on instead of stopping. A part with no candidate to take is keyed
+  again in shorter halves. It reads the screen less: 7 times for 15 characters, before 9. Switching to Simplified
+  Pinyin or English goes on past Emoji, handwriting and other keyboards until it reads the one wanted, and when it
+  is not there, goes back to the keyboard it started on and says which keyboards it went through.
+- `manina run --steps` can type: a step of your own that is just `type "你好"`, `type: 你好`, `输入"你好"`,
+  `输入“你好”`, `输入「你好」` or `输入：你好` types that text (`type "tea" then tap "Search"` types nothing). Before, only the planner, which your own steps turn off, could
   say what to type.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
