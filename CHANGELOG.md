@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
+  `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
   character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds
