@@ -9,7 +9,7 @@ import { configDir } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
-import { InputError, Pointer } from "./hid.ts"
+import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, runs } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
@@ -223,10 +223,17 @@ export class IPhone implements Device {
     await Promise.all([this.radio.stop(), this.air.stop(), this.video.stop()])
   }
 
-  /** One keyboard or pointer command, as `Pointer.run` takes them: "click", "move 300 600", "key cmd+space", "type hello". */
+  /**
+   * One keyboard or pointer command, as `Pointer.run` takes them: "click", "move 300 600", "key cmd+space", "type hello".
+   * What follows "type " is the text as it is: trimming it would drop a trailing no-break space, tab or form feed
+   * before `Pointer.run` could refuse it, and type the rest as if it were all.
+   */
   input(line: string): Promise<void> {
-    const [command = "", ...rest] = line.trim().split(" ")
-    const next = this.busy.then(() => this.pointer.run(command, rest.join(" ")))
+    const start = line.trimStart()
+    const space = start.indexOf(" ")
+    const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
+    const rest = space < 0 ? "" : start.slice(space + 1)
+    const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
     this.busy = next.catch(() => {})
     return next
   }
@@ -606,7 +613,7 @@ export class IPhone implements Device {
  * depend on the layout chosen for each keyboard on the phone, and the read-back could not check them.
  */
 function untypeable(chars: string[]): string {
-  const list = [...new Set(chars)].map((char) => JSON.stringify(char)).join(" ")
+  const list = [...new Set(chars)].map(shown).join(" ")
   return (
     `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
     "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
