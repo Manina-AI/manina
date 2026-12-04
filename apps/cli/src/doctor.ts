@@ -3,7 +3,7 @@ import type { Account, AuthState, DeviceList, IPhoneStatus, Screen } from "@mani
 import type { Way } from "@manina/core"
 import { configDir } from "@manina/core"
 import { join } from "node:path"
-import type { Output } from "./output.ts"
+import { printable, type Output } from "./output.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
 export interface Check {
@@ -49,9 +49,11 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   const failed = checks.some((c) => !c.ok && !c.optional)
   lines.push("", failed ? "Fix the first FAIL, then run `manina doctor` again." : "The phone is ready for `manina screen`, `tap` and the rest.")
   const data = { ready: !failed, checks }
-  if (failed) return out.fail(lines.join("\n"), data)
-  out.print(data, lines.join("\n"))
-  return 0
+  if (!failed) return out.print(data, lines.join("\n")), 0
+  // A report that found something in the way: said where a failure is, and as it is, its first check too.
+  if (out.json) return out.fail(lines.join("\n"), data)
+  console.error(printable(lines.join("\n")))
+  return 1
 }
 
 export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<Check[]> {

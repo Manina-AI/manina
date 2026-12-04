@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Stopping a task while it is still starting (Manina is choosing the phone or checking the iPhone's pointer) now
+  stops it as soon as it has started. Before, Ctrl-C in the terminal of `manina run` ended the command and the task
+  started anyway, acting on the phone with nobody following it; Esc or Ctrl-C in `manina` said "no such thing:
+  /runs//stop" and stopped nothing; and the page of `manina web` could not stop it. A message typed then is sent
+  once the task has started, instead of being refused ("say it again").
+- `manina run GOAL --save NAME` replaces an intent of that name, as `intents add` does, keeping its schedule, and
+  keeps `--phone` as the intent's phone. Before, saving under the same name twice made two intents of that name,
+  and `manina intents run NAME` then refused both.
+- `manina intents add` refuses more than one of `--every`, `--daily` and `--weekly`; before, one was kept and the
+  others dropped without a word.
+- `manina schedule install`, `uninstall` and `run` are refused while a task is going on: they start the server
+  again, which stopped the task without a word.
+- `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
+  runs share is refused instead of showing one of them.
+- An unknown command (`manina stauts`) is said at once, without starting the server first.
+- `manina iphone shot FILE` keeps the picture for this account alone, as `manina screen` does.
+- `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
+  check.
 - When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
   what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
   then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,

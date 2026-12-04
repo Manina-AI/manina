@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
@@ -48,6 +48,7 @@ beforeAll(() => {
       return Response.json(status === 200 ? { ok: true, phone: "iphone", ...reply } : reply, { status })
     }
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/iphone/frame") return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
@@ -252,6 +253,8 @@ test("a phone turned away for its pointer while doctor looks: AssistiveTouch fir
   afterRefusal = undefined
   const human = await manina("doctor")
   expect(human.out + human.err).toContain("FAIL  pointer    the Bluetooth pointer did not show on the mirrored picture when it was checked")
+  // The report is the checks as they are, the first one too: not "manina: ok    server".
+  expect([human.code, human.err.split("\n")[0]]).toEqual([1, "ok    server     running"])
 })
 
 test("a failed pointer check that turned nothing away keeps main's next step, and never says to forget the pairing", async () => {
@@ -311,4 +314,14 @@ test("doctor names AssistiveTouch only for a phone turned away for its pointer, 
     expect(JSON.stringify(failing(s))).not.toContain("AssistiveTouch")
     expect(JSON.stringify(failing(s))).not.toContain("forget")
   }
+})
+
+// `manina screen` keeps its picture of the phone for this account alone; `manina iphone shot` wrote the same kind
+// of picture readable by every account on the computer.
+test("iphone shot keeps the picture of the phone for this account alone", async () => {
+  const file = join(dir, "shot.jpg")
+  const shot = await manina("iphone", "shot", file)
+  expect(shot.code).toBe(0)
+  expect([...readFileSync(file)]).toEqual([0xff, 0xd8, 0xff])
+  expect(statSync(file).mode & 0o777).toBe(0o600)
 })

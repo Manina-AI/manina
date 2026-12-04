@@ -30,7 +30,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
       --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
-      --save NAME                    also save it as an intent
+      --save NAME                    also save it as an intent (one of that name is replaced; its schedule stays)
   send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
   ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and
@@ -60,9 +60,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   intents run NAME|ID [--phone P]  run one now
   intents rm NAME|ID
   schedule [list]                  scheduled intents and when they run next from this computer
-  schedule install | uninstall     run schedules in the background (launchd / systemd), from login on
+  schedule install | uninstall     run schedules in the background (launchd / systemd), from login on (not while a
+                                   task is going on: the server is started again)
   schedule run                     run schedules in this terminal
-  history [list] | show ID|latest  runs on this computer
+  history [list] | show ID|latest  runs on this computer, each with the start of its id
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
@@ -91,6 +92,10 @@ const WAY_IN = new Map<string, Way>([
   ...PHONE_COMMANDS.map((name) => [name, "phone"] as const),
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
+
+const unknown = (command: string) => new UsageError(`unknown command "${command}" (manina help)`)
+/** The commands the server answers, as `main` takes them. */
+const SERVER_COMMANDS = new Set(["auth", "models", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -172,6 +177,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       }
     }
+    // Anything else is said to be unknown before a server is reached, or started.
+    if (!SERVER_COMMANDS.has(command)) throw unknown(command)
     const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
       case "auth":
@@ -226,7 +233,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       }
     }
-    throw new UsageError(`unknown command "${command}" (manina help)`)
+    throw unknown(command)
   } catch (error) {
     ran.failed = error
     return out.fail(error)

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, deviceLines, endLine, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
@@ -56,12 +56,26 @@ export const runFailure = () => ended
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, ...typing }
-  const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
+  // Ctrl-C stops the run on the server; its end still comes through. One pressed while the server is still
+  // starting it stops it as soon as it has started: the run it was asked for would otherwise go on, unfollowed.
+  let id: string | undefined
+  let stopping = false
+  const stop = () => {
+    stopping = true
+    if (id) void api.post(`/runs/${id}/stop`).catch(() => {})
+    else out.say("  it stops as soon as it has started")
+  }
+  process.once("SIGINT", stop)
+  let phone: string
+  try {
+    ;({ id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended }))
+  } catch (error) {
+    process.off("SIGINT", stop)
+    throw error
+  }
+  if (stopping) stop()
   out.say(`${phone} · ${task.goal}`)
   if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
-  // Ctrl-C stops the run on the server; its end still comes through.
-  const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
-  process.once("SIGINT", stop)
   /** The question that waits: when it was shown, the code a final step takes, and whether an answer is on its way. */
   let asking: { ask: Ask; shown: number; code?: string; sent?: boolean } | undefined
   let over = false
@@ -236,9 +250,7 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
 
 /** Print how a run ended; the exit code is 0 only for "done". */
 export function report(out: Output, result: RunResult): number {
-  let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
-  if (result.text && result.text !== result.status) text += " · " + result.text
-  out.print(result, text)
+  out.print(result, endLine(result))
   return result.status === "done" ? 0 : 1
 }
 
@@ -261,22 +273,27 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   if (given !== undefined && !(/^\d+$/.test(given) && Number.isSafeInteger(maxSteps))) throw new UsageError(usage)
   const mode = modeFlag(a, usage)
   const goal = goalFrom(a.rest)
+  const title = a.value("save")
+  const phone = a.value("phone")
+  if (title && phone !== undefined && !PLATFORM.test(phone)) throw new UsageError(`--phone takes android, android:SERIAL or iphone, not "${phone}"`)
   const steps = readSteps(a.value("steps"))
-  if (a.value("save")) {
-    await api.put("/intents", { title: a.value("save"), goal, steps: steps || null }).catch((error) => {
+  if (title) {
+    // The same name replaces the intent, as `intents add` does; when and whether it runs on a schedule stay.
+    const saving = async () => {
+      const old = (await api.get<IntentList>("/intents")).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+      await api.put("/intents", { id: old?.id, title, goal, steps: steps || null, platform: phone ?? old?.platform ?? "any", schedule: old?.schedule ?? null, enabled: old?.enabled ?? true })
+    }
+    await saving().catch((error) => {
       throw new Error("saving the intent: " + (error as Error).message)
     })
   }
-  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), maxSteps, mode })
+  const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
   return report(out, result)
 }
 
 export async function devices(api: Connection, out: Output): Promise<void> {
   const found = await api.get<DeviceList>("/devices")
-  const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
-  lines.push(...found.problems.map((p) => `(${p})`))
-  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
-  out.print(found, lines.join("\n"))
+  out.print(found, deviceLines(found))
 }
 
 /** Where one thing is on the phone's screen now; --tap taps it. */
@@ -294,12 +311,15 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
   const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map((r) => `${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
+    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")
-    const found = runs.find((r) => rest[0] === "latest" || r.id.startsWith(rest[0]!))
-    if (!found) throw new Error(runs.length ? `no run "${rest[0]}"` : "no runs yet")
+    const named = rest[0]
+    const hits = named === "latest" ? runs.slice(0, 1) : runs.filter((r) => r.id.startsWith(named))
+    if (hits.length > 1) throw new Error(`several runs have an id that starts with "${named}": give more of it`)
+    const found = hits[0]
+    if (!found) throw new Error(runs.length ? `no run "${named}"` : "no runs yet")
     out.print(found, JSON.stringify(found, null, 2))
   } else if (sub === "export") {
     const a = parse(rest, { output: "value" }, "manina history export [--output FILE]")
@@ -308,6 +328,9 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
     out.print({ file, runs: runs.length }, `Wrote ${runs.length} runs to ${file}`)
   } else throw new UsageError("manina history [list] | show ID|latest | export [--output FILE]")
 }
+
+/** A phone an intent can be kept for, besides "any". */
+const PLATFORM = /^(iphone|android(:.+)?)$/
 
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone] [--off]
@@ -334,7 +357,9 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     // scheduled intent with a phone that is not one would fail at each of its runs, unseen.
     const goal = goalFrom(a.rest.slice(1))
     const platform = a.value("platform") ?? "any"
-    if (!/^(any|iphone|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
+    if (platform !== "any" && !PLATFORM.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
+    const when = { every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }
+    if (Object.values(when).filter((value) => value !== undefined).length > 1) throw new UsageError("give one schedule: --every, --daily or --weekly")
     // The same name replaces the intent.
     const old = (await listed()).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
     const { intent } = await api.put<IntentSaved>("/intents", {
@@ -343,7 +368,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
       goal,
       steps: readSteps(a.value("steps")) || null,
       platform,
-      schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),
+      schedule: parseSchedule(when),
       enabled: !a.flag("off"),
     })
     out.print(intent, `Saved ${intent.title} (${intent.id})`)
@@ -362,8 +387,19 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
   return 0
 }
 
+/**
+ * Refused while a task is going on in the server that is running: what comes next ends that server, and the task
+ * with it.
+ */
+async function noTaskGoingOn(connect: () => Promise<Connection>): Promise<void> {
+  if (!(await running())) return
+  const [run] = (await (await connect()).get<LiveRuns>("/runs")).runs
+  if (run) throw new Error(`a task is going on (${run.id.slice(0, 8)} ${run.goal}): this would stop it. Wait for it to end, or \`manina stop\`, then run this again`)
+}
+
 export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>): Promise<void> {
   const sub = args[0] ?? "list"
+  if (sub === "install" || sub === "uninstall" || sub === "run") await noTaskGoingOn(connect)
   if (sub === "install") {
     await (await connect()).get("/intents") // the intents can be read: signed in, or kept here
     await stopServer()

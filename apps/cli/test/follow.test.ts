@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { Output } from "../src/output.ts"
@@ -271,4 +271,41 @@ test("? and a question is asked beside the run at any time, also while the run a
 test("only a run that ends as done exits 0: needs (a goal the planner did not confirm done) exits 1", () => {
   expect(report(new Output(true), result)).toBe(0)
   expect(report(new Output(true), { ...result, status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })).toBe(1)
+})
+
+// Ctrl-C while the server was still starting the run (choosing the phone, checking the iPhone's pointer) ended the
+// command at once, and the run it had asked for started all the same, acting on the phone with nobody following it.
+test("Ctrl-C while the run is starting stops it once it has started, and the run is followed to its end", async () => {
+  let started!: () => void
+  const starting = new Promise<void>((resolve) => (started = resolve))
+  const posted: string[] = []
+  let ended!: () => void
+  const stopped = new Promise<void>((resolve) => (ended = resolve))
+  const api = {
+    async post(path: string) {
+      posted.push(path)
+      if (path === "/runs") {
+        await starting
+        return { id: "run", phone: "p" }
+      }
+      ended()
+      return { stopped: true }
+    },
+    async *events() {
+      await stopped
+      yield { type: "end", result: { ...result, status: "stopped" } } satisfies ServerEvent
+    },
+  } as unknown as Connection
+  const said = spyOn(console, "error").mockImplementation(() => {})
+  try {
+    const done = follow(api, new Output(false), { goal: "g" }, { attended: false })
+    await Bun.sleep(10)
+    process.emit("SIGINT")
+    started()
+    expect((await done).status).toBe("stopped")
+    expect(posted).toEqual(["/runs", "/runs/run/stop"])
+    expect(process.listenerCount("SIGINT")).toBe(0)
+  } finally {
+    said.mockRestore()
+  }
 })

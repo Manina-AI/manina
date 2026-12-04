@@ -232,13 +232,13 @@ test("leaving sends what was typed and taken first; a task that is starting is n
   await session.open()
   const starting = session.submit("a goal")
   await Bun.sleep(10)
-  // the server has not answered yet: nothing typed now starts a second task, and there is something to stop soon
+  // the server has not answered yet: nothing typed now starts a second task
   expect(session.view.run).toMatchObject({ id: "", phase: "starting" })
-  await session.submit("another goal")
-  await session.submit("/stop")
-  expect(texts().slice(-2)).toEqual(["problem: the task is starting: say it again when its first line is here", "problem: the task is starting: stop it when its first line is here"])
+  void session.submit("another goal")
   await starting
   expect(posts().filter(([, path]) => path === "/runs").length).toBe(1)
+  await Bun.sleep(120)
+  expect(posts().at(-1)).toEqual(["POST", "/runs/run-1/message", { text: "another goal" }])
   // following the task that is already followed would leave it first, and a task left by its last follower while it asks is answered no
   await say({ type: "ask", id: 7, question: "Do it?" })
   await session.submit("/follow run-1")
@@ -286,4 +286,39 @@ test("a failed start or a lost stream never inherits the preceding ending", asyn
   expect(session.view.run).toBeUndefined()
   expect(session.view.ended).toBeUndefined()
   expect(session.view.lines.at(-1)?.text).toStartWith("lost the task")
+})
+
+// Esc or Ctrl-C in the terminal interface while a task was starting stopped nothing: it asked the server to stop
+// "/runs//stop" and said "no such thing" (the page could not stop it at all), and a message typed then was refused
+// ("say it again"). The task then started and went on.
+test("a stop or a message given while the task is starting is carried out once it has started, in the order given", async () => {
+  const { session, texts, posts } = server([], new Map([["/runs", 80]]))
+  await session.open()
+  const starting = session.submit("a goal")
+  await Bun.sleep(10)
+  void session.submit("use the blue one")
+  void session.stop()
+  void session.submit("/stop")
+  await starting
+  await Bun.sleep(20)
+  expect(posts().map(([, path, body]) => [path, body])).toEqual([["/runs", { goal: "a goal", attended: true }], ["/runs/run-1/message", { text: "use the blue one" }], ["/runs/run-1/stop", undefined]])
+  expect(texts().filter((line) => line.startsWith("problem"))).toEqual([])
+  expect(texts()).toContain("info: it stops as soon as it has started")
+})
+
+test("what was given to a task that did not start is said not to have been sent", async () => {
+  const session = new Session({
+    async post() {
+      await Bun.sleep(30)
+      throw new Error("no phone")
+    },
+  } as unknown as Connection, { version: "test" })
+  const starting = session.submit("a goal")
+  await Bun.sleep(5)
+  void session.submit("use the blue one")
+  void session.stop()
+  await starting
+  await Bun.sleep(10)
+  expect(session.view.lines.filter((line) => line.kind === "problem").map((line) => line.text)).toEqual(["no phone", 'the task did not start: "use the blue one" was not sent'])
+  expect(session.view.run).toBeUndefined()
 })

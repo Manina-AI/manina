@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import { UsageError } from "../src/args.ts"
+import { main } from "../src/main.ts"
 import { Output } from "../src/output.ts"
 import { history, intents, runCommand, stopCommand } from "../src/tasks.ts"
 
@@ -117,4 +118,69 @@ test("stop stops the run --run names, or the only one going on, and says when it
   await expect(stopCommand(going(["aaaa1111"], "stopping").api, new Output(true), [])).rejects.toThrow("aaaa1111 is already stopping: nothing more to do")
   // A server from before { stopped } answers { ok: true } and did stop it.
   await stopCommand(going(["aaaa1111"], "old server").api, new Output(true), [])
+})
+
+// A typo reached for the server first: it started one in the background, and with none that could start, the
+// person was told the server's trouble in place of "unknown command".
+test("an unknown command is said without starting the server", async () => {
+  let connected = 0
+  const code = await main(["stauts"], async () => (connected++, {} as Connection))
+  expect([code, connected]).toEqual([1, 0])
+})
+
+/** A server holding one intent, which keeps what is put and refuses to start a run. */
+function holding(intents: object[]) {
+  const put: any[] = []
+  const api = {
+    get: async () => ({ kind: "local", intents }),
+    put: async (_path: string, body: any) => (put.push(body), { intent: { ...body, id: body.id ?? "new" } }),
+    post: async () => Promise.reject(new Error("stop")),
+  }
+  return { api: api as unknown as Connection, put }
+}
+
+// `manina run GOAL --save wifi`, twice, saved two intents called wifi, and `manina intents run wifi` then refused
+// both ("several intents are called"). The phone it was run on was not saved either.
+test("run --save replaces the intent of that name, keeping its schedule, and saves the phone it names", async () => {
+  const kept = { id: "i1", title: "WiFi", goal: "old", steps: null, platform: "android", schedule: { kind: "daily", time: "08:30" }, enabled: false }
+  const same = holding([kept])
+  await runCommand(same.api, new Output(true), ["open wifi", "--save", "wifi", "--phone", "iphone"]).catch(() => {})
+  expect(same.put).toEqual([{ id: "i1", title: "wifi", goal: "open wifi", steps: null, platform: "iphone", schedule: kept.schedule, enabled: false }])
+  // Without --phone, the phone it had stays.
+  await runCommand(same.api, new Output(true), ["open wifi", "--save", "WIFI"]).catch(() => {})
+  expect(same.put[1]).toMatchObject({ id: "i1", platform: "android" })
+  const fresh = holding([])
+  await runCommand(fresh.api, new Output(true), ["open wifi", "--save", "wifi"]).catch(() => {})
+  expect(fresh.put).toEqual([{ title: "wifi", goal: "open wifi", steps: null, platform: "any", schedule: null, enabled: true }])
+  // A phone an intent cannot keep is said before anything is saved.
+  const wrong = holding([])
+  expect(await runCommand(wrong.api, new Output(true), ["open wifi", "--save", "wifi", "--phone", "ios"]).catch((e) => e)).toBeInstanceOf(UsageError)
+  expect(wrong.put).toEqual([])
+})
+
+// `--daily 08:30 --every 30m` saved the intent every 30 minutes, and the daily time was dropped without a word.
+test("intents add takes one schedule", async () => {
+  const { api, put } = holding([])
+  const error = await intents(api, new Output(true), ["add", "n", "goal", "--daily", "08:30", "--every", "30m"]).catch((e) => e)
+  expect(error).toBeInstanceOf(UsageError)
+  expect(error.message).toBe("give one schedule: --every, --daily or --weekly")
+  expect(put).toEqual([])
+})
+
+// `history list` showed no ids, so `history show ID` could not be used from it; and a short start of an id that
+// several runs share showed one of them as if it were the one.
+test("history list shows each run's id, and show refuses an id that several runs start with", async () => {
+  const run = (id: string, goal: string) => ({ id, at: "2026-12-04T10:00:00.000Z", goal, phone: "p", planner: "own", plan: "", status: "done", seconds: 3, steps: [] })
+  const api = { get: async () => ({ runs: [run("ab12cd34ef", "newer"), run("ab99ffff00", "older")] }) } as unknown as Connection
+  const log = spyOn(console, "log").mockImplementation(() => {})
+  try {
+    await history(api, new Output(false), [])
+    expect(log.mock.calls[0]![0]).toMatch(/^ab12cd34 .* newer\nab99ffff .* older$/)
+    await expect(history(api, new Output(false), ["show", "ab"])).rejects.toThrow('several runs have an id that starts with "ab": give more of it')
+    log.mockClear()
+    await history(api, new Output(true), ["show", "ab9"])
+    expect(JSON.parse(log.mock.calls[0]![0]).data.goal).toBe("older")
+  } finally {
+    log.mockRestore()
+  }
 })
