@@ -19,11 +19,11 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to the 
 
 ## Two ways to work
 
-- **Hand over the whole goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.
+- **Hand over the goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.
   Manina's own model (the Manina account, which bills each step) plans and does it. Good for a plain goal the
-  person just wants done. Check the end on screen yourself. If it ends with `needs`, or its steps repeat, take
-  over step by step from what the screen shows. To stop a run you started (it goes the wrong way, or the person
-  asks): `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
+  person just wants done. You plan what it gets: read [references/runs.md](references/runs.md) before a first
+  run. Check the end on screen yourself. To stop a run you started (it goes the wrong way, or the person asks):
+  `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
 - **Step by step**, with the commands below: no account needed. Better when you must read things off the screen,
   judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
 
