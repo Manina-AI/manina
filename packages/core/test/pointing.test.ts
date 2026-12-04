@@ -516,6 +516,20 @@ test("review: typing does not wait on which way the pointer connected, nor conne
   expect(sim.relinks).toBe(0)
 }, 30_000)
 
+test("review: back upright after connecting sideways, the check connects again first, for a tap and for typing", async () => {
+  // Connected sideways (a tap there), then upright with the pointer melting at the check's first place (240, 468):
+  // its second place, (300, 700) down, is past where the sideways connection lets it go, and the check failed, so
+  // `tap 100 300` and `type hello` were refused.
+  const { phone, sim, sent, clicks } = await sideways("topLeft", { exact: true, visible: (x, y) => Math.hypot(x - 240, y - 468) > 20 })
+  Object.assign(phone, { read: async () => [], hops: new Map() })
+  expect(await phone.verify()).toBe(true)
+  ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+  expect(await phone.verify()).toBe(true) // what holding the phone for a command does first
+  await phone.tap(100, 300)
+  await phone.type("hello")
+  expect([sim.relinks, far(clicks, 100, 300, 8), clicks.length, sent.at(-1)]).toEqual([1, [], 1, "type hello"])
+}, 30_000)
+
 test("review: a turn while the pointer connects again is what is noted, and the next tap connects it again", async () => {
   // Connected sideways, turned upright: the tap starts the helper again, and the phone turns back sideways before
   // it connects. That tap is refused (the screen turned); upright again, `tap 240 800` clicked (240, 480).

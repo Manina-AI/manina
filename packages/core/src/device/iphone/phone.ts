@@ -657,9 +657,11 @@ export class IPhone implements Device {
     if (!device || !this.radio.status.ready) throw coded(new InputError(NOT_CONNECTED), "bluetooth_not_connected", "iphone.radio")
     if (!this.mirroring) throw coded(new InputError(NO_PICTURE), "not_mirroring", "iphone.frame")
     const [width, height] = await this.sizeNow()
-    // Not `reach`: the check moves the pointer only where it reaches whichever way it connected (the top part), and
-    // typing never depends on which way that was. Pointer actions connect again first, in `turnOf`.
+    // The check probes where the pointer should reach now: known to have connected the other way, it connects again
+    // first (whatever the command, as main checks before typing too). Not while a phone may pair: then typing goes on
+    // without, and pointer actions are refused in `turnOf`. Unknown counts as upright, as everywhere.
     const way = wayOf({ width, height })
+    if (!this.pairingUntil) await this.reach(way)
     const key = this.keyOf(way)
     this.everChecked = true
     if (this.checked !== key) {
