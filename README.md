@@ -462,7 +462,8 @@ bun test && bun run typecheck  # check everything
 ```
 
 From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
-`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
+`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same,
+and packages the receiver only when the OpenSSL linked into it is 3.0 or later (Homebrew's is).
 The tests of the Mac helpers run when `native/build.sh` has built them.
 
 ```

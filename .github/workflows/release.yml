@@ -251,7 +251,7 @@ jobs:
           {
             echo "## The AirPlay receiver's source"
             echo
-            echo "The Mac archives carry the AirPlay receiver, \`native/receiver\`, under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: the tag [\`v$version\`](https://github.com/Manina-AI/manina-airplay-receiver/tree/v$version) of Manina-AI/manina-airplay-receiver, with the UxPlay archive it builds. Each Mac archive also has it in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
+            echo "The Mac archives carry the AirPlay receiver, \`native/receiver\`, under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: the tag [\`v$version\`](https://github.com/Manina-AI/manina-airplay-receiver/tree/v$version) of Manina-AI/manina-airplay-receiver, with the UxPlay archive it builds. Each Mac archive also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
             echo
             for target in darwin-arm64 darwin-x64; do
               libraries="$(tar -xzOf "release-assets/manina-$target.tar.gz" "manina-$target/native/SOURCE.receiver" |

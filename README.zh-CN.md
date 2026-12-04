@@ -359,7 +359,8 @@ bun test && bun run typecheck  # 检查全部代码
 ```
 
 从源码使用 iPhone 还要构建 Mac 上的辅助程序：`native/build.sh`（需要 Xcode Command Line Tools，以及
-`brew install cmake pkg-config openssl libplist`）。在 Mac 上 `bun run build` 也会构建它们，所以需要同样的工具。Mac
+`brew install cmake pkg-config openssl libplist`）。在 Mac 上 `bun run build` 也会构建它们，所以需要同样的工具；
+只有接收端链接的 OpenSSL 是 3.0 或更新版本（Homebrew 的就是）时才会打包它。Mac
 辅助程序的测试在 `native/build.sh` 构建出它们之后才会运行。
 
 ```

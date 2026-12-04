@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { linked, receiverNotices, SOURCE_FILES, SOURCE_REPO, sourceNotice } from "./receiver.ts"
+import { findOrigin, linked, receiverNotices, SOURCE_FILES, SOURCE_REPO, sourceNotice } from "./receiver.ts"
 
 const airplay = resolve(import.meta.dir, "..", "native", "airplay")
 const versions = { libplist: "2.8.1", OpenSSL: "4.1.0" }
@@ -13,6 +13,11 @@ describe("the receiver's notices in a package", () => {
     expect(() => linked("libplist 2.8.1 2.8.1\nOpenSSL 3.6.4 4.1.0\n")).toThrow("OpenSSL 3.6.4, but was compiled with the headers of 4.1.0")
     expect(() => linked("libplist 2.8.1 2.8.1\n")).toThrow("OpenSSL")
     expect(() => linked("")).toThrow("libplist")
+  })
+
+  test("packages no OpenSSL before 3.0, which is not under Apache-2.0", () => {
+    expect(() => linked("libplist 2.8.1 2.8.1\nOpenSSL 1.1.1w 1.1.1w\n")).toThrow("a package needs OpenSSL 3.0 or later")
+    expect(linked("libplist 2.8.1 2.8.1\nOpenSSL 3.0.0 3.0.0\n").OpenSSL).toBe("3.0.0")
   })
 
   test("a release's SOURCE.receiver names its tag, the files and how to build them", () => {
@@ -39,6 +44,16 @@ describe("the receiver's notices in a package", () => {
     expect(text).toContain("not from a release")
     expect(text).toContain("native/airplay of Manina commit abc123 with changes not committed")
     expect(text).toContain("native/receiver-source/")
+  })
+
+  test("without Git the commit is unknown, and said to be", () => {
+    const noGit = () => {
+      throw new Error('Executable not found in $PATH: "git"')
+    }
+    expect(findOrigin(false, noGit)).toEqual({ release: false })
+    expect(findOrigin(true, noGit)).toEqual({ release: true })
+    expect(findOrigin(false, (...args) => (args[0] === "rev-parse" ? "abc123" : ""))).toEqual({ release: false, commit: "abc123", changed: false })
+    expect(sourceNotice("0.2.1", versions, { release: false })).toContain("native/airplay of Manina commit unknown (Git could not say")
   })
 
   test("THIRD_PARTY_LICENSES.txt has UxPlay, csrp, llhttp, libplist and OpenSSL", () => {

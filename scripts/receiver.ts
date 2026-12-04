@@ -29,7 +29,9 @@ const NOTICES = [
 const LINKED = ["libplist", "OpenSSL"]
 
 /** The versions in native/build.sh's receiver.libraries: "NAME LINKED HEADERS" per line, the version read from the
- * static library the receiver was linked with and the one its headers were. Both have to be there, and agree. */
+ * static library the receiver was linked with and the one its headers were. Both have to be there, and agree. OpenSSL
+ * has to be 3.0 or later: before 3.0 it is under the OpenSSL and SSLeay licences, not Apache-2.0, and its tags are
+ * named otherwise, so what a package says of it would be wrong. The receiver itself builds and links with it. */
 export function linked(text: string): Record<string, string> {
   const versions: Record<string, string> = {}
   for (const line of text.split("\n")) {
@@ -39,6 +41,9 @@ export function linked(text: string): Record<string, string> {
     versions[name] = version
   }
   for (const name of LINKED) if (!versions[name]) throw new Error(`receiver.libraries names no ${name} version read from the library linked`)
+  if (!/^([3-9]|\d{2,})\./.test(versions.OpenSSL!)) {
+    throw new Error(`the receiver links OpenSSL ${versions.OpenSSL}: a package needs OpenSSL 3.0 or later (Apache-2.0); the receiver itself can still be built with it`)
+  }
   return versions
 }
 
@@ -53,6 +58,24 @@ export function uxplay(cmake: string): { commit: string; url: string; sha256: st
 /** Where a build's source is said to be. A release (the workflow, after checking the tag) names the tag of its
  * version; any other build names only the commit it was built from, and whether native/airplay had changes. */
 export type Origin = { release: true } | { release: false; commit?: string; changed?: boolean }
+
+/** The origin of a build, asked of Git only for a package with the receiver. Without Git, or outside a checkout, the
+ * commit is unknown, which SOURCE.receiver says. */
+export function findOrigin(release: boolean, git: (...args: string[]) => string = runGit): Origin {
+  if (release) return { release: true }
+  try {
+    const commit = git("rev-parse", "HEAD")
+    if (!commit) return { release: false }
+    return { release: false, commit, changed: git("status", "--porcelain", "--", "native/airplay") !== "" }
+  } catch {
+    return { release: false }
+  }
+}
+
+function runGit(...args: string[]): string {
+  const done = Bun.spawnSync(["git", ...args], { cwd: root, stderr: "ignore" })
+  return done.exitCode === 0 ? done.stdout.toString().trim() : ""
+}
 
 /** native/SOURCE.receiver: where the receiver's source is, how to tell it is the one, and how to build it. */
 export function sourceNotice(version: string, versions: Record<string, string>, origin: Origin, dir = airplay): string {
@@ -72,7 +95,12 @@ export function sourceNotice(version: string, versions: Record<string, string>, 
       ]
     : [
         `This receiver is not from a release of Manina: no release tag holds its source. Its source is`,
-        `native/receiver-source/ beside it${origin.commit ? `, native/airplay of Manina commit ${origin.commit}${origin.changed ? " with changes not committed" : ""}` : ""}.`,
+        ...(origin.commit
+          ? [`native/receiver-source/ beside it, native/airplay of Manina commit ${origin.commit}${origin.changed ? " with changes not committed" : ""}.`]
+          : [
+              "native/receiver-source/ beside it, native/airplay of Manina commit unknown (Git could not say which commit",
+              "it was built from; the SHA-256 of the files below says which files they are).",
+            ]),
       ]
   return [
     "The AirPlay receiver",

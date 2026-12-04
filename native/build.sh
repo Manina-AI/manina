@@ -16,7 +16,11 @@ mkdir -p "$out"
 # A changed patch needs a fresh source tree.
 revision=$(shasum -a 256 native/airplay/peer.patch | cut -c1-12)
 tree=".build/airplay-$revision"
-cmake -S native/airplay -B "$tree" -DCMAKE_BUILD_TYPE=Release >/dev/null
+# Makefiles whatever CMAKE_GENERATOR says: the check below reads the link command from their link.txt, which Ninja does
+# not write. A tree made with another generator is made again.
+generator="Unix Makefiles"
+grep -qx "CMAKE_GENERATOR:INTERNAL=$generator" "$tree/CMakeCache.txt" 2>/dev/null || rm -rf "$tree"
+cmake -S native/airplay -B "$tree" -G "$generator" -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build "$tree" -j 4 >/dev/null
 cp "$tree/receiver" "$out/receiver.new"
 mv -f "$out/receiver.new" "$out/receiver"
