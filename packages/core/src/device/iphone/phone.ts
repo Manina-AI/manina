@@ -48,10 +48,11 @@ const POINTER = [-71, 543, 1177] as const
 const UPRIGHT_PLACES = [[500, 450], [300, 700]] as const
 /**
  * The same check upright on a pointer known to have connected sideways: iOS keeps it in the phone's top part then,
- * no further down than the screen's width for its height (46% on an iPhone 15 Pro Max), so both places are in it.
- * Sideways, the check's moves stay in that part whichever way it connected (SIDE_STARTS).
+ * no further down than the screen's width for its height (46% on an iPhone 15 Pro Max). Main's first place is in it
+ * and comes first, as on main; the second, past it, is left for two more in it. Sideways, the check's moves stay in
+ * that part whichever way it connected (SIDE_STARTS).
  */
-const CLAMPED_PLACES = [[500, 300], [300, 400]] as const
+const CLAMPED_PLACES = [UPRIGHT_PLACES[0], [500, 300], [300, 400]] as const
 /**
  * iOS keeps a Bluetooth pointer inside the screen as it was when the pointer connected, unrotated (tried on an
  * iPhone 15 Pro Max, iOS 26.7: connected upright, sideways reaches only the 46% at the phone's top; connected

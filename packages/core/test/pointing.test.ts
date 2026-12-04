@@ -531,6 +531,24 @@ test("review: back upright after connecting sideways, the check probes where the
   expect([sim.relinks, far(clicks, 100, 300, 8), clicks.length]).toEqual([1, [], 1])
 }, 30_000)
 
+test("review: upright on a pointer connected sideways, the check still tries main's first place", async () => {
+  // Connected sideways, now upright (the pointer goes no lower than 480 px). It melts into one control only, at
+  // 125-260 across, 290-435 down, where both of the check's places in that part were: main typed and tapped, twice.
+  const { phone, sim, sent, clicks } = await sideways("topLeft", { exact: true, visible: (x, y) => !(x >= 125 && x <= 260 && y >= 290 && y <= 435) })
+  Object.assign(phone, { read: async () => [], hops: new Map() })
+  ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+  for (const text of ["hello", "hello"]) {
+    expect(await phone.verify()).toBe(true)
+    await phone.type(text)
+  }
+  expect([sent.filter((line) => line === "type hello").length, sim.relinks]).toEqual([2, 0])
+  for (let i = 0; i < 2; i++) {
+    expect(await phone.verify()).toBe(true)
+    await phone.tap(100, 300)
+  }
+  expect([clicks.length, far(clicks, 100, 300, 8), sim.relinks]).toEqual([2, [], 1])
+}, 30_000)
+
 test("review: a check that passed holds for typing when the pairing window ends: keys never connect the pointer again", async () => {
   // Connected upright, turned sideways while a phone may pair: checked, typed. Then the pointer cannot be seen any
   // more, and the window ends: `type` connected again, dropped the check, could not check again, and typed nothing.
