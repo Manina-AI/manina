@@ -34,6 +34,7 @@ import { Database, SQLiteError } from "bun:sqlite"
 import { join } from "node:path"
 import { credentials, removeCredential, saveCredential } from "./auth.ts"
 import { readConfig } from "./config.ts"
+import { InputError } from "./device/iphone/hid.ts"
 import { configDir } from "./paths.ts"
 
 // pi-ai loads a sign-in flow from its own files by a path worked out when it runs, which is not there in the
@@ -225,6 +226,9 @@ export async function listProviders(): Promise<ProviderInfo[]> {
   )
 }
 
+/** A provider id that names none: the server answers it with 404. */
+export class NoProviderError extends Error {}
+
 /** What a sign-in needs from the person, as it goes: a page to open, and sometimes a code to type there. */
 export type SignInStep = { url: string; code?: string }
 
@@ -235,7 +239,7 @@ export type SignInStep = { url: string; code?: string }
  */
 export async function signIn(provider: string, show: (step: SignInStep) => void, options: { device?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   const all = models()
-  if (!all.getProvider(provider)) throw new Error(`no provider "${provider}"`)
+  if (!all.getProvider(provider)) throw new NoProviderError(`no provider "${provider}"`)
   if (!signedInTo.has(provider)) throw new Error(`"${provider}" is connected with a key: manina auth login ${provider} --key KEY`)
   const port = CALLBACK_PORT[provider]
   // When the port is taken the flow would show its page all the same and then wait for an address typed by
@@ -289,7 +293,7 @@ async function free(port: number): Promise<boolean> {
 /** The models of one provider, or of every connected one: chat models, and models that look at a screen. */
 export async function listModels(provider?: string): Promise<ModelInfo[]> {
   const all = models()
-  if (provider && !all.getProvider(provider)) throw new Error(`no provider "${provider}"`)
+  if (provider && !all.getProvider(provider)) throw new NoProviderError(`no provider "${provider}"`)
   const list = provider ? all.getAllModels(provider) : await all.getAllAvailable()
   return list.filter(offered()).map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name, vision: m.input.includes("image"), chat: m.type !== "classifier" }))
 }
@@ -309,9 +313,9 @@ export function findScreenModel(provider: string, id: string): { id: string; bas
 /** Save an API key for a provider. */
 export async function saveKey(provider: string, key: string): Promise<void> {
   const found = models().getProvider(provider)
-  if (!found) throw new Error(`no provider "${provider}"`)
+  if (!found) throw new NoProviderError(`no provider "${provider}"`)
   // A key saved for it would replace the sign-in and connect nothing.
-  if (!found.auth.apiKey) throw new Error(`"${provider}" takes no key: sign in with \`manina auth login ${provider}\``)
+  if (!found.auth.apiKey) throw new InputError(`"${provider}" takes no key: sign in with \`manina auth login ${provider}\``)
   await alone(provider, () => saveCredential(provider, { type: "api_key", key } satisfies Credential))
 }
 

@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { Client, coded, goalWith, InputError, IPhone, listRuns, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { Client, coded, goalWith, InputError, IPhone, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
@@ -163,7 +163,6 @@ test("a run is started, followed to its end, and kept", async () => {
   expect(events.at(-1)).toMatchObject({ type: "end", result: { id, status: "done" } })
   expect(did).toContain("back")
   expect((await api.get("/history")).runs[0].id).toBe(id)
-  expect(listRuns()[0]!.id).toBe(id)
 })
 
 test("an attended run asks, and the answer decides", async () => {
@@ -171,7 +170,8 @@ test("an attended run asks, and the answer decides", async () => {
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
   // An answer to another question than the one that waits is refused.
   const events = await follow(id, async (ask) => {
-    expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toThrow("not asking that")
+    await expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toMatchObject({ status: 409, message: "this run is not asking that" })
+    await expect(api.post("/runs/nothing/answer", { id: ask.id, yes: true })).rejects.toMatchObject({ status: 404, message: "no such run" })
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
   const asked = events.find((e) => e.type === "ask") as ServerEvent & { type: "ask" }
@@ -203,17 +203,13 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   await api.post("/phones/act", { op: "type", text: "你好 ok", phone: "android:big" })
   await api.post("/phones/act", { op: "home", phone: "android:big" })
   await api.post("/phones/act", { op: "back" })
+  // an operation the direct endpoint does not take is refused before the phone is touched
+  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
   expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "drag 540 1200 0 2398 300", "drag 0 0 540 1200 900", "swipe up 1080 2400", "type 你好 ok", "home", "back"])
   await expect(api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 702, toY: 10, phone: "iphone" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "drag", x: 0, y: 0, toX: 10, toY: 10, phone: "android:big" })).rejects.toThrow("iPhone only")
   await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
-})
-
-test("the direct action endpoint refuses an unknown operation before touching the phone", async () => {
-  did.length = 0
-  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
-  expect(did).toEqual([])
 })
 
 test("cancelling a screen request stops capture and releases the phone", async () => {
@@ -776,7 +772,7 @@ test("find says where a thing is in device pixels, and taps it when asked", asyn
 })
 
 test("a key is saved for a provider, a provider of your own is added, and its models are listed", async () => {
-  expect(api.put("/auth/nowhere", { key: "k" })).rejects.toThrow('no provider "nowhere"')
+  expect(api.put("/auth/nowhere", { key: "k" })).rejects.toMatchObject({ status: 404, message: 'no provider "nowhere"' })
   const connected = async () => (await api.get("/auth")).providers.filter((p: any) => p.connected).map((p: any) => p.id)
   expect(await connected()).not.toContain("deepseek")
   await api.put("/auth/deepseek", { key: "k" })
@@ -785,7 +781,7 @@ test("a key is saved for a provider, a provider of your own is added, and its mo
   expect(await connected()).toEqual(expect.arrayContaining(["deepseek", "mine"]))
   expect((await api.get("/models?provider=mine")).models).toEqual([{ id: "mine/seer", name: "seer", vision: true, chat: true }])
   expect((await api.get("/models")).models.map((m: any) => m.id)).toEqual(expect.arrayContaining(["mine/seer"]))
-  expect(api.get("/models?provider=nowhere")).rejects.toThrow('no provider "nowhere"')
+  expect(api.get("/models?provider=nowhere")).rejects.toMatchObject({ status: 404, message: 'no provider "nowhere"' })
   expect(await api.put("/config", { actor: "mine/seer" })).toMatchObject({ actor: "mine/seer", provider: { mine: { api: "https://mine.test/v1" } } })
   expect(await api.delete("/auth/deepseek")).toEqual({ removed: true })
   expect(await connected()).not.toContain("deepseek")
@@ -928,6 +924,9 @@ test("a request refused for what the person can see to (no phone, a phone not re
   expect((await post("/runs", { goal: "g" }))[0]).toBe(200)
   expect(await post("/runs", { goal: "g" })).toEqual([409, "busy", "run.start"])
   release()
+  // Signed out of the Manina account: the person's to see to as well, and not a 401, which says the token was refused.
+  const account = await refusing.request("http://127.0.0.1/account", { headers: { Authorization: "Bearer secret" } })
+  expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
 })
 
 test("a direct phone command refused for what the person can see to is a 409 with its code too", async () => {
