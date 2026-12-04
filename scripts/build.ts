@@ -3,13 +3,15 @@
 //   bun scripts/build.ts                    every target
 //   bun scripts/build.ts darwin-arm64 ...   these targets
 // The version is the one in package.json. On a Mac, the archive for that Mac's architecture also holds
-// native/: the helpers an iPhone needs (the AirPlay receiver, under GPL-3.0 with its licence beside it, and
-// Manina.app), built by native/build.sh. The release workflow runs this once per platform, on that platform.
+// native/: the helpers an iPhone needs (the AirPlay receiver, under GPL-3.0 with its licence and SOURCE.receiver
+// beside it, and Manina.app), built by native/build.sh; its THIRD_PARTY_LICENSES.txt also has the libraries linked
+// into the receiver (scripts/receiver.ts). The release workflow runs this once per platform, on that platform.
 
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { notices } from "./notices.ts"
+import { linked, receiverNotices, sourceNotice } from "./receiver.ts"
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]
 const root = resolve(import.meta.dir, "..")
@@ -28,6 +30,9 @@ function run(command: string[], cwd = root) {
 for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`unknown target ${target}: ${TARGETS.join(", ")}`)
 const withHelpers = process.platform === "darwin" && targets.includes(host)
 if (withHelpers) run([join(root, "native", "build.sh")])
+// The libraries linked into the receiver, and the commit it was built from, for what the archive says about it.
+const receiverLibraries = withHelpers ? linked(readFileSync(join(root, ".build", "native", "receiver.libraries"), "utf8")) : {}
+const commit = withHelpers ? Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root }).stdout.toString().trim() || undefined : undefined
 
 // The page for a browser is the same on every platform: built once, and each program carries its text.
 run(["bun", join(root, "apps", "web", "build.ts")])
@@ -46,12 +51,15 @@ for (const target of targets) {
   run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "apps/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
   cpSync(join(root, "LICENSES"), join(dir, "LICENSES"), { recursive: true })
-  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices([metafile, pageMeta]))
+  const helpers = withHelpers && target === host
+  const receiver = helpers ? `\n${receiverNotices(receiverLibraries)}` : ""
+  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), (await notices([metafile, pageMeta])) + receiver)
   rmSync(metafile)
-  if (withHelpers && target === host) {
+  if (helpers) {
     cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))
     cpSync(join(root, ".build", "native", "Manina.app"), join(dir, "native", "Manina.app"), { recursive: true })
     cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
+    writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, receiverLibraries, commit))
   }
   const archive = name + (windows ? ".zip" : ".tar.gz")
   rmSync(join(out, archive), { force: true })

@@ -58,6 +58,24 @@ jobs:
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && prerelease=false || prerelease=true
           { echo "version=$version"; echo "publish=$publish"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+      # The Mac archives carry the GPL-3.0 receiver, and their native/SOURCE.receiver points at the tag of this
+      # version in the receiver's source repository: it has to be there, with native/airplay's files as they are
+      # here (SOURCE_FILES in scripts/receiver.ts).
+      - name: Check the receiver's source is published
+        if: steps.meta.outputs.publish == 'true'
+        run: |
+          tag="v${{ steps.meta.outputs.version }}"
+          source="$RUNNER_TEMP/receiver-source"
+          if ! git clone --quiet --depth 1 --branch "$tag" https://github.com/Manina-AI/manina-airplay-receiver.git "$source"; then
+            echo "::error::Manina-AI/manina-airplay-receiver has no tag $tag: sync it with native/airplay and tag it first" >&2
+            exit 1
+          fi
+          for file in CMakeLists.txt LICENSE peer.patch receiver.c; do
+            if ! cmp -s "native/airplay/$file" "$source/$file"; then
+              echo "::error::$file at Manina-AI/manina-airplay-receiver $tag differs from native/airplay/$file" >&2
+              exit 1
+            fi
+          done
       - id: targets
         name: Choose the platforms
         run: |
@@ -140,6 +158,7 @@ jobs:
           mkdir try
           if [[ "$RUNNER_OS" == Windows ]]; then unzip -q manina-${{ matrix.target }}.zip -d try; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
           test -s "try/manina-${{ matrix.target }}/THIRD_PARTY_LICENSES.txt"
+          if [[ "$RUNNER_OS" == macOS ]]; then test -s "try/manina-${{ matrix.target }}/native/SOURCE.receiver"; fi
           manina="try/manina-${{ matrix.target }}/manina"
           "$manina" version
           # A command that needs the server: it is started, answers, and is stopped.

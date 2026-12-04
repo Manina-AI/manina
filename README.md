@@ -485,12 +485,17 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 1. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
 2. Set the version in every `package.json`, and merge.
-3. Push the tag `vX.Y.Z`.
+3. Sync the receiver's source repository,
+   [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver): copy in
+   `native/airplay`'s `CMakeLists.txt`, `LICENSE`, `peer.patch` and `receiver.c` as they are at the merge, add the
+   version to its README's table, commit, and push the tag `vX.Y.Z` there. The Mac archives' `native/SOURCE.receiver`
+   points at that tag, and a tag push here stops before building when it is missing or its files differ.
+4. Push the tag `vX.Y.Z`.
 
 [The release workflow](.github/workflows/release.yml) then:
 
-- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`), and runs the
-  program it built there;
+- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`, with the receiver's
+  licence, `SOURCE.receiver` and the notices of the libraries linked into it), and runs the program it built there;
 - publishes the archives and `SHA256SUMS` as a GitHub release;
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
@@ -518,4 +523,7 @@ Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their [MIT licen
 
 The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
 [its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
-to over a pipe.
+to over a pipe. The Mac archives carry it as `native/receiver`, and `native/SOURCE.receiver` beside it names its source
+for that version: the tag `vX.Y.Z` of [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver).
+It links libplist (LGPL-2.1-or-later), OpenSSL (Apache-2.0) and llhttp (MIT) statically; their licences are in the
+archive's `THIRD_PARTY_LICENSES.txt`.

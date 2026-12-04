@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Mac archives say where the AirPlay receiver's source is: `native/SOURCE.receiver` names the tag of the release
+  in [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), with the SHA-256 of
+  the files it was built from and the libplist and OpenSSL versions linked in. `THIRD_PARTY_LICENSES.txt` in those
+  archives also carries the licences of libplist (LGPL-2.1-or-later), OpenSSL (Apache-2.0) and llhttp (MIT). The
+  receiver is no longer compiled for the building CPU (`-march=native`), so the Intel Mac one runs on older Intel Macs
+  too.
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
   instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
   its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat

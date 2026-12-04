@@ -382,11 +382,16 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
 
 1. 在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`。
 2. 把每个 `package.json` 的版本号改好并合并。
-3. 推送 tag `vX.Y.Z`。
+3. 同步接收端的源码仓库 [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver)：
+   把合并后 `native/airplay` 里的 `CMakeLists.txt`、`LICENSE`、`peer.patch`、`receiver.c` 原样拷过去，在它 README
+   的表里加上这个版本，提交，并在那里推送 tag `vX.Y.Z`。Mac 压缩包里的 `native/SOURCE.receiver` 指向这个 tag；
+   tag 不存在或文件不一致时，这里推送 tag 后的流程会在构建前停下。
+4. 推送 tag `vX.Y.Z`。
 
 之后[发布流程](.github/workflows/release.yml)会：
 
-- 在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序），并就地运行构建出的程序；
+- 在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序，以及接收端的许可证、`SOURCE.receiver`
+  和链接进它的库的许可声明），并就地运行构建出的程序；
 - 把压缩包和 `SHA256SUMS` 发布为 GitHub release；
 - 发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
 
@@ -405,4 +410,7 @@ CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。�
 
 0.2.0 版以及 0.2.1-rc.1 至 0.2.1-rc.4 这四个标签下的代码仍适用 [MIT 许可证](LICENSES/MIT.txt)。
 
-`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。
+`native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。Mac 压缩包里它是 `native/receiver`，旁边的
+`native/SOURCE.receiver` 写明该版本的源码：[Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver)
+的 tag `vX.Y.Z`。它静态链接 libplist（LGPL-2.1-or-later）、OpenSSL（Apache-2.0）和 llhttp（MIT），它们的许可证在压缩包的
+`THIRD_PARTY_LICENSES.txt` 里。
