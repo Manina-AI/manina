@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
+import { png } from "./png.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
 import type { Token } from "../src/device/view.ts"
 
@@ -54,8 +55,8 @@ test("review: a drag whose button-down report is refused leaves no button down f
   const phone = Object.assign(Object.create(IPhone.prototype), {
     pointer,
     busy: Promise.resolve(),
-    reference: async () => ({ width: 480, height: 1040 }),
-    ready: async () => "upright",
+    frame: async () => png(480, 1040),
+    mainPoint: async () => undefined,
   }) as IPhone
   expect(await phone.drag(240, 520, 300, 700, 0).then(() => "", (error: Error) => error.message)).toBe("report refused")
   // Let go at once (by the pointer, then by the drag), and nothing else.

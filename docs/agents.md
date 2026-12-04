@@ -43,13 +43,19 @@ involved. This document is about the second way, which two things make up:
   nowhere else; whatever else changes (an animated game, a video) is left aside. Without it nothing is done
   (`pointer_unseen`, naming an animated screen); the tap is then aimed from where those moves left the pointer.
   `home` there flicks twice at most, a second apart, from the bottom middle, and fails when the screen still shows
-  sideways. Upright on a pointer connected upright, every command runs main's code: the check that the pointer
-  reaches the phone (`verify`) is main's own, once per Bluetooth device and mirroring session, kept when another
-  device fails it, and made by `GET /phones/screen` and `POST /find` too, as on main; it never turns a device away,
-  and looking is never refused when it fails. When main's check fails on a sideways picture, the pointer seen
-  following moves passes it too. Gestures with no picture to be had flick as main does, unless the last picture
-  was sideways (or, for `home`, the pointer connected sideways). `packages/core/test/differential.main.test.ts`
-  (`MANINA_DIFF=1`) runs main's driver and this one through the same simulated scenes and holds them to that.
+  sideways. While nothing says the screen is sideways (the newest picture taken was upright, or none was) and the
+  pointer did not connect sideways, every command runs main's own code, with nothing added before it: no picture
+  main does not take, no reconnect. The way of the screen is read from the pictures already taken (their header),
+  and the newest wins; the way the pointer connected, from the picture the connect callback takes. The check that
+  the pointer reaches the phone (`verify`) is main's own, once per Bluetooth device and mirroring session, kept
+  when another device fails it, made by `GET /phones/screen` and `POST /find` too, as on main; it never turns a
+  device away, looking is never refused when it fails, and a check during which another device took the keyboard
+  does not pass. When main's check fails on a sideways picture, the pointer seen following moves passes it too.
+  Before a button goes down sideways, a connect callback still running is waited for (a second at most), and a
+  connection known to be the other way connects again and aims again before anything is refused.
+  `packages/core/test/differential.main.test.ts` (`MANINA_DIFF=1`) runs main's driver and this one through the
+  same simulated scenes and compares the effect on the phone (text each device took, where taps, presses, drags
+  and flicks went).
   Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw

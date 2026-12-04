@@ -72,7 +72,7 @@ async function aimed(
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
   const sent: string[] = []
-  const looks = [first, first, ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
+  const looks = [first, ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
   Object.assign(phone, {
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     input: async (line: string) => {

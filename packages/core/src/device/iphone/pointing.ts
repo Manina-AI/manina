@@ -8,11 +8,9 @@ export interface Box {
   bottom: number
 }
 
-/**
- * The square searched near (x, y), in thousandths of the screen: a quarter of the short side across (the
- * phone's width whichever way it is turned), cut at the edges.
- */
-function near({ width: w, height: h }: Gray, x: number, y: number, reach = Math.floor(Math.min(w, h) / 8)) {
+/** The square searched near (x, y), in thousandths of the screen: a quarter of the width across, cut at the edges, as on main. */
+function near({ width: w, height: h }: Gray, x: number, y: number) {
+  const reach = Math.floor(w / 8)
   const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
   const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
   return { left, top, right: Math.min(w, left + 2 * reach), bottom: Math.min(h, top + 2 * reach) }
@@ -26,7 +24,8 @@ export const HOME_BOX: Box = { left: 80, top: 0, right: 180, bottom: 40 }
  * taken with the pointer where `home` leaves it and one taken after it moved. Nothing inside `homes` (boxes in
  * thousandths of this picture: HOME_BOX on an upright screen, and sideways each place `home` may leave it)
  * counts, so a pointer that left one is never taken for one that arrived. Undefined when what differs is not
- * the pointer. Sizes go by the picture's short side, which is the phone's width whichever way it is turned.
+ * the pointer. It is searched for as main does (a quarter of the width around the place, no larger than main
+ * takes it), and sideways as small as a pointer is there (its size goes by the phone's width, the short side).
  */
 export function pointerAt(before: Gray, after: Gray, x: number, y: number, homes: readonly Box[] = [HOME_BOX]): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
@@ -53,10 +52,11 @@ export function pointerAt(before: Gray, after: Gray, x: number, y: number, homes
   }
   if (maxX < 0) return undefined
   // The pointer is a disc 4.5% of the phone's width across. Anything else that differs is the screen changing,
-  // or the pointer melted into a control it hovers; a correction from that sent it off a circle it was on.
+  // or the pointer melted into a control it hovers; a correction from that sent it off a circle it was on. Sideways
+  // it may be as small as that and as large as main takes it (main sizes by the picture's width).
   const across = maxX + 1 - minX
   const down = maxY + 1 - minY
-  if (across < side * 0.033 || across > side * 0.058 || Math.abs(across - down) > side * 0.009) return undefined
+  if (across < side * 0.033 || across > w * 0.058 || Math.abs(across - down) > w * 0.009) return undefined
   return [((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)]
 }
 
@@ -76,7 +76,7 @@ export function differs(before: Gray, after: Gray): boolean {
 export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
   if (before.width !== after.width || before.height !== after.height) return 0
   const w = before.width
-  const { left, top, right, bottom } = near(before, x, y, Math.floor(w / 8))
+  const { left, top, right, bottom } = near(before, x, y)
   let changed = 0
   for (let py = top; py < bottom; py++)
     for (let px = left; px < right; px++)
