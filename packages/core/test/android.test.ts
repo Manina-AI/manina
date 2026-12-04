@@ -33,6 +33,7 @@ test("taps, swipes and ASCII text go through `input`", async () => {
   expect([phone.id, phone.name, phone.source]).toEqual(["android-abc123", "Android Mi 14", "adb"])
   await phone.tap(10, 20)
   await phone.press(10, 20, 800)
+  expect(phone.drag).toBeUndefined()
   await phone.swipe("up", 1000, 2000)
   await phone.type("a b$c")
   expect(calls.slice(1)).toEqual([

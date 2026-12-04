@@ -174,7 +174,10 @@ export interface DeviceList {
 // GET /iphone/screen returns image/jpeg from the iPhone already mirroring here, or 404 if no picture is
 // available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers.
 
-/** POST /iphone/input: one keyboard or pointer command. */
+/**
+ * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
+ * it: while a run or a direct command has the iPhone, it is refused with 409 and code `busy`, and nothing is sent.
+ */
 export const inputBody = z.object({ line: z.string().min(1) })
 
 /**
@@ -195,8 +198,18 @@ export interface Screen {
 
 /** POST /phones/act: one thing done on the phone, with nothing deciding it here. */
 export const actBody = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("tap"), x: z.number().int(), y: z.number().int(), phone: z.string().optional() }),
+  // A place on the picture (x, y), or a label (text): the server reads the screen, finds the one piece of text that
+  // is the label, and taps it while it holds the phone, so nothing else acts on it in between. On iPhone the label
+  // is read once more on the picture that shows the pointer on it. Refused, with nothing tapped: 422 with code
+  // `text_not_found` (none, or gone before the tap), `text_ambiguous` (more than one), `text_moving` (still moving,
+  // moved before the tap, or the screen turned, also while the pointer moved) or `pointer_unseen` (iPhone: the
+  // pointer not seen inside the label's box on the picture the click would be made on); 409 with
+  // `busy` while a run or another command has the phone.
+  z
+    .object({ op: z.literal("tap"), x: z.number().int().optional(), y: z.number().int().optional(), text: z.string().trim().min(1).max(200).optional(), phone: z.string().optional() })
+    .refine((b) => (b.x === undefined) === (b.y === undefined) && (b.x === undefined) !== (b.text === undefined), "a tap is a place (x and y) or a label (text)"),
   z.object({ op: z.literal("press"), x: z.number().int(), y: z.number().int(), ms: z.number().int().min(100).max(10_000).optional(), phone: z.string().optional() }),
+  z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), phone: z.string().optional() }),
   z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
@@ -206,6 +219,10 @@ export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
   ok: true
   phone: string
+  /** A tap on a label: the text that was tapped, and its middle on the picture. */
+  text?: string
+  x?: number
+  y?: number
 }
 
 /** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */

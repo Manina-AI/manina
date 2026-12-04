@@ -71,14 +71,15 @@ export class NoReaderError extends InputError {
 }
 
 /** The text on a view, top to bottom, read by the computer's own text recognition (the helper's `ocr`). */
-export async function readView(view: View): Promise<Seen[]> {
+export async function readView(view: View, signal?: AbortSignal): Promise<Seen[]> {
+  signal?.throwIfAborted()
   const host = iphoneHost()
   if (!host || !hasNative(host.helper)) throw new NoReaderError(host !== undefined)
   const dir = mkdtempSync(join(tmpdir(), "manina-view-"))
   const path = join(dir, "screen.jpg")
   try {
     writeFileSync(path, view.picture, { mode: 0o600 })
-    const proc = Bun.spawn([nativePath(host.helper), "ocr", path], { stdout: "pipe", stderr: "pipe", timeout: 30_000 })
+    const proc = Bun.spawn([nativePath(host.helper), "ocr", path], { stdout: "pipe", stderr: "pipe", timeout: 30_000, signal })
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
     if (code !== 0) throw coded(new Error("reading the screen failed: " + stderr.trim()), "ocr_failed", "iphone.ocr")
     const tokens = JSON.parse(stdout) as { text: string; left: number; top: number; right: number; bottom: number }[]

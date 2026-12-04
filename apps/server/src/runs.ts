@@ -50,7 +50,7 @@ export interface RunDeps {
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
   constructor(owner: "run" | "command" = "run", stage: Stage = "run.start") {
-    super(owner === "run" ? "another manina run is using this phone; wait for it or stop it" : "another manina command is using this phone; wait for it to finish")
+    super(owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again")
     coded(this, "busy", stage)
   }
 }
