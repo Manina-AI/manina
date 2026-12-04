@@ -92,13 +92,22 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(did).toEqual([])
 })
 
-test("a step of the person's own carries the text it types: no planner is asked for it", async () => {
-  const script = [answer({ op: "TYPE", step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
-  const result = await run({ actor }, device, { goal: "g", steps: "type 你好" })
-  expect(result).toMatchObject({ status: "done", planner: "own" })
-  expect(did).toEqual(["type 你好"])
+test("a step of the person's own that says what to type types that, and nothing else does", async () => {
+  const typing = async (steps: string, said: string) => {
+    const script = [answer({ op: "TYPE", step_text: said }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+    const { device, did } = phone(true)
+    const result = await run({ actor }, device, { goal: "g", steps })
+    return { status: result.status, did }
+  }
+  expect(await typing(`type "don't stop"`, "type don")).toEqual({ status: "done", did: ["type don't stop"] })
+  expect(await typing("输入：你好", "type 你好")).toEqual({ status: "done", did: ["type 你好"] })
+  // Not the actor's words for a step that does not say what to type, nor 输入 as part of 输入框.
+  for (const [steps, said] of [["Focus the search field", "type into the field"], ["输入框获得焦点后继续", "输入框获得焦点后继续"]]) {
+    const { status, did } = await typing(steps!, said!)
+    expect(status).not.toBe("done")
+    expect(did).toEqual([])
+  }
 })
 
 test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {

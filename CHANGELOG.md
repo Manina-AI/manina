@@ -3,12 +3,14 @@
 ## Unreleased
 
 - iPhone Chinese typing takes the candidate that matches from the bar and taps it only once the pointer is seen
-  on it, so a homophone next to it (工 for 公, 吐 for 图) is no longer taken; when the pointer is not seen, it
-  takes nothing and says so. A bar read as one text (「我们命题啊 我们」) is cut into its candidates. Switching to
-  Simplified Pinyin or English goes on past Emoji and other keyboards until it gets there, and says which
-  keyboards it went through when it cannot.
-- `manina run --steps` can type: a step of your own such as `type 你好` or `输入"你好"` types that text. Before,
-  only the planner, which your own steps turn off, could say what to type.
+  on it and the bar is unchanged under it, so a homophone next to it (工 for 公, 吐 for 图) is no longer taken.
+  Each run of Chinese must then be seen going into the field at one place, not just somewhere on the screen.
+  When a candidate cannot be taken for sure (the pointer not seen, a bar read as one text), it takes nothing and
+  says so. Switching to Simplified Pinyin or English goes on past Emoji, handwriting and other keyboards until it
+  reads the one wanted, reads it again before typing, and says which keyboards it went through when it cannot.
+- `manina run --steps` can type: a step of your own that starts `type "你好"`, `type: 你好`, `输入"你好"`,
+  `输入「你好」` or `输入：你好` types that text. Before, only the planner, which your own steps turn off, could
+  say what to type.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
   character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds

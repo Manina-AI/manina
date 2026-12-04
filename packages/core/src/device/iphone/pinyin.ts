@@ -47,62 +47,100 @@ export function letters(text: string): string {
   return pinyin(text, { toneType: "none", type: "array", v: true }).join("")
 }
 
+/** Letter keys read on the keyboard before it is taken for English or pinyin. */
+const LETTERS = 5
+/** A first candidate starts this near the bar's left edge: an emoji OCR does not read can sit before it. */
+const FIRST = 0.08
+
 /**
- * The on-screen keyboard's language from what is written on it; undefined when no keyboard of letters is read:
- * none is up, or one with nothing to read on it, such as Emoji.
+ * The on-screen keyboard's language from what is written on it. "unknown": some keyboard, but not one read for
+ * sure (handwriting and Emoji have no letter keys; a pinyin keyboard read with four letters is not English);
+ * undefined: nothing of a keyboard is read, as when none is up.
  */
-export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
+export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | "unknown" | undefined {
   const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
-  if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
-  // Pinyin and English both have the letter keys. Without them it is neither, whatever else is written there.
-  if ([..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5) return undefined
+  const letters = [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length
+  const marked = (marks: string[]) => marks.some((word) => words.has(word))
+  if (marked(["空白", "改行", "かな"])) return "other" // Japanese
+  const chinese = marked(["空格", "拼", "换行", "拼音"])
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
   // language's marks are English.
-  return ["空格", "拼", "换行", "拼音"].some((word) => words.has(word)) ? "pinyin" : "english"
+  if (letters >= LETTERS) return chinese ? "pinyin" : "english"
+  return letters || chinese || marked(["手写", "常用"]) ? "unknown" : undefined
+}
+
+/** How far down the screen the keyboard's top row of letters is; undefined when it is not read. */
+function keysTop(tokens: Token[]): number | undefined {
+  const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
+  if (topRow.length < 4) return undefined
+  return topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
 }
 
 /**
- * The candidate bar, left to right: the line of text just above the keyboard's top row of letters, one token per
- * candidate.
+ * The candidate bar, left to right: every box OCR gives on the line of text just above the keyboard's top row of
+ * letters, Chinese or not, so a box's place is its place in the bar.
  */
 export function candidates(tokens: Token[]): Token[] {
-  const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
-  if (topRow.length < 4) return []
-  const keys = topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
-  return tokens
-    .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085)
-    .flatMap(split)
-    .filter((t) => han.test(t.text))
-    .sort((a, b) => a.left - b.left)
+  const keys = keysTop(tokens)
+  if (keys === undefined) return []
+  return tokens.filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085).sort((a, b) => a.left - b.left)
+}
+
+/** A box of the bar that holds more than one candidate: OCR read part of the bar as one text, spaces and all. */
+export const merged = (token: Token): boolean => /\s/u.test(token.text.trim())
+
+/**
+ * What to take from the bar for the characters still wanted: the longest candidate that starts them, by keys
+ * (Right and Return) when it is the first candidate and by a tap on its box otherwise. When OCR read part of the
+ * bar as one text, where each candidate is is not known: then only the first candidate of a box at the bar's
+ * left edge is taken, by keys, and anything else is not. Undefined: nothing can be taken for sure.
+ */
+export function pick(bar: Token[], wanted: string): { token: Token; text: string; keys: boolean } | undefined {
+  const first = bar[0]
+  if (!first) return undefined
+  if (bar.some(merged)) {
+    const text = first.text.trim().split(/\s+/u)[0]!
+    return first.left < FIRST && han.test(text) && wanted.startsWith(text) ? { token: first, text, keys: true } : undefined
+  }
+  let best: Token | undefined
+  for (const token of bar) if (han.test(token.text) && wanted.startsWith(token.text) && (!best || token.text.length > best.text.length)) best = token
+  return best && { token: best, text: best.text, keys: best === first && first.left < FIRST }
 }
 
 /**
- * A token as the candidates in it. The helper gives each run between ASCII spaces its own box, but on the real
- * phone the whole bar once came as one text, 「我们命题啊 我们 women」: then it is cut at any space, and each part
- * gets the share of the box its characters take, a Latin letter half as wide as a Chinese character and the gap
- * between two candidates as wide as one.
+ * Whether the bar, read on the picture with the pointer on it at `x` (a fraction of the screen's width), still
+ * has `target` there: the box under the pointer reads as it, or the pointer hides it and the rest of the bar
+ * reads as before. A bar that changed may have put another word under the pointer.
  */
-function split(token: Token): Token[] {
-  const parts = token.text.split(/(\s+)/u).filter(Boolean)
-  if (parts.length === 1) return [token]
-  const width = (part: string) => (/^\s/u.test(part) ? 1 : [...part].reduce((sum, char) => sum + (char < "\x80" ? 0.55 : 1), 0))
-  const total = parts.reduce((sum, part) => sum + width(part), 0)
-  const span = token.right - token.left
-  const out: Token[] = []
-  let at = 0
-  for (const part of parts) {
-    const w = width(part)
-    if (!/^\s/u.test(part)) out.push({ ...token, text: part, left: token.left + (span * at) / total, right: token.left + (span * (at + w)) / total })
-    at += w
-  }
-  return out
+export function underPointer(bar: Token[], seen: Token[], target: Token, x: number): boolean {
+  const under = seen.filter((t) => t.left <= x && x <= t.right)
+  if (under.length) return under.length === 1 && under[0]!.text === target.text
+  const rest = bar.filter((t) => t !== target).map((t) => t.text)
+  return seen.length === rest.length && seen.every((t, i) => t.text === rest[i])
 }
 
-/** The candidate to take for the characters still wanted: the longest that starts them, with its place in the bar. */
-export function choose(bar: Token[], wanted: string): { index: number; token: Token } | undefined {
-  let best: { index: number; token: Token } | undefined
-  for (const [index, token] of bar.entries()) {
-    if (wanted.startsWith(token.text) && (!best || token.text.length > best.token.text.length)) best = { index, token }
+/**
+ * Whether `text` went in at one place above the keyboard: a box there now reads as one before it (or as nothing:
+ * an empty field, or its placeholder) with `text` put in, all of it and nothing more. Not whether `text` is
+ * somewhere on the screen: it may have been there already, in a title. False when the keyboard is not read on
+ * either screen.
+ */
+export function inserted(before: Token[], after: Token[], text: string): boolean {
+  const field = (tokens: Token[]) => {
+    const keys = keysTop(tokens)
+    return keys === undefined ? undefined : tokens.filter((t) => keys - t.top > 0.095).map((t) => t.text.replace(/[\s|]/gu, "")).filter(Boolean)
   }
-  return best
+  const was = field(before)
+  const now = field(after)
+  if (!was || !now) return false
+  const gone = [...was]
+  const added: string[] = []
+  for (const box of now) {
+    const i = gone.indexOf(box)
+    if (i >= 0) gone.splice(i, 1)
+    else added.push(box)
+  }
+  return added.some((box) =>
+    ["", ...gone].some((old) => box.length === old.length + text.length && [...Array(old.length + 1).keys()].some((i) => box === old.slice(0, i) + text + old.slice(i))),
+  )
 }

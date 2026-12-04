@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep } from "../src/index.ts"
+import { appFromStep, appPackages, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -38,4 +38,18 @@ test("steps name apps and text", () => {
   expect(textFromStep(`输入"你好"`)).toBe("你好")
   expect(textFromStep("Type hello world")).toBe("hello world")
   expect(textFromStep("点输入框")).toBe("")
+})
+
+test("a step of the person's own types only what it says at its start, whole", () => {
+  expect(typedText(`type "don't stop"`)).toBe("don't stop")
+  expect(typedText(`Type "say "hi" now"`)).toBe('say "hi" now')
+  expect(typedText(`type "a \\"quote\\" and \\\\"`)).toBe('a "quote" and \\')
+  expect(typedText(`type "open \\"`)).toBe("") // the last quote is part of the text: nothing closes it
+  expect(typedText("type: hello world ")).toBe("hello world")
+  expect(typedText(`输入"你好"`)).toBe("你好")
+  expect(typedText("输入「你好」")).toBe("你好")
+  expect(typedText("输入：你好")).toBe("你好")
+  for (const step of ["Focus the search field", "type into the field", "输入框获得焦点后继续", "Tap the field and type \"x\"", `type "hello" and send`, "type hello", `typed: x`]) {
+    expect(typedText(step)).toBe("")
+  }
 })

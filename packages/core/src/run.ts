@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
+import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
@@ -999,8 +999,9 @@ class Loop {
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      // The person's own steps carry their text (输入"你好", type 你好): no planner is asked with them.
-      let value = kind === "open" ? app : this.result.planner === "own" ? textFromStep(line) || textFromStep(text) : ""
+      // A step of the person's own that says what to type (type "你好", 输入：你好) types that: no planner is
+      // asked with their steps. Never the actor's words for the step: they may read "type into the field".
+      let value = kind === "open" ? app : this.result.planner === "own" ? typedText(line) : ""
       if (!value) value = await this.planner(shot, { kind, plan: this.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value

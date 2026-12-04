@@ -26,7 +26,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
   iphone shot FILE                 the mirrored screen now
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
-      --steps FILE|-                 your own steps, one per line (- reads stdin); a step "type 你好" types that text
+      --steps FILE|-                 your own steps, one per line (- reads stdin); a step type: 你好 types that text
       --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
