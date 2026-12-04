@@ -63,18 +63,25 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   return [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length >= 5 ? "english" : undefined
 }
 
+/** Names the list Ctrl+Space shows gives keyboards (iOS in Chinese or English). */
+const KEYBOARD = /^(简体|繁体|繁體)(拼音|双拼|雙拼|笔画|筆畫|手写|手寫|五笔|五筆|注音|仓颉|倉頡|速成|大易)|^(English|Deutsch|Français|Español|Italiano|Português)\b|^(表情符号|表情符號|Emoji)$|^日本語|^한국어|^(Chinese|Pinyin|Shuangpin|Stroke|Handwriting|Zhuyin|Cangjie|Sucheng|Wubi)\b/u
+
 /**
  * The keyboard Ctrl+Space just chose, read on the list of keyboards it shows for a moment (简体拼音, English (US),
- * 表情符号 …): the one row in a highlight, where the shade just left of its name differs from that of the list's
- * margin further left, and in no other row (a row behind a toolbar is the toolbar's shade on both sides). Its
- * space bar need not be read (拼 there is small and faint). Two rows at least, in one column above the keys;
- * else, or while the list fades, undefined.
+ * 表情符号 …). The list: a column of two rows at least above the keys, every text in it from its first row to its
+ * last a keyboard's name (a page's own labels, as 拼音练习, are not). The chosen one: the one row of it in a
+ * highlight, where the shade just left of its name differs from that of the list's margin further left (a row
+ * behind a toolbar has the toolbar's shade on both sides). Undefined on anything else (no list, a row missed, a
+ * list fading): main's way is taken then.
  */
 export function chosen(tokens: Token[], gray: Gray): "pinyin" | "english" | "other" | undefined {
   const above = (keysTop(tokens) ?? 0.7) - 0.09 // over the bar and the keys
-  const names = tokens.filter((t) => t.top < above && /拼音|pinyin|^english/iu.test(t.text))
-  const rows = tokens.filter((t) => t.top < above && names.some((name) => Math.abs(t.left - name.left) < 0.02))
-  if (rows.length < 2) return undefined
+  const names = tokens.filter((t) => t.top < above && KEYBOARD.test(t.text.trim()))
+  const column = names.filter((name) => names.filter((other) => Math.abs(other.left - name.left) < 0.02).length >= 2)
+  if (!column.length || column.some((row) => Math.abs(row.left - column[0]!.left) >= 0.02)) return undefined
+  const [top, bottom] = [Math.min(...column.map((t) => t.top)), Math.max(...column.map((t) => t.bottom))]
+  const inside = tokens.filter((t) => t.top >= top && t.bottom <= bottom && Math.abs(t.left - column[0]!.left) < 0.02)
+  if (inside.length !== column.length) return undefined
   const { width: w, height: h, data } = gray
   const shade = (row: Token, from: number, to: number) => {
     const values: number[] = []
@@ -83,8 +90,8 @@ export function chosen(tokens: Token[], gray: Gray): "pinyin" | "english" | "oth
       for (let x = Math.floor((row.left - from) * w); x <= Math.ceil((row.left - to) * w); x++) values.push(data[y * w + x] ?? 0)
     return values.sort((a, b) => a - b)[values.length >> 1]!
   }
-  const lift = rows.map((row) => Math.abs(shade(row, 0.025, 0.01) - shade(row, 0.05, 0.045)))
-  const lit = rows.filter((_, i) => lift[i]! > 12)
+  const lift = column.map((row) => Math.abs(shade(row, 0.025, 0.01) - shade(row, 0.05, 0.045)))
+  const lit = column.filter((_, i) => lift[i]! > 12)
   if (lit.length !== 1 || lift.some((value) => value > 4 && value <= 12)) return undefined
   return /拼音|pinyin/iu.test(lit[0]!.text) ? "pinyin" : /^english/iu.test(lit[0]!.text) ? "english" : "other"
 }
@@ -97,37 +104,17 @@ function keysTop(tokens: Token[]): number | undefined {
 }
 
 /**
- * The candidate bar, left to right: every box OCR gives on the line of text just above the keyboard's top row of
- * letters, Chinese or not, so a box's place is its place in the bar. Only that one line: a row of search
- * results just above it (Maps) is not the bar.
+ * The candidate bar, left to right: every box OCR gives whose middle is on the line of text just above the
+ * keyboard's top row of letters (0.015 to 0.065 of the screen above that row's top, the bar's own line, about
+ * 0.04, with room either side), Chinese or not, so a box's place is its place in the bar. A row of search
+ * results just above the bar (Maps) is outside it.
  */
 export function candidates(tokens: Token[]): Token[] {
   const keys = keysTop(tokens)
   if (keys === undefined) return []
-  const band = tokens.filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085)
-  const lowest = Math.max(...band.map((t) => t.top + t.bottom))
-  return band.filter((t) => lowest - (t.top + t.bottom) < 0.02).sort((a, b) => a.left - b.left)
-}
-
-/** How wide a character is drawn, in widths of a Chinese one: a full-width character one, any other a half. */
-const width = (char: string): number => (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/u.test(char) ? 1 : 0.5)
-
-/** The part of a box that `chars` from `at` on are drawn in, across, by character widths. */
-function part(box: Token, at: number, length: number): Token {
-  const chars = [...box.text]
-  const unit = (box.right - box.left) / chars.reduce((sum, c) => sum + width(c), 0)
-  const left = box.left + unit * chars.slice(0, at).reduce((sum, c) => sum + width(c), 0)
-  const right = left + unit * chars.slice(at, at + length).reduce((sum, c) => sum + width(c), 0)
-  return { ...box, text: chars.slice(at, at + length).join(""), left, right }
-}
-
-/** The characters of a box drawn between `left` and `right` across (their middles there), by character widths. */
-function spell(box: Token, left: number, right: number): string {
-  const chars = [...box.text]
-  return chars.filter((_, i) => {
-    const middle = part(box, i, 1)
-    return left <= (middle.left + middle.right) / 2 && (middle.left + middle.right) / 2 <= right
-  }).join("")
+  return tokens
+    .filter((t) => keys - (t.top + t.bottom) / 2 >= 0.015 && keys - (t.top + t.bottom) / 2 <= 0.065)
+    .sort((a, b) => a.left - b.left)
 }
 
 /** A box of the bar that holds more than one candidate: OCR read part of the bar as one text, spaces and all. */
@@ -137,14 +124,12 @@ export const merged = (token: Token): boolean => /\s/u.test(token.text.trim())
 export const words = (bar: Token[]): string[] => bar.flatMap((t) => t.text.trim().split(/\s+/u)).filter(Boolean)
 
 /**
- * What to take from the bar for the characters still wanted, and its place in the bar (0: the first). Best, as
- * on main, the longest candidate that starts them in a box of its own, wherever it is. Else, where OCR read
- * neighbouring candidates as one text (越约, 亿以一, 明天见 明田): the longest start of them inside such a box,
- * a whole word of it when it has spaces, and `token` is then only its part of the box, by character widths, to
- * be clicked. `first`: taken by keys as the first, at the bar's left edge: a box of its own, or the first word of
- * a box with spaces. `counted`: its place
- * counts the candidates before it, for Right (the bar is read from its left edge, and no box before it holds
- * more than one). Undefined: no box holds them.
+ * What to take from the bar for the characters still wanted: the longest candidate that starts them in a box of
+ * its own, wherever it is, and its place in the bar (0: the first). A box OCR read as one text, spaces and all,
+ * holds more than one candidate and is never matched whole; only when no box of its own matches is the first
+ * word of such a box at the bar's left edge taken (it is the first candidate). `first`: taken by keys as the
+ * first, at the bar's left edge. `counted`: its place counts the candidates before it, for Right (the bar is
+ * read from its left edge, and no box before it holds more than one). Undefined: nothing can be taken for sure.
  */
 export function pick(bar: Token[], wanted: string): { token: Token; text: string; index: number; first: boolean; counted: boolean } | undefined {
   const edge = bar[0] !== undefined && bar[0].left < FIRST
@@ -154,22 +139,8 @@ export function pick(bar: Token[], wanted: string): { token: Token; text: string
     const index = bar.indexOf(best)
     return { token: best, text: best.text, index, first: index === 0 && edge, counted: edge && !bar.slice(0, index).some(merged) }
   }
-  const want = [...wanted]
-  let inside: { token: Token; index: number; first: boolean } | undefined
-  for (const [index, box] of bar.entries()) {
-    const chars = [...box.text]
-    const spaced = merged(box)
-    for (let at = 0; at < chars.length; at++) {
-      if (!han.test(chars[at]!) || (spaced && at > 0 && !/\s/u.test(chars[at - 1]!))) continue
-      let length = 0
-      while (at + length < chars.length && chars[at + length] === want[length]) length++
-      // In a box with spaces a word is a candidate: only all of one.
-      if (spaced && at + length < chars.length && !/\s/u.test(chars[at + length]!)) continue
-      // The first word of a box with spaces at the bar's left edge is the first candidate: taken by keys.
-      if (length && (!inside || length > [...inside.token.text].length)) inside = { token: part(box, at, length), index, first: index === 0 && at === 0 && spaced && edge }
-    }
-  }
-  return inside && { token: inside.token, text: inside.token.text, index: inside.index, first: inside.first, counted: false }
+  const text = bar[0]?.text.trim().split(/\s+/u)[0] ?? ""
+  return edge && merged(bar[0]!) && han.test(text) && wanted.startsWith(text) ? { token: bar[0]!, text, index: 0, first: true, counted: true } : undefined
 }
 
 /**
@@ -207,21 +178,21 @@ export function lit(before: Gray, after: Gray, bar: Token[], index: number): boo
 
 /**
  * Whether a click at (`x`, `y`) (shares of the screen) lands on `target`, on the picture taken right before it:
- * the box of the bar across from `x` reads as the target where the target was read (`target` may be part of a
- * box, by character widths), on its line, and holds the click point, across and down. When no box is across
- * from `x` (the pointer or a highlight hides it), the target must be read nowhere else and the rest of the bar
- * be just as it was, in the same places. A picture with no keyboard or bar on it has nothing to click.
+ * the box of the bar across from `x` reads as the target, on its line, and holds the click point, across and
+ * down. When no box is across from `x` (the pointer or a highlight hides it), the target must be read nowhere
+ * else and the rest of the bar be just as it was, in the same places. A picture with no keyboard or bar on it
+ * has nothing to click.
  */
 export function inPlace(bar: Token[], seen: Token[], target: Token, [x, y]: [number, number]): boolean {
   const now = candidates(seen)
   if (!now.length) return false
-  const same = (a: Token, b: Token) => spell(a, b.left, b.right) === b.text && Math.abs(a.top - b.top) < 0.01
+  const same = (a: Token, b: Token) => a.text === b.text && Math.abs(a.top - b.top) < 0.01
   const there = now.filter((t) => t.left <= x && x <= t.right)
   if (there.length) return there.length === 1 && same(there[0]!, target) && there[0]!.top <= y && y <= there[0]!.bottom
   // Read in another place on the bar, or above or below its own: it moved off the pointer.
   if (now.some((t) => t.text === target.text)) return false
   if (seen.some((t) => t.text === target.text && t.left < target.right && target.left < t.right && Math.abs(t.top - target.top) < 0.1)) return false
-  const rest = bar.filter((t) => !(t.left < target.right && target.left < t.right))
+  const rest = bar.filter((t) => t !== target)
   return rest.length > 0 && now.length === rest.length && now.every((t, i) => same(t, rest[i]!) && Math.abs(t.left - rest[i]!.left) < 0.01)
 }
 
@@ -293,7 +264,7 @@ export interface Taken {
 }
 
 /** What the post-check says of a part: what to delete when it is wrong, and whether pinyin is left composing. */
-export type Verdict = { verdict: "ok" | "unclear" } | { verdict: "wrong"; erase: number; composing: boolean }
+export type Verdict = { verdict: "ok" | "unclear" } | { verdict: "wrong"; erase: number; composing: boolean; rest?: string }
 
 /** Where `part` is once in `text` from `from` on, or -1. */
 function once(text: string, part: string, from: number): number {
@@ -308,7 +279,10 @@ function once(text: string, part: string, from: number): number {
  * - "ok": exactly the characters wanted (`next`: the letters of the next part, which may compose after them).
  * - "wrong": made only of what the keys could have put there, the characters of the bar's words and of the
  *   ones wanted, and pinyin of this part still composing, but not the characters wanted: another word of the
- *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it. Only text read there
+ *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it. When the start of the
+ *   characters wanted went in and the pinyin of the rest still composes, `rest` is the rest, to be taken from
+ *   its bar with nothing deleted. Otherwise only when text was read before the insertion, in both reads, so how
+ *   much is ours is seen; else unclear. Only text read there
  *   is: nothing read (a field that moved, a line not read) is never wrong. `erase`: all the characters that went
  *   in, deleted before it is typed again.
  * - "unclear": anything else, as a field not found, a line that moved or wrapped, a character no key here gave
@@ -333,6 +307,15 @@ export function check(field: Field, tokens: Token[], taken: Taken[], next = ""):
   const typed = new Set([...wanted, ...taken.flatMap((t) => t.others.flatMap((word) => [...norm(word)]))])
   if (![...committed].every((c) => typed.has(c))) return unclear
   const erase = [...committed].length
-  if (left && !next.startsWith(left)) return left.length >= 2 && letters(wanted).includes(left) ? { verdict: "wrong", erase, composing: true } : unclear
+  if (left && !next.startsWith(left)) {
+    if (left.length < 2 || !letters(wanted).includes(left)) return unclear
+    // The start of what was wanted went in and the pinyin of the rest still composes: the rest is taken from its
+    // bar, and nothing is deleted.
+    if (committed !== wanted && wanted.startsWith(committed)) return { verdict: "wrong", erase: 0, composing: true, rest: [...wanted].slice(erase).join("") }
+  }
+  // Deleting needs where the insertion starts seen: the text before it, read before and after. With nothing read
+  // there (an empty field, or one scrolled so the start is not seen) what went before may be in it.
+  if (!field.before) return unclear
+  if (left && !next.startsWith(left)) return { verdict: "wrong", erase, composing: true }
   return erase >= [...wanted].length ? { verdict: "wrong", erase, composing: false } : unclear
 }

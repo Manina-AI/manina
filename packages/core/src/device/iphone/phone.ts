@@ -560,24 +560,33 @@ export class IPhone implements Device {
   }
 
   /**
-   * ASCII keyed (`keys`) before Ctrl+Space, held until the screen shows its last key: a Ctrl+Space sent at once
+   * ASCII keyed (`keys`) before Ctrl+Space, held until the field shows its last key: a Ctrl+Space sent at once
    * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal).
-   * The keys before it are let settle on the screen first, so the change waited for is the last key's. A second
-   * at most.
+   * Only the field's line and the one under it (where the text wraps) are watched, from the field a part of
+   * Chinese last went into, or else the screen between the status bar and the keyboard; the keys before the last
+   * are let settle there first, so the change waited for is the last key's. A second at most.
    */
-  private async keysShown(text: string): Promise<void> {
+  private async keysShown(text: string, field?: Field): Promise<void> {
+    const [top, bottom] = field ? [field.top, field.bottom + 1.5 * (field.bottom - field.top)] : [0.08, 0.55]
+    const changed = (a: Gray, b: Gray) => {
+      if (a.width !== b.width || a.height !== b.height) return true
+      let moved = 0
+      for (let y = Math.floor(top * a.height); y < Math.ceil(bottom * a.height); y++)
+        for (let x = 0; x < a.width; x++) if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 24) moved++
+      return moved > 60
+    }
     await this.keys(text.slice(0, -1))
     let before = await this.gray(await this.frame())
     for (const end = Date.now() + 600; Date.now() < end; ) {
       await Bun.sleep(50)
       const now = await this.gray(await this.frame())
-      if (!differs(before, now)) break
+      if (!changed(before, now)) break
       before = now
     }
     await this.keys(text.slice(-1))
     for (const end = Date.now() + 1000; Date.now() < end; ) {
       await Bun.sleep(50)
-      if (differs(before, await this.gray(await this.frame()))) return
+      if (changed(before, await this.gray(await this.frame()))) return
     }
   }
 
@@ -641,11 +650,11 @@ export class IPhone implements Device {
    * the rest keyed again in two halves (a shorter run is more often a first candidate); a single character that
    * still cannot be taken stops it there. `previous`: the part of Chinese just before, not yet checked: the first
    * look, with this part's pinyin composing after it, checks it, and when it is seen wrong this part's pinyin is
-   * let go and that is what comes back.
+   * let go and that is what comes back. `composed`: its pinyin already composes, and is not keyed again.
    */
-  private async compose(piece: string, previous?: Part): Promise<Part | Wrong> {
+  private async compose(piece: string, previous?: Part, composed = false): Promise<Part | Wrong> {
     const keys = letters(piece)
-    await this.input("type " + keys)
+    if (!composed) await this.input("type " + keys)
     const taken: Taken[] = []
     let field: Field | undefined
     let wanted = piece
@@ -657,11 +666,12 @@ export class IPhone implements Device {
         field = composing(seen.tokens, keys)
         if (previous) {
           const verdict = await this.confirm(previous, seen, keys)
-          if (verdict.verdict === "wrong") {
+          // (A rest of the one before cannot compose under this part's pinyin: that is not wrong here.)
+          if (verdict.verdict === "wrong" && verdict.rest === undefined) {
             await this.input("key esc") // this part's pinyin, and any left of the one before with it
             return { ...verdict, composing: false }
           }
-          seen = verdict.seen ?? seen
+          if (verdict.verdict === "ok") seen = verdict.seen ?? seen
         }
       } else if (!mended && !norm(seen.tokens.map((t) => t.text).join("")).includes(letters(wanted))) {
         // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate taken
@@ -723,27 +733,39 @@ export class IPhone implements Device {
     await Bun.sleep(300)
     seen = await this.look()
     const again = check(part.field, seen.tokens, part.taken, next)
-    return again.verdict === "wrong" && again.erase === first.erase && again.composing === first.composing ? again : { verdict: "ok", seen }
+    const same = again.verdict === "wrong" && again.erase === first.erase && again.composing === first.composing && again.rest === first.rest
+    return same ? again : { verdict: "ok", seen }
   }
 
   /**
-   * Put right a part seen wrong: all that went in is deleted (pinyin left composing with Esc, characters with
-   * Backspace) and the part keyed once more. It is checked against the field as it was before the part first
-   * went in, so a delete that left some behind reads as more than wanted, which is wrong. Seen wrong again, it is
-   * deleted and `type` stops.
+   * Put right a part seen wrong. With `rest`, the start of it is in and the pinyin of the rest still composes:
+   * the rest is taken from its bar, nothing deleted (with no bar up after all, it is trusted). Else all that
+   * went in is deleted (pinyin left composing with Esc, characters with Backspace, as many as were seen go in)
+   * and the part keyed once more. Either is checked against the field as it was before the part first went in,
+   * so a delete that left some behind reads as more than wanted, which is wrong. Seen wrong again, it is
+   * deleted and `type` stops; a rest wrong again is left as it is.
    */
   private async mend(part: Part, wrong: Wrong): Promise<void> {
     for (let attempt = 0; ; attempt++) {
-      if (wrong.composing) await this.input("key esc")
-      for (let i = 0; i < wrong.erase; i++) await this.input("key backspace")
-      if (attempt === 1)
-        throw coded(new InputError(`"${part.piece}" went into the field as other characters twice, and was deleted. Look at the field with \`manina screen\`, and type it in shorter parts`), "typed_not_seen", "iphone.type")
-      const again = (await this.compose(part.piece)) as Part
+      let again: Part
+      if (wrong.rest !== undefined) {
+        if (attempt === 1 || !candidates((await this.look()).tokens).length) return
+        const rest = (await this.compose(wrong.rest, undefined, true)) as Part
+        const start = [...part.piece].slice(0, [...part.piece].length - [...wrong.rest].length).join("")
+        again = { ...rest, piece: part.piece, taken: [{ text: start, others: [] }, ...rest.taken] }
+      } else {
+        if (wrong.composing) await this.input("key esc")
+        for (let i = 0; i < wrong.erase; i++) await this.input("key backspace")
+        if (attempt === 1)
+          throw coded(new InputError(`"${part.piece}" went into the field as other characters twice, and was deleted. Look at the field with \`manina screen\`, and type it in shorter parts`), "typed_not_seen", "iphone.type")
+        again = (await this.compose(part.piece)) as Part
+      }
       const verdict = await this.confirm({ ...again, field: part.field })
       if (verdict.verdict === "ok") return
       wrong = verdict
     }
   }
+
 
   /**
    * Type text in English and Chinese. Latin words go through the English keyboard and Chinese through the
@@ -767,7 +789,8 @@ export class IPhone implements Device {
       if (verdict.verdict === "wrong") await this.mend(part, verdict)
     }
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
-    const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece) : this.keys(piece))
+    let field: Field | undefined // where the last part of Chinese went
+    const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
     for (const [i, [kind, piece]] of pieces.entries()) {
       if (kind !== "han" && pending) {
         await settle(pending)
@@ -791,6 +814,7 @@ export class IPhone implements Device {
         part = await this.compose(piece)
       }
       pending = part as Part
+      field = pending.field ?? field
     }
     if (pending) await settle(pending)
   }

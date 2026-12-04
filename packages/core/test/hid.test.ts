@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { candidates, check, composing, inPlace, keyboardLanguage, letters, lit, norm, pick, PIECES, runs } from "../src/device/iphone/pinyin.ts"
+import { candidates, check, chosen, composing, inPlace, keyboardLanguage, letters, lit, norm, pick, PIECES, runs } from "../src/device/iphone/pinyin.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -95,13 +95,10 @@ test("the bar is every box on the line above the keys, and the longest start of 
   expect(pick([token("你好", 0.12)], "你好")).toMatchObject({ index: 0, first: false })
 })
 
-test("a bar read as one text: its first candidate by keys, another whole word of it by a click on its part", () => {
+test("a bar read as one text is not cut by guess: only its first candidate is taken, by keys", () => {
   const bar = candidates([{ text: "我们命题啊\u3000我们 women", left: 0.02, top: 0.645, right: 0.96, bottom: 0.675 }, ...KEYS])
   expect(pick(bar, "我们命题啊")).toMatchObject({ text: "我们命题啊", first: true })
-  const other = pick(bar, "我们")!
-  expect(other).toMatchObject({ text: "我们", first: false, counted: false })
-  expect(other.token.left).toBeGreaterThan(0.5)
-  expect(pick(bar, "命题")).toBeUndefined() // not a whole word of it
+  expect(pick(bar, "我们")).toBeUndefined()
 })
 
 /** An iPhone with no phone behind it: what it would send, and an English keyboard on every look. */
@@ -140,7 +137,7 @@ const LOOKS: Record<Keyboard, Token[]> = {
 const NAMES: Record<Keyboard, string> = { english: "English (US)", german: "Deutsch", pinyin: "简体拼音", "pinyin, 拼 not read": "简体拼音" }
 
 /** Words the make-believe pinyin keyboard offers: for what is composing, those whose pinyin starts it, longest first. */
-const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频", "一下"]
+const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频", "一下", "园"]
 const box = (text: string, left: number, right: number, top = 0.645): Token => ({ text, left, top, right, bottom: top + 0.03 })
 
 interface Sim {
@@ -360,7 +357,7 @@ test("no click with the pointer seen on another candidate, nor at a place the ca
     expect(inPlace(bar, [bar[0]!, box("公", 0.2, 0.28), ...KEYS], bar[1]!, [0.18, 0.66])).toBe(false)
   }))
 
-test("one misread never changes the field, and a retype that left text behind is wrong, not ok", () =>
+test("one misread never changes the field; two that show a rest of pinyin no bar composes change nothing either", () =>
   quick(async () => {
     // 公园 went in; the first look after misses the field, the next reads 公yuan, then 公园.
     const reads = ["", "公yuan"]
@@ -369,11 +366,13 @@ test("one misread never changes the field, and a retype that left text behind is
     expect(once.state.field).toBe("公园")
     expect(once.sent).not.toContain("key backspace")
 
-    // Read 公yuan twice: one Backspace leaves 公, and the retype gives 公公园, which is wrong: all of it goes.
+    // Read 我要公yuan twice: the rest is taken from its bar, but none is up: nothing is deleted or typed again.
     let wrong = 2
-    const twice = typist({ ocr: (text) => (text === "公园" && wrong-- > 0 ? "公yuan" : text) })
-    expect(await failure(twice.phone.type("公园"))).toContain("went into the field as other characters twice")
-    expect(twice.state.field).toBe("")
+    const twice = typist({ ocr: (text) => (text === "我要公园" && wrong-- > 0 ? "我要公yuan" : text) })
+    twice.state.field = "我要"
+    await twice.phone.type("公园")
+    expect(twice.state.field).toBe("我要公园")
+    expect(twice.sent).toEqual(["type gongyuan", "key right", "key enter"])
   }))
 
 test("the same letters typed before are not taken for the pinyin composing", () =>
@@ -388,8 +387,9 @@ test("the same letters typed before are not taken for the pinyin composing", () 
 test("a longer word of the bar where the candidate should be is wrong, and is put right", () =>
   quick(async () => {
     const run = typist({ bars: { gong: ["工", "公", "公司"] }, unlit: true, clicked: ["公司", "公"] })
+    run.state.field = "我要"
     await run.phone.type("公")
-    expect(run.state.field).toBe("公")
+    expect(run.state.field).toBe("我要公")
     expect(run.sent.filter((line) => line === "key backspace")).toHaveLength(2)
   }))
 
@@ -448,14 +448,37 @@ test("pinyin whose space bar is not read is known on the list Ctrl+Space shows, 
   }
 })
 
-test("a character inside a box of neighbours read as one text is clicked at its part; a row above the bar is not the bar", () =>
+test("a candidate inside another box is never clicked: 以 in 亿以一, 公 in 公司", () =>
   quick(async () => {
-    const bars = { yi: [box("易", 0.02, 0.07), box("已", 0.12, 0.17), box("亿以一", 0.2, 0.5), box("衣伊", 0.6, 0.75)] }
-    const run = typist({ bars, cells: true, unlit: true })
-    await run.phone.type("一")
-    expect(run.state.field).toBe("一")
-    expect(run.sent).toContain("click")
-    expect(candidates([box("风雅一区", 0.1, 0.5, 0.625), box("易", 0.02, 0.07), ...KEYS]).map((t) => t.text)).toEqual(["易"])
+    expect(pick([box("亿以一", 0.2, 0.5)], "以")).toBeUndefined()
+    expect(pick([box("公司", 0.02, 0.12)], "公")).toBeUndefined()
+    const run = typist({ bars: { gong: [box("公司", 0.12, 0.22)] } })
+    expect(await failure(run.phone.type("公"))).toContain("no candidate starts")
+    expect(run.sent).toEqual(["type gong", "key esc"])
+  }))
+
+test("the bar is every box whose middle is on its line: a chevron a little lower keeps the candidate", () => {
+  const bar = [{ ...box("公", 0.02, 0.07, 0.645), bottom: 0.665 }, { ...box("⌄", 0.9, 0.95, 0.66), bottom: 0.676 }]
+  expect(candidates([...bar, ...KEYS]).map((t) => t.text)).toEqual(["公", "⌄"])
+  // A row of results just above the bar (Maps) is not on it.
+  expect(candidates([box("风雅一区", 0.1, 0.5, 0.615), ...bar, ...KEYS]).map((t) => t.text)).toEqual(["公", "⌄"])
+})
+
+test("the list Ctrl+Space shows counts only as a column of keyboard names: a page's 拼音练习 lit by an icon is not it", () => {
+  const data = new Uint8Array(200 * 200).fill(20)
+  const page = [box("拼音练习", 0.6, 0.8, 0.3), box("今日练习", 0.6, 0.8, 0.35)]
+  for (let y = 60; y <= 66; y++) for (let x = 114; x < 118; x++) data[y * 200 + x] = 70 // an icon left of 拼音练习
+  const list = [box("简体拼音", 0.34, 0.5, 0.4), box("English (UK)", 0.34, 0.5, 0.45)] // the lit English (US) row not read
+  expect(chosen([...page, ...list, ...KEYS], { width: 200, height: 200, data })).toBeUndefined()
+})
+
+test("a field scrolled so only the pinyin shows: text that was there before is never deleted", () =>
+  quick(async () => {
+    const run = typist({ bars: { gong: ["公", "功"] }, ocr: (text) => (/[a-z]/.test(text) ? text.replace(/^[^a-z]+/, "") : text) })
+    run.state.field = "功"
+    await run.phone.type("公")
+    expect(run.state.field).toBe("功公")
+    expect(run.sent).not.toContain("key backspace")
   }))
 
 test("a candidate after the first is taken by Right to it and Return once its highlight is seen; else by a click", () =>
@@ -540,19 +563,21 @@ test("a wrong word in the field is deleted and typed again once; wrong twice, it
     // The case from review: 功 went into the field while a new suggestion showed 公.
     const suggest = (field: string) => (field ? ["公"] : [])
     const once = typist({ bars, suggest, unlit: true, clicked: ["功", "公"] })
+    once.state.field = "我要"
     await once.phone.type("公")
-    expect(once.state.field).toBe("公")
+    expect(once.state.field).toBe("我要公")
     expect(once.sent.filter((line) => line === "key backspace")).toHaveLength(1)
 
     const twice = typist({ bars, suggest, title: "公司", unlit: true, clicked: ["功", "功"] })
+    twice.state.field = "我要"
     expect(await failure(twice.phone.type("公"))).toContain('"公" went into the field as other characters twice')
-    expect(twice.state.field).toBe("")
+    expect(twice.state.field).toBe("我要")
 
-    // Return took 公 for 公园 and left yuan composing: let go, deleted and typed again.
+    // Return took 公 for 公园 and left yuan composing: 园 is taken from its bar, and nothing is deleted.
     const stray = typist({ short: ["公", "gong"] })
     await stray.phone.type("公园")
     expect(stray.state.field).toBe("公园")
-    expect(stray.sent).toContain("key esc")
+    expect(stray.sent).toEqual(["type gongyuan", "key right", "key enter", "key right", "key enter"])
   }))
 
 test("a part seen wrong with the next one's pinyin after it is put right first, then the next is keyed again", () =>
@@ -560,8 +585,9 @@ test("a part seen wrong with the next one's pinyin after it is put right first, 
     // 沃门 was clicked for 我们, and is seen when the next part is keyed: that is let go, the part before typed
     // again, then the next.
     const run = typist({ bars: { women: ["沃门", "我们"] }, unlit: true, clicked: ["沃门", "我们"] })
+    run.state.field = "我说"
     await run.phone.type("今天天气很好我们一起去公园散步")
-    expect(run.state.field).toBe("今天天气很好我们一起去公园散步")
+    expect(run.state.field).toBe("我说今天天气很好我们一起去公园散步")
     expect(run.sent.filter((line) => line === "key backspace")).toHaveLength(8)
     expect(run.sent.filter((line) => line === "type yiqiqugongyuansanbu")).toHaveLength(2)
   }))
