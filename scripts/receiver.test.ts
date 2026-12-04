@@ -5,35 +5,55 @@ import { join, resolve } from "node:path"
 import { linked, receiverNotices, SOURCE_FILES, SOURCE_REPO, sourceNotice } from "./receiver.ts"
 
 const airplay = resolve(import.meta.dir, "..", "native", "airplay")
+const versions = { libplist: "2.8.1", OpenSSL: "4.1.0" }
 
-describe("the receiver's notices in a release", () => {
-  test("reads the versions native/build.sh wrote, and needs both", () => {
-    expect(linked("libplist 2.8.1\nOpenSSL 4.1.0\n")).toEqual({ libplist: "2.8.1", OpenSSL: "4.1.0" })
-    expect(() => linked("libplist 2.8.1\n")).toThrow("OpenSSL")
+describe("the receiver's notices in a package", () => {
+  test("takes the versions read from the libraries linked, only when their headers agree", () => {
+    expect(linked("libplist 2.8.1 2.8.1\nOpenSSL 4.1.0 4.1.0\n")).toEqual(versions)
+    expect(() => linked("libplist 2.8.1 2.8.1\nOpenSSL 3.6.4 4.1.0\n")).toThrow("OpenSSL 3.6.4, but was compiled with the headers of 4.1.0")
+    expect(() => linked("libplist 2.8.1 2.8.1\n")).toThrow("OpenSSL")
     expect(() => linked("")).toThrow("libplist")
   })
 
-  test("SOURCE.receiver names the tag of this version and the files it holds", () => {
-    const text = sourceNotice("0.2.1", { libplist: "2.8.1", OpenSSL: "4.1.0" }, "abc123")
+  test("a release's SOURCE.receiver names its tag, the files and how to build them", () => {
+    const text = sourceNotice("0.2.1", versions, { release: true })
     expect(text).toContain(`${SOURCE_REPO}/tree/v0.2.1`)
-    expect(text).toContain(`git clone --branch v0.2.1 ${SOURCE_REPO}.git`)
-    expect(text).toContain("Manina commit abc123")
+    expect(text).toContain(`${SOURCE_REPO}/archive/refs/tags/v0.2.1.tar.gz`)
+    expect(text).toContain("manina-receiver-source-0.2.1.tar.gz")
+    expect(text).toContain("native/receiver-source/")
     for (const file of SOURCE_FILES) {
       const sum = createHash("sha256").update(readFileSync(join(airplay, file))).digest("hex")
       expect(text).toContain(`  ${sum}  ${file}`)
     }
     expect(text).toMatch(/UxPlay at commit [0-9a-f]{40}/)
+    expect(text).toContain("cmake -S native/receiver-source -B build")
+    expect(text).toContain("-DLIBPLIST=/path/to/libplist-2.0.a -DLIBCRYPTO=/path/to/libcrypto.a")
     expect(text).toContain("libplist 2.8.1 (LGPL-2.1-or-later)")
     expect(text).toContain("releases/tag/openssl-4.1.0")
   })
 
-  test("the licences of libplist, OpenSSL and llhttp go into THIRD_PARTY_LICENSES.txt", () => {
-    const text = receiverNotices({ libplist: "2.8.1", OpenSSL: "4.1.0" })
+  test("a build that is not a release names no tag, only its commit and the source beside it", () => {
+    const text = sourceNotice("0.2.1", versions, { release: false, commit: "abc123", changed: true })
+    expect(text).not.toContain("/tree/v")
+    expect(text).not.toContain("refs/tags")
+    expect(text).toContain("not from a release")
+    expect(text).toContain("native/airplay of Manina commit abc123 with changes not committed")
+    expect(text).toContain("native/receiver-source/")
+  })
+
+  test("THIRD_PARTY_LICENSES.txt has UxPlay, csrp, llhttp, libplist and OpenSSL", () => {
+    const text = receiverNotices(versions)
+    expect(text).toContain("UxPlay (GPL-3.0-or-later and LGPL-2.1-or-later), compiled into native/receiver")
+    expect(text).toContain("Copyright (C) 2011-2012  Juho Vähä-Herttua")
+    expect(text).toContain("csrp (MIT), compiled into native/receiver")
+    expect(text).toContain("Copyright (c) 2010 Tom Cocagne. All rights reserved.")
+    expect(text).toContain("Copyright (c) 2013 Tom Cocagne")
+    expect(text).toContain("Copyright (c) 2014 Tom Cocagne")
+    expect(text).toContain("llhttp (MIT), compiled into native/receiver")
+    expect(text).toContain("Copyright Fedor Indutny")
     expect(text).toContain("libplist 2.8.1 (LGPL-2.1-or-later), linked into native/receiver")
     expect(text).toContain("GNU LESSER GENERAL PUBLIC LICENSE")
     expect(text).toContain("OpenSSL 4.1.0 (Apache-2.0), linked into native/receiver")
     expect(text).toContain("Apache License")
-    expect(text).toContain("llhttp (MIT), linked into native/receiver")
-    expect(text).toContain("Copyright Fedor Indutny")
   })
 })

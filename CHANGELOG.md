@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- The Mac archives say where the AirPlay receiver's source is: `native/SOURCE.receiver` names the tag of the release
-  in [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), with the SHA-256 of
-  the files it was built from and the libplist and OpenSSL versions linked in. `THIRD_PARTY_LICENSES.txt` in those
-  archives also carries the licences of libplist (LGPL-2.1-or-later), OpenSSL (Apache-2.0) and llhttp (MIT). The
+- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, and `native/SOURCE.receiver`
+  says how to build it, with the SHA-256 of the files it was built from and the libplist and OpenSSL versions read
+  from the libraries linked in. In a release it also names the tag of the release in
+  [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), and the release's page
+  has that source with UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
+  csrp (MIT), llhttp (MIT), libplist (LGPL-2.1-or-later) and OpenSSL (Apache-2.0). The
   receiver is no longer compiled for the building CPU (`-march=native`), so the Intel Mac one runs on older Intel Macs
   too.
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
