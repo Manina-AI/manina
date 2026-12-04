@@ -1,5 +1,5 @@
 import { hostname } from "node:os"
-import { MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type ServerEvent, type Step } from "@manina/contracts"
+import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
@@ -66,12 +66,8 @@ export class TooManyError extends Error {
   }
 }
 
-/** A message that would make the goal, with what was sent before, longer than a run takes. */
-export class TooLongError extends Error {
-  constructor(length: number) {
-    super(`with this message the goal would be ${length} characters, more than the ${MAX_GOAL} a run takes: send something shorter, or stop it and start again with a shorter goal`)
-  }
-}
+/** A goal longer than a run takes, or a message that would make it so with what was sent before (see MAX_GOAL). */
+export class TooLongError extends Error {}
 
 /** The run is over: nothing more can be sent to it. */
 export class EndedError extends Error {
@@ -105,6 +101,10 @@ export class Runs {
 
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest, origin: Origin = { way: "api", agent: "none" }): Promise<Live> {
+    // POST /runs refuses it already; an intent scheduled before that rule comes here as it was saved. Refused before
+    // a phone is taken or a model called: every model call would refuse it.
+    const long = goalTooLong(request.goal)
+    if (long) throw new TooLongError(`the goal ${long}: shorten it (for a scheduled intent, save it again with a shorter goal)`)
     const refused = (code: FailureCode) => (error: unknown): never => {
       // Said on the error too: the answer to the client (409, see REFUSALS) has the same code as these stats.
       coded(error, code, "run.start")
@@ -259,7 +259,7 @@ export class Runs {
     if (live.messages.length >= MAX_WAITING || live.said.length >= MAX_MESSAGES) throw new TooManyError()
     // The models are given it with the goal: refused here, it is not a run that every model call refuses.
     const length = goalWith(live.goal, [...live.said, text]).trim().length
-    if (length > MAX_GOAL) throw new TooLongError(length)
+    if (length > MAX_GOAL) throw new TooLongError(`with this message the goal would be ${length} characters, more than the ${MAX_GOAL} a run takes: send something shorter, or stop it and start again with a shorter goal`)
     live.said.push(text)
     corrected(live, "message")
     return live.messages.push(text)
@@ -401,8 +401,8 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
   return {
     id: result.id,
     at: result.at,
-    // The account keeps no longer goal (a run's own goal is no longer; an intent saved before that rule may be).
-    goal: result.goal.slice(0, MAX_GOAL),
+    // The account keeps no longer goal (a run's own goal is no longer; one from before that rule is cut).
+    goal: cutGoal(result.goal),
     source,
     planner: result.planner,
     plan: result.plan || null,

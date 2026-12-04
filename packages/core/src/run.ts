@@ -128,31 +128,108 @@ const PHASES = {
 } as const satisfies Record<string, { code: FailureCode; stage: Stage }>
 type Phase = keyof typeof PHASES
 
-/** Steps that cannot be taken back: they are the person's to take unless they said otherwise. */
+/**
+ * A step's or a goal's words, read alike however they were typed: full-width letters as ASCII, a hyphen, a dash or
+ * several spaces as one space ("Top-Up", "Top  Up"), and no space between two Chinese characters ("点击 发送").
+ */
+function plain(text: string): string {
+  return text.normalize("NFKC").replace(/[\s\-_‐‑‒–—]+/g, " ").replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "")
+}
+
+/** What names a page, a list or a record, not something done: "购买记录", "订阅列表", "Purchase history". */
+const PAGE_ZH = "记录|历史|列表|明细|详情|账单|页面|界面|页|方式|设置|状态|情况|中心|管理|选项|入口|规则|说明"
+const PAGE_EN = "history|histories|records?|lists?|logs?|pages?|screens?|settings?|options?|methods?|status|details?|cent(?:er|re)s?|tabs?|menus?"
+
+/**
+ * A word of a step that does one of the things that cannot be taken back: anywhere in the step, unless it names a
+ * page or a list ("打开订阅列表" opens a list; "Tap Subscribe" subscribes).
+ */
+function doing(en: string, zh: string): RegExp {
+  return new RegExp(`\\b(?:${en})\\b(?! (?:${PAGE_EN})\\b)|(?:${zh})(?! ?(?:${PAGE_ZH}))`, "i")
+}
+
+/**
+ * A word of a goal that asks for it to be done: the verb, as asked ("pay", "购买"), not as said of what is done or
+ * to be seen. Not after a word that makes it a thing ("the order", "my post") or one that only looks ("view", "查看",
+ * "管理"); not done already or still to do ("已付款", "待付款", "购买过", "购买的"); not a page, list or record.
+ */
+function asking(en: string, zh: string): RegExp {
+  const thing = "the|a|an|this|that|these|those|my|your|our|their|his|her|its|latest|last|new|in"
+  const looks = "view|check|see|show|open|find|review|manage|read|list|look at|look for"
+  const en_ = `(?<!\\b(?:${thing}) )(?<!\\b(?:${looks}) (?:(?:my|the|all|your|our) )?)\\b(?:${en})\\b(?! (?:${PAGE_EN})\\b)`
+  const zh_ = `(?<!查看|查询|查找|看看|看一下|管理|检查|打开|找到|浏览|已|未|待)(?:${zh})(?![的了过家方卖]|\\s?(?:${PAGE_ZH}))`
+  return new RegExp(`${en_}|${zh_}`, "i")
+}
+
+/**
+ * Steps that cannot be taken back, by kind: they are the person's to take unless they said otherwise. `step`: a
+ * step that does it (wide: a step wrongly taken for one is only asked about). `goal`: a goal that asks for it (narrow:
+ * a goal wrongly taken to ask for it has it done unasked in "auto"). A goal that only names it ("查看购买记录",
+ * "Transfer photos to my laptop") does not ask for it.
+ */
 const FINAL = [
-  /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
-  /\b(?:sen[dt]s?|sending)\b|发送/i,
-  /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|top(?:s|ped|ping)? up|place[sd]? (?:an |the |my |your )?order|order now)\b|付款|支付(?!宝)|下单|下订单|购买|抢购|买下|转账|汇款|订阅|充值|打赏|捐款|发红包/i,
-  /\bdelet(?:es?|ed|ing)\b|删除/i,
+  {
+    step: doing("publish(?:es|ed|ing)?|post(?:s|ed|ing)?", "发布|发表"),
+    goal: asking("publish|post", "发布|发表"),
+  },
+  {
+    step: doing("sen[dt]s?|sending", "发送"),
+    goal: asking("send", "发送|发给"),
+  },
+  {
+    step: doing(
+      "pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|plac(?:e[sd]?|ing) (?:[a-z]+ ){0,2}orders?|order now|checkout",
+      "付款|支付(?!宝)|付钱|下单|下订单|购买|抢购|买下|转账|汇款|订阅|充值|打赏|捐款|捐赠|发红包|结账|买单",
+    ),
+    // Money is spent only when the goal says to: "transfer" and "send" only with an amount or money.
+    goal: asking(
+      "pay|buy|purchase|subscribe|donate|top ?up|recharge|place (?:an |the |my )?order|order (?:a|an|some|me|\\d)|(?:transfer|send) (?:[$€£¥]|\\d|money|funds|cash)",
+      "付款|支付(?!宝)|付钱|买|下单|订购|订阅|充值|转账|汇款|打赏|捐款|捐赠|发红包|结账",
+    ),
+  },
+  {
+    step: doing("delet(?:es?|ed|ing)", "删除"),
+    goal: asking("delete", "删除|删掉"),
+  },
 ]
 /** The button that ends any of them. */
-const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
+const CONFIRM = doing("submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?", "提交|确认")
+
+/** Words that say not to; 别 is read on its own (see saysNo). */
+const NOT = /\b(?:not|never|without)\b|n['’]t\b|不要|不用|不必|无需|勿/i
 /**
- * Words that say not to. 别 is "don't" unless it is part of a word: 别人, 别的, 特别, 分别, 区别, 识别 and the like
- * (a word left out here is read as "don't", which only asks more).
+ * The words 别 is part of without meaning "don't". Short on purpose: 别 anywhere else is "don't", which only asks
+ * more. Not 别处, 个别 and the like: "别处理", "这个别点" are "don't".
  */
-const NOT = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|勿|(?<![特分区类级告离辨识鉴性差个派组国道送惜判甄])别(?![人的处样名称墅针致扭])/i
+const BIE_WORDS = ["别人", "别的", "特别", "分别", "区别", "识别", "告别", "性别", "差别"]
+/** What follows a 别 that is "don't" even where it could end one of those words: "这部分别删", "分别发送". */
+const BIE_DOES = /^(?:处理|点|按|删|发|付|支付|买|购|下单|转|汇|提交|确认|订|充|捐)/
+
+/** Whether the goal says not to do something: then "auto" leaves every final step to the person. */
+function saysNo(goal: string): boolean {
+  if (NOT.test(goal)) return true
+  for (let i = goal.indexOf("别"); i >= 0; i = goal.indexOf("别", i + 1)) {
+    if (BIE_DOES.test(goal.slice(i + 1))) return true
+    if (!BIE_WORDS.some((word) => goal.slice(i - word.indexOf("别"), i - word.indexOf("别") + word.length) === word)) return true
+  }
+  return false
+}
 
 /** Whether a plan step publishes, sends, pays or deletes. */
 export function isFinalStep(text: string): boolean {
-  return CONFIRM.test(text) || FINAL.some((kind) => kind.test(text))
+  const step = plain(text)
+  return CONFIRM.test(step) || FINAL.some((kind) => kind.step.test(step))
 }
 
-/** Whether the goal itself asks for what a final step does: the same kind of thing, and nothing it says not to do. */
+/**
+ * Whether the goal itself asks for what a final step does: each kind of thing the step does, asked for in so many
+ * words, and nothing it says not to do. A step that only confirms ("确认") is asked for by a goal that asks for any.
+ */
 function goalAsks(goal: string, step: string): boolean {
-  if (NOT.test(goal)) return false
-  const kinds = FINAL.filter((kind) => kind.test(step))
-  return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : isFinalStep(goal)
+  const asked = plain(goal)
+  if (saysNo(asked)) return false
+  const kinds = FINAL.filter((kind) => kind.step.test(plain(step)))
+  return kinds.length > 0 ? kinds.every((kind) => kind.goal.test(asked)) : FINAL.some((kind) => kind.goal.test(asked))
 }
 
 /**
@@ -746,10 +823,24 @@ class Loop {
     this.emit({ type: "plan", plan: next, why: "replanned for your message" })
   }
 
+  /**
+   * Ask the person, and wait for the answer. A message sent while the question waited changed the task the question
+   * was about: it is taken up before the run goes on, and the answer counts for nothing ("changed"), whether it was
+   * yes or no. The run then decides again from the next screen, for the goal as it now stands.
+   */
+  private async ask(question: string, final?: boolean): Promise<boolean | "changed"> {
+    const yes = await this.o.ask!(question, final)
+    const sent = this.o.messages?.() ?? []
+    if (sent.length === 0) return yes
+    this.note("a message came while the question waited: the answer is set aside, and the run goes on with the message")
+    await this.take(sent, this.current!)
+    return "changed"
+  }
+
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
   private async handBack(reason: string, step: Step, failure: Failure = { code: WHY_KIND[reason] ?? "needs_person", stage: "run.decide" }): Promise<boolean> {
     const message = WHY[reason] ?? reason
-    const ask = this.mode === "ask" ? this.o.ask : undefined
+    const ask = this.mode === "ask" && this.o.ask
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
     if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
@@ -762,7 +853,9 @@ class Loop {
         return true
       }
     }
-    if (!(await ask?.(`Needs you: ${message}. Do it on the phone, then continue?`))) {
+    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`))
+    if (did === "changed") return true
+    if (!did) {
       this.end("needs", message, failure)
       return false
     }
@@ -800,8 +893,9 @@ class Loop {
       if (verdict !== "disputed") {
         this.retried = true
         // No check is left to say it is done: the person, who sees the phone, can. Unattended, it is not done.
-        const ask = this.mode === "ask" ? this.o.ask : undefined
-        if (await ask?.(`Is the goal done? Manina can't confirm it: ${WHY[why]}.`)) {
+        const done = this.mode === "ask" && this.o.ask && (await this.ask(`Is the goal done? Manina can't confirm it: ${WHY[why]}.`))
+        if (done === "changed") return true
+        if (done) {
           this.counts.done_by_person = true
           this.end("done", "done (you said so)")
           return false
@@ -823,9 +917,13 @@ class Loop {
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
-      if (final && !(this.mode === "auto" && this.said.length === 0 && finals.every((step) => goalAsks(this.o.goal, step))) && !(await this.o.ask?.(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))) {
-        this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`, { code: "final_step", stage: "run.decide" })
-        return false
+      if (final && !(this.mode === "auto" && this.said.length === 0 && finals.every((step) => goalAsks(this.o.goal, step)))) {
+        const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))
+        if (yes === "changed") return true
+        if (!yes) {
+          this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`, { code: "final_step", stage: "run.decide" })
+          return false
+        }
       }
     }
     if (d.kind === "handback" && d.reason === "unsure") {
@@ -856,7 +954,9 @@ class Loop {
         if (this.mode === "ask") {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
-          if (!(await this.o.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`))) {
+          const yes = await this.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`)
+          if (yes === "changed") return true
+          if (!yes) {
             this.end("needs", `${WHY.unsure}: ${answer.op} ${text}`, { code: "unsure", stage: "run.decide" })
             return false
           }

@@ -153,9 +153,44 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
 // The bug hunt of 2026-12-04: none of these was asked about first.
 test("buying, ordering, subscribing and transferring money are final steps too, and ordinary steps are not", async () => {
   const final = ["Tap Buy", "点击购买", "点击转账", "Tap Subscribe", "Place order", "Tap \"Place your order\"", "Order now", "Transfer $20 to Sam", "Top up the card", "Donate", "点\"立即抢购\"", "点击订阅", "点击充值", "点\"下订单\"", "点\"汇款\"", "发红包给小王"]
+  // However the button is spelled (the review of #90: "Top-Up" and "Place this order" went through unasked).
+  final.push("Tap Top-Up", "Tap Top Up", "Tap TopUp", "Tap TOP–UP", "Tap Place this order", "Tap \"Place my order\"", "点击 付 款", "Ｔａｐ Ｐａｙ")
   expect(final.filter((step) => !isFinalStep(step))).toEqual([])
-  const ordinary = ["Open Settings", "Tap \"Order history\"", "Sort by order of date", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "点开红包"]
+  // Opening a page or a list is not one (the review of #90: "打开订阅列表" was asked about).
+  const ordinary = ["Open Settings", "Tap \"Order history\"", "Sort by order of date", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "点开红包", "打开订阅列表", "打开购买记录", "Open Purchase History", "Tap Payment methods", "打开充值页面", "Open the Top-Up page"]
   expect(ordinary.filter(isFinalStep)).toEqual([])
+})
+
+/** A run of one final step, `step`: the questions asked, and the taps made. */
+async function finalStep(goal: string, step: string, mode: "ask" | "auto") {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: step, point: { x: 270, y: 585 }, present_prob: 0.9 }), locate: nowhere }
+  const { device, did } = phone(true)
+  const questions: string[] = []
+  await run({ actor }, device, { goal, steps: step, mode, maxSteps: 1, ask: async (q) => (questions.push(q), false) })
+  return { asked: questions.length, taps: did.length }
+}
+
+// The review of #90: in "auto" a goal that only names buying ("查看购买记录") or transferring files had the payment done
+// unasked; before, it was asked about once and nothing was tapped.
+test("in auto mode a goal that only names paying or buying does not ask for it: an explicit one does", async () => {
+  for (const [goal, step] of [["查看购买记录", "确认付款"], ["Transfer photos to my laptop", "Tap Pay"], ["Check my order history", "Tap Place order"], ["查看待付款订单", "点击付款"], ["管理订阅", "确认订阅"]]) {
+    expect([goal, step, await finalStep(goal!, step!, "auto")]).toEqual([goal, step, { asked: 1, taps: 0 }])
+  }
+  for (const [goal, step] of [["在淘宝购买牙膏", "确认付款"], ["Buy a coffee", "Tap Pay"], ["Transfer $20 to Sam", "Tap Transfer"], ["Order a pizza", "Tap Place this order"], ["给妈妈转账100元", "确认转账"]]) {
+    expect([goal, step, await finalStep(goal!, step!, "auto")]).toEqual([goal, step, { asked: 0, taps: 1 }])
+  }
+}, 30_000)
+
+// The review of #90: "别处理" was read as the word 别处, and the payment made.
+test("in auto mode 别 before a verb is a no, and 别人 is not", async () => {
+  expect(await finalStep("查看待付款列表，别处理这笔付款", "点击付款", "auto")).toEqual({ asked: 1, taps: 0 })
+  expect(await finalStep("帮别人付款", "点击付款", "auto")).toEqual({ asked: 0, taps: 1 })
+})
+
+// The review of #90: in "ask" (the default) these were tapped unasked, and plain navigation was asked about.
+test("in ask mode a payment button is asked about however it is spelled, and opening a list is not", async () => {
+  for (const step of ["Tap Top-Up", "Tap Place this order"]) expect([step, await finalStep("g", step, "ask")]).toEqual([step, { asked: 1, taps: 0 }])
+  expect(await finalStep("g", "打开订阅列表", "ask")).toEqual({ asked: 0, taps: 1 })
 })
 
 test("in auto mode 别 inside a word (别人, 特别, 分别) is not a no, and 别 before a verb still is", async () => {
@@ -164,8 +199,9 @@ test("in auto mode 别 inside a word (别人, 特别, 分别) is not a no, and �
     return { id: "a", act: async () => (n++ ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "点击发送", point: { x: 100, y: 100 }, present_prob: 0.9 })), locate: nowhere }
   }
   const status = async (goal: string) => (await run({ actor: sendAndDone() }, phone(true).device, { goal, steps: "点击发送", mode: "auto" })).status
-  for (const goal of ["把这张照片发送给别人", "发送一条特别关心的消息给小王", "分别发送给小王和小李", "把识别出的文字发送给我", "发送给小王"]) expect([goal, await status(goal)]).toEqual([goal, "done"])
-  for (const goal of ["打开微信，别发送", "先写好回复，千万别发送", "写好草稿但别点发送", "不要发送"]) expect([goal, await status(goal)]).toEqual([goal, "needs"])
+  for (const goal of ["把这张照片发送给别人", "发送一条特别关心的消息给小王", "分别把照片发送给小王和小李", "把识别出的文字发送给我", "发送给小王"]) expect([goal, await status(goal)]).toEqual([goal, "done"])
+  // 别 right before a verb is a no even where it could end a word: "分别发送" is also "这部分别发送" (don't send this part).
+  for (const goal of ["打开微信，别发送", "先写好回复，千万别发送", "写好草稿但别点发送", "不要发送", "这部分别发送", "分别发送给小王和小李", "别处理，也别发送"]) expect([goal, await status(goal)]).toEqual([goal, "needs"])
 }, 30_000)
 
 test("a run that only waits is stuck, and says so", async () => {
@@ -841,6 +877,54 @@ test("attended, when no check can confirm it, the person says whether the goal i
   const auto = await run({ actor: done, planner: failing }, phone(false, "iphone").device, { goal, mode: "auto", ask: async (q) => (questions.push(q), true) })
   expect(auto).toMatchObject({ status: "needs", text: WHY_UNCHECKED })
   expect(questions).toEqual([])
+}, 30_000)
+
+// The review of #90: a second client sent a message while "Is the goal done?" waited (200, waiting: 1); yes to the old
+// question then ended the run done, and the message was only kept as late.
+test("a message sent while a question waits sets its answer aside: the run goes on with the message", async () => {
+  let acts = 0
+  const goals: string[] = []
+  const done: Actor = { id: "a", act: async ({ goal }) => (acts++, goals.push(goal), answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const failing: Planner = { id: "p", sees: true, plan: async ({ ask }) => {
+    if (ask.kind === "check") throw new Error("planner timed out")
+    return "1. 打开时钟\n2. 点秒表"
+  } }
+  const queue: string[] = []
+  const questions: string[] = []
+  const events: RunEvent[] = []
+  const result = await run({ actor: done, planner: failing }, phone(false, "iphone").device, {
+    goal: "start the stopwatch",
+    maxSteps: 6,
+    messages: () => queue.splice(0),
+    onEvent: (event) => events.push(event),
+    ask: async (q) => {
+      questions.push(q)
+      // The first time, another client sends a message before the person answers.
+      if (questions.length === 1) queue.push("and then the timer for 5 minutes")
+      return true
+    },
+  })
+  const asked = `Is the goal done? Manina can't confirm it: ${WHY_UNCHECKED}.`
+  // The first yes was about the goal before the message: asked again, about the goal with it.
+  expect(questions).toEqual([asked, asked])
+  expect(result).toMatchObject({ status: "done", text: "done (you said so)", messages: ["and then the timer for 5 minutes"] })
+  expect(result.late).toBeUndefined()
+  expect(acts).toBe(2)
+  expect(goals[1]).toContain("and then the timer for 5 minutes")
+  expect(events).toContainEqual({ type: "message", text: "and then the timer for 5 minutes" })
+  // The same for a final step: the yes is set aside, nothing is tapped for it, and the step is asked about again.
+  const { device, did } = phone(true)
+  const sent: string[] = []
+  const finals: string[] = []
+  await run({ actor: { id: "a", act: async () => answer({ step_text: "Tap Pay", point: { x: 270, y: 585 }, present_prob: 0.9 }), locate: nowhere } }, device, {
+    goal: "g",
+    steps: "Tap Pay",
+    maxSteps: 2,
+    messages: () => sent.splice(0),
+    ask: async (q) => (finals.push(q), finals.length === 1 && sent.push("don't pay"), finals.length === 1),
+  })
+  expect(finals).toEqual(["This step publishes, sends, pays or deletes: Tap Pay. Do it?", "This step publishes, sends, pays or deletes: Tap Pay. Do it?"])
+  expect(did).toEqual([])
 }, 30_000)
 
 test("going round a plan stops before the next tap if the planner is text-only or the check fails", async () => {

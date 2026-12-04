@@ -2,18 +2,28 @@
 
 ## Unreleased
 
-- A goal is at most 1,000 characters, as the Manina account takes: a longer one is refused when the run starts and
-  by `manina intents add`, saying so. A message that would take the goal with the messages sent past that is
-  refused when it is sent (422), instead of every later step being refused and the run ending in error. A record
-  of a longer goal kept from before is cut to 1,000 characters for the account's History.
-- On an iPhone, when no check can confirm a run done (the check failed, or all three found it not done), the run
-  asks you whether the goal is done: yes ends it as `done`. Before, each yes to "do it on the phone, then
-  continue?" cost another round, up to `--max-steps`. Unattended runs still end as `needs`. The usage stats say
-  whether you said a run was done.
-- Buying, ordering, subscribing, transferring money and topping up ("Tap Buy", "Place order", "点击购买",
-  "点击转账", "Tap Subscribe") are final steps, asked about first like paying. In `auto`, 别 inside a word
-  (别人, 特别, 分别) no longer counts as "don't".
-- `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit.
+- A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them
+  (JavaScript's length: an emoji such as 😀 is two), checked the same way everywhere: `POST /runs` and
+  `PUT /intents` (400), `manina run` and `manina intents add` before anything is sent or saved, and a scheduled
+  intent saved before this rule, refused when its time comes before the phone is taken. A message that would take
+  the goal with the messages sent past that is refused when it is sent (422, however long the message: it has no
+  limit of its own any more), instead of every later step being refused and the run ending in error. A record of a
+  longer goal kept from before is cut to 1,000 characters for the account's History, never in the middle of an emoji.
+- On an iPhone, in mode `ask` with someone following the run, when no check can confirm a run done (the check
+  failed, or all three found it not done), the run asks you whether the goal is done: yes ends it as `done`.
+  Before, each yes to "do it on the phone, then continue?" cost another round, up to `--max-steps`. In `auto` and
+  `always`, and unattended, it still ends as `needs`. The usage stats say whether you said a run was done.
+- A message that comes while a run's question waits for an answer sets that answer aside: the run takes the message
+  up when the question is answered and decides again for the changed goal. Before, a yes to "Is the goal done?" or
+  to a final step was acted on for the goal as it was, and the message was kept only as late.
+- Buying, ordering, subscribing, transferring money and topping up ("Tap Buy", "Place this order", "Top-Up",
+  "点击购买", "点击转账", "Tap Subscribe") are final steps, asked about first like paying, however they are spaced or
+  hyphenated; a step that opens a page or a list ("打开订阅列表") is not. In `auto`, the goal must say to do it
+  (pay, buy, send, publish, delete): one that only names it ("查看购买记录", "Transfer photos to my laptop") no
+  longer has the step done unasked. 别 is "don't" except in a short list of words (别人, 特别, 分别...), and always
+  right before a verb ("别处理").
+- `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit, and so is a number
+  too large to be exact (310 digits were Infinity), before an intent is saved with `--save`.
 
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
   instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks

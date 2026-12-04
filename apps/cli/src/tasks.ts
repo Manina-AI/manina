@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
-import { MAX_GOAL, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type ScheduleState, type ServerEvent } from "@manina/contracts"
+import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -226,8 +226,8 @@ export function report(out: Output, result: RunResult): number {
 /** A goal as typed, refused before it is sent when it is longer than a run takes. */
 function goalFrom(words: string[]): string {
   const goal = words.join(" ")
-  const length = goal.trim().length
-  if (length > MAX_GOAL) throw new UsageError(`the goal is ${length} characters: Manina takes at most ${MAX_GOAL}`)
+  const long = goalTooLong(goal)
+  if (long) throw new UsageError("the goal " + long)
   return goal
 }
 
@@ -235,10 +235,11 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
   const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
-  // Digits only: an empty value is not 0, which would mean no limit.
+  // Digits only: an empty value is not 0, which would mean no limit; nor is one too long to be a number (Infinity).
+  // Checked, as the goal, before anything is saved or sent.
   const given = a.value("max-steps")
-  if (given !== undefined && !/^\d+$/.test(given)) throw new UsageError(usage)
   const maxSteps = given === undefined ? undefined : Number(given)
+  if (given !== undefined && !(/^\d+$/.test(given) && Number.isSafeInteger(maxSteps))) throw new UsageError(usage)
   const mode = modeFlag(a, usage)
   const goal = goalFrom(a.rest)
   const steps = readSteps(a.value("steps"))
@@ -296,8 +297,9 @@ manina intents rm NAME|ID`
 
 export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "list", ...rest] = args
-  const { kind, intents: list } = await api.get<IntentList>("/intents")
+  const listed = () => api.get<IntentList>("/intents")
   if (sub === "list" || sub === "ls") {
+    const { kind, intents: list } = await listed()
     const lines = list.map((intent) => {
       const when = intent.schedule ? ` · ${describeSchedule(intent.schedule)}${intent.enabled ? "" : " (off)"}` : ""
       return `${intent.title.padEnd(20)} ${intent.id}\n    ${intent.goal}${when}`
@@ -309,12 +311,14 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true }, INTENTS_USAGE)
     if (a.rest.length < 2) throw new UsageError(INTENTS_USAGE)
     const title = a.rest[0]!
+    // What is wrong with it is said before the intents are asked for: the server may not be there.
+    const goal = goalFrom(a.rest.slice(1))
     // The same name replaces the intent.
-    const old = list.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+    const old = (await listed()).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
     const { intent } = await api.put<IntentSaved>("/intents", {
       id: old?.id,
       title,
-      goal: goalFrom(a.rest.slice(1)),
+      goal,
       steps: readSteps(a.value("steps")) || null,
       platform: a.value("platform") ?? "any",
       schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),
@@ -323,13 +327,13 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     out.print(intent, `Saved ${intent.title} (${intent.id})`)
   } else if (sub === "rm" || sub === "delete") {
     if (rest.length !== 1) throw new UsageError(INTENTS_USAGE)
-    const intent = findIntent(list, rest[0]!)
+    const intent = findIntent((await listed()).intents, rest[0]!)
     await api.delete(`/intents/${encodeURIComponent(intent.id!)}`)
     out.print({ deleted: intent.id }, "Deleted " + intent.title)
   } else if (sub === "run") {
     const a = parse(rest, { phone: "value", yes: true, mode: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
-    const intent = findIntent(list, a.rest[0]!)
+    const intent = findIntent((await listed()).intents, a.rest[0]!)
     const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)

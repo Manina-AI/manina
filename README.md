@@ -180,11 +180,17 @@ wrote is written again with it. When it is not (your own `--steps`, no planner, 
 plan stays, the run says so, and the model that looks at the screen still gets the message with the goal.
 `manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
 A run takes up to 50 messages, 10 waiting at a time. The models get the goal with every message sent so far, and
-the Manina account takes 1,000 characters of that at most: a goal longer than that is refused when the run starts
-(and by `manina intents add`), and a message that would take it past that is refused when it is sent (422), so
-the run goes on with what it has.
+the Manina account takes 1,000 characters of that at most, trimmed and counted as JavaScript counts them (an emoji
+such as 😀 is two). A goal longer than that is refused when the run starts (400 from `POST /runs` and
+`PUT /intents`, and by `manina run` and `manina intents add` before anything is sent); a scheduled intent saved
+before this rule is refused when its time comes, before the phone is taken. A message that would take it past that,
+however long, is refused when it is sent (422), so the run goes on with what it has.
 
-A message is never an answer to a question the run asked. A question about a step Manina is unsure of takes `y`,
+A message is never an answer to a question the run asked, but it changes what the question was about: when one
+comes while a question waits, the run takes it up as soon as the question is answered, sets the answer aside (yes
+or no), and decides again from the next screen for the goal with the message. So a yes to "Is the goal done?" or
+to a step that pays, given after a message came, ends nothing and does nothing.
+A question about a step Manina is unsure of takes `y`,
 `n` or Enter, typed after it appears. A question before a step that publishes, sends, pays or deletes shows a
 four-digit code and is a yes only for that code: nothing typed ahead of it can be one. And once a run was sent a
 message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
@@ -204,10 +210,16 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 | `auto` | does it | does it when the goal itself asks for one; else asks you |
 | `always` | does it | does it |
 
-- A step that publishes, sends, pays or deletes is known by the words of the plan step. Paying includes buying,
-  ordering, subscribing, transferring money and topping up ("Buy", "Place order", "购买", "转账", "订阅", "充值").
-- In `auto`, a goal that says not to ("do not send", "不要发", "别发") never counts as asking for the step. 别 inside
-  a word (别人, 特别, 分别) is not taken for "don't".
+- A step that publishes, sends, pays or deletes is known by the words of the plan step, however they are spaced or
+  hyphenated ("Top-Up", "TopUp", "点击 付款"). Paying includes buying, ordering, subscribing, transferring money and
+  topping up ("Buy", "Place this order", "购买", "转账", "订阅", "充值"). A step that opens a page, a list or a record
+  ("打开订阅列表", "Open Purchase History") is not one.
+- In `auto`, the goal asks for the step only when it says to do that kind of thing: to pay or buy, to send, to
+  publish, to delete. A goal that only names it does not: "查看购买记录", "查看待付款订单", "管理订阅",
+  "Transfer photos to my laptop" (transferring counts as paying only with an amount or money: "Transfer $20 to Sam").
+- In `auto`, a goal that says not to ("do not send", "不要发", "别发", "别处理") never counts as asking for the step.
+  别 is "don't" except in a few words (别人, 别的, 特别, 分别, 区别, 识别, 告别, 性别, 差别), and right before a verb
+  ("这部分别删", "分别发送") it is "don't" even there: when it could be either, the step is asked about.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 
@@ -229,11 +241,12 @@ On an iPhone (an Android run does none of what follows):
   screenshot. A chat planner receives the screenshot for a check only when it is the actor's own model and takes
   pictures. With your own steps, no planner, or a different or text-only chat planner, the actor's `done` stands.
   When the planner returns remaining steps, the actor starts those steps with fresh history. The planner can
-  still see the five most recent actions across that reset. A run configured to check completion needs a
-  confirmed check to finish as `done`. If the planner becomes unavailable (including a quota error before
-  the first check), a check fails or times out, or the actor reports completion again after three negative
-  checks, the run asks you whether the goal is done: yes ends it as `done`, no asks you to do it on the phone and
-  continue. In mode `auto` or `always`, or with nobody to ask, it ends as `needs` with failure code `not_done`.
+  still see the five most recent actions across that reset. A run configured to check completion ends as `done`
+  in one of two ways: the planner's check confirms it, or, when no check can (the planner becomes unavailable,
+  including a quota error before the first check; a check fails or times out; or the actor reports completion
+  again after three negative checks), you say so. Only in mode `ask` with someone following the run: it asks you
+  whether the goal is done; yes ends it as `done`, no asks you to do it on the phone and continue. In mode `auto`
+  or `always`, or with nobody to ask, it ends as `needs` with failure code `not_done`.
   Reporting completion again without acting on a disputed result leads to a hand-back.
 - A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
@@ -251,7 +264,7 @@ On an iPhone (an Android run does none of what follows):
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
-says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0.
+says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0, and so is a number too large to be exact.
 
 ## Limits
 
