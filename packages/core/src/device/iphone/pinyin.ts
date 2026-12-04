@@ -75,3 +75,15 @@ export function choose(bar: Token[], wanted: string): { index: number; token: To
   }
   return best
 }
+
+/**
+ * The line of text that holds `text` above the keyboard, as where the field typed into is: the one box there
+ * whose text ends with it (spaces and case aside). Undefined when none or more than one does.
+ */
+export function lineOf(tokens: Token[], text: string): { top: number; bottom: number } | undefined {
+  const keys = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
+  const above = keys.length >= 4 ? Math.min(...keys.map((t) => t.top)) - 0.09 : 0.6
+  const tail = text.replace(/\s/gu, "").toLowerCase().slice(-6)
+  const boxes = tail ? tokens.filter((t) => t.top < above && t.text.replace(/\s/gu, "").toLowerCase().endsWith(tail)) : []
+  return boxes.length === 1 ? { top: boxes[0]!.top, bottom: boxes[0]!.bottom } : undefined
+}
