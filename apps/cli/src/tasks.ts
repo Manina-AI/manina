@@ -39,6 +39,10 @@ export interface Typing {
   prompt: (text: string) => void
   /** The code to type for a final step. */
   code: () => string
+  /** The clock a line is judged on, typed before its question or after it. */
+  now: () => number
+  /** How long an answer that did not arrive waits before it is sent again. */
+  retryMs: number
 }
 
 /** What ended the last run this command followed when it was not done, as the server counted it for its stats. */
@@ -51,7 +55,7 @@ export const runFailure = () => ended
  * the client package's: the interface and the page in a browser go by the same ones.
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
-  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, ...typing }
+  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, ...typing }
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
   out.say(`${phone} · ${task.goal}`)
   if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
@@ -84,7 +88,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
           if (error instanceof ServerError && error.status === 409) return
           // Nobody is there to be asked again (the input ended): what they answered is tried a few times.
           if (n < (silent ? Math.max(tries, 3) : tries)) {
-            await Bun.sleep(500)
+            await Bun.sleep(io.retryMs)
             continue
           }
           // It still waits: asked again, when it is still the one on the screen and somebody can answer.
@@ -122,7 +126,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       } else if (asking && !asking.sent) {
         const q = asking
         const yes = q.code ? readFinal(line, q.code) : readAnswer(line)
-        if (performance.now() - q.shown < TYPED_BEFORE_MS) io.prompt(`That was typed before the question: answer it now.${hint(q)}`)
+        if (io.now() - q.shown < TYPED_BEFORE_MS) io.prompt(`That was typed before the question: answer it now.${hint(q)}`)
         else if (yes === undefined) io.prompt(`Answer the question first.${hint(q)}`)
         else answer(q, yes)
       } else if (line.trim() && (readAnswer(line) !== undefined || codes.has(line.trim()))) {
@@ -148,7 +152,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         const s = event.step
         out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)`)
       } else if (event.type === "ask") {
-        asking = { ask: event, shown: performance.now(), code: event.final ? io.code() : undefined }
+        asking = { ask: event, shown: io.now(), code: event.final ? io.code() : undefined }
         if (asking.code) codes.add(asking.code)
         io.prompt(event.question + hint(asking))
         if (silent) answer(asking, false, 3)

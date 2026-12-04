@@ -73,6 +73,8 @@ const planner: Planner = {
 
 const { app, runs } = createApp({
   token: "secret",
+  // no waiting for a screen to settle: the phone here is a test pattern
+  pauses: { settle: 0, wait: 0 },
   resolveBrain: () => ({ actor, planner }),
   // A synthetic OCR result for `tap --text`, also on hosts without the reader.
   readText: async () => [{ text: "SECRET-LABEL", x: 12, y: 34, left: 2, top: 24, right: 22, bottom: 44 }],

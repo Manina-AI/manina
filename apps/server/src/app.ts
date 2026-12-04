@@ -62,7 +62,7 @@ export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
   const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
-  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), resolveBrain: brain }
+  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), resolveBrain: brain, pauses: options.pauses }
   const runs = new Runs(deps)
   /** The run a request names in its path. */
   const liveRun = (id: string) => {
