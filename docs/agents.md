@@ -21,6 +21,19 @@ involved. This document is about the second way, which two things make up:
   server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
   away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
   `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
+- **iPhone with the screen sideways** (`phone.ts`, the functions named `side…`). The pointer moves in the phone's
+  upright frame whichever way the screen is, and iOS keeps it inside the screen as it was when it connected.
+  Main's code stays as it is; each of its functions that would go wrong sideways (`point`, `check`, `drag`,
+  `swipe`, `home`, `goBack`) has one line at its top that sends it to its sideways counterpart, decided only on
+  what main already has: the size of the newest picture taken (its header) and the way the screen was when the
+  pointer connected (the connect callback). Sideways, which way the phone is turned is seen each time from the
+  pointer following moves in three directions (`follows` in `pointing.ts`, by motion, also on an animated screen),
+  and a pointer that connected the other way is connected again first: the Bluetooth helper alone is started again,
+  mirroring stays up (10 s at most, after waiting for a connect callback still running; `bluetooth_turned` when
+  the phone keeps turning). The check passes sideways on main's check or on the pointer seen following moves, for
+  the device that listened throughout, and turns nothing away. `apps/server/test/differential.main.test.ts`
+  (`MANINA_DIFF=1`) runs main's driver and this one through the same routes and simulated scenes and compares the
+  effect on the phone.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead and how to plan what it hands over
   (`references/runs.md`: one specific goal per run, several runs for a bigger task, its own `--steps`, what to do

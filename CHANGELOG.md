@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- iPhone with the screen sideways (a video full screen, a game): `tap`, `swipe`, `back`, `home`, `press` and `drag`
+  follow the picture. Before, the pointer moved as if the phone were upright: a tap landed elsewhere and still said
+  ok, and `home` said ok without leaving the app. Which way the phone is turned is seen each time from the pointer
+  following moves, also on an animated screen, or nothing is done. iOS keeps the pointer inside the screen as it was
+  when it connected: after the phone turns, the Bluetooth pointer connects again (a few seconds, mirroring stays
+  up) and reaches all of the screen. Upright, nothing changes.
+
 - On an iPhone, a run with your own steps (`--steps`) now has the actor's `done` checked against the screen by a
   planner that sees it, as a planned run does: up to three checks, also when the run goes back and forth or goes
   back after the last step. When the actor says done and no check can confirm it (a check fails, or the actor says

@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
+import { png } from "./png.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
 import type { Token } from "../src/device/view.ts"
 
@@ -38,6 +39,33 @@ test("a press is released, keys are pressed and let go", async () => {
   expect(pointer.run("type", "abé")).rejects.toThrow('typed 0 of 3: no key for "é"')
   expect(calls.length).toBe(sent)
   expect(pointer.run("nope")).rejects.toThrow("unknown command")
+})
+
+test("review: a drag whose button-down report is refused leaves no button down for the tap after it", async () => {
+  // The first report with the button down is refused (the radio failed it); everything else goes out.
+  const sent: number[][] = []
+  let refused = false
+  const pointer = new Pointer(async (report, data) => {
+    if (report === 2 && data[0] === 1 && !refused) {
+      refused = true
+      throw new Error("report refused")
+    }
+    if (report === 2) sent.push([...data])
+  })
+  const phone = Object.assign(Object.create(IPhone.prototype), {
+    pointer,
+    busy: Promise.resolve(),
+    frame: async () => png(480, 1040),
+    point: async () => undefined,
+  }) as IPhone
+  expect(await phone.drag(240, 520, 300, 700, 0).then(() => "", (error: Error) => error.message)).toBe("report refused")
+  // Let go at once (by the pointer, then by the drag), and nothing else.
+  expect(sent.length > 0 && sent.every((report) => report.join() === "0,0,0,0,0")).toBe(true)
+  sent.length = 0
+  await phone.input("move 30 0")
+  await phone.tap(100, 850)
+  // The move (three reports) goes with no button down, and the tap is one click: down, then up.
+  expect(sent.map((report) => report[0])).toEqual([0, 0, 0, 1, 0])
 })
 
 test("a raw type keeps its text as it is: a trailing no-break space, vertical tab or form feed is refused, and no key goes out", async () => {
