@@ -8,9 +8,9 @@
   following moves in three directions, or nothing is done. iOS keeps the pointer to a square at the end of the
   picture where the phone's top is: a place outside it, or a drag ending outside it, is refused at once. Upright,
   aiming, clicking and the pointer check are as before. Either way a tap, press or drag is refused when the screen
-  turned after the place was taken (also between `manina screen` and `tap X Y`, and right before the button goes
-  down) or changed as a whole on the way. Once the screen turns, the pointer check is made again before the next
-  action, also inside a run.
+  turned after the place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way,
+  and a cancelled one presses nothing. After a turn or a Bluetooth reconnect, the pointer check is made again
+  before the next action, also inside a run.
 
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese

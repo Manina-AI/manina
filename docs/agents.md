@@ -15,9 +15,11 @@ involved. This document is about the second way, which two things make up:
   from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). On iPhone every
   click, press and drag goes through one gate (`ready` in `phone.ts`). Upright it is main's aim and click, also
   where the pointer was not seen at the end (it may melt into the control under it), with the same reports; it
-  refuses only when the screen turned (`text_moving`: the picture is not the size the place was taken on, which
-  `tap X Y`, `press` and `drag` pass from the screen they read, and which is read again right before the button
-  goes down) or changed as a whole since the place was taken (more than half its pixels: `text_moving`). With the
+  refuses only when the screen turned (`text_moving`: a picture up to the last one the aim takes is not the size
+  the place was taken on, which `tap X Y`, `press` and `drag` pass from the screen they read) or the last picture
+  changed as a whole since the place was taken (more than half its pixels: `text_moving`). The size, that change
+  and the label's check are decided on that last picture, and no newer one is waited for, so the button goes down
+  no later than on main; once the request is cancelled, nothing is pressed. With the
   screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`, `home`,
   press or drag, which way the phone is turned is seen in that picture by the pointer following moves in three
   directions (`follows` in `pointing.ts`, 25 degrees at most off each), or nothing is done (`pointer_unseen`); the
@@ -25,9 +27,10 @@ involved. This document is about the second way, which two things make up:
   the phone's frame as long as the screen is tall (a square at the end where the phone's top is, as many pixels
   across as the picture is tall), and a place outside it, or a drag that would end outside it, is refused at once
   (`pointer_unseen`). `home` there flicks twice at most and fails when the screen still shows sideways. The check
-  that the pointer reaches the phone (`verify`) is made again before the next action once the screen turned, also
-  in a run that holds the phone; upright it is main's check, in the lower half after the screen was sideways in
-  this Bluetooth connection (iOS may keep the pointer out of it then). A cancelled request clicks nothing. Refusals tap nothing: 422 with
+  that the pointer reaches the phone (`verify`) holds for one way of the screen, Bluetooth connection and mirroring
+  session: after a turn or a reconnect it is made again before the next action, also in a run that holds the
+  phone, and nothing is done until it passes. Upright it is main's check, in the lower half once the screen was
+  seen sideways in this Bluetooth connection, also by a check that failed (iOS may keep the pointer out of it). A cancelled request clicks nothing. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI

@@ -394,8 +394,8 @@ test("a label that leaves the screen after it was read twice is not tapped, and 
 })
 
 /** A gray picture of `size` with the pointer (a disc 21 pixels across) at (x, y): measured at (x + 0.5, y + 0.5). */
-function pointerShown([x, y]: [number, number], [width, height]: [number, number]): Gray {
-  const data = new Uint8Array(width * height).fill(40)
+function pointerShown([x, y]: [number, number], [width, height]: [number, number], level = 40): Gray {
+  const data = new Uint8Array(width * height).fill(level)
   for (let row = y - 11; row <= y + 11; row++) {
     for (let col = x - 11; col <= x + 11; col++) if (row >= 0 && row < height && Math.hypot(col - x, row - y) <= 10.5) data[row * width + col] = 200
   }
@@ -404,22 +404,27 @@ function pointerShown([x, y]: [number, number], [width, height]: [number, number
 /**
  * The iPhone's own pointing code with no phone behind it: its pointer goes to `landing` (the middle of a 480 x
  * 1040 screen unless told) when moved, and back to the corner on `home`. Its frames are 480 x 1040, or the sizes
- * in `sizes` in turn while there are any. What it is sent is kept in `sent`.
+ * in `sizes` in turn while there are any. What it is sent is kept in `sent`. `screen.level` is the gray of the page
+ * around the pointer, and `screen.delay` how many ms a frame takes to come.
  */
 function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520], sizes = [] }: { landing?: [number, number]; sizes?: [number, number][] } = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
   const sent: string[] = []
   let pointer: [number, number] = [62, 20]
+  const screen = { level: 40, delay: 0 }
   Object.defineProperty(phone, "name", { value: "iPhone" })
   Object.assign(phone, {
     id: "iphone",
     source: "iphone",
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     verify: async () => true,
-    frame: async () => blank(...(sizes.shift() ?? [480, 1040])),
+    frame: async () => {
+      if (screen.delay) await new Promise((done) => setTimeout(done, screen.delay))
+      return blank(...(sizes.shift() ?? [480, 1040]))
+    },
     gray: async (picture: Uint8Array) => {
       const { width, height } = await new Bun.Image(picture).metadata()
-      return pointerShown(pointer, [width, height])
+      return pointerShown(pointer, [width, height], screen.level)
     },
     input: async (line: string) => {
       sent.push(line)
@@ -428,7 +433,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
       onInput?.(line)
     },
   })
-  return { device: phone.unaided(), sent }
+  return { device: phone.unaided(), sent, screen }
 }
 
 test("on an iPhone the label is read again on the picture that shows the pointer on it, and the click waits for that", async () => {
@@ -494,6 +499,45 @@ test("review: an iPhone turned right after `press` took its size presses nothing
   const answer = await phone.request("POST", "/phones/act", { op: "press", x: 240, y: 260, ms: 100 })
   expect(await refusal(answer)).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
   expect(turned.sent).toEqual([])
+}, 10_000)
+
+/**
+ * Review round 4: `tap --text Open` on an iPhone; 2 ms after the read that confirms the pointer on the label,
+ * `then` happens, and from that read on a frame takes 20 ms to come. Main clicked right after that read, before
+ * `then`: so must this, or click nothing. What happened is kept in order.
+ */
+async function afterLastRead(then: (iphone: ReturnType<typeof pointingIphone>, stop: AbortController, events: string[]) => void) {
+  const events: string[] = []
+  const stop = new AbortController()
+  const iphone = pointingIphone((line) => events.push(line))
+  const open = piece("Open", 240, 520)
+  const phone = readable([[open]], async (n) => {
+    if (n < 4) return
+    iphone.screen.delay = 20
+    setTimeout(() => then(iphone, stop, events), 2)
+  }, undefined, iphone.device)
+  await Promise.resolve(phone.tap("Open", stop.signal)).catch(() => undefined)
+  await new Promise((done) => setTimeout(done, 30))
+  return { events }
+}
+const clickedBefore = (events: string[], what: string) => !events.includes("click") || events.indexOf("click") < events.indexOf(what)
+
+test("review: a label tap on an iPhone cancelled right after its last read never clicks after the cancel", async () => {
+  const { events } = await afterLastRead((_, stop, events) => {
+    events.push("aborted")
+    stop.abort()
+  })
+  expect(events).toContain("aborted")
+  expect(clickedBefore(events, "aborted")).toBe(true)
+}, 10_000)
+
+test("review: a label tap on an iPhone whose page is replaced right after its last read never clicks the new page", async () => {
+  const { events } = await afterLastRead((iphone, _, events) => {
+    events.push("replaced")
+    iphone.screen.level = 150
+  })
+  expect(events).toContain("replaced")
+  expect(clickedBefore(events, "replaced")).toBe(true)
 }, 10_000)
 
 test("a label tap cancelled while the iPhone's pointer is on its way clicks nothing", async () => {

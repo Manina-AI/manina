@@ -221,7 +221,10 @@ export class IPhone implements Device {
   private pairingCheck?: ReturnType<typeof setInterval>
   /** Counts mirroring sessions: a new one may come from another phone. */
   private session = 0
-  /** The Bluetooth device, mirroring session and way of the screen last found to be one phone. */
+  /**
+   * What the pointer check last passed for (`keyOf`): the Bluetooth device and its connection, the mirroring
+   * session and the way of the screen. Any check of something else clears it first, passed or not.
+   */
   private checked?: string
   private checking?: Promise<boolean>
   private checkNote = ""
@@ -231,8 +234,8 @@ export class IPhone implements Device {
   private keyboardNow?: string
   /** Sideways looks for which way the phone is turned: each starts at another place. */
   private tries = 0
-  /** Which way the screen was (upright or sideways) when the pointer check last passed. */
-  private checkedWay?: Way
+  /** Whether a pointer check was made: from then on, every action is made only where `checked` still holds. */
+  private everChecked = false
   /** The Bluetooth connection (`RadioStatus.connects`) in which the screen was last seen sideways. */
   private sidewaysIn?: number
 
@@ -350,12 +353,16 @@ export class IPhone implements Device {
    * What follows "type " is the text as it is: trimming it would drop a trailing no-break space, tab or form feed
    * before `Pointer.run` could refuse it, and type the rest as if it were all.
    */
-  input(line: string): Promise<void> {
+  input(line: string, signal?: AbortSignal): Promise<void> {
     const start = line.trimStart()
     const space = start.indexOf(" ")
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
     const rest = space < 0 ? "" : start.slice(space + 1)
-    const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
+    // With `signal`, the very last thing before the report goes out: once it is aborted, nothing is sent.
+    const next = this.busy.then(() => {
+      signal?.throwIfAborted()
+      return this.pointer.run(command, command === "type" ? rest : rest.trim())
+    })
     this.busy = next.catch(() => {})
     return next
   }
@@ -429,7 +436,6 @@ export class IPhone implements Device {
    * pointer is on it in thousandths (a look the moves show is not late). Undefined when no one way fits.
    */
   private async sideTurn(ref: Size, wait: number, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at: [number, number] } | undefined> {
-    this.sidewaysIn = this.radio.status.connects
     const looks = await this.follow(SIDE_STARTS[this.tries++ % SIDE_STARTS.length]!, SIDE_STEPS, wait, signal)
     const sized = looks.every((look) => look.width === ref.width && look.height === ref.height)
     const found = (["topLeft", "topRight"] as const).flatMap((turn) => {
@@ -442,15 +448,16 @@ export class IPhone implements Device {
   }
 
   /**
-   * Which way the phone's own frame lies on a picture like `ref`, and the last look that showed it. When the
-   * screen turned (upright to sideways or back) since the pointer check last passed, the check is made again first:
-   * a run that holds the phone does not act on a check made the other way. Upright when the picture is taller than
-   * wide, with no move. Sideways, `sideTurn` every time, or it throws and nothing is done; then `at` is where the
+   * Which way the phone's own frame lies on a picture like `ref`, and the last look that showed it. Once a pointer
+   * check was made, one that holds for this picture's way, the Bluetooth connection and the mirroring session must
+   * have passed: after a turn or a reconnect it is made again first, also in a run that holds the phone, and an
+   * action is refused until it passes. Upright when the picture is taller than wide, with no move. Sideways, `sideTurn` every time, or it throws and nothing is done; then `at` is where the
    * pointer is on that look, in thousandths.
    */
   private async turnOf(ref: Gray, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at?: [number, number] }> {
-    if (this.checkedWay && this.checkedWay !== wayOf(ref)) await this.verify()
-    if (wayOf(ref) === "upright") return { turn: "upright", look: ref }
+    const way = this.wayOf(ref)
+    if (this.everChecked && this.checked !== this.keyOf(way)) await this.verify()
+    if (way === "upright") return { turn: "upright", look: ref }
     const found = await this.sideTurn(ref, 300, signal)
     if (!found) throw coded(new InputError(TURN_UNSEEN), "pointer_unseen", "iphone.input")
     return found
@@ -531,10 +538,12 @@ export class IPhone implements Device {
    * thousandths of `ref`, the look it was taken on (and `to`, where a drag ends). Upright, it is main's: the
    * pointer is brought there and its aim corrected (`point`), and the button may go down where it is even when
    * it was not seen at the end (only `confirm` asks to see it there, and `check` is then given that look). It adds
-   * two refusals, upright and sideways (`text_moving`): the screen changed size (it turned) between `ref` and any
-   * look on the way or right before the button goes down, or changed as a whole (more than half its pixels: a fade,
-   * another scene). Sideways, which way the phone is turned is seen in this picture first (`turnOf`), and a place
-   * iOS keeps the pointer from is refused at once.
+   * two refusals, upright and sideways (`text_moving`): a look from `ref` to the last one has another size (the
+   * screen turned), or the last one changed as a whole (more than half its pixels: a fade, another page). The last
+   * look is the final picture: the size, the whole-screen change and `check` are all decided on it, and nothing
+   * waits for a newer one, so the button goes down no later than main's. Sideways, which way the phone is turned is
+   * seen in this picture first (`turnOf`), and a place iOS keeps the pointer from is refused at once. The button
+   * goes down through `input` with the same `signal`: once it is aborted, nothing is pressed.
    */
   private async ready(
     x: number,
@@ -550,18 +559,15 @@ export class IPhone implements Device {
     signal?.throwIfAborted()
     const ends = [[x, y] as const, ...(to ? [to] : [])]
     const within = (turn: Turn) => ends.every(([ex, ey]) => reachable(turn, ex, ey, ref))
-    if (wayOf(ref) === "sideways" && !within("topLeft") && !within("topRight")) throw outOfReach(ref)
+    if (this.wayOf(ref) === "sideways" && !within("topLeft") && !within("topRight")) throw outOfReach(ref)
     const { turn, look: since, at } = await this.turnOf(ref, signal)
     if (!within(turn)) throw outOfReach(ref)
     const { last, seen } = await this.point(x, y, turn, { confirm, signal, size: [ref.width, ref.height], from: at && { look: since, at } })
     if (confirm && !seen) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
     if (changedShare(ref, last) > GLOBAL || changedShare(since, last) > GLOBAL) throw coded(new InputError(SCREEN_CHANGED), "text_moving", "iphone.input")
-    // What is under the pointer is checked on the very picture that showed it there.
+    // What is under the pointer is checked on the very picture that showed it there (with `confirm`, `last`).
     if (check) await check(seen!.frame, [(seen!.at[0] * ref.width) / 1000, (seen!.at[1] * ref.height) / 1000])
     signal?.throwIfAborted()
-    // Right before the button goes down: a turn after the last look would put it on another screen.
-    const [width, height] = await this.sizeNow()
-    if (width !== ref.width || height !== ref.height) throw turned()
     return turn
   }
 
@@ -582,9 +588,11 @@ export class IPhone implements Device {
     if (!device || !this.radio.status.ready) throw coded(new InputError(NOT_CONNECTED), "bluetooth_not_connected", "iphone.radio")
     if (!this.mirroring) throw coded(new InputError(NO_PICTURE), "not_mirroring", "iphone.frame")
     const [width, height] = await this.sizeNow()
-    const way = wayOf({ width, height })
-    const key = `${device}|${this.session}|${way}`
+    const way = this.wayOf({ width, height })
+    const key = this.keyOf(way)
+    this.everChecked = true
     if (this.checked !== key) {
+      this.checked = undefined // another way, connection or session: what passed before holds no more
       let found: "passed" | "changed" | "unseen"
       if (way === "upright") found = await this.reaches(this.sidewaysIn === this.radio.status.connects ? LOWER_PLACES : UPRIGHT_PLACES)
       else {
@@ -598,9 +606,20 @@ export class IPhone implements Device {
       }
       this.checked = key
     }
-    this.checkedWay = way
     this.checkNote = ""
     return true
+  }
+
+  /** What a pointer check holds for: the Bluetooth device and its connection, the mirroring session, the way of the screen. */
+  private keyOf(way: Way): string {
+    return `${this.radio.status.phone}|${this.radio.status.connects}|${this.session}|${way}`
+  }
+
+  /** Which way a picture is. Sideways is noted for this Bluetooth connection: the upright check then looks low. */
+  private wayOf(size: Size): Way {
+    const way = wayOf(size)
+    if (way === "sideways") this.sidewaysIn = this.radio.status.connects
+    return way
   }
 
   /**
@@ -631,15 +650,18 @@ export class IPhone implements Device {
   }
 
   /** Tap at a place given in thousandths of `ref` (else of the picture now), through `ready`. */
-  private async tapAt(x: number, y: number, ref?: Gray): Promise<void> {
-    await this.ready(x, y, ref ?? (await this.look()))
-    await this.input("click")
+  private async tapAt(x: number, y: number, ref?: Gray, signal?: AbortSignal): Promise<void> {
+    await this.ready(x, y, ref ?? (await this.look()), { signal })
+    await this.input("click", signal)
   }
 
-  /** `size`: the size of the frame (x, y) was taken on; when the screen is no longer that size, nothing is tapped. */
-  async tap(x: number, y: number, _signal?: AbortSignal, size?: readonly [number, number]): Promise<void> {
+  /**
+   * `size`: the size of the frame (x, y) was taken on; when the screen is no longer that size, nothing is tapped.
+   * Nor is anything once `signal` is aborted.
+   */
+  async tap(x: number, y: number, signal?: AbortSignal, size?: readonly [number, number]): Promise<void> {
     const ref = await this.reference(size)
-    await this.tapAt(Math.round((x * 1000) / ref.width), Math.round((y * 1000) / ref.height), ref)
+    await this.tapAt(Math.round((x * 1000) / ref.width), Math.round((y * 1000) / ref.height), ref, signal)
   }
 
   /**
@@ -658,7 +680,7 @@ export class IPhone implements Device {
   ): Promise<void> {
     const ref = await this.reference([width, height])
     await this.ready((x * 1000) / width, (y * 1000) / height, ref, { confirm: true, signal, check })
-    await this.input("click")
+    await this.input("click", signal)
   }
 
   /** The phone for a client that chooses its own actions. Back uses the edge swipe. */
@@ -680,30 +702,30 @@ export class IPhone implements Device {
     }
   }
 
-  /** `size`: as for `tap`. */
-  async press(x: number, y: number, ms: number, _signal?: AbortSignal, size?: readonly [number, number]): Promise<void> {
+  /** `signal` and `size`: as for `tap`. */
+  async press(x: number, y: number, ms: number, signal?: AbortSignal, size?: readonly [number, number]): Promise<void> {
     const ref = await this.reference(size)
-    await this.ready(Math.round((x * 1000) / ref.width), Math.round((y * 1000) / ref.height), ref)
-    await this.input(`press_for ${ms}`)
+    await this.ready(Math.round((x * 1000) / ref.width), Math.round((y * 1000) / ref.height), ref, { signal })
+    await this.input(`press_for ${ms}`, signal)
     await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
   }
 
   /**
    * The pointer to (x, y) through `ready`, the button held down, then moved to (toX, toY) at the speed `point`
    * is measured at (no acceleration there: the distance comes out as asked), and let go. Sideways, both ends must
-   * be where iOS lets the pointer go. `size`: as for `tap`.
+   * be where iOS lets the pointer go. `signal` and `size`: as for `tap` (once the button is down, it is let go).
    */
-  async drag(x: number, y: number, toX: number, toY: number, hold: number, _signal?: AbortSignal, size?: readonly [number, number]): Promise<void> {
+  async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, size?: readonly [number, number]): Promise<void> {
     const ref = await this.reference(size)
     const { width, height } = ref
-    const turn = await this.ready(Math.round((x * 1000) / width), Math.round((y * 1000) / height), ref, { to: [(toX * 1000) / width, (toY * 1000) / height] })
+    const turn = await this.ready(Math.round((x * 1000) / width), Math.round((y * 1000) / height), ref, { signal, to: [(toX * 1000) / width, (toY * 1000) / height] })
     const [, across, down] = calibration()
     const way =
       turn === "upright"
         ? [Math.round(((toX - x) * across) / width), Math.round(((toY - y) * down) / height)]
         : units(turn, ((toX - x) * 1000) / width, ((toY - y) * 1000) / height)
+    await this.input("press", signal)
     try {
-      await this.input("press")
       await Bun.sleep(hold)
       await this.input(`move ${way.join(" ")} 10`)
       await Bun.sleep(150)

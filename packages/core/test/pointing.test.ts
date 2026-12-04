@@ -447,6 +447,21 @@ test("the pointer check is made again before the next action once the screen tur
   expect([clicks.length, far(clicks.slice(1), 240, 800, 8)]).toEqual([2, []])
 }, 60_000)
 
+test("review: a failed sideways check after a reconnect leaves no upright pass for the clamped pointer to use", async () => {
+  let hidden = false
+  const { phone, sim, radio, clicks } = await simulated("upright", { visible: () => !hidden })
+  expect(await phone.verify()).toBe(true)
+  await phone.tap(240, 800)
+  // Connected again sideways, and the pointer hidden (a playing video): the sideways check fails.
+  ;[sim.turn, sim.size, sim.clamp, radio.status.connects, hidden] = ["topLeft", [1040, 480], SIDE_CLAMP, radio.status.connects + 1, true]
+  expect(await message(phone.verify())).toContain("nothing was turned away")
+  // Upright with iOS still keeping the pointer in the top part: `tap 240 800` clicked at (239.6, 480).
+  ;[sim.turn, sim.size, hidden] = ["upright", [480, 1040], false]
+  expect(await message(phone.tap(240, 800))).toContain("Bluetooth off and on")
+  expect(await message(phone.verify())).toContain("Bluetooth off and on")
+  expect(clicks).toHaveLength(1)
+}, 60_000)
+
 test("upright, every gesture and every click decision is what main made, with any MANINA_POINTER", async () => {
   const saved = process.env.MANINA_POINTER
   try {
