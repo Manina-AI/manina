@@ -556,21 +556,23 @@ export class IPhone implements Device {
     return lit(await this.gray(frame), await this.gray(await this.frame()), bar, index)
   }
   /**
-   * Click a candidate of the bar. Over the bar the pointer may turn into a highlight and not show, so it need
-   * not be seen at the end (a click after the corrections landed 20 times in 20 on the real phone); but one
-   * seen anywhere is where the click lands, and one seen outside the candidate's box is aimed again, once.
-   * Nothing is clicked unless the picture with the pointer on it (the last look on the way) has the candidate
-   * under the place the click lands, where the pointer is seen or else where it was aimed (`inPlace`): the one
-   * next to it is another word that sounds the same (公 and 工, 图 and 吐 on the real phone).
+   * Click a candidate of the bar. Only a pointer seen in the wrong place stops a click: over the bar the pointer
+   * may turn into a highlight and not show, and one not seen is clicked where it was aimed, as before (a click
+   * after the corrections landed 20 times in 20 on the real phone). One seen outside the candidate's box is
+   * aimed again, once; seen, nothing is clicked unless the picture with the pointer on it has the candidate's
+   * box, as it is now, under the pointer (`inPlace`): the one next to it is another word that sounds the same
+   * (公 and 工, 图 and 吐 on the real phone).
    */
   private async clickCandidate(bar: Token[], token: Token): Promise<boolean> {
     const x = Math.round(500 * (token.left + token.right))
     const y = Math.round(500 * (token.top + token.bottom))
     for (let attempt = 0; attempt < 2; attempt++) {
       const there = (await this.point(x, y, { confirm: true }))!
-      const [px, py] = there.at ?? [x, y]
-      if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
-      if (!inPlace(bar, await this.readOf(there.frame), token, [px / 1000, py / 1000])) return false
+      if (there.at) {
+        const [px, py] = there.at
+        if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
+        if (!inPlace(bar, await this.readOf(there.frame), token, [px / 1000, py / 1000])) return false
+      }
       await this.input("click")
       return true
     }

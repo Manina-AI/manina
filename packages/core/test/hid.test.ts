@@ -342,7 +342,7 @@ test("a candidate after the first is taken by Right to it and Return once its hi
     expect(unseen.state.field).toBe("公")
   }))
 
-test("a click needs the bar in place right before it: not with the keyboard gone, nor with the candidate moved", () =>
+test("a click needs the bar in place under a pointer seen: not with the keyboard gone, nor with the candidate moved; a pointer not seen clicks as before", () =>
   quick(async () => {
     const bars = { gong: ["工", "公"] }
     const gone = typist({ bars, unlit: true, aimed: "gone" })
@@ -357,4 +357,9 @@ test("a click needs the bar in place right before it: not with the keyboard gone
     const swapped = typist({ bars, title: "公司", unlit: true, aimed: [box("公", 0.02, 0.07), box("工", 0.11, 0.16)] })
     expect(await failure(swapped.phone.type("公"))).toContain("nothing was taken")
     expect(swapped.sent).not.toContain("click")
+
+    // The pointer not seen: no evidence it is off, so it clicks where it was aimed, as main did.
+    const unseen = typist({ bars, unlit: true, unseen: true, aimed: "gone" })
+    await unseen.phone.type("公")
+    expect(unseen.sent).toEqual(["type gong", "key right", "key right", "click"])
   }))

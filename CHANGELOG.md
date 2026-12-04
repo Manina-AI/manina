@@ -4,9 +4,9 @@
 
 - iPhone Chinese typing no longer takes a homophone next to the candidate wanted (工 for 公, 吐 for 图): the
   first candidate with Right and Return, as before; another with Right to it and Return only once that one box,
-  and no other, is seen lit (not on a screen that dimmed or turned); else with a click only while the pointer is
-  seen inside the candidate's box as it is now (never while it is on another). When neither can be done, nothing
-  is taken and `type` says so.
+  and no other, is seen lit (not on a screen that dimmed or turned); else with a click, never while the pointer
+  is seen off the candidate's box as it is now (it is aimed again once; still off, nothing is taken and `type`
+  says so). A pointer not seen clicks where it was aimed, as before.
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter.
 - `manina run --steps` can type: a step of your own that is just `type "你好"`, `type: 你好`, `输入"你好"`,
