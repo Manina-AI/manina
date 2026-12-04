@@ -19,7 +19,9 @@ involved. This document is about the second way, which two things make up:
   the place was taken on, which `tap X Y`, `press` and `drag` pass from the screen they read) or the last picture
   changed as a whole since the place was taken (more than half its pixels: `text_moving`). The size, that change
   and the label's check are decided on that last picture, and no newer one is waited for, so the button goes down
-  no later than on main; once the request is cancelled, nothing is pressed. With the
+  no later than on main. The abort signal, where the caller passes one (`tap --text`, a run's taps), is checked
+  right before the click report goes out (`input` in `phone.ts`); `POST /phones/act` passes none for a coordinate
+  `tap`, `press` or `drag`, so those are not cancelled that way. With the
   screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`, `home`,
   press or drag, which way the phone is turned is seen in that picture by the pointer following moves in three
   directions (`follows` in `pointing.ts`, 25 degrees at most off each), or nothing is done (`pointer_unseen`); the

@@ -724,8 +724,9 @@ export class IPhone implements Device {
       turn === "upright"
         ? [Math.round(((toX - x) * across) / width), Math.round(((toY - y) * down) / height)]
         : units(turn, ((toX - x) * 1000) / width, ((toY - y) * 1000) / height)
-    await this.input("press", signal)
+    // The button is let go whatever happens once it may have gone down, also when that report is refused.
     try {
+      await this.input("press", signal)
       await Bun.sleep(hold)
       await this.input(`move ${way.join(" ")} 10`)
       await Bun.sleep(150)
