@@ -36,7 +36,8 @@ export const confirmCode = () => String(crypto.getRandomValues(new Uint16Array(1
 /** A line that comes sooner than this after a question was shown was typed before it: nobody reads that fast. */
 export const TYPED_BEFORE_MS = 400
 
-const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
+/** Text set in under the line before it, each of its lines. */
+export const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
 const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
 

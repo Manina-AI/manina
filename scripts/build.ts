@@ -3,13 +3,19 @@
 //   bun scripts/build.ts                    every target
 //   bun scripts/build.ts darwin-arm64 ...   these targets
 // The version is the one in package.json. On a Mac, the archive for that Mac's architecture also holds
-// native/: the helpers an iPhone needs (the AirPlay receiver, under GPL-3.0 with its licence beside it, and
-// Manina.app), built by native/build.sh. The release workflow runs this once per platform, on that platform.
+// native/: the helpers an iPhone needs (the AirPlay receiver, under GPL-3.0 with its licence, SOURCE.receiver and its
+// source in receiver-source/ beside it, and Manina.app), built by native/build.sh; its THIRD_PARTY_LICENSES.txt also
+// has what is built into the receiver (scripts/receiver.ts). SOURCE.receiver names the release tag of this version
+// only with MANINA_RELEASE=true, which the release workflow sets when it publishes, after checking that tag; otherwise
+// it names the commit Git says, or an unknown one without Git. Only the archive with native/ asks Git, or needs OpenSSL
+// 3.0 or later linked into the receiver (scripts/receiver.ts).
+// The release workflow runs this once per platform, on that platform.
 
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { notices } from "./notices.ts"
+import { findOrigin, linked, receiverNotices, SOURCE_FILES, sourceNotice } from "./receiver.ts"
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]
 const root = resolve(import.meta.dir, "..")
@@ -28,6 +34,8 @@ function run(command: string[], cwd = root) {
 for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`unknown target ${target}: ${TARGETS.join(", ")}`)
 const withHelpers = process.platform === "darwin" && targets.includes(host)
 if (withHelpers) run([join(root, "native", "build.sh")])
+// The libraries linked into the receiver, for what the archive says about it.
+const receiverLibraries = withHelpers ? linked(readFileSync(join(root, ".build", "native", "receiver.libraries"), "utf8")) : {}
 
 // The page for a browser is the same on every platform: built once, and each program carries its text.
 run(["bun", join(root, "apps", "web", "build.ts")])
@@ -46,12 +54,16 @@ for (const target of targets) {
   run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "apps/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
   cpSync(join(root, "LICENSES"), join(dir, "LICENSES"), { recursive: true })
-  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), await notices([metafile, pageMeta]))
+  const helpers = withHelpers && target === host
+  const receiver = helpers ? `\n${receiverNotices(receiverLibraries)}` : ""
+  writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), (await notices([metafile, pageMeta])) + receiver)
   rmSync(metafile)
-  if (withHelpers && target === host) {
+  if (helpers) {
     cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))
     cpSync(join(root, ".build", "native", "Manina.app"), join(dir, "native", "Manina.app"), { recursive: true })
     cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
+    writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, receiverLibraries, findOrigin(process.env.MANINA_RELEASE === "true")))
+    for (const file of SOURCE_FILES) cpSync(join(root, "native", "airplay", file), join(dir, "native", "receiver-source", file))
   }
   const archive = name + (windows ? ".zip" : ".tar.gz")
   rmSync(join(out, archive), { force: true })

@@ -3,7 +3,7 @@
 // server is started again.
 
 /** Whether this is the compiled program, and not Bun running the source. */
-const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
+export const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
 
 const TYPES: Record<string, string> = {
   "index.html": "text/html; charset=utf-8",

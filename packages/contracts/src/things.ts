@@ -6,6 +6,22 @@ export interface Schedule {
   minutes?: number
 }
 
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
+const whole = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max
+
+/**
+ * Whether a schedule has what its kind needs to run: daily an HH:MM time, weekly that and days 0-6, interval 5 to
+ * 10,080 minutes (a week). PUT /intents takes no other; one saved by an older version or synced from the account
+ * is kept and listed, but never runs.
+ */
+export function completeSchedule(s: unknown): s is Schedule {
+  if (!s || typeof s !== "object") return false
+  const { kind, time, days, minutes } = s as Record<string, unknown>
+  if (kind === "interval") return whole(minutes, 5, 7 * 24 * 60)
+  if (typeof time !== "string" || !CLOCK.test(time)) return false
+  return kind === "daily" || (kind === "weekly" && Array.isArray(days) && days.length > 0 && days.every((day) => whole(day, 0, 6)))
+}
+
 /** A saved task, shared with the account. */
 export interface Intent {
   id?: string

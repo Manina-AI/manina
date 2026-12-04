@@ -2,8 +2,6 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { coded } from "../stats.ts"
 import { account as savedAccount, removeCredential, saveCredential, type AccountCredential, type Env } from "../auth.ts"
 
-type Account = AccountCredential
-
 export class SignedOutError extends Error {
   constructor() {
     super("not signed in: run `manina auth login manina`")
@@ -15,7 +13,7 @@ export class Session {
   private idToken = ""
   private expires = 0
 
-  constructor(private account: Account, private persist = true) {}
+  constructor(private account: AccountCredential, private persist = true) {}
 
   static load(): Session {
     const saved = savedAccount()
@@ -70,8 +68,8 @@ export class Session {
  */
 export async function login(env: Env, open: (url: string) => void, signal?: AbortSignal): Promise<Session> {
   const state = randomBytes(24).toString("hex")
-  let got!: (account: Account) => void
-  const posted = new Promise<Account>((resolve) => (got = resolve))
+  let got!: (account: AccountCredential) => void
+  const posted = new Promise<AccountCredential>((resolve) => (got = resolve))
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -81,7 +79,7 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       const form = await req.formData().catch(() => undefined)
       const field = (name: string) => String(form?.get(name) ?? "")
       if (!same(field("state"), state) || !field("refresh_token")) return refused
-      const account: Account = {
+      const account: AccountCredential = {
         type: "oauth",
         refresh: field("refresh_token"),
         access: "",

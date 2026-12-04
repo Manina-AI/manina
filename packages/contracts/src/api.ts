@@ -3,7 +3,7 @@
 
 import { z } from "zod"
 import { MODES, type RunResult, type RunStatus, type Step } from "./run.ts"
-import type { Config, DeviceInfo, Intent, ModelInfo, ProviderInfo, Schedule } from "./things.ts"
+import { completeSchedule, type Config, type DeviceInfo, type Intent, type ModelInfo, type ProviderInfo, type Schedule } from "./things.ts"
 
 /** GET /health */
 export interface Health {
@@ -19,11 +19,6 @@ export interface Refusal {
   /** What failed and where, as the words of the usage stats' lists (packages/core/src/stats.ts), when known. */
   code?: string
   stage?: string
-}
-
-/** The answer of a call that only does something. */
-export interface Ok {
-  ok: true
 }
 
 /** POST /runs: start a task. */
@@ -254,6 +249,7 @@ export const intentBody = z.object({
   platform: z.string().default("any"),
   schedule: z
     .object({ kind: z.enum(["daily", "weekly", "interval"]), time: z.string().optional(), days: z.array(z.number().int().min(0).max(6)).optional(), minutes: z.number().int().min(5).optional() })
+    .refine(completeSchedule, "daily takes an HH:MM time, weekly that and days 0-6, interval 5 to 10080 minutes")
     .nullable()
     .default(null),
   enabled: z.boolean().default(true),
