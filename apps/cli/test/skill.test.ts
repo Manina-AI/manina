@@ -70,10 +70,13 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
 test("every manina command line the skill shows is taken as written by the program's own argument parsing", async () => {
   const shown = examples()
   expect(shown.length).toBeGreaterThan(12)
-  const picture = join(mkdtempSync(join(tmpdir(), "manina-skill-")), "phone.jpg")
+  const dir = mkdtempSync(join(tmpdir(), "manina-skill-"))
+  const picture = join(dir, "phone.jpg")
+  const steps = join(dir, "steps.txt")
+  writeFileSync(steps, "Open Settings\nTap General\nTap About\n")
   for (const example of shown) {
     // What the skill leaves for the agent to fill in, filled in.
-    const line = example.replace("/tmp/phone.jpg", picture).replace("FILE", picture).replace("X Y", "100 200").replace("TO_X TO_Y", "300 400")
+    const line = example.replace("/tmp/phone.jpg", picture).replace("FILE", steps).replace("X Y", "100 200").replace("TO_X TO_Y", "300 400")
     const ran = await dryRun(line)
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
@@ -87,6 +90,7 @@ test("every manina command line the skill shows is taken as written by the progr
   expect((await dryRun("manina press 100 200 --for 800")).asked[0]!.body).toEqual({ op: "press", x: 100, y: 200, ms: 800, phone: undefined })
   expect((await dryRun(`manina screen ${picture} --text --phone iphone`)).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
   expect((await dryRun("manina drag 100 200 300 400 --hold 800")).asked[0]!.body).toEqual({ op: "drag", x: 100, y: 200, toX: 300, toY: 400, hold: 800, phone: undefined })
+  expect((await dryRun(`manina run "Show the iOS version in Settings" --steps ${steps}`)).asked[0]).toMatchObject({ path: "/runs", body: { steps: "Open Settings\nTap General\nTap About\n" } })
   expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/phones/act", body: { op: "tap", text: "Done", phone: undefined } }])
   // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
   // `open` is not a command (yet): the skill must not lead the agent to it.

@@ -9,6 +9,18 @@
   when it connected: after the phone turns, the Bluetooth pointer connects again (a few seconds, mirroring stays
   up) and reaches all of the screen. Upright, nothing changes.
 
+- On an iPhone, a run with your own steps (`--steps`) now has the actor's `done` checked against the screen by a
+  planner that sees it, as a planned run does: up to three checks, also when the run goes back and forth or goes
+  back after the last step. When the actor says done and no check can confirm it (a check fails, or the actor says
+  done again after three that found it not done), you are asked (mode `ask`) or it ends as `needs` (`not_done`);
+  going back and forth or back after the last step once the three checks are used asks you too, or ends as `needs`
+  (`stuck`), also with `--max-steps 0`. Your steps are still never replaced: no plan is written or rewritten, and
+  a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
+  fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
+  write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
+- The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
+  what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
+  a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).
 - When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
   what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
   then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
