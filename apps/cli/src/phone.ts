@@ -135,8 +135,11 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
 /** How long `wait` gives the screen by default, and at most. */
 export const WAIT = { seconds: 10, most: 120 }
 
-/** Until TEXT is on the screen (or, with --gone, no longer is), looking about once a second. */
-async function wait(api: Connection, out: Output, args: string[]): Promise<void> {
+/**
+ * Until TEXT is on the screen (or, with --gone, no longer is), looking about once a second: `poll` ms between the
+ * end of one look and the next. Only tests pass another.
+ */
+export async function wait(api: Connection, out: Output, args: string[], poll = 700): Promise<void> {
   const usage = USAGE.wait
   const a = parse(args, { gone: true, timeout: "value", phone: "value" }, usage)
   const label = a.rest.join(" ")
@@ -171,6 +174,6 @@ async function wait(api: Connection, out: Output, args: string[]): Promise<void>
       )
       return
     }
-    await Bun.sleep(Math.max(0, Math.min(700, Math.ceil(deadline - performance.now()))))
+    await Bun.sleep(Math.max(0, Math.min(poll, Math.ceil(deadline - performance.now()))))
   }
 }
