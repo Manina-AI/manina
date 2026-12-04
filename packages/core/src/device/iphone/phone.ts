@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath, type Host } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, keyboardLanguage, letters, runs } from "./pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, changedShare, differs, follows, GLOBAL, HOME_BOX, pointerAt, type Box } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -931,6 +931,59 @@ export class IPhone implements Device {
     return false
   }
 
+  /**
+   * ASCII keyed (`keys`) before Ctrl+Space, held until the field shows its last key: a Ctrl+Space sent at once
+   * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal on
+   * the phone, 10 times in 25). Only the field's line and the one under it (where the text wraps) are watched,
+   * the line a part of Chinese last composed on (`field`), by comparing pictures: the keys before the last are
+   * let settle there first, so the change waited for is the last key's. One second at most in all, from when the
+   * keys before the last are sent, by the clock: a picture not there by then is not waited for. With no line
+   * known, or no picture to be had, it waits out the second. Every key is sent whatever the pictures do.
+   */
+  private async keysShown(text: string, field?: { top: number; bottom: number }): Promise<void> {
+    await this.keys(text.slice(0, -1))
+    const end = Date.now() + 1000
+    const line: [number, number] | undefined = field && [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
+    // A picture by the deadline, or undefined: one asked for and not come by then is not waited for.
+    const picture = async (): Promise<Gray | undefined> => {
+      let stop = () => {}
+      const late = new Promise<undefined>((resolve) => {
+        const timer = setTimeout(resolve, Math.max(0, end - Date.now()))
+        stop = () => clearTimeout(timer)
+      })
+      try {
+        return await Promise.race([this.frame().then((frame) => this.gray(frame)), late])
+      } catch {
+        return undefined
+      } finally {
+        stop()
+      }
+    }
+    const changed = (a: Gray, b: Gray, [top, bottom]: [number, number]) => {
+      if (a.width !== b.width || a.height !== b.height) return true
+      let moved = 0
+      for (let y = Math.max(0, Math.floor(top * a.height)); y < Math.min(a.height, Math.ceil(bottom * a.height)); y++)
+        for (let x = 0; x < a.width; x++) if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 24) moved++
+      return moved > 60
+    }
+    let before = line && (await picture())
+    while (line && before && Date.now() < end) {
+      await Bun.sleep(Math.min(50, Math.max(0, end - Date.now())))
+      const now = await picture()
+      if (!now || !changed(before, now, line)) break
+      before = now
+    }
+    await this.keys(text.slice(-1))
+    while (line && before && Date.now() < end) {
+      await Bun.sleep(Math.min(50, Math.max(0, end - Date.now())))
+      const now = await picture()
+      if (!now) break
+      if (changed(before, now, line)) return
+    }
+    await Bun.sleep(Math.max(0, end - Date.now()))
+  }
+
+
   /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
   private async keys(text: string): Promise<void> {
     for (const part of text.match(/[ \t\n]|[^ \t\n]{1,40}/g) ?? []) {
@@ -954,16 +1007,19 @@ export class IPhone implements Device {
       if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
-    for (const [kind, piece] of pieces) {
+    let field: { top: number; bottom: number } | undefined // the line the last part of Chinese composed on
+    // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
+    const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
+    for (const [i, [kind, piece]] of pieces.entries()) {
       if (kind === "plain") {
-        await this.keys(piece) // ASCII marks and digits go in as they are on either keyboard
+        await keyed(i, piece) // ASCII marks and digits go in as they are on either keyboard
         continue
       }
       if (kind === "latin") {
         // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
         // taken with the keys before it.
         if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
-        await this.keys(piece)
+        await keyed(i, piece)
         continue
       }
       if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
@@ -973,6 +1029,7 @@ export class IPhone implements Device {
       while (wanted) {
         await Bun.sleep(600)
         const tokens = await this.read()
+        if (wanted === piece) field = lineOf(tokens, letters(piece)) ?? field
         if (wanted !== piece && !mended) {
           // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
           // taken held more than was read of it (an emoji OCR does not see): that extra is deleted and the

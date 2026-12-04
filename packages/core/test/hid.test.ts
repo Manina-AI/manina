@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
@@ -140,3 +140,179 @@ test("type gives a tab and a new line their own keys, at any place", async () =>
   await phone.type("\ta b\r\nc\t")
   expect(sent).toEqual(["key tab", "type a", "key space", "type b", "key enter", "type c", "key tab"])
 })
+
+type Keyboard = "english" | "pinyin"
+const LOOKS: Record<Keyboard, Token[]> = {
+  english: [...KEYS, token("space", 0.45, 0.885)],
+  pinyin: [...KEYS, token("空格", 0.46, 0.88)],
+}
+
+/** Words the make-believe pinyin keyboard offers: for what is composing, those whose pinyin starts it, longest first. */
+const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频", "一下", "园"]
+const box = (text: string, left: number, right: number, top = 0.645): Token => ({ text, left, top, right, bottom: top + 0.03 })
+
+interface Sim {
+  /** Ctrl+Space goes round these; the first is up at the start. */
+  cycle?: Keyboard[]
+  title?: string
+  /** The bar for what is composing, instead of the one from WORDS: words, or boxes as OCR reads them. */
+  bars?: Record<string, string[] | Token[]>
+  /** What OCR reads for the field's text. */
+  ocr?: (text: string) => string
+  /** Return takes the first candidate but only this much of the pinyin, once. */
+  short?: [word: string, keys: string]
+  /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
+   * Ctrl+Space sent at once, on the keyboard it went to. */
+  lag?: boolean
+  /** No picture of the screen can be had (its text still can be read): false, asking fails; "stalled", it never comes. */
+  pictures?: false | "stalled"
+}
+
+/**
+ * An iPhone with a make-believe phone behind it: one text field under a title, the pinyin keyboard's bar, a
+ * highlight Right moves along it, and a pointer. Its pictures change shade with every key that lands. It counts
+ * the screen's reads and the HID reports sent.
+ */
+function typist(o: Sim = {}) {
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const { calls, pointer } = recorder()
+  const sent: string[] = []
+  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0 }
+  const now = () => state.cycle[state.at % state.cycle.length]!
+  const bar = (): Token[] => {
+    const given = o.bars?.[state.composing]
+    if (given?.length && typeof given[0] !== "string") return given as Token[]
+    const list = (given as string[] | undefined) ?? WORDS.filter((w) => state.composing.startsWith(letters(w))).sort((a, b) => letters(b).length - letters(a).length)
+    let left = 0.02
+    return list.map((word) => {
+      const right = left + 0.05 * [...word].length
+      const t = box(word, left, right)
+      left = right + 0.04
+      return t
+    })
+  }
+  const take = (word: string | undefined, keys = word ? letters(word) : "") => {
+    if (word === undefined) return
+    state.field += word
+    state.composing = state.composing.slice(keys.length)
+    state.lit = -1
+  }
+  const typeText = (text: string) => (now().startsWith("pinyin") && /^[a-z]+$/.test(text) ? (state.composing += text) : (state.field += text))
+  const flush = () => {
+    const key = state.pending
+    state.pending = ""
+    if (key) typeText(key), state.version++
+  }
+  const look = (): Token[] => {
+    flush()
+    state.reads++
+    const text = state.field + state.composing
+    const shown = o.ocr ? o.ocr(text) : text
+    return [
+      ...(o.title ? [token(o.title, 0.1, 0.1)] : []),
+      ...(shown ? [{ text: shown, left: 0.1, top: 0.2, right: 0.1 + 0.03 * shown.length, bottom: 0.23 }] : []),
+      ...(state.composing ? bar() : []),
+      ...LOOKS[now()],
+    ]
+  }
+  const input = async (line: string) => {
+    sent.push(line)
+    const space = line.indexOf(" ")
+    await pointer.run(space < 0 ? line : line.slice(0, space), space < 0 ? "" : line.slice(space + 1))
+    state.version++
+    if (line === "key ctrl+space") {
+      state.at++
+      flush() // a key sent before Ctrl+Space but not yet in lands on the keyboard it went to
+    } else flush()
+    if (line === "key ctrl+space") return
+    if (line.startsWith("type ")) {
+      const text = line.slice(5)
+      if (o.lag && !now().startsWith("pinyin")) typeText(text.slice(0, -1)), (state.pending = text.slice(-1))
+      else typeText(text)
+    }
+    else if (line === "key right") state.lit++
+    else if (line === "key enter" || line === "key space") {
+      if (!state.composing) state.field += line === "key enter" ? "\n" : " "
+      else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
+      else take(bar()[Math.max(state.lit, 0)]?.text)
+    } else if (line === "click") take(bar().find((t) => t.left <= state.x && state.x <= t.right)?.text)
+    else if (line === "key esc") (state.composing = ""), (state.lit = -1)
+    else if (line === "key backspace") state.composing ? (state.composing = state.composing.slice(0, -1)) : (state.field = [...state.field].slice(0, -1).join(""))
+  }
+  Object.assign(phone, {
+    hops: new Map(),
+    input,
+    read: async () => look(),
+    frame: async () => {
+      if (o.pictures === false) throw new Error("no picture")
+      if (o.pictures === "stalled") return new Promise<Uint8Array>(() => {})
+      flush()
+      return new Uint8Array()
+    },
+    // A picture: its shade changes with every key that lands.
+    gray: async () => ({ width: 200, height: 200, data: new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40) }),
+    point: async (x: number) => void (state.x = x / 1000),
+  })
+  return { phone, sent, state, reports: () => calls.length }
+}
+
+/** Without the real waits. */
+async function quick(body: () => Promise<void>) {
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
+  try {
+    await body()
+  } finally {
+    sleep.mockRestore()
+  }
+}
+
+const failure = (promise: Promise<unknown>) => promise.then(() => "ok", (e: unknown) => String(e))
+
+
+test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
+  quick(async () => {
+    const chinese = typist()
+    await chinese.phone.type("今天天气很好我们一起去公园散步")
+    expect(chinese.state.field).toBe("今天天气很好我们一起去公园散步")
+    const mixed = typist()
+    await mixed.phone.type("今天天气不错 OK，明天见")
+    expect(mixed.state.field).toBe("今天天气不错 OK,明天见")
+    console.log(`reads/HID reports: 15 characters ${chinese.state.reads}/${chinese.reports()}, mixed ${mixed.state.reads}/${mixed.reports()}`)
+    // As many as main: 7 and 8.
+    expect(chinese.state.reads).toBeLessThanOrEqual(7)
+    expect(mixed.state.reads).toBeLessThanOrEqual(8)
+  }))
+
+test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
+  quick(async () => {
+    const run = typist({ lag: true })
+    await run.phone.type("一下walk一下walk一下")
+    expect(run.state.field).toBe("一下walk一下walk一下")
+  }))
+
+test("pictures that cannot be had never keep a key from being sent: the whole second is waited instead", async () => {
+  const waits: number[] = []
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
+  try {
+    const run = typist({ pictures: false, bars: { gong: ["公"] } })
+    await run.phone.type("公walk公")
+    expect(run.state.field).toBe("公walk公")
+    expect(run.sent).toContain("type wal")
+    expect(run.sent).toContain("type k")
+    expect(waits.some((ms) => ms > 900)).toBe(true)
+  } finally {
+    sleep.mockRestore()
+  }
+})
+
+test("a picture asked for that never comes holds the last key a second at most, by the clock", () =>
+  quick(async () => {
+    const run = typist({ pictures: "stalled", bars: { gong: ["公"] } })
+    const started = Date.now()
+    await run.phone.type("公walk公")
+    const took = Date.now() - started
+    expect(run.state.field).toBe("公walk公")
+    expect(run.sent).toContain("type k")
+    expect(took).toBeGreaterThanOrEqual(900)
+    expect(took).toBeLessThan(1500)
+  }))

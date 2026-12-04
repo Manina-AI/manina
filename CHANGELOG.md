@@ -8,15 +8,17 @@
   following moves in three directions, found by its motion on an animated screen too, or nothing is done. iOS keeps
   the pointer inside the screen as it was when the pointer connected: after the phone turns, the Bluetooth pointer
   connects again (a few seconds, mirroring stays up) and then reaches all of the screen, in both ways; when it
-  cannot (while a phone may pair), the action is refused rather than clicking at the edge (`bluetooth_turned`). `screen`
-  and `find` without `--tap` no longer check the pointer, as before this change. Upright, aiming, clicking and the
-  pointer check are as before. Either way a tap, press or drag is refused when the screen
-  turned after the place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
+  cannot (while a phone may pair), the action is refused rather than clicking at the edge (`bluetooth_turned`).
+  `screen` and `find` without `--tap` no longer check the pointer, as before this change. Upright, aiming, clicking
+  and the pointer check are as before. Either way a tap, press or drag is refused when the screen turned after the
+  place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
   A `tap --text`, or a run's tap, cancelled before its click sends no click (a coordinate `tap`, `press` or `drag`
   through `manina` is not cancelled that way, as before). After a turn or a Bluetooth reconnect, the pointer check
   is made again before the next action, also inside a run. A button-down report the phone refuses no longer leaves
   the button down, which made the next move a drag.
 
+- iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
+  `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
   character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds
