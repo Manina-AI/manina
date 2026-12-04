@@ -58,6 +58,48 @@ jobs:
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && prerelease=false || prerelease=true
           { echo "version=$version"; echo "publish=$publish"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+      # The Mac archives carry the GPL-3.0 receiver, and when published their native/SOURCE.receiver names the tag of
+      # this version in the receiver's source repository: that tag has to be there, with native/airplay's files as they
+      # are here (SOURCE_FILES in scripts/receiver.ts) and a README that builds them. Exactly refs/tags/$tag is fetched,
+      # never a branch of that name. The release then attaches that tag's files with the UxPlay archive they build.
+      - name: Check the receiver's source is published
+        if: steps.meta.outputs.publish == 'true'
+        run: |
+          version="${{ steps.meta.outputs.version }}"
+          tag="v$version"
+          source="$RUNNER_TEMP/receiver-source"
+          git init --quiet "$source"
+          if ! git -C "$source" fetch --quiet --depth 1 https://github.com/Manina-AI/manina-airplay-receiver.git "refs/tags/$tag:refs/tags/$tag"; then
+            echo "::error::Manina-AI/manina-airplay-receiver has no tag $tag: sync it with native/airplay and tag it first" >&2
+            exit 1
+          fi
+          git -C "$source" checkout --quiet --detach "refs/tags/$tag"
+          for file in CMakeLists.txt LICENSE peer.patch receiver.c; do
+            if ! cmp -s "native/airplay/$file" "$source/$file"; then
+              echo "::error::$file at Manina-AI/manina-airplay-receiver $tag differs from native/airplay/$file" >&2
+              exit 1
+            fi
+          done
+          if ! grep -qF 'cmake -S . -B build' "$source/README.md" || ! grep -qF "\`$tag\`" "$source/README.md"; then
+            echo "::error::README.md at Manina-AI/manina-airplay-receiver $tag does not say how to build it, or does not name $tag" >&2
+            exit 1
+          fi
+          bundle="manina-receiver-source-$version"
+          mkdir -p "$RUNNER_TEMP/bundle"
+          git -C "$source" archive --prefix="$bundle/" "refs/tags/$tag" | tar -x -C "$RUNNER_TEMP/bundle"
+          url="$(grep -oE 'https://codeload\.github\.com/FDH2/UxPlay/tar\.gz/[0-9a-f]{40}' native/airplay/CMakeLists.txt)"
+          sum="$(grep -oE 'URL_HASH SHA256=[0-9a-f]{64}' native/airplay/CMakeLists.txt | cut -d= -f2)"
+          uxplay="$RUNNER_TEMP/bundle/$bundle/UxPlay-${url##*/}.tar.gz"
+          curl -fsSL "$url" -o "$uxplay"
+          echo "$sum  $uxplay" | sha256sum -c -
+          mkdir -p receiver-source
+          tar -czf "receiver-source/$bundle.tar.gz" -C "$RUNNER_TEMP/bundle" "$bundle"
+      - if: steps.meta.outputs.publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: receiver-source
+          path: receiver-source/*.tar.gz
+          if-no-files-found: error
       - id: targets
         name: Choose the platforms
         run: |
@@ -125,6 +167,8 @@ jobs:
         env:
           # only a build that is published gets the stats key (apps/cli/src/telemetry.ts)
           MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
+          # only a build that is published names the receiver's release tag, which preflight checked (scripts/receiver.ts)
+          MANINA_RELEASE: ${{ needs.preflight.outputs.publish }}
         run: bun scripts/build.ts ${{ matrix.target }}
 
       # The Mac helper tests (the AirPlay handshake, the decoder) run against what was just built.
@@ -140,6 +184,10 @@ jobs:
           mkdir try
           if [[ "$RUNNER_OS" == Windows ]]; then unzip -q manina-${{ matrix.target }}.zip -d try; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
           test -s "try/manina-${{ matrix.target }}/THIRD_PARTY_LICENSES.txt"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test -s "try/manina-${{ matrix.target }}/native/SOURCE.receiver"
+            test -s "try/manina-${{ matrix.target }}/native/receiver-source/receiver.c"
+          fi
           manina="try/manina-${{ matrix.target }}/manina"
           "$manina" version
           # A command that needs the server: it is started, answers, and is stopped.
@@ -179,6 +227,10 @@ jobs:
           pattern: cli-*
           merge-multiple: true
           path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: receiver-source
+          path: release-assets
 
       # The npm launcher checks what it downloads against this file, so it is written from the bytes
       # that are uploaded.
@@ -188,9 +240,32 @@ jobs:
           sha256sum manina-*.tar.gz manina-*.zip > SHA256SUMS
           cat SHA256SUMS
 
+      # Beside the downloads: where the receiver's complete source is, and which libraries each Mac build links, as
+      # its native/SOURCE.receiver says.
+      - name: Write where the receiver's source is
+        shell: bash
+        run: |
+          version="${{ needs.preflight.outputs.version }}"
+          bundle="manina-receiver-source-$version.tar.gz"
+          test -s "release-assets/$bundle"
+          {
+            echo "## The AirPlay receiver's source"
+            echo
+            echo "The Mac archives carry the AirPlay receiver, \`native/receiver\`, under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: the tag [\`v$version\`](https://github.com/Manina-AI/manina-airplay-receiver/tree/v$version) of Manina-AI/manina-airplay-receiver, with the UxPlay archive it builds. Each Mac archive also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
+            echo
+            for target in darwin-arm64 darwin-x64; do
+              libraries="$(tar -xzOf "release-assets/manina-$target.tar.gz" "manina-$target/native/SOURCE.receiver" |
+                sed -nE 's/^  (libplist|OpenSSL) ([^ ]+) \(([^)]+)\)  (.+)$/[\1 \2](\4) (\3)/p' | paste -sd ';' - | sed 's/;/ and /')"
+              [[ "$libraries" == *libplist*OpenSSL* ]]
+              echo "- \`manina-$target.tar.gz\` links $libraries statically."
+            done
+          } > receiver-source.md
+          cat receiver-source.md
+
       - uses: softprops/action-gh-release@v2
         with:
           name: Manina v${{ needs.preflight.outputs.version }}
+          body_path: receiver-source.md
           generate_release_notes: true
           prerelease: ${{ needs.preflight.outputs.prerelease }}
           make_latest: ${{ needs.preflight.outputs.prerelease == 'false' }}
