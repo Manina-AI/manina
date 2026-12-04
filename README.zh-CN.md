@@ -141,7 +141,7 @@ manina run "打开设置，进入 WLAN"
 | 按自己写的步骤执行（每行一步） | `manina run "Wi-Fi 检查" --steps steps.txt` |
 | 任务执行中修改它 | 在 `manina run` 的终端里输入消息，或 `manina send "不是这个，第二个结果"` |
 | 问正在执行的任务做到哪了 | `manina ask` |
-| 停止正在执行的任务 | 在 `manina run` 的终端里按 Ctrl-C，或 `manina stop` |
+| 停止正在执行的任务 | 在任意终端执行 `manina stop`；在 `manina run` 的终端里按 Ctrl-C；在 `manina` 里按 Esc 或输入 `/stop`；在 `manina web` 的页面上点 Stop 或按 Esc |
 | 在屏幕上找一样东西并点它 | `manina find "搜索框" --tap` |
 | 把任务存成意图，并定时执行 | `manina intents add "Wi-Fi 检查" "打开设置，进入 WLAN" --daily 08:30` |
 | 让定时任务在后台运行（launchd / systemd） | `manina schedule install` |
@@ -178,7 +178,7 @@ manina run "打开设置，进入 WLAN"
 | `done` | 任务完成；只有它的退出码为 0 |
 | `needs` | 执行器需要帮助、手机做不了某一步，或连续五步没有操作且屏幕没有变化。iPhone 上重复操作或无法核实任务完成时也会交还给人（见下文）。在 `ask` 模式下，有人可问时会直接求助。 |
 | `error` | 出错了 |
-| `stopped` | 你按了 Ctrl-C |
+| `stopped` | 任务被停止：`manina stop`、在 `manina run` 的终端里按 Ctrl-C、在 `manina` 里按 Esc 或输入 `/stop`、在 `manina web` 的页面上点 Stop 或按 Esc，或 `manina serve --stop`（停止所有运行） |
 | `max_steps` | 在 `--max-steps` 步之内没有做完 |
 
 在 iPhone 上（Android 的运行不做以下任何一项）：
@@ -219,7 +219,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
-| `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它；正在进行的运行及其 id |
+| `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它（它已经结束时退出码为 1，什么都没停）；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
 | `doctor [--phone iphone\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |

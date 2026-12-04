@@ -92,6 +92,12 @@ export interface MessageQueued {
   waiting: number
 }
 
+/**
+ * POST /runs/:id/stop. A run that had already ended (it is kept for ten minutes) is not stopped: `stopped` is false
+ * and `status` is how it ended.
+ */
+export type RunStopped = { stopped: true } | { stopped: false; status: RunStatus }
+
 /** One run that is going on, in GET /runs. */
 export interface LiveRun {
   id: string

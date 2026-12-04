@@ -1,5 +1,5 @@
 import { hostname } from "node:os"
-import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type ServerEvent, type Step } from "@manina/contracts"
+import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
@@ -266,10 +266,12 @@ export class Runs {
     return live.messages.push(text)
   }
 
-  /** Stop a run; its end still comes through. */
-  stop(live: Live): void {
-    if (!live.result && !live.stop.signal.aborted) corrected(live, "stop")
+  /** Stop a run; its end still comes through. A run that has already ended is left as it ended. */
+  stop(live: Live): RunStopped {
+    if (live.result) return { stopped: false, status: live.result.status }
+    if (!live.stop.signal.aborted) corrected(live, "stop")
     live.stop.abort()
+    return { stopped: true }
   }
 
   /** Answer the question the run waits on; false when it is not waiting on that one. */
