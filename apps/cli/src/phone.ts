@@ -1,3 +1,4 @@
+import { closeSync, fchmodSync, ftruncateSync, openSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Connection } from "@manina/client"
@@ -41,6 +42,34 @@ export function lookUp(seen: readonly Seen[], label: string): Seen[] {
 
 const quoted = (text: string) => JSON.stringify(text)
 
+/**
+ * A picture of someone's phone, for this account to read alone: written to a new file that takes its place, so
+ * no other account can read it on the way. In a folder that takes no new file from this account, a file there
+ * that this account may write is written in place, made this account's alone before anything goes in.
+ */
+export function writePicture(file: string, data: Uint8Array): void {
+  try {
+    writePrivate(file, data)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== "EACCES" && code !== "EPERM") throw error
+    let fd: number
+    try {
+      fd = openSync(file, "r+")
+    } catch {
+      // Nothing there to write in place: the folder's refusal is what is said.
+      throw error
+    }
+    try {
+      fchmodSync(fd, 0o600)
+      ftruncateSync(fd)
+      writeFileSync(fd, data)
+    } finally {
+      closeSync(fd)
+    }
+  }
+}
+
 /** The screen now with its text, which also tells the server the size of the picture taps are given on. */
 async function read(api: Connection, chosen?: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ text: "1" })
@@ -67,7 +96,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     const { picture, ...screen } = await api.get<Screen>("/phones/screen" + (query.size ? "?" + query : ""))
     // A picture of someone's phone: theirs to read only.
     const file = a.rest[0] ?? join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
-    writePrivate(file, Buffer.from(picture, "base64"))
+    writePicture(file, Buffer.from(picture, "base64"))
     const lines = [`${file}  ${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
     for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })

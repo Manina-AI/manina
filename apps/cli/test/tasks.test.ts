@@ -128,34 +128,64 @@ test("an unknown command is said without starting the server", async () => {
   expect([code, connected]).toEqual([1, 0])
 })
 
-/** A server holding one intent, which keeps what is put and refuses to start a run. */
-function holding(intents: object[]) {
+/** A server holding these intents, which keeps what is put (or refuses it) and what is posted, and starts no run. */
+function holding(intents: object[], refusePut?: Error) {
   const put: any[] = []
+  const posted: string[] = []
   const api = {
     get: async () => ({ kind: "local", intents }),
-    put: async (_path: string, body: any) => (put.push(body), { intent: { ...body, id: body.id ?? "new" } }),
-    post: async () => Promise.reject(new Error("stop")),
+    put: async (_path: string, body: any) => {
+      if (refusePut) throw refusePut
+      put.push(body)
+      return { intent: { ...body, id: body.id ?? "new" } }
+    },
+    post: async (path: string) => (posted.push(path), Promise.reject(new Error("stop"))),
   }
-  return { api: api as unknown as Connection, put }
+  return { api: api as unknown as Connection, put, posted }
+}
+
+/** `manina run GOAL ...args`, with what it says on stderr. */
+async function runSaving(api: Connection, args: string[]) {
+  const said: string[] = []
+  const spy = spyOn(console, "error").mockImplementation((text: string) => void said.push(text))
+  try {
+    const error = await runCommand(api, new Output(true), ["open wifi", ...args]).catch((e) => e)
+    return { error, said }
+  } finally {
+    spy.mockRestore()
+  }
 }
 
 // `manina run GOAL --save wifi`, twice, saved two intents called wifi, and `manina intents run wifi` then refused
-// both ("several intents are called"). The phone it was run on was not saved either.
-test("run --save replaces the intent of that name, keeping its schedule, and saves the phone it names", async () => {
-  const kept = { id: "i1", title: "WiFi", goal: "old", steps: null, platform: "android", schedule: { kind: "daily", time: "08:30" }, enabled: false }
-  const same = holding([kept])
-  await runCommand(same.api, new Output(true), ["open wifi", "--save", "wifi", "--phone", "iphone"]).catch(() => {})
-  expect(same.put).toEqual([{ id: "i1", title: "wifi", goal: "open wifi", steps: null, platform: "iphone", schedule: kept.schedule, enabled: false }])
-  // Without --phone, the phone it had stays.
-  await runCommand(same.api, new Output(true), ["open wifi", "--save", "WIFI"]).catch(() => {})
-  expect(same.put[1]).toMatchObject({ id: "i1", platform: "android" })
+// both ("several intents are called"). The review of #107: replacing the one of that name could undo another
+// client's change to it, pick one of two named alike, or send back a schedule the server no longer takes, and then
+// the run was not done at all.
+test("run --save saves a new intent only, with the phone it names, and the run is done whatever the saving does", async () => {
   const fresh = holding([])
-  await runCommand(fresh.api, new Output(true), ["open wifi", "--save", "wifi"]).catch(() => {})
-  expect(fresh.put).toEqual([{ title: "wifi", goal: "open wifi", steps: null, platform: "any", schedule: null, enabled: true }])
-  // A phone an intent cannot keep is said before anything is saved.
+  await runSaving(fresh.api, ["--save", "wifi", "--phone", "iphone"])
+  expect(fresh.put).toEqual([{ title: "wifi", goal: "open wifi", steps: null, platform: "iphone" }])
+  expect(fresh.posted).toEqual(["/runs"])
+  // One of that name, or two named alike, or one with a schedule of an older form: left as they are, and said.
+  for (const kept of [
+    [{ id: "i1", title: "WiFi", goal: "old", steps: null, platform: "android", schedule: { kind: "daily", time: "08:30" }, enabled: true }],
+    [{ id: "i1", title: "wifi", goal: "one", platform: "any" }, { id: "i2", title: "WiFi", goal: "two", platform: "any" }],
+    [{ id: "i1", title: "wifi", goal: "old", platform: "any", schedule: { kind: "interval" }, enabled: true }],
+  ]) {
+    const same = holding(kept)
+    const { said } = await runSaving(same.api, ["--save", "wifi"])
+    expect(same.put).toEqual([])
+    expect(same.posted).toEqual(["/runs"])
+    expect(said).toEqual(['manina: not saved as the intent "wifi": an intent of that name is saved already, and was left as it is (`manina intents add "wifi" "GOAL"` replaces it)'])
+  }
+  // The saving refused: said, and the run is still done.
+  const refused = holding([], new ServerError("bad request: goal too long", 400))
+  const { said } = await runSaving(refused.api, ["--save", "wifi"])
+  expect(said).toEqual(['manina: not saved as the intent "wifi": bad request: goal too long'])
+  expect(refused.posted).toEqual(["/runs"])
+  // A phone an intent cannot keep is said before anything is saved or run.
   const wrong = holding([])
-  expect(await runCommand(wrong.api, new Output(true), ["open wifi", "--save", "wifi", "--phone", "ios"]).catch((e) => e)).toBeInstanceOf(UsageError)
-  expect(wrong.put).toEqual([])
+  expect((await runSaving(wrong.api, ["--save", "wifi", "--phone", "ios"])).error).toBeInstanceOf(UsageError)
+  expect([wrong.put, wrong.posted]).toEqual([[], []])
 })
 
 // `--daily 08:30 --every 30m` saved the intent every 30 minutes, and the daily time was dropped without a word.
@@ -164,6 +194,9 @@ test("intents add takes one schedule", async () => {
   const error = await intents(api, new Output(true), ["add", "n", "goal", "--daily", "08:30", "--every", "30m"]).catch((e) => e)
   expect(error).toBeInstanceOf(UsageError)
   expect(error.message).toBe("give one schedule: --every, --daily or --weekly")
+  // The same one twice is no clearer (the review of #107: 09:00 was saved, 08:30 dropped).
+  const twice = await intents(api, new Output(true), ["add", "n", "goal", "--daily", "08:30", "--daily", "09:00"]).catch((e) => e)
+  expect([twice instanceof UsageError, twice.message]).toEqual([true, "--daily is given more than once: give it once"])
   expect(put).toEqual([])
 })
 

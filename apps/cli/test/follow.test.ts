@@ -309,3 +309,51 @@ test("Ctrl-C while the run is starting stops it once it has started, and the run
     said.mockRestore()
   }
 })
+
+// The review of #107: a message typed while the run was starting, then Ctrl-C, sent only the stop (the terminal
+// was read once the run had started, and the message then came after the stop and was refused).
+test("what is typed while the run is starting, and Ctrl-C after it, go to the run in that order once it has started", async () => {
+  for (const fails of [false, true]) {
+    let started!: () => void
+    const starting = new Promise<void>((resolve) => (started = resolve))
+    const posted: [string, unknown][] = []
+    let ended!: () => void
+    const stopped = new Promise<void>((resolve) => (ended = resolve))
+    const lines: (string | undefined)[] = ["use the blue one"]
+    const api = {
+      async post(path: string, body: unknown) {
+        posted.push([path, body])
+        if (path === "/runs") {
+          await starting
+          if (fails) throw new Error("no phone")
+          return { id: "run", phone: "p" }
+        }
+        if (path.endsWith("/stop")) ended()
+        return { waiting: 1 }
+      },
+      async *events() {
+        await stopped
+        yield { type: "end", result: { ...result, status: "stopped" } } satisfies ServerEvent
+      },
+    } as unknown as Connection
+    const said: string[] = []
+    const spy = spyOn(console, "error").mockImplementation((text: string) => void said.push(text))
+    try {
+      const done = follow(api, new Output(false), { goal: "g" }, { attended: true, prompt: () => {}, readLine: async () => (lines.length ? lines.shift() : new Promise(() => {})) })
+      await Bun.sleep(10)
+      process.emit("SIGINT")
+      started()
+      if (fails) {
+        await expect(done).rejects.toThrow("no phone")
+        expect(posted.map(([path]) => path)).toEqual(["/runs"])
+        expect(said).toContain("   not sent (use the blue one): the run did not start")
+      } else {
+        expect((await done).status).toBe("stopped")
+        expect(posted.slice(1)).toEqual([["/runs/run/message", { text: "use the blue one" }], ["/runs/run/stop", undefined]])
+      }
+      expect(process.listenerCount("SIGINT")).toBe(0)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+})

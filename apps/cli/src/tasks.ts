@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
-import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, deviceLines, endLine, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
+import { installService, phoneFor, running, serve, serveCommand, statsHeaders, stopServer, uninstallService, type ServerInfo } from "@manina/server"
+import { Connection, confirmCode, describeProgress, deviceLines, endLine, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext } from "@manina/client"
 import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
@@ -56,46 +56,42 @@ export const runFailure = () => ended
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, ...typing }
-  // Ctrl-C stops the run on the server; its end still comes through. One pressed while the server is still
-  // starting it stops it as soon as it has started: the run it was asked for would otherwise go on, unfollowed.
-  let id: string | undefined
-  let stopping = false
-  const stop = () => {
-    stopping = true
-    if (id) void api.post(`/runs/${id}/stop`).catch(() => {})
-    else out.say("  it stops as soon as it has started")
-  }
-  process.once("SIGINT", stop)
-  let phone: string
-  try {
-    ;({ id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended }))
-  } catch (error) {
-    process.off("SIGINT", stop)
-    throw error
-  }
-  if (stopping) stop()
-  out.say(`${phone} · ${task.goal}`)
-  if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   /** The question that waits: when it was shown, the code a final step takes, and whether an answer is on its way. */
   let asking: { ask: Ask; shown: number; code?: string; sent?: boolean } | undefined
   let over = false
   /** The end of input: a no to the question that waits, and to every later one. */
   let silent = !io.attended
   const hint = (q: { ask: Ask; code?: string }) => (q.code ? ` Type ${q.code} to do it, or n: ` : " [Y/n] ")
+  /** The run's id once the server has started it; until then, what is typed and Ctrl-C wait for it. */
+  let id: string | undefined
+  let named!: (id: string | undefined) => void
+  const starting = new Promise<string | undefined>((resolve) => (named = resolve))
   /**
    * What goes to the server, one after another in the order it was typed: a later message overrides an earlier
-   * one, so they must not overtake each other. The terminal is read meanwhile: a line is judged when it is read.
+   * one, so they must not overtake each other. The terminal is read meanwhile, from before the run has started:
+   * a line is judged when it is read, and what is sent waits for the run's id. `lost`: it did not start.
    */
   let sending: Promise<void> = Promise.resolve()
-  const send = (work: () => Promise<void>) => void (sending = sending.then(work, work))
+  const send = (work: (run: string) => Promise<void>, lost = () => {}) =>
+    void (sending = sending.then(() => starting).then((run) => (run ? work(run) : lost())).catch(() => {}))
+  // Ctrl-C stops the run on the server; its end still comes through. One pressed while the server is still
+  // starting it waits, after what was typed before it, until the run has started: the run it was asked for would
+  // otherwise go on, unfollowed.
+  const stop = () => {
+    const post = (run: string) => api.post(`/runs/${run}/stop`).then(() => {}, () => {})
+    if (id) return void post(id)
+    out.say("  it stops as soon as it has started")
+    send(post)
+  }
+  process.once("SIGINT", stop)
   /** Every code shown in this run: one typed after its question closed is not a message to the task. */
   const codes = new Set<string>()
   const answer = (q: NonNullable<typeof asking>, yes: boolean, tries = 1) => {
     q.sent = true
-    send(async () => {
+    send(async (run) => {
       for (let n = 1; ; n++) {
         try {
-          await api.post(`/runs/${id}/answer`, { id: q.ask.id, yes })
+          await api.post(`/runs/${run}/answer`, { id: q.ask.id, yes })
           return
         } catch (error) {
           // Somebody else answered it, or the run moved on: nothing waits.
@@ -128,6 +124,10 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       if (/^\s*[?？]/.test(line)) {
         // By the way: a question about the run, at any time, also before answering one of its own. It is answered
         // beside the run, which goes on meanwhile.
+        if (!id) {
+          out.say(indent("the run is starting: ask when it has started"))
+          continue
+        }
         const question = line.trim().slice(1).trim()
         const text = question ? api.post<QuestionAnswered>(`/runs/${id}/ask`, { question }).then((a) => a.answer) : api.get<Progress>(`/runs/${id}`).then(describeProgress)
         const shown: Promise<void> = text
@@ -149,11 +149,26 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         out.say(indent(`no question is waiting: "${line.trim()}" was not sent`))
       } else if (line.trim()) {
         const text = line.trim()
-        send(() => api.post<MessageQueued>(`/runs/${id}/message`, { text }).then(() => {}, (error) => out.say(indent(`not sent (${text}): ${(error as Error).message}`))))
+        const notSent = (why: string) => out.say(indent(`not sent (${text}): ${why}`))
+        send((run) => api.post<MessageQueued>(`/runs/${run}/message`, { text }).then(() => {}, (error) => notSent((error as Error).message)), () => notSent("the run did not start"))
       }
     }
   }
   if (io.attended) void typed()
+  let phone: string
+  try {
+    ;({ id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended }))
+  } catch (error) {
+    // What was typed while it was starting is said not to have been sent.
+    over = true
+    process.off("SIGINT", stop)
+    named(undefined)
+    await sending
+    throw error
+  }
+  named(id)
+  out.say(`${phone} · ${task.goal}`)
+  if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   try {
     for await (const event of api.events(id)) {
       // Anything the run says after a question means the question is closed, here or by another client.
@@ -278,14 +293,16 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   if (title && phone !== undefined && !PLATFORM.test(phone)) throw new UsageError(`--phone takes android, android:SERIAL or iphone, not "${phone}"`)
   const steps = readSteps(a.value("steps"))
   if (title) {
-    // The same name replaces the intent, as `intents add` does; when and whether it runs on a schedule stay.
-    const saving = async () => {
-      const old = (await api.get<IntentList>("/intents")).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
-      await api.put("/intents", { id: old?.id, title, goal, steps: steps || null, platform: phone ?? old?.platform ?? "any", schedule: old?.schedule ?? null, enabled: old?.enabled ?? true })
+    // Saved only as a new intent: one of that name is left as it is (another client may be changing it, and its
+    // schedule may be one this version would not write back). Whatever stops the saving, the run is still done.
+    const unsaved = (why: string) => out.need(printable(`manina: not saved as the intent "${title}": ${why}`))
+    try {
+      const same = (await api.get<IntentList>("/intents")).intents.filter((intent) => intent.title.toLowerCase() === title.toLowerCase())
+      if (same.length) unsaved(`an intent of that name is saved already, and was left as it is (\`manina intents add "${title}" "GOAL"\` replaces it)`)
+      else await api.put("/intents", { title, goal, steps: steps || null, platform: phone ?? "any" })
+    } catch (error) {
+      unsaved((error as Error).message)
     }
-    await saving().catch((error) => {
-      throw new Error("saving the intent: " + (error as Error).message)
-    })
   }
   const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
   return report(out, result)
@@ -388,18 +405,28 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
 }
 
 /**
- * Refused while a task is going on in the server that is running: what comes next ends that server, and the task
- * with it.
+ * Refused when a task is going on in the server that is running: what comes next ends that server, and the task
+ * with it. It is asked of that server itself, whatever its version, before anything could end it. A task started
+ * after this look is not seen.
  */
-async function noTaskGoingOn(connect: () => Promise<Connection>): Promise<void> {
-  if (!(await running())) return
-  const [run] = (await (await connect()).get<LiveRuns>("/runs")).runs
+async function noTaskGoingOn(info: ServerInfo | undefined): Promise<void> {
+  if (!info) return
+  const server = new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token }, statsHeaders())
+  const going = await server.get<LiveRuns>("/runs", AbortSignal.timeout(5000)).catch((error) => {
+    throw new Error(`the running server did not say whether a task is going on (${(error as Error).message}): \`manina serve --stop\` ends it, and any task in it; then run this again`)
+  })
+  const [run] = going.runs
   if (run) throw new Error(`a task is going on (${run.id.slice(0, 8)} ${run.goal}): this would stop it. Wait for it to end, or \`manina stop\`, then run this again`)
 }
 
 export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>): Promise<void> {
   const sub = args[0] ?? "list"
-  if (sub === "install" || sub === "uninstall" || sub === "run") await noTaskGoingOn(connect)
+  if (sub === "install" || sub === "uninstall" || sub === "run") {
+    const info = await running()
+    // Schedules in this terminal while they already run in the background: nothing is stopped.
+    if (sub === "run" && info?.schedules) throw new Error("schedules are already running in the background (manina schedule uninstall removes them)")
+    await noTaskGoingOn(info)
+  }
   if (sub === "install") {
     await (await connect()).get("/intents") // the intents can be read: signed in, or kept here
     await stopServer()
@@ -412,7 +439,6 @@ export async function schedule(out: Output, args: string[], connect: () => Promi
     out.print({ removed: true }, "Background schedules removed.")
   } else if (sub === "run") {
     // Schedules in this terminal: this process becomes the server, with schedules on.
-    if ((await running())?.schedules) throw new Error("schedules are already running in the background (manina schedule uninstall removes them)")
     await stopServer()
     out.say("Ctrl-C stops")
     await serve({ schedules: true })

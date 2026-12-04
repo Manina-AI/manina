@@ -26,6 +26,8 @@ export function parse<S extends Spec>(args: string[], spec: S, usage: string) {
     } else {
       const value = inline ?? args[++i]
       if (value === undefined || (inline === undefined && value.startsWith("--"))) throw new UsageError(usage)
+      // Given twice, it is not known which was meant: neither is taken.
+      if (Object.hasOwn(flags, name)) throw new UsageError(`--${name} is given more than once: give it once`)
       flags[name] = value
     }
   }

@@ -1,8 +1,9 @@
 import type { Connection } from "@manina/client"
-import { codingAgent, stat, writePrivate } from "@manina/core"
+import { codingAgent, stat } from "@manina/core"
 import type { IPhoneStatus } from "@manina/contracts"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
+import { writePicture } from "./phone.ts"
 
 const USAGE = `manina iphone pair            let an iPhone pair with this Mac and start mirroring (three minutes)
 manina iphone status
@@ -48,7 +49,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     if (rest.length !== 1) throw new UsageError(USAGE)
     const picture = await api.bytes("/iphone/frame")
     // A picture of someone's phone: theirs to read only, as `manina screen` keeps it.
-    writePrivate(rest[0]!, picture)
+    writePicture(rest[0]!, picture)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
     out.print({ file: rest[0], bytes: picture.length }, `Wrote ${rest[0]}`)
   } else if (sub === "input") {

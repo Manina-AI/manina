@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
@@ -324,4 +324,29 @@ test("iphone shot keeps the picture of the phone for this account alone", async 
   expect(shot.code).toBe(0)
   expect([...readFileSync(file)]).toEqual([0xff, 0xd8, 0xff])
   expect(statSync(file).mode & 0o777).toBe(0o600)
+})
+
+// The review of #107: in a folder this account may not add to, a picture it may write was no longer written over
+// (the new file beside it was refused), where main wrote it. It is written in place, this account's alone.
+test("a picture of the phone is written over in a folder this account may not add to, and is left this account's alone", async () => {
+  const shots = join(dir, "shots")
+  mkdirSync(shots)
+  try {
+    for (const [command, mode] of [["iphone shot", 0o600], ["iphone shot", 0o644], ["screen", 0o644]] as const) {
+      const file = join(shots, "frame.jpg")
+      chmodSync(shots, 0o700)
+      writeFileSync(file, "old", { mode })
+      chmodSync(file, mode)
+      chmodSync(shots, 0o500)
+      const said = await manina(...command.split(" "), file)
+      expect([command, said.code, said.err]).toEqual([command, 0, ""])
+      expect(readFileSync(file).toString("base64")).toBe(command === "screen" ? "YWJj" : "/9j/")
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+    }
+    // Nothing to write in place: the folder's refusal is said.
+    const none = await manina("iphone", "shot", join(shots, "new.jpg"))
+    expect([none.code, none.err]).toEqual([1, expect.stringContaining("EACCES")])
+  } finally {
+    chmodSync(shots, 0o700)
+  }
 })

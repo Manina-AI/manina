@@ -30,7 +30,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
       --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
-      --save NAME                    also save it as an intent (one of that name is replaced; its schedule stays)
+      --save NAME                    also save it as a new intent (one of that name already saved is left as it is)
   send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
   ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and
