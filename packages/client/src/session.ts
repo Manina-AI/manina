@@ -4,7 +4,7 @@
 import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
-import { confirmCode, describeProgress, deviceLines, endLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
 export function whenNext(row: ScheduleState["schedules"][number]): string {
@@ -120,10 +120,6 @@ export class Session {
   private codes = new Set<string>()
   /** What goes to the task, one after another in the order it was typed: a later message overrides an earlier one. */
   private sending: Promise<void> = Promise.resolve()
-  /** The task being started here, until the server has answered: its id then, or nothing when it did not start. */
-  private starting?: Promise<string | undefined>
-  /** A stop was asked for while it was starting. */
-  private stopAsked = false
   /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
   suspend?: (work: () => Promise<void>) => Promise<void>
 
@@ -206,7 +202,8 @@ export class Session {
     // An answer with no question open (somebody else answered while it was typed, or the answer is on its way):
     // neither a message nor a goal.
     if (readAnswer(line) !== undefined || this.codes.has(line)) return this.say("problem", `no question is waiting: "${line}" was not sent`)
-    if (run) return this.once((id) => this.api.post<MessageQueued>(`/runs/${id}/message`, { text: line }).then(() => {}), `"${line}" was not sent`)
+    if (run && !run.id) return this.say("problem", "the task is starting: say it again when its first line is here")
+    if (run) return this.send(() => this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line }).then(() => {}))
     return this.start({ goal: line })
   }
 
@@ -233,30 +230,11 @@ export class Session {
     })
   }
 
-  /**
-   * Send something to the task that is followed, in its turn. While it is starting, it waits for the server to
-   * name it; `lost` is said when it did not start after all.
-   */
-  private once(work: (id: string) => Promise<void>, lost?: string): Promise<void> {
-    const id = this.view.run?.id
-    if (id) return this.send(() => work(id))
-    const starting = this.starting
-    return this.send(async () => {
-      const started = await starting
-      if (started) await work(started)
-      else if (lost) throw new Error("the task did not start: " + lost)
-    })
-  }
-
-  /** Stop the task that is followed; one that is starting, as soon as it has started. */
+  /** Stop the task that is followed. */
   async stop(): Promise<void> {
     const run = this.view.run
     if (!run) return
-    if (run.id) return this.attempt(async () => void (await this.api.post(`/runs/${run.id}/stop`)))
-    if (this.stopAsked) return
-    this.stopAsked = true
-    this.say("info", "it stops as soon as it has started")
-    return this.once(async (id) => void (await this.api.post(`/runs/${id}/stop`)))
+    await this.attempt(async () => void (await this.api.post(`/runs/${run.id}/stop`)))
   }
 
   /**
@@ -274,19 +252,12 @@ export class Session {
     this.say("goal", task.goal)
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
     this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "" } })
-    let named!: (id: string | undefined) => void
-    this.starting = new Promise((resolve) => (named = resolve))
-    this.stopAsked = false
     try {
       const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || undefined), attended: true })
       this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
-      named(started.id)
     } catch (error) {
       this.set({ run: undefined })
       this.say("problem", (error as Error).message)
-      named(undefined)
-    } finally {
-      this.starting = undefined
     }
   }
 
@@ -358,7 +329,9 @@ export class Session {
   }
 
   private ended(result: RunResult): void {
-    this.say(result.status === "done" ? "done" : "problem", endLine(result), { status: result.status })
+    let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
+    if (result.text && result.text !== result.status) text += " · " + result.text
+    this.say(result.status === "done" ? "done" : "problem", text, { status: result.status })
     const run = this.view.run
     this.set({
       run: undefined,
@@ -396,6 +369,7 @@ export class Session {
         return this.quit()
       case "stop":
         if (!this.view.run) return this.say("problem", "no task is going on")
+        if (!this.view.run.id) return this.say("problem", "the task is starting: stop it when its first line is here")
         return this.stop()
       case "phone": {
         if (rest) {
@@ -404,7 +378,10 @@ export class Session {
           this.say("info", this.phone ? `the next task uses ${this.phone}` : "the next task uses the Android phone, else the paired iPhone")
           return this.refresh()
         }
-        return this.say("info", deviceLines(await this.api.get<DeviceList>("/devices")))
+        const found = await this.api.get<DeviceList>("/devices")
+        const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
+        lines.push(...found.problems.map((p) => `(${p})`))
+        return this.say("info", lines.join("\n") || "No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
       }
       case "mode": {
         if (rest && !MODES.includes(rest as Mode)) return this.say("problem", "/mode ask | auto | always")

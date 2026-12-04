@@ -236,9 +236,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   return (
     <div className="app" onKeyDown={(event) => {
       if (event.key !== "Escape" || event.nativeEvent.isComposing) return
-      // A task that is starting is stopped as soon as it has started.
-      if (run) void session.stop()
-      else if (event.target === box.current) setInput(empty)
+      if (run?.id) void session.stop()
+      else if (!run && event.target === box.current) setInput(empty)
     }}>
       <header className="tb">
         <span className="wm">manina</span>
@@ -447,7 +446,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 <span id="entry-hint">{!run ? "/help lists the commands" : asking && !asking.code ? "y or n to answer · ? to ask · Enter to send" : "Start with ? to ask · Enter to send"}</span>
               </div>
               {run ? (
-                <button className="go stop" type="button" onClick={() => void session.stop()}>
+                <button className="go stop" type="button" onClick={() => void session.stop()} disabled={!run.id}>
                   <i />
                   Stop <kbd>esc</kbd>
                 </button>

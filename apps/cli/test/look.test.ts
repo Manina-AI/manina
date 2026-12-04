@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
@@ -316,36 +316,45 @@ test("doctor names AssistiveTouch only for a phone turned away for its pointer, 
   }
 })
 
-// `manina screen` keeps its picture of the phone for this account alone; `manina iphone shot` wrote the same kind
-// of picture readable by every account on the computer.
-test("iphone shot keeps the picture of the phone for this account alone", async () => {
-  const file = join(dir, "shot.jpg")
-  const shot = await manina("iphone", "shot", file)
-  expect(shot.code).toBe(0)
-  expect([...readFileSync(file)]).toEqual([0xff, 0xd8, 0xff])
-  expect(statSync(file).mode & 0o777).toBe(0o600)
-})
+const FRAME = [0xff, 0xd8, 0xff]
+const mode = (file: string) => statSync(file).mode & 0o777
 
-// The review of #107: in a folder this account may not add to, a picture it may write was no longer written over
-// (the new file beside it was refused), where main wrote it. It is written in place, this account's alone.
-test("a picture of the phone is written over in a folder this account may not add to, and is left this account's alone", async () => {
+// `manina screen` keeps its picture of the phone for this account alone; `manina iphone shot` wrote the same kind
+// of picture readable by every account on the computer. It is still written where it is told, as before: the
+// review of #107 found a pipe and a link replaced by a file, and a file that may be written but not read refused.
+test("iphone shot keeps a picture in a file of this account's for it alone, and writes where it is told as before", async () => {
   const shots = join(dir, "shots")
   mkdirSync(shots)
   try {
-    for (const [command, mode] of [["iphone shot", 0o600], ["iphone shot", 0o644], ["screen", 0o644]] as const) {
-      const file = join(shots, "frame.jpg")
-      chmodSync(shots, 0o700)
-      writeFileSync(file, "old", { mode })
-      chmodSync(file, mode)
-      chmodSync(shots, 0o500)
-      const said = await manina(...command.split(" "), file)
-      expect([command, said.code, said.err]).toEqual([command, 0, ""])
-      expect(readFileSync(file).toString("base64")).toBe(command === "screen" ? "YWJj" : "/9j/")
-      expect(statSync(file).mode & 0o777).toBe(0o600)
-    }
-    // Nothing to write in place: the folder's refusal is said.
-    const none = await manina("iphone", "shot", join(shots, "new.jpg"))
-    expect([none.code, none.err]).toEqual([1, expect.stringContaining("EACCES")])
+    const fresh = join(shots, "fresh.jpg")
+    expect((await manina("iphone", "shot", fresh)).code).toBe(0)
+    expect([[...readFileSync(fresh)], mode(fresh)]).toEqual([FRAME, 0o600])
+    const open = join(shots, "open.jpg")
+    writeFileSync(open, "old", { mode: 0o644 })
+    chmodSync(open, 0o644)
+    expect((await manina("iphone", "shot", open)).code).toBe(0)
+    expect([[...readFileSync(open)], mode(open)]).toEqual([FRAME, 0o600])
+    // A link: the file it names is written, and the link stays.
+    const fixed = join(shots, "fixed.jpg")
+    const link = join(shots, "current.jpg")
+    writeFileSync(fixed, "old")
+    symlinkSync(fixed, link)
+    expect((await manina("iphone", "shot", link)).code).toBe(0)
+    expect([lstatSync(link).isSymbolicLink(), [...readFileSync(fixed)]]).toEqual([true, FRAME])
+    // A pipe: what reads it gets the picture, and the pipe stays.
+    const pipe = join(shots, "frame.pipe")
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", pipe]).exitCode).toBe(0)
+    const reader = Bun.spawn(["cat", pipe], { stdout: "pipe" })
+    const [shot, read] = await Promise.all([manina("iphone", "shot", pipe), new Response(reader.stdout).arrayBuffer()])
+    expect([shot.code, [...new Uint8Array(read)], lstatSync(pipe).isFIFO()]).toEqual([0, FRAME, true])
+    // A file this account may write and not read, in a folder it may not add to.
+    const blind = join(shots, "blind.jpg")
+    writeFileSync(blind, "old")
+    chmodSync(blind, 0o200)
+    chmodSync(shots, 0o500)
+    expect((await manina("iphone", "shot", blind)).code).toBe(0)
+    chmodSync(blind, 0o600)
+    expect([...readFileSync(blind)]).toEqual(FRAME)
   } finally {
     chmodSync(shots, 0o700)
   }

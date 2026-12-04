@@ -1,9 +1,9 @@
+import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import type { Connection } from "@manina/client"
 import { codingAgent, stat } from "@manina/core"
 import type { IPhoneStatus } from "@manina/contracts"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
-import { writePicture } from "./phone.ts"
 
 const USAGE = `manina iphone pair            let an iPhone pair with this Mac and start mirroring (three minutes)
 manina iphone status
@@ -18,6 +18,12 @@ function describe(s: IPhoneStatus): string {
     `Mirroring   ${s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.phoneIp ? `off (waiting for ${s.phoneIp})` : "off"}`,
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
+}
+
+/** A plain file of this account's (not a link, a pipe or another's file), made for this account to read alone. */
+function privateFile(file: string): void {
+  const found = lstatSync(file)
+  if (found.isFile() && found.uid === process.getuid?.()) chmodSync(file, 0o600)
 }
 
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
@@ -48,8 +54,10 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "shot") {
     if (rest.length !== 1) throw new UsageError(USAGE)
     const picture = await api.bytes("/iphone/frame")
-    // A picture of someone's phone: theirs to read only, as `manina screen` keeps it.
-    writePicture(rest[0]!, picture)
+    // A picture of someone's phone: theirs to read only, as `manina screen` keeps it. Written where it is told,
+    // as it always was (through a link, into a pipe); then a plain file of this account's is made its alone.
+    writeFileSync(rest[0]!, picture, { mode: 0o600 })
+    privateFile(rest[0]!)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
     out.print({ file: rest[0], bytes: picture.length }, `Wrote ${rest[0]}`)
   } else if (sub === "input") {

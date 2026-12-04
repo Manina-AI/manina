@@ -1,7 +1,7 @@
 // How a person's words are read by every client: what answers a task's question, what is safe to show, and how
 // a task's progress is told. The command line, the terminal interface and the page in a browser go by these.
 
-import type { DeviceList, Progress, RunResult } from "@manina/contracts"
+import type { Progress } from "@manina/contracts"
 
 /**
  * Text for a person, made safe to print: no control characters that move the cursor or repaint the terminal.
@@ -38,19 +38,6 @@ export const TYPED_BEFORE_MS = 400
 
 /** Text set in under the line before it, each of its lines. */
 export const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
-
-/** How a run ended, in one line: its status, steps and time, and what it said when that is more than its status. */
-export function endLine(result: RunResult): string {
-  const text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
-  return result.text && result.text !== result.status ? `${text} · ${result.text}` : text
-}
-
-/** The phones a server reaches, one per line, and what kept it from the others; what to do when there is none. */
-export function deviceLines(found: DeviceList): string {
-  const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
-  lines.push(...found.problems.map((p) => `(${p})`))
-  return lines.join("\n") || "No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac."
-}
 
 const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
 

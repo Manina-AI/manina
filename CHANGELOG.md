@@ -2,27 +2,13 @@
 
 ## Unreleased
 
-- Stopping a task while it is still starting (Manina is choosing the phone or checking the iPhone's pointer) now
-  stops it as soon as it has started. Before, Ctrl-C in the terminal of `manina run` ended the command and the task
-  started anyway, acting on the phone with nobody following it; Esc or Ctrl-C in `manina` said "no such thing:
-  /runs//stop" and stopped nothing; and the page of `manina web` could not stop it. A message typed then, in any
-  of the three, is sent once the task has started, before the stop when it was typed before it, instead of being
-  refused ("say it again") or, in `manina run`, read only after the stop. When the task does not start, the
-  message is said not to have been sent.
-- `manina run GOAL --save NAME` with an intent of that name saved already leaves that intent as it is and says
-  so, instead of saving a second one of the same name (`manina intents run NAME` then refused both). `--phone`
-  is kept as a new intent's phone. A save that fails is said, and the run is done all the same: before, it was not.
-- A flag that takes a value, given twice (`--daily 08:30 --daily 09:00`), is a usage error, and `manina intents
-  add` refuses more than one of `--every`, `--daily` and `--weekly`; before, one was kept and the others dropped
-  without a word.
-- `manina schedule install` and `run` start the server again, and `uninstall` stops it, which ended a task going
-  on in it without a word: each now first asks the running server, of whatever version, and is refused when a
-  task is going on then. A task started after that look is not seen.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
+- `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
+  and the other dropped without a word.
 - An unknown command (`manina stauts`) is said at once, without starting the server first.
-- `manina iphone shot FILE` keeps the picture for this account alone, as `manina screen` does. Both write over a
-  picture in a folder this account cannot add files to, where `manina screen` failed before.
+- `manina iphone shot FILE` keeps a picture it writes to a file of this account's for this account alone, as
+  `manina screen` does; it is still written where it is told (through a link, into a pipe).
 - `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
   check.
 - When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists

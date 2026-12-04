@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { confirmCode, describeProgress, deviceLines, endLine, printable, readAnswer, readFinal } from "../src/index.ts"
+import { confirmCode, describeProgress, printable, readAnswer, readFinal } from "../src/index.ts"
 
 test("only yes, no and Enter answer a question: anything else typed was meant as a message", () => {
   expect(readAnswer("y")).toBe(true)
@@ -51,14 +51,4 @@ test("progress is told in a few lines: the goal, what was sent, the plan, each s
 
 test("what a model or the phone wrote is printed without the characters a terminal acts on", () => {
   expect(printable("\u001b[2K\u001b[1Ait says 12\r\u0007\nnext\tline \u009b31m")).toBe("[2K[1Ait says 12\nnext\tline 31m")
-})
-
-test("how a run ended and which phones there are read the same in the command line and the interfaces", () => {
-  const result = { id: "r", at: "", goal: "g", phone: "p", planner: "own" as const, plan: "", seconds: 12.4, steps: [{ n: 1, op: "TAP", capture_ms: 1, act_ms: 1 }] }
-  expect(endLine({ ...result, status: "done", text: "done" })).toBe("done · 1 steps · 12s")
-  expect(endLine({ ...result, status: "needs", text: "Do it on the phone" })).toBe("needs · 1 steps · 12s · Do it on the phone")
-  expect(deviceLines({ devices: [{ id: "iphone", platform: "iphone", name: "iPhone16,2", state: "device" }], problems: ["android: adb is not installed"] })).toBe(
-    "iphone   iphone               device         iPhone16,2\n(android: adb is not installed)",
-  )
-  expect(deviceLines({ devices: [], problems: [] })).toBe("No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
 })
