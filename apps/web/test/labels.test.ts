@@ -17,6 +17,9 @@ test("when a saved intent runs is told in a few letters", () => {
   expect(scheduleLabel({ schedule: { kind: "weekly", time: "09:15", days: [1, 5] }, enabled: true })).toBe("mon fri 09:15")
   expect(scheduleLabel({ schedule: { kind: "interval", minutes: 30 }, enabled: true })).toBe("every 30 min")
   expect(scheduleLabel({ schedule: { kind: "daily", time: "08:30" }, enabled: false })).toBe("off")
+  // An interval an older version saved with no minutes was shown as "every undefined min".
+  expect(scheduleLabel({ schedule: { kind: "interval" }, enabled: true })).toBe("Incomplete schedule")
+  expect(scheduleLabel({ schedule: { kind: "weekly", time: "09:00", days: [7] }, enabled: false })).toBe("Incomplete schedule")
 })
 
 test("when a task was run: the time today, the day within a week, else the date", () => {

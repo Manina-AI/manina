@@ -89,11 +89,6 @@ export class AirPlay {
     this.admit("127.0.0.1")
   }
 
-  /** The size and rate offered to the next mirroring session. */
-  display(width: number, height: number, fps: number): void {
-    this.command(`display ${width} ${height} ${fps}`)
-  }
-
   async stop(): Promise<void> {
     try {
       this.child.stdin.end()

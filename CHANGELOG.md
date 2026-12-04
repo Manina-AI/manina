@@ -119,6 +119,18 @@
   itself and took the pointer while another phone mirrored; every device is now checked against the mirrored
   picture before anything is tapped, and one that fails is turned away. A phone on a cable to the Mac mirrors again.
 - The npm package no longer lists the 0.2.0 platform packages: the launcher fetches the release's archive.
+- A saved intent's schedule must have what its kind needs (an interval its minutes, 5 to 10080; daily its HH:MM;
+  weekly its HH:MM and at least one day). An interval with no minutes used to be saved, run on every check (30 s)
+  and show as "Every undefined min". One saved by an older version or from the account that misses them, or has a
+  value out of range (an interval of 10^12 minutes ran every 30 s and broke `manina schedule list`), stays listed
+  as "Incomplete schedule", with "never runs" for its next run, and does not run.
+- A Manina account request that has to refresh the sign-in first counts that refresh in its own time limit (15 s for
+  an action, 30 s otherwise): a sign-in service that did not answer used to hold the run until you stopped it. A
+  request that runs out of time, before its answer or while the answer is still coming, says "Manina did not answer
+  in time" instead of "Manina is unavailable right now (0)" or "The operation timed out".
+- `manina intents add --platform` takes only `any`, `android`, `android:SERIAL` or `iphone`: `--platform ios` was
+  saved, and a scheduled intent then failed at every run. `manina history show latest` with no runs says there are
+  none instead of printing the usage.
 
 ## 0.2.0 · 2026-12-01
 

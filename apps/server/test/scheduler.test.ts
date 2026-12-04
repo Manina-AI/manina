@@ -1,9 +1,9 @@
 import { beforeAll, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { localIntents, VERSION } from "@manina/core"
-import { lastRuns, nextRuns, phoneFor, Scheduler } from "../src/index.ts"
+import { createApp, lastRuns, nextRuns, phoneFor, Scheduler } from "../src/index.ts"
 
 beforeAll(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
@@ -28,6 +28,51 @@ test("an intent is first seen, then run when due, one at a time, and never caugh
   await scheduler.check(new Date(t0.getTime() + 31.5 * 60_000))
   expect(started.map((r: any) => r.goal)).toEqual(["do a", "do b"])
   expect(nextRuns(await localIntents.list())[a.id!]).toEqual(new Date(t0.getTime() + 61 * 60_000))
+})
+
+test("an intent from the account whose schedule misses what it needs never runs, and is logged once", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  await localIntents.save({ title: "Broken", goal: "never", steps: null, platform: "android", enabled: true, schedule: { kind: "interval" } })
+  const started: object[] = []
+  const lines: string[] = []
+  const runs = { start: async (request: object) => (started.push(request), { finished: Promise.resolve({ status: "done", text: "done" }) }) }
+  const scheduler = new Scheduler(runs as never, (line) => lines.push(line))
+  const t0 = new Date(2026, 11, 1, 8, 0)
+  for (const minutes of [0, 1, 60]) await scheduler.check(new Date(t0.getTime() + minutes * 60_000))
+  expect(started).toEqual([])
+  expect(lines).toEqual(['"Broken" has an incomplete schedule and does not run'])
+  expect(nextRuns(await localIntents.list())).toEqual({})
+})
+
+// An older version saved `minutes: 1000000000000`: after the upgrade the intent ran at every check, 30 s apart, and
+// GET /schedule answered 500 with an Invalid Date for the whole list.
+test("a stored schedule that cannot run is listed but never runs, and the one beside it still does", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-"))
+  process.env.MANINA_CONFIG_DIR = dir
+  const base = { steps: null, platform: "android", enabled: true, goal: "never" }
+  await localIntents.save({ ...base, title: "Huge", schedule: { kind: "interval", minutes: 1_000_000_000_000 } })
+  await localIntents.save({ ...base, title: "Day 7", schedule: { kind: "weekly", time: "09:00", days: [7] } })
+  const ok = await localIntents.save({ ...base, title: "OK", goal: "do ok", schedule: { kind: "interval", minutes: 30 } })
+  const started: { goal: string }[] = []
+  const runs = { start: async (request: { goal: string }) => (started.push(request), { finished: Promise.resolve({ status: "done", text: "done" }) }) }
+  const scheduler = new Scheduler(runs as never, () => {})
+  const t0 = new Date(2026, 11, 1, 8, 0)
+  for (const seconds of [0, 30, 60]) await scheduler.check(new Date(t0.getTime() + seconds * 1000))
+  expect(started).toEqual([])
+  await scheduler.check(new Date(t0.getTime() + 31 * 60_000))
+  expect(started.map((r) => r.goal)).toEqual(["do ok"])
+
+  const { app } = createApp({ token: "t" })
+  const list = async () => {
+    const res = await app.request("/schedule", { headers: { Authorization: "Bearer t" } })
+    expect(res.status).toBe(200)
+    return ((await res.json()) as { schedules: { title: string; describes: string; next: string | null }[] }).schedules.map((row) => [row.title, row.describes, row.next])
+  }
+  const next = new Date(t0.getTime() + 61 * 60_000).toISOString()
+  expect(await list()).toEqual([["Huge", "Incomplete schedule", null], ["Day 7", "Incomplete schedule", null], ["OK", "Every 30 min", next]])
+  // A last run that is no date is as if the intent was not seen yet.
+  writeFileSync(join(dir, "schedule-last.json"), JSON.stringify({ [ok.id!]: "garbage" }))
+  expect(await list()).toEqual([["Huge", "Incomplete schedule", null], ["Day 7", "Incomplete schedule", null], ["OK", "Every 30 min", null]])
 })
 
 test("the phone is the flag's, else the intent's platform", () => {

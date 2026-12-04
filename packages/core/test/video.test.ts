@@ -1,7 +1,22 @@
 import { expect, test } from "bun:test"
 import { grayFromPng } from "../src/pixels.ts"
 import { hasNative, iphoneHost, nativePath } from "../src/device/iphone/host.ts"
-import { nalUnits, Video } from "../src/device/iphone/video.ts"
+import { Video } from "../src/device/iphone/video.ts"
+
+/** Split an Annex B stream into NAL units, each with a four-byte start code in front. */
+function nalUnits(stream: Uint8Array): Uint8Array[] {
+  const starts: [code: number, body: number][] = []
+  for (let i = 0; i + 3 <= stream.length; ) {
+    if (stream[i] === 0 && stream[i + 1] === 0 && stream[i + 2] === 1) {
+      starts.push([i > 0 && stream[i - 1] === 0 ? i - 1 : i, i + 3])
+      i += 3
+    } else i++
+  }
+  return starts.map(([, body], n) => {
+    const end = n + 1 < starts.length ? starts[n + 1]![0] : stream.length
+    return Buffer.concat([Buffer.from([0, 0, 0, 1]), stream.subarray(body, end)])
+  })
+}
 
 const ffmpeg = Bun.which("ffmpeg")
 const helper = iphoneHost()?.helper
@@ -56,8 +71,3 @@ test.skipIf(!helper || !hasNative(helper) || !ffmpeg)("the helper decodes the st
     await video.stop()
   }
 }, 30_000)
-
-test("an Annex B stream is split at its start codes, three bytes or four", () => {
-  const units = nalUnits(Buffer.from([0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 4]))
-  expect(units.map((u) => [...u])).toEqual([[0, 0, 0, 1, 0x67, 1, 2], [0, 0, 0, 1, 0x68, 3], [0, 0, 0, 1, 0x65, 4]])
-})

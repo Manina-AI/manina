@@ -1,23 +1,28 @@
 // When saved intents run. The same rules as the web app's site/src/lib/app-schedule.ts.
 
-import type { Schedule } from "./manina/client.ts"
+import { completeSchedule, type Schedule } from "@manina/contracts"
 
 function at(day: Date, hhmm: string): Date {
   const [h = 0, m = 0] = hhmm.split(":").map(Number)
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m, 0, 0)
 }
 
-/** The first run strictly after `after` (the last run, or when the schedule was first seen), local time. */
-export function nextRun(s: Schedule, after: Date): Date {
-  if (s.kind === "interval") return new Date(after.getTime() + (s.minutes ?? 0) * 60_000)
+/**
+ * The first run strictly after `after` (the last run, or when the schedule was first seen), local time. Null for
+ * a schedule that misses what its kind needs (an older version saved some, and the account's are not checked by
+ * this server's schema), or for an `after` that is no date: those never run.
+ */
+export function nextRun(s: Schedule, after: Date): Date | null {
+  if (!completeSchedule(s) || Number.isNaN(after.getTime())) return null
+  if (s.kind === "interval") return new Date(after.getTime() + s.minutes! * 60_000)
   for (let offset = 0; offset <= 7; offset++) {
     const day = new Date(after.getFullYear(), after.getMonth(), after.getDate() + offset)
-    const candidate = at(day, s.time ?? "00:00")
+    const candidate = at(day, s.time!)
     if (candidate <= after) continue
-    if (s.kind === "weekly" && !(s.days ?? []).includes(candidate.getDay())) continue
+    if (s.kind === "weekly" && !s.days!.includes(candidate.getDay())) continue
     return candidate
   }
-  return new Date(after.getTime() + 7 * 24 * 3600_000)
+  return null
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -25,9 +30,10 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 /** "Daily 08:30", "Mon, Wed 09:00", "Every 30 min". */
 export function describeSchedule(s: Schedule | null | undefined): string {
   if (!s) return ""
+  if (!completeSchedule(s)) return "Incomplete schedule"
   if (s.kind === "interval") return `Every ${s.minutes} min`
   if (s.kind === "daily") return "Daily " + s.time
-  return [...(s.days ?? [])].sort((a, b) => a - b).map((d) => DAYS[d]).join(", ") + " " + s.time
+  return [...s.days!].sort((a, b) => a - b).map((d) => DAYS[d]).join(", ") + " " + s.time
 }
 
 const clock = (text: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(text)

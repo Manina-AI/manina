@@ -72,11 +72,6 @@ export function appPackages(name: string): string[] {
   return [...exact, ...partial]
 }
 
-/** The names an app goes by (the package's row). */
-export function appNames(pkg: string): string[] {
-  return apps.find((row) => row[0] === pkg)?.slice(1) ?? []
-}
-
 /**
  * The app a step like "打开设置" / "Open Settings" names, when it is one we know; else "". `ios`: also the names iOS
  * shows its own apps under ("打开 Safari", "Open App Store"), which an Android phone may not have, and the app of

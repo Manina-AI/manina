@@ -22,8 +22,8 @@ export function listRuns(): RunResult[] {
   const runs: RunResult[] = []
   for (const line of text.split("\n")) {
     try {
-      if (line) runs.unshift(JSON.parse(line))
+      if (line) runs.push(JSON.parse(line))
     } catch {}
   }
-  return runs
+  return runs.reverse()
 }

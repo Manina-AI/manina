@@ -1,6 +1,28 @@
 import { expect, test } from "bun:test"
-import { printable } from "../src/output.ts"
-import { describeProgress } from "../src/tasks.ts"
+import { confirmCode, describeProgress, printable, readAnswer, readFinal } from "../src/index.ts"
+
+test("only yes, no and Enter answer a question: anything else typed was meant as a message", () => {
+  expect(readAnswer("y")).toBe(true)
+  expect(readAnswer(" Yes ")).toBe(true)
+  expect(readAnswer("")).toBe(true)
+  expect(readAnswer("n")).toBe(false)
+  expect(readAnswer("no")).toBe(false)
+  expect(readAnswer("not that one, the second result")).toBeUndefined()
+})
+
+test("a step that publishes, sends, pays or deletes is done only for the code shown with its question", () => {
+  expect(readFinal("4821", "4821")).toBe(true)
+  expect(readFinal(" 4821 ", "4821")).toBe(true)
+  // what could have been typed ahead, before the question and its code were there
+  expect(readFinal("y", "4821")).toBeUndefined()
+  expect(readFinal("yes", "4821")).toBeUndefined()
+  expect(readFinal("4822", "4821")).toBeUndefined()
+  expect(readFinal("open the next one", "4821")).toBeUndefined()
+  // Enter is not a yes here, and no is no
+  expect(readFinal("", "4821")).toBe(false)
+  expect(readFinal("n", "4821")).toBe(false)
+  for (let i = 0; i < 50; i++) expect(confirmCode()).toMatch(/^[1-9]\d{3}$/)
+})
 
 test("progress is told in a few lines: the goal, what was sent, the plan, each step, and what it is doing now", () => {
   const text = describeProgress({

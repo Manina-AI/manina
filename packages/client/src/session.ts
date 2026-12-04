@@ -3,8 +3,16 @@
 
 import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
-import { MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
-import { confirmCode, describeProgress, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
+import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+
+/** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
+export function whenNext(row: ScheduleState["schedules"][number]): string {
+  if (!row.enabled) return "off"
+  if (!completeSchedule(row.schedule)) return "never runs: set the schedule again"
+  if (!row.next) return "starts counting when schedules run"
+  return "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "")
+}
 
 /** One line of what has happened, kept above the input box. */
 export interface Line {
@@ -95,8 +103,6 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
 /runs  /follow ID                       the tasks going on now; follow another one
 /history                                the last tasks
 /help  /quit`
-
-const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
 /** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
 export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">
@@ -424,7 +430,7 @@ export class Session {
       }
       case "schedule": {
         const state = await this.api.get<ScheduleState>("/schedule")
-        const lines = state.schedules.map((row) => `${row.title.padEnd(20)} ${row.describes.padEnd(18)} ${!row.enabled ? "off" : row.next ? "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "starts counting when schedules run"}`)
+        const lines = state.schedules.map((row) => `${row.title.padEnd(20)} ${row.describes.padEnd(18)} ${whenNext(row)}`)
         if (lines.length === 0) return this.say("info", 'No schedules: manina intents add NAME "GOAL" --daily 08:30')
         if (!state.running) lines.push("Schedules are not running: `manina schedule install` runs them in the background.")
         return this.say("info", lines.join("\n"))
