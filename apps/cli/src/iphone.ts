@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs"
+import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import type { Connection } from "@manina/client"
 import { codingAgent, stat } from "@manina/core"
 import type { IPhoneStatus } from "@manina/contracts"
@@ -18,6 +18,17 @@ function describe(s: IPhoneStatus): string {
     `Mirroring   ${s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.phoneIp ? `off (waiting for ${s.phoneIp})` : "off"}`,
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
+}
+
+/**
+ * Tries to set a plain file of this account's (not a link, a pipe or another's file) to 0600. Only an extra once the
+ * picture is written: whatever stands in the way of it (the name gone, as a pipe's may be once it is read) is let be.
+ */
+function privateFile(file: string): void {
+  try {
+    const found = lstatSync(file)
+    if (found.isFile() && found.uid === process.getuid?.()) chmodSync(file, 0o600)
+  } catch {}
 }
 
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
@@ -48,7 +59,10 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "shot") {
     if (rest.length !== 1) throw new UsageError(USAGE)
     const picture = await api.bytes("/iphone/frame")
-    writeFileSync(rest[0]!, picture)
+    // A picture of someone's phone. Written where it is told, as it always was (through a link, into a pipe): a new
+    // file is created 0600, and it tries to set an existing plain file of this account's to 0600 after writing.
+    writeFileSync(rest[0]!, picture, { mode: 0o600 })
+    privateFile(rest[0]!)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
     out.print({ file: rest[0], bytes: picture.length }, `Wrote ${rest[0]}`)
   } else if (sub === "input") {

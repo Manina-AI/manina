@@ -294,12 +294,15 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
   const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map((r) => `${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
+    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")
-    const found = runs.find((r) => rest[0] === "latest" || r.id.startsWith(rest[0]!))
-    if (!found) throw new Error(runs.length ? `no run "${rest[0]}"` : "no runs yet")
+    const named = rest[0]
+    const hits = named === "latest" ? runs.slice(0, 1) : runs.filter((r) => r.id.startsWith(named))
+    if (hits.length > 1) throw new Error(`several runs have an id that starts with "${named}": give more of it`)
+    const found = hits[0]
+    if (!found) throw new Error(runs.length ? `no run "${named}"` : "no runs yet")
     out.print(found, JSON.stringify(found, null, 2))
   } else if (sub === "export") {
     const a = parse(rest, { output: "value" }, "manina history export [--output FILE]")
@@ -335,6 +338,9 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const goal = goalFrom(a.rest.slice(1))
     const platform = a.value("platform") ?? "any"
     if (!/^(any|iphone|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
+    // One kind of schedule: given several, all but one would be dropped without a word.
+    const when = { every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }
+    if (Object.values(when).filter(Boolean).length > 1) throw new UsageError("give one schedule: --every, --daily or --weekly")
     // The same name replaces the intent.
     const old = (await listed()).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
     const { intent } = await api.put<IntentSaved>("/intents", {
@@ -343,7 +349,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
       goal,
       steps: readSteps(a.value("steps")) || null,
       platform,
-      schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),
+      schedule: parseSchedule(when),
       enabled: !a.flag("off"),
     })
     out.print(intent, `Saved ${intent.title} (${intent.id})`)

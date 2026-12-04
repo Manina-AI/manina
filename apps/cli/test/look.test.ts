@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
@@ -26,6 +26,8 @@ let statusUnavailable = false
 let reads: (string | null)[] = []
 let readDelay = 0
 let readFailure: { code: string; stage: string; error: string } | undefined
+/** The picture `GET /iphone/frame` answers with. */
+let frame = new Uint8Array([0xff, 0xd8, 0xff])
 let server: ReturnType<typeof Bun.serve>
 
 beforeAll(() => {
@@ -48,6 +50,7 @@ beforeAll(() => {
       return Response.json(status === 200 ? { ok: true, phone: "iphone", ...reply } : reply, { status })
     }
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
@@ -252,6 +255,8 @@ test("a phone turned away for its pointer while doctor looks: AssistiveTouch fir
   afterRefusal = undefined
   const human = await manina("doctor")
   expect(human.out + human.err).toContain("FAIL  pointer    the Bluetooth pointer did not show on the mirrored picture when it was checked")
+  // The report is the checks as they are, the first one too: not "manina: ok    server".
+  expect([human.code, human.err.split("\n")[0]]).toEqual([1, "ok    server     running"])
 })
 
 test("a failed pointer check that turned nothing away keeps main's next step, and never says to forget the pairing", async () => {
@@ -310,5 +315,62 @@ test("doctor names AssistiveTouch only for a phone turned away for its pointer, 
   for (const s of [{ paired: false, keyboard: false }, { keyboard: false, stage: "connecting" }, { keyboard: false, stage: AWAY }, { mirroring: false }, { bluetooth: "powered off" }]) {
     expect(JSON.stringify(failing(s))).not.toContain("AssistiveTouch")
     expect(JSON.stringify(failing(s))).not.toContain("forget")
+  }
+})
+
+const FRAME = [0xff, 0xd8, 0xff]
+const mode = (file: string) => statSync(file).mode & 0o777
+
+// `manina screen` keeps its picture of the phone for this account alone; `manina iphone shot` wrote the same kind
+// of picture readable by every account on the computer. It is still written where it is told, as before: the
+// review of #107 found a pipe and a link replaced by a file, and a file that may be written but not read refused.
+test("iphone shot keeps a picture in a file of this account's for it alone, and writes where it is told as before", async () => {
+  const shots = join(dir, "shots")
+  mkdirSync(shots)
+  try {
+    const fresh = join(shots, "fresh.jpg")
+    expect((await manina("iphone", "shot", fresh)).code).toBe(0)
+    expect([[...readFileSync(fresh)], mode(fresh)]).toEqual([FRAME, 0o600])
+    const open = join(shots, "open.jpg")
+    writeFileSync(open, "old", { mode: 0o644 })
+    chmodSync(open, 0o644)
+    expect((await manina("iphone", "shot", open)).code).toBe(0)
+    expect([[...readFileSync(open)], mode(open)]).toEqual([FRAME, 0o600])
+    // A link: the file it names is written, and the link stays.
+    const fixed = join(shots, "fixed.jpg")
+    const link = join(shots, "current.jpg")
+    writeFileSync(fixed, "old")
+    symlinkSync(fixed, link)
+    expect((await manina("iphone", "shot", link)).code).toBe(0)
+    expect([lstatSync(link).isSymbolicLink(), [...readFileSync(fixed)]]).toEqual([true, FRAME])
+    // A pipe: what reads it gets the picture, and the pipe stays.
+    const pipe = join(shots, "frame.pipe")
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", pipe]).exitCode).toBe(0)
+    const reader = Bun.spawn(["cat", pipe], { stdout: "pipe" })
+    const [shot, read] = await Promise.all([manina("iphone", "shot", pipe), new Response(reader.stdout).arrayBuffer()])
+    expect([shot.code, [...new Uint8Array(read)], lstatSync(pipe).isFIFO()]).toEqual([0, FRAME, true])
+    // A pipe for one picture, its name taken away once its reader has it open (the review of #107): the reader gets
+    // the whole picture, and the command succeeds. The picture is larger than a pipe holds, so the writing waits
+    // until the name is gone.
+    const once = join(shots, "once.pipe")
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", once]).exitCode).toBe(0)
+    frame = new Uint8Array(256 * 1024).fill(7)
+    try {
+      const taker = Bun.spawn(["sh", "-c", 'exec 3<"$1"; rm "$1"; cat <&3', "sh", once], { stdout: "pipe" })
+      const [sent, got] = await Promise.all([manina("iphone", "shot", once), new Response(taker.stdout).arrayBuffer()])
+      expect([sent.code, sent.err, got.byteLength, existsSync(once)]).toEqual([0, "", frame.length, false])
+    } finally {
+      frame = new Uint8Array(FRAME)
+    }
+    // A file this account may write and not read, in a folder it may not add to.
+    const blind = join(shots, "blind.jpg")
+    writeFileSync(blind, "old")
+    chmodSync(blind, 0o200)
+    chmodSync(shots, 0o500)
+    expect((await manina("iphone", "shot", blind)).code).toBe(0)
+    chmodSync(blind, 0o600)
+    expect([...readFileSync(blind)]).toEqual(FRAME)
+  } finally {
+    chmodSync(shots, 0o700)
   }
 })
