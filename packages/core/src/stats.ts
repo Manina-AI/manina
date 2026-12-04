@@ -30,9 +30,9 @@ export type Agent = (typeof AGENTS)[number]
 /** The commands, by name; anything else typed is "unknown". */
 export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
   // the phone by hand: a picture of the screen, and one thing done on it
-  "screen", "tap", "press", "swipe", "back", "home", "type",
-  // a coding agent's skill for them
-  "skill",
+  "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait",
+  // a coding agent's skill for them, and what is in the way of using the phone
+  "skill", "doctor",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
@@ -66,8 +66,10 @@ export const FAILURES = [
   // the phone: the screen
   "screenshot_failed", "mirroring_lost", "video_helper_stopped", "ocr_failed",
   // the phone: Bluetooth, the pointer and the keyboard
-  "bluetooth_lost", "bluetooth_ack_timeout", "bluetooth_report_refused", "input_invalid",
+  "bluetooth_lost", "bluetooth_ack_timeout", "bluetooth_report_refused", "input_invalid", "pointer_unseen",
   "spotlight_failed", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen",
+  // a direct tap on a label read off the screen, refused before anything is clicked
+  "text_not_found", "text_ambiguous", "text_moving",
   // the phone, when nothing above says more
   "unsupported", "phone_error",
   // the models

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
+import { png } from "./png.ts"
 import { changedNear, differs, pointerAt } from "../src/device/iphone/pointing.ts"
 
 /** A 480 x 1040 screen of one gray, with discs drawn on it: [x, y, diameter] in pixels. */
@@ -56,24 +57,39 @@ test("a pointer arriving shows near its place; on another device's pointer nothi
  * An iPhone with no phone behind it: what it is sent is kept, and its screen shows the pointer at each place in
  * `seen` in turn ([x, y] in pixels, or nothing). A look more than those fails, as a frame that cannot be read.
  */
-async function aimed(seen: ([number, number] | undefined)[]) {
+async function aimed(
+  seen: ([number, number] | undefined)[],
+  exact = false,
+  first = screen([HOME]),
+  confirmed: { signal?: AbortSignal; check?: (frame: Uint8Array) => Promise<void>; onInput?: (line: string) => void } = {},
+) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
   const sent: string[] = []
-  const looks = [screen([HOME]), ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
+  const looks = [first, ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
   Object.assign(phone, {
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
-    input: async (line: string) => void sent.push(line),
-    frame: async () => new Uint8Array(),
+    input: async (line: string) => {
+      sent.push(line)
+      confirmed.onInput?.(line)
+    },
+    frame: async () => blank,
     gray: async () => {
       const look = looks.shift()
       if (!look) throw new Error("the mirrored picture could not be read")
       return look
     },
   })
+  // the frame's size makes (240, 520) on it the place (500, 500) in thousandths
+  if (exact) {
+    const error = await phone.tapConfirmed(240, 520, [480, 1040], confirmed.signal, confirmed.check).catch((error: Error) => error)
+    return { aim: phone.aim, sent, error }
+  }
   await (phone as unknown as { tapAt(x: number, y: number): Promise<void> }).tapAt(500, 500)
-  return { aim: phone.aim, sent }
+  return { aim: phone.aim, sent, error: undefined }
 }
+/** A 480 x 1040 PNG: the size `tapConfirmed` turns its pixels into thousandths with. */
+const blank = png(480, 1040)
 
 test("the pointer's aim is corrected twice at most, from one look each, and the stats count only what those looks saw", async () => {
   // Off twice: two corrections, and given up; no third look (it would fail here), so what follows is done as before.
@@ -89,4 +105,44 @@ test("the pointer's aim is corrected twice at most, from one look each, and the 
   // Not seen at first, or after a correction: nothing more is corrected.
   expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
   expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0 })
+}, 10_000)
+
+test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {
+  // The mirrored picture does not change at all (another device's pointer, or a frozen picture): no click.
+  const frozen = await aimed([undefined], true, screen())
+  expect(frozen.error).toBeInstanceOf(Error)
+  expect(frozen.error?.message).toContain("nothing was tapped")
+  expect(frozen.error?.message).toContain("manina tap X Y")
+  expect(frozen.sent).not.toContain("click")
+  // Still off after both corrections: a look is added for this, and it is off too.
+  const off = await aimed([[275, 555], [275, 555], [275, 555]], true)
+  expect([off.error?.message, off.sent.includes("click")]).toEqual([expect.stringContaining("nothing was tapped"), false])
+  expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
+  // The second correction landed: the added look sees it, and it clicks.
+  const landed = await aimed([[275, 555], [275, 555], [240, 520]], true)
+  expect([landed.error, landed.sent.at(-1)]).toEqual([undefined, "click"])
+  // Right at once.
+  expect((await aimed([[240, 520]], true)).sent.at(-1)).toBe("click")
+}, 10_000)
+
+test("a tap that must land on its place clicks nothing once cancelled, or when the picture with the pointer fails its check", async () => {
+  // Cancelled while the pointer is on its way: no look after, and no click.
+  const stop = new AbortController()
+  const cancelled = await aimed([[240, 520]], true, screen([HOME]), { signal: stop.signal, onInput: (line) => line.startsWith("move ") && stop.abort() })
+  expect([cancelled.error?.name, cancelled.sent.includes("click")]).toEqual(["AbortError", false])
+  // Cancelled during the check of that picture: still no click.
+  const late = new AbortController()
+  const checked = await aimed([[240, 520]], true, screen([HOME]), { signal: late.signal, check: async () => late.abort() })
+  expect([checked.error?.name, checked.sent.includes("click")]).toEqual(["AbortError", false])
+  // The check is given the frame that showed the pointer there, and refusing there clicks nothing.
+  const given: Uint8Array[] = []
+  const refused = await aimed([[240, 520]], true, screen([HOME]), {
+    check: async (frame) => {
+      given.push(frame)
+      throw new Error("not the label")
+    },
+  })
+  expect([refused.error?.message, refused.sent.includes("click"), given]).toEqual(["not the label", false, [blank]])
+  // passing it, the click is made
+  expect((await aimed([[240, 520]], true, screen([HOME]), { check: async () => {} })).sent.at(-1)).toBe("click")
 }, 10_000)

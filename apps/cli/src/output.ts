@@ -22,9 +22,9 @@ export class Output {
     console.error(text)
   }
 
-  fail(error: unknown): number {
+  fail(error: unknown, data?: unknown): number {
     const message = error instanceof Error ? error.message : String(error)
-    if (this.json) console.log(JSON.stringify({ status: "error", error: message }))
+    if (this.json) console.log(JSON.stringify({ status: "error", error: message, data }))
     else console.error("manina: " + printable(message))
     return 1
   }

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
+  or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
+  text on the screen that reads LABEL, read and tapped by the server while it holds the phone, and refuses (tapping
+  nothing) when the label goes or moves before the tap or, on iPhone, the screen turns, or the pointer is not seen
+  inside the label on the picture that shows both; `manina wait "TEXT"` waits until TEXT is on the screen (`--gone`: until it
+  is not); `manina doctor` checks the server, Bluetooth, mirroring, reading the screen's text and the account, with
+  the next step for each failure. Errors from typing, a busy phone and a lost Bluetooth link say what to do next.
+  `manina iphone input` is refused as busy while a run or another command has the iPhone.
+  The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch
+  covering a control, `home` opening the app switcher), and asks the agent to suggest an issue on GitHub when the
+  person says something went wrong.
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
   instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
   its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat
