@@ -86,6 +86,10 @@ const UNCHECKED =
 const RELINKING =
   "nothing was done: the screen turned, and the Bluetooth keyboard and pointer, started again to reach all of it, did not connect again in time. " +
   "Wait ten seconds and try again; if it stays so, `manina doctor` says what to do"
+const TURNED_SINCE_CONNECT =
+  "nothing was done: the phone turned since the Bluetooth pointer connected, and iOS keeps the pointer inside the screen as it was then. " +
+  "It connects again by itself, but not while a phone may pair, nor when the phone keeps turning: finish pairing (or wait for its 3 minutes), " +
+  "or turn the phone back, then try again"
 const NOT_CONNECTED =
   "the iPhone is not connected as a keyboard and pointer: wait ten seconds and try again; if it stays so, `manina doctor` says what to do"
 const POINTER_UNSEEN =
@@ -299,27 +303,48 @@ export class IPhone implements Device {
   }
 
   /**
-   * Before the pointer is used on a screen that is `way`: when the pointer's connection was made with the screen the
-   * other way, the Bluetooth helper alone is started again (mirroring stays up) and the phone connects again as it
-   * is now, so the pointer reaches all of the screen (RELINK_MS). A connection made when no picture showed which
-   * way (before mirroring) counts as upright, as upright stays as on main: so a sideways screen then is the other
-   * way, and one that was sideways at that connection and is upright now is not seen. Not while a phone may pair:
-   * that window is for pairing.
+   * Which way the screen was when the pointer's current connection was made: only `linked` (the connect callback)
+   * says. A connection made when no picture showed which way (before mirroring) counts as upright, as upright stays
+   * as on main; so one made sideways before mirroring, with the phone upright now, is not seen.
+   */
+  private connectedWay(): Way {
+    const link = this.link
+    return link && link.radio === this.radio && link.connects === this.radio.status.connects ? link.way : "upright"
+  }
+
+  /**
+   * Before the pointer is used on a screen that is `way`: while the pointer's connection was made with the screen
+   * the other way, nothing is done through it. The Bluetooth helper alone is started again (mirroring stays up) and
+   * the phone connects again as it is now, so the pointer reaches all of the screen (`relink`); twice at most, and
+   * not while a phone may pair (that window is for pairing): then it is refused (`bluetooth_turned`). A screen that
+   * turned meanwhile is not the one the place was taken on (`text_moving`).
    */
   private async reach(way: Way): Promise<void> {
-    const link = this.link
-    const connected = link?.radio === this.radio && link.connects === this.radio.status.connects ? link.way : "upright"
-    if (this.pairingUntil || connected === way) return
+    for (let relinked = 0; this.connectedWay() !== way; relinked++) {
+      if (this.pairingUntil || relinked === 2) throw turnedSinceConnect()
+      await this.relink()
+      const [width, height] = await this.sizeNow()
+      if (wayOf({ width, height }) !== way) throw turned()
+    }
+  }
+
+  /**
+   * The Bluetooth helper alone started again, and waited for until the phone listens and `linked` has said which way
+   * the screen was as it connected (RELINK_MS at most; listening with that not said, it counts as upright).
+   */
+  private async relink(): Promise<void> {
     this.relinks++
     this.checked = undefined
     await this.radio.stop()
-    this.radio = this.makeRadio()
+    const radio = (this.radio = this.makeRadio())
     const until = Date.now() + RELINK_MS
-    while (!this.radio.status.ready) {
-      if (Date.now() > until) throw coded(new InputError(RELINKING), "bluetooth_not_connected", "iphone.radio")
+    while (!radio.status.ready || this.link?.radio !== radio) {
+      if (Date.now() > until) {
+        if (radio.status.ready) return
+        throw coded(new InputError(RELINKING), "bluetooth_not_connected", "iphone.radio")
+      }
       await Bun.sleep(100)
     }
-    this.link = { radio: this.radio, connects: this.radio.status.connects, way }
   }
 
   get name(): string {
@@ -495,19 +520,17 @@ export class IPhone implements Device {
   }
 
   /**
-   * Which way the phone's own frame lies on a picture like `ref`, and the last look that showed it. Once a pointer
-   * check was made, the pointer must reach this picture's way (`reach`: after a turn the Bluetooth helper starts
-   * again) and a check that holds for its way, the Bluetooth connection and the mirroring session must have passed:
+   * Which way the phone's own frame lies on a picture like `ref`, and the last look that showed it. The pointer
+   * must have connected with the screen this way (`reach`: after a turn the Bluetooth helper starts again). Once a
+   * pointer check was made, a check that holds for its way, the Bluetooth connection and the mirroring session must have passed:
    * after a turn or a reconnect it is made again first, also in a run that holds the phone, and an action is refused
    * until it passes. Upright when the picture is taller than wide, with no move. Sideways, `sideTurn` every time, or
    * it throws and nothing is done; then `at` is where the pointer is on that look, in thousandths.
    */
   private async turnOf(ref: Gray, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at?: [number, number] }> {
     const way = wayOf(ref)
-    if (this.everChecked) {
-      await this.reach(way)
-      if (this.checked !== this.keyOf(way)) await this.verify()
-    }
+    await this.reach(way)
+    if (this.everChecked && this.checked !== this.keyOf(way)) await this.verify()
     if (way === "upright") return { turn: "upright", look: ref }
     const found = await this.sideTurn(ref, 300, signal)
     if (!found) throw coded(new InputError(TURN_UNSEEN), "pointer_unseen", "iphone.input")
@@ -593,8 +616,9 @@ export class IPhone implements Device {
    * as a whole (more than half its pixels: a fade, another page). The last look is the final picture: the size, the
    * whole-screen change and `check` are all decided on it, and nothing waits for a newer one, so the button goes down
    * no later than main's. Sideways, which way the phone is turned is seen in this picture first (`turnOf`). Either
-   * way, after a turn the pointer connects again first (`reach`). The button goes down through `input` with the same
-   * `signal`: once it is aborted, nothing is pressed.
+   * way, after a turn the pointer connects again first (`reach`), and nothing is pressed while it is known to have
+   * connected with the screen the other way (`bluetooth_turned`), checked on the final picture too. The button goes
+   * down through `input` with the same `signal`: once it is aborted, nothing is pressed.
    */
   private async ready(
     x: number,
@@ -609,6 +633,9 @@ export class IPhone implements Device {
     if (changedShare(ref, last) > GLOBAL || changedShare(since, last) > GLOBAL) throw coded(new InputError(SCREEN_CHANGED), "text_moving", "iphone.input")
     // What is under the pointer is checked on the very picture that showed it there (with `confirm`, `last`).
     if (check) await check(seen!.frame, [(seen!.at[0] * ref.width) / 1000, (seen!.at[1] * ref.height) / 1000])
+    // Never a button down through a pointer connected with the screen the other way (it would stop at the edge of
+    // the screen as it was then): on the final picture too, as for its size.
+    if (this.connectedWay() !== wayOf(last)) throw turnedSinceConnect()
     signal?.throwIfAborted()
     return turn
   }
@@ -974,6 +1001,11 @@ export class IPhone implements Device {
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
   }
+}
+
+/** A refusal for a screen turned since the Bluetooth pointer connected, when it cannot connect again now. */
+function turnedSinceConnect(): Error {
+  return coded(new InputError(TURNED_SINCE_CONNECT), "bluetooth_turned", "iphone.radio")
 }
 
 /** A refusal for a screen that turned since the place was taken: nothing is clicked or pressed. */

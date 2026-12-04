@@ -7,7 +7,8 @@
   ok, and `home` said ok without leaving the app. Which way the phone is turned is seen each time from the pointer
   following moves in three directions, found by its motion on an animated screen too, or nothing is done. iOS keeps
   the pointer inside the screen as it was when the pointer connected: after the phone turns, the Bluetooth pointer
-  connects again (a few seconds, mirroring stays up) and then reaches all of the screen, in both ways. `screen`
+  connects again (a few seconds, mirroring stays up) and then reaches all of the screen, in both ways; when it
+  cannot (while a phone may pair), the action is refused rather than clicking at the edge (`bluetooth_turned`). `screen`
   and `find` without `--tap` no longer check the pointer, as before this change. Upright, aiming, clicking and the
   pointer check are as before. Either way a tap, press or drag is refused when the screen
   turned after the place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.

@@ -27,7 +27,10 @@ involved. This document is about the second way, which two things make up:
   server starts the Bluetooth helper (`manina-helper radio`) again, alone: mirroring stays up, and the phone
   connects again as it is now, in 1.6 to 2.9 s (`reach` in `phone.ts`; 10 s at most, or `bluetooth_not_connected`).
   A connection made before mirroring, with no picture to say which way, counts as upright: upright stays as on
-  main, and a phone that connected sideways before mirroring and is upright now is not caught.
+  main, and a phone that connected sideways before mirroring and is upright now is not caught. Which way the
+  screen was is noted only by the connect callback, from the picture then. Nothing is clicked, pressed or dragged
+  while that way is known to differ from the screen's, checked on the final picture too: when it cannot connect
+  again (a phone may pair, or it turned again during two reconnects), the action is refused (`bluetooth_turned`).
   With the screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`,
   `home`, press or drag, which way the phone is turned is seen in that picture by the pointer following moves in
   three directions (`follows` in `pointing.ts`, 25 degrees at most off each). It is found by its motion: a

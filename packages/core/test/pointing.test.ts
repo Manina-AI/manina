@@ -172,7 +172,7 @@ type Turn = "topLeft" | "topRight" | "upright"
  * through. `deaf`: nothing gets through (another device listens). The pointer stays in the screen as it was when it
  * connected (`sim.connected`, at first the way it starts): the other way, it goes no further down its own frame
  * than 461 thousandths, the picture's height for its width. Starting the Bluetooth helper again (`makeRadio`)
- * connects it the way the screen is then (`sim.relinks` counts them). `upright`: a flick turns the screen upright.
+ * connects it the way the screen is then, after `sim.beforeConnect` (`sim.relinks` counts them). `upright`: a flick turns the screen upright.
  * `hidden`: the pointer never shows; `visible`: whether it shows at a place on the picture, in pixels, at the
  * nth look. `spots`: more discs on the nth look ([x, y, diameter] in pixels). `fade`: each look 18 levels
  * brighter. `lag`: "home", the first look after `home` shows the picture from before it; "all", every look shows
@@ -202,7 +202,14 @@ async function simulated(
   const [x0, across, down] = custom.length === 3 ? custom : [-71, 543, 1177]
   const home = (): [number, number] => [(-x0! * 1000) / across!, exact ? 0 : 20]
   const way = (size: [number, number]) => (size[0] > size[1] ? "sideways" : "upright")
-  const sim = { turn: start, size: (start === "upright" ? [480, 1040] : [1040, 480]) as [number, number], lag, connected: start === "upright" ? "upright" : "sideways", relinks: 0 }
+  const sim = {
+    turn: start,
+    size: (start === "upright" ? [480, 1040] : [1040, 480]) as [number, number],
+    lag,
+    connected: start === "upright" ? "upright" : "sideways",
+    relinks: 0,
+    beforeConnect: undefined as (() => void) | undefined,
+  }
   let at = home()
   let moves = 0
   let looks = 0
@@ -239,8 +246,17 @@ async function simulated(
     link: { radio, connects: 1, way: sim.connected },
     makeRadio: () => {
       sim.relinks++
-      sim.connected = way(sim.size)
-      return radioNow()
+      const started = radioNow()
+      started.status.ready = false
+      // It connects soon after, the way the screen is by then: the phone's callback notes it, and it listens.
+      queueMicrotask(async () => {
+        sim.beforeConnect?.()
+        sim.beforeConnect = undefined
+        sim.connected = way(sim.size)
+        await (phone as unknown as { linked(radio: unknown): Promise<void> }).linked(started)
+        started.status.ready = true
+      })
+      return started
     },
     input: async (line: string) => {
       sent.push(line)
@@ -467,6 +483,35 @@ test("when the screen turns, the pointer connects again first, and then reaches 
   await unknown.phone.tap(900, 400)
   expect([unknown.sim.relinks, far(unknown.clicks.slice(1), 900, 400, 8)]).toEqual([1, []])
 }, 60_000)
+
+test("review: while a phone may pair, nothing is clicked through a pointer connected with the screen the other way", async () => {
+  // Paired and checked upright, turned sideways with the pairing window open: `tap 900 400` clicked (480, 400).
+  const upright = await simulated("upright")
+  expect(await upright.phone.verify()).toBe(true)
+  upright.phone["pairingUntil"] = Date.now() + 180_000
+  ;[upright.sim.turn, upright.sim.size] = ["topLeft", [1040, 480]]
+  expect(await message(upright.phone.tap(900, 400))).toContain("finish pairing")
+  // And the other way: connected sideways, turned upright, `tap 240 800` clicked (240, 480).
+  const side = await sideways("topLeft")
+  expect(await side.phone.verify()).toBe(true)
+  side.phone["pairingUntil"] = Date.now() + 180_000
+  ;[side.sim.turn, side.sim.size] = ["upright", [480, 1040]]
+  expect(await message(side.phone.tap(240, 800))).toContain("finish pairing")
+  expect([upright.clicks, side.clicks, upright.sim.relinks, side.sim.relinks]).toEqual([[], [], 0, 0])
+}, 30_000)
+
+test("review: a turn while the pointer connects again is what is noted, and the next tap connects it again", async () => {
+  // Connected sideways, turned upright: the tap starts the helper again, and the phone turns back sideways before
+  // it connects. That tap is refused (the screen turned); upright again, `tap 240 800` clicked (240, 480).
+  const { phone, sim, clicks } = await sideways("topLeft", { exact: true })
+  expect(await phone.verify()).toBe(true)
+  ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+  sim.beforeConnect = () => ([sim.turn, sim.size] = ["topLeft", [1040, 480]])
+  expect(await message(phone.tap(240, 800))).toContain("the screen turned")
+  ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+  await phone.tap(240, 800)
+  expect([sim.relinks, clicks.length, far(clicks, 240, 800, 8)]).toEqual([2, 1, []])
+}, 30_000)
 
 test("upright, every gesture and every click decision is what main made, with any MANINA_POINTER", async () => {
   const saved = process.env.MANINA_POINTER
