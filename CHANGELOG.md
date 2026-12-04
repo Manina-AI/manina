@@ -112,6 +112,9 @@
   weekly its HH:MM and at least one day). An interval with no minutes used to be saved, run on every check (30 s)
   and show as "Every undefined min". One from the account that misses them is listed as "Incomplete schedule" and
   does not run.
+- A Manina account request that has to refresh the sign-in first counts that refresh in its own time limit (15 s for
+  an action, 30 s otherwise): a sign-in service that did not answer used to hold the run until you stopped it. A
+  request that runs out of time says "Manina did not answer in time" instead of "Manina is unavailable right now (0)".
 
 ## 0.2.0 · 2026-12-01
 

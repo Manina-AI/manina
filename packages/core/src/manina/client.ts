@@ -6,10 +6,10 @@ import { Session, SignedOutError } from "./session.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
-/** A refused call, with what the person can do about it. */
 /** What each kind of refusal is, for the usage stats. */
 const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_credit", limit: "plan_limit", soon: "account_not_open", input: "model_refused", unavailable: "account_unavailable" }
 
+/** A refused call, with what the person can do about it. */
 export class ApiError extends Error {
   /** `timedOut`: no answer came in time. */
   constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false) {
@@ -20,7 +20,7 @@ export class ApiError extends Error {
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
         soon: "Run a task isn't open on this account yet",
         input: "the request was refused as malformed",
-        unavailable: `Manina is unavailable right now (${status})`,
+        unavailable: timedOut ? "Manina did not answer in time" : `Manina is unavailable right now${status ? ` (${status})` : ""}`,
       }[kind],
     )
     coded(this, timedOut ? "timeout" : CODES[kind], "manina.api", status ? { status } : {})
@@ -96,11 +96,13 @@ export interface Located {
 export class Client {
   constructor(readonly session: Session) {}
 
+  /** One request; the time it may take includes refreshing the ID token first. */
   private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
-    const token = await this.session.token(signal)
     const timeout = AbortSignal.timeout(timeoutMs)
+    const both = signal ? AbortSignal.any([signal, timeout]) : timeout
     let res: Response
     try {
+      const token = await this.session.token(both)
       res = await fetch(this.session.env.api + path, {
         method,
         headers: {
@@ -109,7 +111,7 @@ export class Client {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        signal: both,
       })
     } catch (error) {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
