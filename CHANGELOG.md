@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
+  or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
+  text on the screen that reads LABEL, read and tapped by the server while it holds the phone, and refuses (tapping
+  nothing) when the label goes or moves before the tap or, on iPhone, the screen turns, or the pointer is not seen
+  inside the label on the picture that shows both; `manina wait "TEXT"` waits until TEXT is on the screen (`--gone`: until it
+  is not); `manina doctor` checks the server, Bluetooth, mirroring, reading the screen's text and the account, with
+  the next step for each failure. Errors from typing, a busy phone and a lost Bluetooth link say what to do next.
+  `manina iphone input` is refused as busy while a run or another command has the iPhone.
+  The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch
+  covering a control, `home` opening the app switcher), and asks the agent to suggest an issue on GitHub when the
+  person says something went wrong.
 - The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, and `native/SOURCE.receiver`
   says how to build it, with the SHA-256 of the files it was built from and the libplist and OpenSSL versions read
   from the libraries linked in. In a release it also names the tag of the release in

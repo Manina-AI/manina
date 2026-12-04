@@ -1,0 +1,133 @@
+import { ServerError, type Connection } from "@manina/client"
+import type { Account, AuthState, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
+import type { Way } from "@manina/core"
+import { configDir } from "@manina/core"
+import { join } from "node:path"
+import type { Output } from "./output.ts"
+
+/** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
+export interface Check {
+  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "screen" | "account"
+  ok: boolean
+  /** An unavailable feature that still allows the person to use the phone directly. */
+  optional?: boolean
+  saw: string
+  next?: string
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
+export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<number> {
+  const checks = await diagnose(connectTo, chosen)
+  const lines = checks.map((c) => `${c.ok ? "ok  " : c.optional ? "note" : "FAIL"}  ${c.name.padEnd(10)} ${c.saw}${c.next ? `\n${" ".repeat(17)}→ ${c.next}` : ""}`)
+  const failed = checks.some((c) => !c.ok && !c.optional)
+  lines.push("", failed ? "Fix the first FAIL, then run `manina doctor` again." : "The phone is ready for `manina screen`, `tap` and the rest.")
+  const data = { ready: !failed, checks }
+  if (failed) return out.fail(lines.join("\n"), data)
+  out.print(data, lines.join("\n"))
+  return 0
+}
+
+export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<Check[]> {
+  const checks: Check[] = []
+  let api: Connection
+  try {
+    api = await connectTo()
+    checks.push({ name: "server", ok: true, saw: "running" })
+  } catch (error) {
+    checks.push({ name: "server", ok: false, saw: message(error), next: `read ${join(configDir(), "server.log")}; \`manina serve --stop\`, then any command starts it again` })
+    return checks
+  }
+
+  let list: DeviceList
+  try {
+    list = await api.get<DeviceList>("/devices")
+  } catch (error) {
+    checks.push({ name: "phone", ok: false, saw: `could not list devices: ${message(error)}`, next: "check the device list with `manina devices`" })
+    return checks
+  }
+  const devices = list.devices.filter((d) => !chosen || chosen === d.platform || (d.platform === "android" && chosen === `android:${d.id}`))
+  if (chosen === "android" && devices.length > 1) {
+    checks.push({ name: "phone", ok: false, saw: "several Android phones", next: "choose one with --phone android:SERIAL from `manina devices`" })
+    return checks
+  }
+  const ready = devices.filter((d) => d.state === "device")
+  const iphone = devices.find((d) => d.platform === "iphone")
+  if (iphone) {
+    try {
+      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone")))
+    } catch (error) {
+      checks.push({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" })
+    }
+  }
+  for (const d of devices.filter((d) => d.platform === "android" && d.state !== "device")) {
+    checks.push({ name: "phone", ok: false, saw: `${d.id} is ${d.state ?? "not ready"}`, next: d.state === "unauthorized" ? "ask the person to unlock the phone and tap Allow on the USB debugging prompt" : "plug it in again with USB debugging on" })
+  }
+  if (chosen && !devices.length) {
+    checks.push({ name: "phone", ok: false, saw: `${chosen} was not found`, next: "check the phone name and connection with `manina devices`" })
+  } else if (devices.length === 0) {
+    checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: "on a Mac, the person pairs an iPhone with `manina iphone pair`; an Android phone needs a USB cable and USB debugging" })
+  }
+
+  // One look at each phone that is ready, with its text read: the picture and the text reader both work.
+  for (const d of ready) {
+    const phone = d.platform === "iphone" ? "iphone" : `android:${d.id}`
+    try {
+      const screen = await api.get<Screen>(`/phones/screen?text=1&phone=${encodeURIComponent(phone)}`)
+      checks.push({ name: "screen", ok: true, saw: `${phone}: ${screen.width} x ${screen.height}, ${screen.text?.length ?? 0} pieces of text read` })
+    } catch (error) {
+      const said = message(error)
+      const readerMissing = error instanceof ServerError && error.stage === "iphone.ocr" && (error.code === "unsupported" || error.code === "helper_missing")
+      checks.push({
+        name: "screen",
+        ok: false,
+        optional: readerMissing,
+        saw: `${phone}: ${said}`,
+        next: /using this phone/.test(said)
+          ? "wait for it to finish (`manina runs` lists runs), then try again"
+          : readerMissing
+            ? "the screen commands still work without --text: look at the picture instead"
+            : "run `manina doctor` again in ten seconds; if it says the same, ask the person to look at the phone",
+      })
+    }
+  }
+
+  checks.push(await accountCheck(api))
+  return checks
+}
+
+/** The iPhone's three links: Bluetooth on this Mac, the phone listening to it, and its screen arriving. */
+export function iphoneChecks(s: IPhoneStatus): Check[] {
+  const checks: Check[] = []
+  const on = s.bluetooth === "powered on"
+  checks.push({ name: "bluetooth", ok: on, saw: s.bluetooth, ...(on ? {} : { next: "turn Bluetooth on in this Mac's Control Centre (and allow Manina to use it in System Settings > Privacy & Security > Bluetooth)" }) })
+  if (!s.paired) {
+    checks.push({ name: "iphone", ok: false, saw: "not paired with this Mac", next: "the person runs `manina iphone pair` and follows it on the phone (it lets a phone pair for three minutes: say so before starting it)" })
+  } else if (!s.keyboard) {
+    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: "wait ten seconds and run `manina doctor` again; still not connected: ask the person to unlock the phone and keep it near the Mac" })
+  } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
+  checks.push(
+    s.mirroring
+      ? { name: "mirroring", ok: true, saw: `on${s.model ? ` (${s.model})` : ""}` }
+      : { name: "mirroring", ok: false, saw: "off: there is no picture", next: "ask the person to open Control Centre on the iPhone and choose Screen Mirroring > Manina (needed again after every server restart)" },
+  )
+  return checks
+}
+
+async function accountCheck(api: Connection): Promise<Check> {
+  const optional = true
+  const next = "only `manina run` and `manina find` need it: the person signs in with `manina auth login manina`"
+  try {
+    const state = await api.get<AuthState>("/auth")
+    if (!state.providers.some((p) => p.id === "manina" && p.connected)) return { name: "account", ok: false, optional, saw: "not signed in to Manina", next }
+    const account = await api.get<Account>("/account")
+    const left = (account.balanceMicroUsd ?? 0) + (account.freeCredit?.remainingMicroUsd ?? 0)
+    const usd = `$${(left / 1e6).toFixed(2)} left`
+    return left > 0
+      ? { name: "account", ok: true, saw: `signed in to Manina, ${usd}` }
+      : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}`, next: "`manina run` cannot spend more: the direct commands still work" }
+  } catch (error) {
+    return { name: "account", ok: false, optional, saw: message(error), next }
+  }
+}
