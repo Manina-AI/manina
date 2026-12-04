@@ -4,18 +4,28 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, oneOf, readConfig,
+  account, AGENTS, Client, coded, describeFailure, InputError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { Phones } from "./phones.ts"
-import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
+import { EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
 
 /** The names this computer has for itself. The server listens on 127.0.0.1 alone. */
 const HERE = new Set(["127.0.0.1", "localhost"])
 
+/** A run id this server has no run for. */
+class NoRunError extends Error {}
+
+/**
+ * No phone to be had (none plugged in or paired, or not ready) is a refusal the person can see to, whatever the
+ * picker threw: a code it gave says more, where it was given.
+ */
+const noPhone = (error: unknown): never => {
+  throw coded(error, "no_phone", "phones.pick")
+}
 
 export interface AppOptions extends Partial<RunDeps> {
   /** Every API request carries it as a bearer token. */
@@ -52,16 +62,14 @@ export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
   const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
-  const deps: RunDeps = {
-    // No phone to be had (none plugged in or paired, or not ready) is a refusal the person can see to, whatever
-    // the picker threw: a code it gave says more, where it was given.
-    pickDevice: (spec) =>
-      pick(spec).catch((error: unknown) => {
-        throw coded(error, "no_phone", "phones.pick")
-      }),
-    resolveBrain: brain,
-  }
+  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), resolveBrain: brain }
   const runs = new Runs(deps)
+  /** The run a request names in its path. */
+  const liveRun = (id: string) => {
+    const live = runs.get(id)
+    if (!live) throw new NoRunError("no such run")
+    return live
+  }
   /** The sign-in under way for each provider, or how its last one ended. */
   const signIns = new Map<string, Going>()
   /** The start that is under way for each provider: the next one waits for it. */
@@ -99,8 +107,8 @@ export function createApp(options: AppOptions) {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
-    // A refusal that is the person's to see to (busy, no model, no phone ready) is not the server's fault: never 500.
-    const status = error instanceof BusyError || error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof TooLongError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
+    // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
+    const status = error instanceof NoRunError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof TooLongError ? 422 : 500
     return c.json({ error: error.message, code, stage }, status)
   })
 
@@ -228,10 +236,7 @@ export function createApp(options: AppOptions) {
 
   // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
   // No model is asked anything, nothing is written to the history, and a phone a run is driving is left alone.
-  const pickOne = (spec?: string) =>
-    (options.pickOne ?? ((spec) => phones.one(spec)))(spec).catch((error: unknown) => {
-      throw coded(error, "no_phone", "phones.pick")
-    })
+  const pickOne = (spec?: string) => (options.pickOne ?? ((spec) => phones.one(spec)))(spec).catch(noPhone)
   /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
   const frames = new Map<string, [width: number, height: number]>()
   app.get("/phones/screen", async (c) => {
@@ -366,30 +371,19 @@ export function createApp(options: AppOptions) {
   })
   app.get("/runs", (c) => c.json({ runs: runs.going() }))
   // A message changes the task from the run's next step on. It is never an answer to a question the run asked.
-  app.post("/runs/:id/message", async (c) => {
-    const live = runs.get(c.req.param("id"))
-    if (!live) return c.json({ error: "no such run" }, 404)
-    return c.json({ waiting: runs.message(live, messageBody.parse(await c.req.json()).text) })
-  })
-  app.get("/runs/:id", (c) => {
-    const live = runs.get(c.req.param("id"))
-    if (!live) return c.json({ error: "no such run" }, 404)
-    return c.json(runs.progress(live))
-  })
+  app.post("/runs/:id/message", async (c) => c.json({ waiting: runs.message(liveRun(c.req.param("id")), messageBody.parse(await c.req.json()).text) }))
+  app.get("/runs/:id", (c) => c.json(runs.progress(liveRun(c.req.param("id")))))
   // A question about a run, answered by a model call of its own from what the run has done and last saw. The
   // run is not paused and gets nothing of it, and the phone is not read again: the actor may count its calls.
   app.post("/runs/:id/ask", async (c) => {
-    const live = runs.get(c.req.param("id"))
-    if (!live) return c.json({ error: "no such run" }, 404)
-    const told = await runs.ask(live, questionBody.parse(await c.req.json()).question, c.req.raw.signal)
+    const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await c.req.json()).question, c.req.raw.signal)
     if (!told) {
       return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina auth login`, or see the progress with `manina ask` alone" }, 422)
     }
     return c.json(told)
   })
   app.get("/runs/:id/events", (c) => {
-    const live = runs.get(c.req.param("id"))
-    if (!live) return c.json({ error: "no such run" }, 404)
+    const live = liveRun(c.req.param("id"))
     return streamSSE(c, async (stream) => {
       await new Promise<void>((resolve) => {
         // Writes are queued so the last event is out before the stream closes.
@@ -406,16 +400,14 @@ export function createApp(options: AppOptions) {
     })
   })
   app.post("/runs/:id/answer", async (c) => {
-    const live = runs.get(c.req.param("id"))
-    const body = answerBody.parse(await c.req.json())
+    const live = liveRun(c.req.param("id"))
+    const { id, yes } = answerBody.parse(await c.req.json())
     // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
-    if (!runs.answer(live, body.id, body.yes)) return c.json({ error: "this run is not asking that" }, 409)
+    if (!runs.answer(live, id, yes)) return c.json({ error: "this run is not asking that" }, 409)
     return c.json({ ok: true })
   })
   app.post("/runs/:id/stop", (c) => {
-    const live = runs.get(c.req.param("id"))
-    if (!live) return c.json({ error: "no such run" }, 404)
-    runs.stop(live)
+    runs.stop(liveRun(c.req.param("id")))
     return c.json({ ok: true })
   })
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The server API: `GET /account` signed out of Manina is a 409 with code `signed_out`, not a 500; an answer to a
+  run that does not exist is a 404, as for the other run routes, not a 409.
 - A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them
   (JavaScript's length: an emoji such as 😀 is two), checked the same way everywhere: `POST /runs` and
   `PUT /intents` (400), `manina run` and `manina intents add` before anything is sent or saved, and a scheduled

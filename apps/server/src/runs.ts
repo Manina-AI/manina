@@ -273,9 +273,9 @@ export class Runs {
   }
 
   /** Answer the question the run waits on; false when it is not waiting on that one. */
-  answer(live: Live | undefined, id: number, yes: boolean): boolean {
-    const pending = live?.pending
-    if (!live || id !== pending?.id) return false
+  answer(live: Live, id: number, yes: boolean): boolean {
+    const pending = live.pending
+    if (id !== pending?.id) return false
     if (!yes) {
       const asked = live.events[id]
       corrected(live, asked?.type === "ask" && asked.final ? "declined_final" : "declined")
@@ -302,19 +302,20 @@ export class Runs {
   }
 }
 
-/** The server's own error classes, as the usage stats name them. */
 /**
  * Why a request is refused that is the person's to see to, not a fault: another task has the phone, no model or
- * phone is ready. Answered with 409 and the code, so a client counts the same failure as the server does.
+ * phone is ready, the Manina account is signed out. Answered with 409 and the code, so a client counts the same
+ * failure as the server does. (Not 401: that is every client's sign that the server refused its token.)
  */
 export const REFUSALS: readonly FailureCode[] = [
-  "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
+  "busy", "signed_out", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
   "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
   // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
   // phone could be meant
   "mirroring_lost", "bluetooth_lost", "several_phones",
 ]
 
+/** The server's own error classes, as the usage stats name them. */
 export const SERVER_ERRORS: Parameters<typeof describeFailure>[2] = [
   [NotReadyError, "NotReadyError"],
   [BusyError, "BusyError"],
