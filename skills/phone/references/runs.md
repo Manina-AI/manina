@@ -16,8 +16,8 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
   `manina run "Show the iOS version in Settings" --steps FILE` (`--steps -` reads them from stdin). They are a
   plan the actor gets: it may still pick another step or finish early, and a message sent to it does not rewrite
   them. Such a run starts where the phone is, so get it to where your first step begins (`manina home` only when
-  that is the Home Screen: on an iPhone already there it can open the app switcher). Nothing checks the end for
-  it today: its `done` is its own word.
+  that is the Home Screen: on an iPhone already there it can open the app switcher). Its end is checked as any run's
+  is (above), and your steps are never rewritten.
 - **When it ends other than `done`**, read the line it prints. `stopped` that the person asked for (Ctrl-C, their
   `manina stop`) means they cancelled it: leave it stopped. On `needs`, `max_steps` or a stop of your own, for a
   task the person still wants, decide from the screen: take over step by step, or start a new run with a sharper
