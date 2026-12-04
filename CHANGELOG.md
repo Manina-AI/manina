@@ -13,9 +13,9 @@
   and the pointer check are as before. Either way a tap, press or drag is refused when the screen turned after the
   place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
   A `tap --text`, or a run's tap, cancelled before its click sends no click (a coordinate `tap`, `press` or `drag`
-  through `manina` is not cancelled that way, as before). After a turn or a Bluetooth reconnect, the pointer check
-  is made again before the next action, also inside a run. A button-down report the phone refuses no longer leaves
-  the button down, which made the next move a drag.
+  through `manina` is not cancelled that way, as before). The pointer check is main's, once per device and mirroring
+  session, whichever way the screen is; typing is never refused for a turn. A button-down report the phone refuses
+  no longer leaves the button down, which made the next move a drag.
 
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.

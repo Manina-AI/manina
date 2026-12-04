@@ -580,6 +580,66 @@ test("review: a turn while the pointer connects again is what is noted, and the 
   expect([sim.relinks, clicks.length, far(clicks, 240, 800, 8)]).toEqual([2, 1, []])
 }, 30_000)
 
+test("review: typing sideways after a check upright goes out, wherever the pointer cannot be seen", async () => {
+  // Connected and checked upright (`type one`), turned sideways; the pointer melts into one control, across every
+  // way a sideways check moves it (review: 205-275 across, 175-325 down on its picture; here 200-300 by 150-340).
+  // `type two` and `type three` were refused (the turn dropped the check, and the check could not pass again);
+  // main typed both. A check that passed holds for this device and mirroring session, as on main.
+  const { phone, sim, sent } = await simulated("upright", { visible: (x, y) => !(x >= 200 && x <= 300 && y >= 150 && y <= 340) })
+  Object.assign(phone, { read: async () => [], hops: new Map() })
+  expect(await phone.verify()).toBe(true)
+  await phone.type("one")
+  ;[sim.turn, sim.size] = ["topLeft", [1040, 480]]
+  for (const text of ["two", "three"]) {
+    expect(await phone.verify()).toBe(true)
+    await phone.type(text)
+  }
+  expect([sent.filter((line) => line.startsWith("type ")), sim.relinks]).toEqual([["type one", "type two", "type three"], 0])
+}, 30_000)
+
+test("with the pointer seen nowhere and no turn since it connected, every command does what main does", async () => {
+  // Upright, checked, then the pointer cannot be seen at all (a control or the AssistiveTouch button over it, a
+  // picture that hides it): main sent every gesture and click blind, and typed. So does this, report for report.
+  const [x0, across, down] = [-71, 543, 1177]
+  const point = (x: number, y: number) => ["home", `move ${x0 + Math.floor((x * across) / 1000)} ${Math.floor((y * down) / 1000)} 10`]
+  let shown = true
+  const upright = await simulated("upright", { exact: true, visible: () => shown })
+  Object.assign(upright.phone, { read: async () => [], hops: new Map() })
+  expect(await upright.phone.verify()).toBe(true)
+  shown = false
+  const checked = upright.sent.length
+  await upright.phone.swipe("up")
+  await upright.phone.home()
+  await upright.phone.back()
+  await upright.phone.tap(240, 520)
+  await upright.phone.press(240, 520, 100)
+  await upright.phone.drag(240, 520, 300, 700, 0)
+  await upright.phone.type("hello")
+  expect(upright.sent.slice(checked)).toEqual([
+    ...point(500, 500 - Math.floor(-450 / 4)), "flick 0 -450 10",
+    ...point(500, 1000), "move 0 120 10", "flick 0 -1000 40",
+    ...point(0, 500), "flick 400 0 20",
+    ...point(500, 500), "click",
+    ...point(500, 500), "press_for 100",
+    ...point(500, 500), "press", `move ${Math.round((60 * across) / 480)} ${Math.round((180 * down) / 1040)} 10`, "release",
+    "type hello",
+  ])
+  // Never checked, the pointer seen nowhere: main's check fails, and nothing is done (main: refused, as here).
+  const fresh = await simulated("upright", { hidden: true })
+  expect(await message(fresh.phone.verify())).toContain("nothing was done")
+  // Sideways, connected sideways, checked, then seen nowhere: keys go out as on main. (A tap there is refused when
+  // the turn cannot be seen: the sideways picture itself says main's upright moves would land elsewhere.)
+  const side = await sideways("topLeft", { visible: () => shown })
+  Object.assign(side.phone, { read: async () => [], hops: new Map() })
+  shown = true
+  expect(await side.phone.verify()).toBe(true)
+  shown = false
+  expect(await side.phone.verify()).toBe(true)
+  await side.phone.type("hello")
+  await side.phone.input("key space")
+  expect([side.sent.slice(-2), side.sim.relinks]).toEqual([["type hello", "key space"], 0])
+}, 30_000)
+
 test("upright, every gesture and every click decision is what main made, with any MANINA_POINTER", async () => {
   const saved = process.env.MANINA_POINTER
   try {

@@ -32,9 +32,9 @@ involved. This document is about the second way, which two things make up:
   while that way is known to differ from the screen's, checked on the final picture too: when it cannot connect
   again (a phone may pair, or it turned again during two reconnects), the action is refused (`bluetooth_turned`).
   This guards the pointer only: typing and keys are never refused for it and never make it connect again. The
-  pointer check, which runs before any command as on main (typing too), never connects again either and never
-  drops a check that passed: upright on a pointer known to have connected sideways, it probes only inside the part
-  the pointer reaches then (its top 46%): main's first place, then two more there instead of main's second.
+  rule behind it: this may refuse, or do other than main, only on a sign that main's action would go wrong (a
+  pointer connected the other way, a sideways picture for main's upright moves, a screen that turned or changed
+  as a whole); the pointer not being seen is no such sign.
   With the screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`,
   `home`, press or drag, which way the phone is turned is seen in that picture by the pointer following moves in
   three directions (`follows` in `pointing.ts`, 25 degrees at most off each). It is found by its motion: a
@@ -42,10 +42,10 @@ involved. This document is about the second way, which two things make up:
   nowhere else; whatever else changes (an animated game, a video) is left aside. Without it nothing is done
   (`pointer_unseen`, naming an animated screen); the tap is then aimed from where those moves left the pointer.
   `home` there flicks twice at most, a second apart, from the bottom middle, and fails when the screen still shows
-  sideways. The check that the pointer reaches the phone (`verify`) holds for one way of the screen, Bluetooth
-  connection and mirroring session: after a turn or a reconnect it is made again before the next action, also in
-  a run that holds the phone, and nothing is done until it passes; upright it is main's check. Looking never waits
-  on it: `GET /phones/screen` and `POST /find` without `tap` hold the phone but do not check the pointer, as on
+  sideways. The check that the pointer reaches the phone (`verify`) is main's, made once per Bluetooth device and
+  mirroring session as on main, before any command (typing too); sideways the pointer seen following moves passes
+  it too. A turn or a reconnect of the same device does not make it again, and it never connects again. Looking
+  never waits on it: `GET /phones/screen` and `POST /find` without `tap` hold the phone but do not check the pointer, as on
   main. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw

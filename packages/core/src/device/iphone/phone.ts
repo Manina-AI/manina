@@ -42,17 +42,10 @@ const PAIRING_MS = 180_000
  */
 const POINTER = [-71, 543, 1177] as const
 /**
- * Upright, the check that the pointer reaches the phone that mirrors is main's: the pointer to a place and back,
- * and the picture must change near it both times, at the first place or the second.
+ * The check that the pointer reaches the phone that mirrors is main's, whichever way the screen is: the pointer to a
+ * place and back, and the picture must change near it both times, at the first place or the second.
  */
-const UPRIGHT_PLACES = [[500, 450], [300, 700]] as const
-/**
- * The same check upright on a pointer known to have connected sideways: iOS keeps it in the phone's top part then,
- * no further down than the screen's width for its height (46% on an iPhone 15 Pro Max). Main's first place is in it
- * and comes first, as on main; the second, past it, is left for two more in it. Sideways, the check's moves stay in
- * that part whichever way it connected (SIDE_STARTS).
- */
-const CLAMPED_PLACES = [UPRIGHT_PLACES[0], [500, 300], [300, 400]] as const
+const CHECK_PLACES = [[500, 450], [300, 700]] as const
 /**
  * iOS keeps a Bluetooth pointer inside the screen as it was when the pointer connected, unrotated (tried on an
  * iPhone 15 Pro Max, iOS 26.7: connected upright, sideways reaches only the 46% at the phone's top; connected
@@ -62,8 +55,8 @@ const CLAMPED_PLACES = [UPRIGHT_PLACES[0], [500, 300], [300, 400]] as const
  */
 const RELINK_MS = 10_000
 /**
- * Sideways, the pointer is seen following moves, both to check that it reaches the phone that mirrors and, before
- * each action, to see which way the phone is turned: where it is moved from `home` (the phone's own frame,
+ * Sideways, before each pointer action, the pointer is seen following moves to tell which way the phone is turned:
+ * where it is moved from `home` (the phone's own frame,
  * thousandths, in its top part), another place each time so that a control under one does not fail every try;
  * then its moves. The last three go three ways, each another way than the one before it
  * (a picture one move late follows none of them), and no place is passed twice (where the pointer is in one look,
@@ -235,8 +228,8 @@ export class IPhone implements Device {
   /** Counts mirroring sessions: a new one may come from another phone. */
   private session = 0
   /**
-   * What the pointer check last passed for (`keyOf`): the Bluetooth device and its connection, the mirroring
-   * session and the way of the screen. Any check of something else clears it first, passed or not.
+   * What the pointer check last passed for (`keyOf`): the Bluetooth device and the mirroring session, as on main.
+   * Any check of something else clears it first, passed or not.
    */
   private checked?: string
   private checking?: Promise<boolean>
@@ -249,8 +242,6 @@ export class IPhone implements Device {
   private tries = 0
   /** Whether a pointer check was made: from then on, every action is made only where `checked` still holds. */
   private everChecked = false
-  /** How many times the Bluetooth helper was started again (`relink`). */
-  private relinks = 0
   /** The way the screen was when the pointer's current connection was made, when that was seen. */
   private link?: { radio: Radio; connects: number; way: Way }
 
@@ -340,8 +331,6 @@ export class IPhone implements Device {
    * the screen was as it connected (RELINK_MS at most; listening with that not said, it counts as upright).
    */
   private async relink(): Promise<void> {
-    this.relinks++
-    this.checked = undefined
     await this.radio.stop()
     const radio = (this.radio = this.makeRadio())
     const until = Date.now() + RELINK_MS
@@ -529,15 +518,15 @@ export class IPhone implements Device {
   /**
    * Which way the phone's own frame lies on a picture like `ref`, and the last look that showed it. The pointer
    * must have connected with the screen this way (`reach`: after a turn the Bluetooth helper starts again). Once a
-   * pointer check was made, a check that holds for its way, the Bluetooth connection and the mirroring session must have passed:
-   * after a turn or a reconnect it is made again first, also in a run that holds the phone, and an action is refused
-   * until it passes. Upright when the picture is taller than wide, with no move. Sideways, `sideTurn` every time, or
-   * it throws and nothing is done; then `at` is where the pointer is on that look, in thousandths.
+   * pointer check was made, one that holds for this device and mirroring session must have passed (another device
+   * or session: it is made again first). Upright when the picture is taller than wide, with no move. Sideways,
+   * `sideTurn` every time, or it throws and nothing is done (a sideways picture is itself what says main's moves
+   * would land elsewhere); then `at` is where the pointer is on that look, in thousandths.
    */
   private async turnOf(ref: Gray, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at?: [number, number] }> {
     const way = wayOf(ref)
     await this.reach(way)
-    if (this.everChecked && this.checked !== this.keyOf(way)) await this.verify()
+    if (this.everChecked && this.checked !== this.keyOf()) await this.verify()
     if (way === "upright") return { turn: "upright", look: ref }
     const found = await this.sideTurn(ref, 300, signal)
     if (!found) throw coded(new InputError(TURN_UNSEEN), "pointer_unseen", "iphone.input")
@@ -648,11 +637,14 @@ export class IPhone implements Device {
   }
 
   /**
-   * Whether the keyboard and pointer reach the phone that mirrors, checked once per Bluetooth device, mirroring
-   * session and way the screen is (upright or sideways), and again before the next action once the screen turned.
-   * Upright, it is main's check (`reaches`); sideways, the pointer must be seen following moves (`sideTurn`).
-   * Nothing is clicked or typed before that, and nothing is remembered from a check that did not pass. It never
-   * turns a device away or drops the pairing: it passes, or throws to be tried again (only `forget` drops a pairing).
+   * Whether the keyboard and pointer reach the phone that mirrors: main's check (`reaches`), once per Bluetooth
+   * device and mirroring session, as on main, however the pointer connected; sideways, the pointer seen following
+   * moves (`sideTurn`) passes it too. A turn
+   * or a reconnect of the same device does not make it again: the pointer not being seen is no sign that main's
+   * keys or clicks would go wrong, and only such a sign may refuse what main does (a pointer connected the other way
+   * is one, and is handled before a button goes down, in `reach` and `ready`). Nothing is clicked or typed before it,
+   * and nothing is remembered from a check that did not pass. It never turns a device away or drops the pairing: it
+   * passes, or throws to be tried again (only `forget` drops a pairing).
    */
   verify(): Promise<boolean> {
     this.checking ??= this.check().finally(() => (this.checking = undefined))
@@ -663,20 +655,17 @@ export class IPhone implements Device {
     const device = this.radio.status.phone
     if (!device || !this.radio.status.ready) throw coded(new InputError(NOT_CONNECTED), "bluetooth_not_connected", "iphone.radio")
     if (!this.mirroring) throw coded(new InputError(NO_PICTURE), "not_mirroring", "iphone.frame")
-    const [width, height] = await this.sizeNow()
-    // It never connects the pointer again (only pointer actions do, in `turnOf`): it probes where the pointer reaches
-    // on the connection it has, so a check that passed holds, and typing never waits on a reconnect.
-    const way = wayOf({ width, height })
-    const key = this.keyOf(way)
+    // It never connects the pointer again (only pointer actions do, in `turnOf`), so typing never waits on that.
+    const key = this.keyOf()
     this.everChecked = true
     if (this.checked !== key) {
-      this.checked = undefined // another way, connection or session: what passed before holds no more
-      let found: "passed" | "changed" | "unseen"
-      if (way === "upright") found = await this.reaches(this.connectedWay() === "upright" ? UPRIGHT_PLACES : CLAMPED_PLACES)
-      else {
-        found = (await this.sideTurn({ width, height }, 500)) ? "passed" : "unseen"
-        await this.input("home") // the pointer is left where `home` leaves it, as upright
-      }
+      this.checked = undefined // another device or session: what passed before holds no more
+      // Sideways, main's check looks where its moves do not go (and for more change than a sideways pointer makes):
+      // the pointer seen following moves passes it first, so it passes at least wherever main's would.
+      const [width, height] = await this.sizeNow()
+      const sideways = wayOf({ width, height }) === "sideways" && (await this.sideTurn({ width, height }, 500))
+      if (sideways) await this.input("home") // the pointer is left where `home` leaves it, as main's check leaves it
+      const found = sideways ? "passed" : await this.reaches(CHECK_PLACES)
       if (found !== "passed") {
         this.checkNote = "the pointer was not seen reaching the mirrored picture: try again on a still screen"
         if (found === "changed") throw coded(new InputError(CHECK_CHANGED), "text_moving", "iphone.input")
@@ -688,17 +677,14 @@ export class IPhone implements Device {
     return true
   }
 
-  /**
-   * What a pointer check holds for: the Bluetooth device and its connection (of this start of the helper), the
-   * mirroring session, the way of the screen.
-   */
-  private keyOf(way: Way): string {
-    return `${this.radio.status.phone}|${this.relinks}.${this.radio.status.connects}|${this.session}|${way}`
+  /** What a pointer check holds for, as on main: the Bluetooth device and the mirroring session. */
+  private keyOf(): string {
+    return `${this.radio.status.phone}|${this.session}`
   }
 
   /**
-   * Main's check, upright: at each place in turn the pointer goes there from `home` and back, and the picture must
-   * change near it both times by about a disc's worth. It ends with the pointer where `home` leaves it. A place
+   * Main's check: at each place in turn the pointer goes there from `home` and back (in the phone's own frame, as
+   * main moves it), and the picture must change near it both times by about a disc's worth. It ends with the pointer where `home` leaves it. A place
    * whose looks changed as a whole (more than half the pixels) or turned counts for nothing.
    */
   private async reaches(places: readonly (readonly [number, number])[]): Promise<"passed" | "changed" | "unseen"> {
