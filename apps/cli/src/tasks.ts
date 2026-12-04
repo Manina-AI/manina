@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -211,6 +211,25 @@ export async function askCommand(api: Connection, out: Output, args: string[]): 
   out.print({ run: run.id, ...told }, told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only the model that looks at the screen for this run is shown it)`))
 }
 
+/** Stop a running task: the only one, or the one --run names. */
+export async function stopCommand(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = "manina stop [--run ID]   stop a running task (ID: the start of its id, from `manina runs`)"
+  const a = parse(args, { run: "value" }, usage)
+  if (a.rest.length) throw new UsageError(usage)
+  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const short = run.id.slice(0, 8)
+  // A server from before this answer says only { ok: true }, and it did stop the run.
+  const said = await api.post<Partial<RunStopped>>(`/runs/${run.id}/stop`).catch((error) => {
+    // It ended between the list and the stop, and is no longer kept.
+    if (error instanceof ServerError && error.status === 404) throw new Error(`${short} is no longer going on (manina runs)`)
+    throw error
+  })
+  if (said.stopped === false && said.status === "stopping") throw new Error(`${short} is already stopping: nothing more to do`)
+  // It ended on its own between the list and the stop: nothing was stopped.
+  if (said.stopped === false && said.status) throw new Error(`${short} had already ended (${said.status}): nothing was stopped`)
+  out.print({ run: run.id, goal: run.goal }, `Stopped ${short} (${run.goal}).`)
+}
+
 /** Print how a run ended; the exit code is 0 only for "done". */
 export function report(out: Output, result: RunResult): number {
   let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
@@ -219,14 +238,25 @@ export function report(out: Output, result: RunResult): number {
   return result.status === "done" ? 0 : 1
 }
 
+/** A goal as typed, refused before it is sent when it is longer than a run takes. */
+function goalFrom(words: string[]): string {
+  const goal = words.join(" ")
+  const long = goalTooLong(goal)
+  if (long) throw new UsageError("the goal " + long)
+  return goal
+}
+
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
   const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
   const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
-  const maxSteps = a.value("max-steps") === undefined ? undefined : Number(a.value("max-steps"))
-  if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 0)) throw new UsageError(usage)
+  // Digits only: an empty value is not 0, which would mean no limit; nor is one too long to be a number (Infinity).
+  // Checked, as the goal, before anything is saved or sent.
+  const given = a.value("max-steps")
+  const maxSteps = given === undefined ? undefined : Number(given)
+  if (given !== undefined && !(/^\d+$/.test(given) && Number.isSafeInteger(maxSteps))) throw new UsageError(usage)
   const mode = modeFlag(a, usage)
-  const goal = a.rest.join(" ")
+  const goal = goalFrom(a.rest)
   const steps = readSteps(a.value("steps"))
   if (a.value("save")) {
     await api.put("/intents", { title: a.value("save"), goal, steps: steps || null }).catch((error) => {
@@ -282,8 +312,9 @@ manina intents rm NAME|ID`
 
 export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "list", ...rest] = args
-  const { kind, intents: list } = await api.get<IntentList>("/intents")
+  const listed = () => api.get<IntentList>("/intents")
   if (sub === "list" || sub === "ls") {
+    const { kind, intents: list } = await listed()
     const lines = list.map((intent) => {
       const when = intent.schedule ? ` · ${describeSchedule(intent.schedule)}${intent.enabled ? "" : " (off)"}` : ""
       return `${intent.title.padEnd(20)} ${intent.id}\n    ${intent.goal}${when}`
@@ -295,15 +326,17 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true }, INTENTS_USAGE)
     if (a.rest.length < 2) throw new UsageError(INTENTS_USAGE)
     const title = a.rest[0]!
-    // Checked now: a scheduled intent with a phone that is not one would fail at each of its runs, unseen.
+    // What is wrong with them is said before the intents are asked for: the server may not be there, and a
+    // scheduled intent with a phone that is not one would fail at each of its runs, unseen.
+    const goal = goalFrom(a.rest.slice(1))
     const platform = a.value("platform") ?? "any"
     if (!/^(any|iphone|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
     // The same name replaces the intent.
-    const old = list.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+    const old = (await listed()).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
     const { intent } = await api.put<IntentSaved>("/intents", {
       id: old?.id,
       title,
-      goal: a.rest.slice(1).join(" "),
+      goal,
       steps: readSteps(a.value("steps")) || null,
       platform,
       schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),
@@ -312,13 +345,13 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     out.print(intent, `Saved ${intent.title} (${intent.id})`)
   } else if (sub === "rm" || sub === "delete") {
     if (rest.length !== 1) throw new UsageError(INTENTS_USAGE)
-    const intent = findIntent(list, rest[0]!)
+    const intent = findIntent((await listed()).intents, rest[0]!)
     await api.delete(`/intents/${encodeURIComponent(intent.id!)}`)
     out.print({ deleted: intent.id }, "Deleted " + intent.title)
   } else if (sub === "run") {
     const a = parse(rest, { phone: "value", yes: true, mode: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
-    const intent = findIntent(list, a.rest[0]!)
+    const intent = findIntent((await listed()).intents, a.rest[0]!)
     const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)

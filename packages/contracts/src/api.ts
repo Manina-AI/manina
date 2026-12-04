@@ -21,9 +21,43 @@ export interface Refusal {
   stage?: string
 }
 
+/**
+ * The longest goal a run takes, once trimmed, counted as api.manina.ai counts it for /act and /plan: in UTF-16 code
+ * units (JavaScript's `length`, so an emoji such as 😀 is 2). Its run records and intents count code points, which
+ * are never more. What the person sends while a run goes on is given to the models with the goal, so it counts too.
+ */
+export const MAX_GOAL = 1000
+
+/** Why a goal is longer than a run takes ("is 1001 characters, ..."), or undefined when it is not. */
+export function goalTooLong(goal: string): string | undefined {
+  const length = goal.trim().length
+  return length > MAX_GOAL ? `is ${length} characters, more than the ${MAX_GOAL} Manina takes` : undefined
+}
+
+/**
+ * A goal kept before that rule, for the account's record: trimmed, and cut to MAX_GOAL at a whole code point (never
+ * half an emoji).
+ */
+export function cutGoal(goal: string): string {
+  let cut = goal.trim()
+  if (cut.length <= MAX_GOAL) return cut
+  cut = cut.slice(0, MAX_GOAL)
+  // A high surrogate left at the end is half of a code point.
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
+const goal = z
+  .string()
+  .trim()
+  .min(1)
+  .superRefine((value, context) => {
+    const why = goalTooLong(value)
+    if (why) context.addIssue({ code: "custom", message: why })
+  })
+
 /** POST /runs: start a task. */
 export const runBody = z.object({
-  goal: z.string().min(1),
+  goal,
   /** The person's own steps, one per line; empty: the planner writes them. */
   steps: z.string().optional(),
   phone: z.string().optional(),
@@ -50,11 +84,19 @@ export type Answer = z.infer<typeof answerBody>
  * POST /runs/:id/message: change what a running task is doing. The run takes it up before its next step; the
  * step in flight finishes first. It is never an answer to a question the run asked.
  */
-export const messageBody = z.object({ text: z.string().trim().min(1).max(2000) })
+// No length of its own: one that, with the goal and what was sent before, is longer than a run takes is refused
+// with 422 (see MAX_GOAL).
+export const messageBody = z.object({ text: z.string().trim().min(1) })
 export interface MessageQueued {
   /** How many messages wait for the run's next step, this one among them. */
   waiting: number
 }
+
+/**
+ * POST /runs/:id/stop. A run that had already ended (it is kept for ten minutes) is not stopped: `stopped` is false
+ * and `status` is how it ended, or "stopping" when an earlier stop already stopped it and it is still ending.
+ */
+export type RunStopped = { stopped: true } | { stopped: false; status: RunStatus | "stopping" }
 
 /** One run that is going on, in GET /runs. */
 export interface LiveRun {
@@ -244,7 +286,7 @@ export interface History {
 export const intentBody = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
-  goal: z.string().min(1),
+  goal,
   steps: z.string().nullable().default(null),
   platform: z.string().default("any"),
   schedule: z

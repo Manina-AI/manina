@@ -30,10 +30,14 @@ export class Output {
   }
 }
 
+/** The program that opens an address or a file with what the person uses for it: a browser, for a page. */
+export function launcher(target: string): string[] {
+  return process.platform === "darwin" ? ["open", target] : process.platform === "win32" ? ["rundll32", "url.dll,FileProtocolHandler", target] : ["xdg-open", target]
+}
+
 export function openBrowser(url: string): void {
-  const command = process.platform === "darwin" ? ["open", url] : process.platform === "win32" ? ["rundll32", "url.dll,FileProtocolHandler", url] : ["xdg-open", url]
   try {
-    Bun.spawn(command, { stdio: ["ignore", "ignore", "ignore"] }).unref()
+    Bun.spawn(launcher(url), { stdio: ["ignore", "ignore", "ignore"] }).unref()
   } catch {}
 }
 

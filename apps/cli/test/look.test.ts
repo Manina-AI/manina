@@ -1,11 +1,13 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Connection } from "@manina/client"
 import { VERSION } from "@manina/core"
 import type { DeviceInfo, IPhoneStatus } from "@manina/contracts"
 import { iphoneChecks } from "../src/doctor.ts"
-import { lookUp } from "../src/phone.ts"
+import { Output } from "../src/output.ts"
+import { lookUp, wait } from "../src/phone.ts"
 
 // `tap --text`, `wait`, `drag` and `doctor` against a stand-in server: what they ask it, and what they say.
 
@@ -106,19 +108,27 @@ test("tap --text is one request: the server reads, checks and taps; the CLI says
 })
 
 test("wait looks until the text is there, or gone, and says what to do when time is up", async () => {
-  looks = [[], [piece("Loading", 1, 1)], [piece("Tokyo 14°", 360, 300)]]
-  const came = await manina("wait", "tokyo", "--json")
-  expect(came.code).toBe(0)
-  expect(JSON.parse(came.out).data).toMatchObject({ phone: "iphone", text: "Tokyo 14°", x: 360, y: 300 })
-  expect(looks).toHaveLength(1)
+  // Looking again is not paused here (it is 700 ms in the command line), so the looks it takes cost no time.
+  const api = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "test" })
+  const printed = spyOn(console, "log").mockImplementation(() => {})
+  try {
+    looks = [[], [piece("Loading", 1, 1)], [piece("Tokyo 14°", 360, 300)]]
+    await wait(api, new Output(true), ["tokyo"], 0)
+    expect(JSON.parse(printed.mock.calls[0]![0]).data).toMatchObject({ phone: "iphone", text: "Tokyo 14°", x: 360, y: 300 })
+    expect(looks).toHaveLength(1)
 
-  looks = [[piece("Loading", 1, 1)], []]
-  expect((await manina("wait", "Loading", "--gone")).out).toContain('"Loading" is gone')
+    looks = [[piece("Loading", 1, 1)], []]
+    await wait(api, new Output(false), ["Loading", "--gone"], 0)
+    expect(printed.mock.calls[1]![0]).toContain('"Loading" is gone')
+    expect(printed).toHaveBeenCalledTimes(2)
+  } finally {
+    printed.mockRestore()
+  }
 
   looks = [[piece("Loading", 1, 1)]]
-  const late = await manina("wait", "Tokyo", "--timeout", "1")
+  const late = await manina("wait", "Tokyo", "--timeout", "0.2")
   expect(late.code).toBe(1)
-  expect(late.err).toContain("after 1 s")
+  expect(late.err).toContain("after 0.2 s")
   expect(late.err).toContain("--timeout")
   for (const wrong of [["wait"], ["wait", "x", "--timeout", "0"], ["wait", "x", "--timeout", "121"], ["wait", "x", "--for", "3"]]) {
     expect((await manina(...wrong)).code).toBe(1)

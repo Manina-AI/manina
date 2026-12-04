@@ -1,7 +1,9 @@
 /**
  * How much a run does without asking. "ask": it asks before a step the actor is unsure of, and before one that
- * publishes, sends, pays or deletes. "auto": it does the unsure ones, and the others when the goal itself asks for
- * such a step; else it asks. "always": it asks nothing. With nobody to ask, a step it would ask about is left for
+ * publishes, sends, pays or deletes. "auto": it does the unsure ones, and a step that sends, publishes or deletes
+ * when the goal says that verb, nothing that says not to, and nothing that reads, views or looks for something; it
+ * always asks before a step that spends money.
+ * "always": it asks nothing, payments included. With nobody to ask, a step it would ask about is left for
  * the person and the run ends as "needs".
  */
 export const MODES = ["ask", "auto", "always"] as const
@@ -20,7 +22,8 @@ export interface Step {
   value?: string
 }
 
-export type RunStatus = "done" | "needs" | "error" | "stopped" | "max_steps"
+export const RUN_STATUSES = ["done", "needs", "error", "stopped", "max_steps"] as const
+export type RunStatus = (typeof RUN_STATUSES)[number]
 
 /** How a run ended. */
 export interface RunResult {

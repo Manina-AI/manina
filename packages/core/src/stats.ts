@@ -7,6 +7,7 @@
 // Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
+import { MODES, RUN_STATUSES } from "@manina/contracts"
 import { VERSION } from "./version.ts"
 
 type Words = readonly string[]
@@ -49,8 +50,6 @@ export const PROVIDERS = [
   "vercel-ai-gateway", "custom", "none",
 ] as const
 export type ProviderWord = (typeof PROVIDERS)[number]
-
-export const STATUSES = ["done", "needs", "error", "stopped", "max_steps"] as const
 
 /**
  * What failed, fine enough to act on: given where an error is thrown or caught (`coded`), or told from our own
@@ -195,7 +194,7 @@ export const EVENTS = {
     via: way,
     agent,
     phone,
-    status: word(STATUSES),
+    status: word(RUN_STATUSES),
     /**
      * For a task that is not done, what ended it ("none" for done), where in Manina's code, the class of the
      * error when no code says more, and the HTTP status a model answered with.
@@ -225,7 +224,7 @@ export const EVENTS = {
     model: word(["manina", "own"]),
     actor: word(PROVIDERS),
     plan_model: word(PROVIDERS),
-    mode: word(["ask", "auto", "always"]),
+    mode: word(MODES),
     attended: boolean,
     seconds: number,
     /** Steps decided, and actions done on the phone by Manina, by kind. */
@@ -240,6 +239,8 @@ export const EVENTS = {
     waits: number,
     /** Steps the person did on the phone when asked. */
     by_person: number,
+    /** The person said the goal is done when no check of the planner could confirm it. */
+    done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
     /** Actions after which the screen was the same; and of them, taps. */

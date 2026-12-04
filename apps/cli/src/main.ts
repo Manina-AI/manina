@@ -1,6 +1,6 @@
 import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
-import { connect, running, serve, stopServer, webAddress } from "@manina/server"
+import { connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { doctor } from "./doctor.ts"
@@ -8,7 +8,7 @@ import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { skillCommand } from "./skill.ts"
-import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
 import { offBecause, setOff } from "./telemetry.ts"
 
@@ -35,6 +35,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (in the terminal of \`manina run\`, type the message and press Enter)
   ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
+  stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
@@ -64,7 +65,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   history [list] | show ID|latest  runs on this computer
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
-                                   pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
+                                   pays or deletes (ask, the default); sends, posts and deletes the goal names, never
+                                   payments (auto); all (always)
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
@@ -125,9 +127,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         if (args.includes("--ensure")) {
           // For a program that is a client without being this one: the server is started
           // when it is not running, and where it is and its token are printed, as JSON, for that program alone.
-          await connectTo()
-          const info = await running()
-          if (!info) throw new Error("the manina server did not start")
+          const info = await ensureServer(connectTo)
           console.log(JSON.stringify({ url: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version, pid: info.pid }))
           return 0
         }
@@ -138,9 +138,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         const usage = "manina web [--no-open]"
         const { rest, flag } = parse(args, { "no-open": true }, usage)
         if (rest.length) throw new UsageError(usage)
-        await connectTo()
-        const info = await running()
-        if (!info) throw new Error("the manina server did not start")
+        const info = await ensureServer(connectTo)
         // A server of this version from before it had the page is taken for the one to use: it is not ended
         // here, because a task may be going on in it.
         if (!(await hasPage(info))) throw new Error("the Manina server that is running was started before it had the page: `manina serve --stop` ends it (and any task going on in it: `manina runs` lists them), then run `manina web` again")
@@ -193,6 +191,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "ask":
         await askCommand(api, out, args)
         return 0
+      case "stop":
+        await stopCommand(api, out, args)
+        return 0
       case "runs":
         await runs(api, out)
         return 0
@@ -230,6 +231,14 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     ran.failed = error
     return out.fail(error)
   }
+}
+
+/** The running server, started first when it is not running. */
+async function ensureServer(connectTo: (way?: Way) => Promise<Connection>): Promise<ServerInfo> {
+  await connectTo()
+  const info = await running()
+  if (!info) throw new Error("the manina server did not start")
+  return info
 }
 
 /** What comes before any "--": after it everything is typed text, "--json" too. */

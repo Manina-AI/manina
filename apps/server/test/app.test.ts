@@ -3,10 +3,11 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { coded, InputError, IPhone, listRuns, readAct, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { Client, coded, goalWith, InputError, IPhone, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
+import { Runs, TooLongError } from "../src/runs.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
@@ -162,7 +163,6 @@ test("a run is started, followed to its end, and kept", async () => {
   expect(events.at(-1)).toMatchObject({ type: "end", result: { id, status: "done" } })
   expect(did).toContain("back")
   expect((await api.get("/history")).runs[0].id).toBe(id)
-  expect(listRuns()[0]!.id).toBe(id)
 })
 
 test("an attended run asks, and the answer decides", async () => {
@@ -170,7 +170,8 @@ test("an attended run asks, and the answer decides", async () => {
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
   // An answer to another question than the one that waits is refused.
   const events = await follow(id, async (ask) => {
-    expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toThrow("not asking that")
+    await expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toMatchObject({ status: 409, message: "this run is not asking that" })
+    await expect(api.post("/runs/nothing/answer", { id: ask.id, yes: true })).rejects.toMatchObject({ status: 404, message: "no such run" })
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
   const asked = events.find((e) => e.type === "ask") as ServerEvent & { type: "ask" }
@@ -184,9 +185,22 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   script = Array.from({ length: 50 }, () => ({ op: "BACK", step: "step 1", step_text: "Go back" }))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
   expect(api.post("/runs", { goal: "another" })).rejects.toThrow("another manina run is using this phone")
-  await api.post(`/runs/${id}/stop`)
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: true })
+  // A second stop while it ends (in the pause after Back) does not claim it.
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "stopping" })
   expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
   script = []
+})
+
+test("a run that ended on its own before the stop came is not stopped, and the stop says how it ended", async () => {
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back" })
+  // Listed while it goes on, then it finishes before the stop arrives (it is kept for ten minutes).
+  expect((await api.get("/runs")).runs.map((run: { id: string }) => run.id)).toContain(id)
+  expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "done" } })
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "done" })
+  expect((await api.get(`/runs/${id}`)).status).toBe("done")
+  await expect(api.post("/runs/nothing/stop")).rejects.toMatchObject({ status: 404 })
 })
 
 test("the screen is a picture with its size and its phone, and a place on it is the same place on the phone", async () => {
@@ -202,17 +216,13 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   await api.post("/phones/act", { op: "type", text: "你好 ok", phone: "android:big" })
   await api.post("/phones/act", { op: "home", phone: "android:big" })
   await api.post("/phones/act", { op: "back" })
+  // an operation the direct endpoint does not take is refused before the phone is touched
+  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
   expect(did).toEqual(["tap 540 1200", "press 540 1200 800", "drag 540 1200 0 2398 300", "drag 0 0 540 1200 900", "swipe up 1080 2400", "type 你好 ok", "home", "back"])
   await expect(api.post("/phones/act", { op: "drag", x: 351, y: 780, toX: 702, toY: 10, phone: "iphone" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "drag", x: 0, y: 0, toX: 10, toY: 10, phone: "android:big" })).rejects.toThrow("iPhone only")
   await expect(api.post("/phones/act", { op: "tap", x: 702, y: 10, phone: "android:big" })).rejects.toThrow("not on the screen")
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
-})
-
-test("the direct action endpoint refuses an unknown operation before touching the phone", async () => {
-  did.length = 0
-  await expect(api.post("/phones/act", { op: "open", app: "Settings", phone: "android:big" })).rejects.toMatchObject({ status: 400 })
-  expect(did).toEqual([])
 })
 
 test("cancelling a screen request stops capture and releases the phone", async () => {
@@ -573,27 +583,126 @@ test("a run that waits on a question says so in the list, and a message is not a
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
   gate = undefined
-  expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: yes" })
+  // Sent while the question waited, it changed the task the "no" was about: the no is set aside, the message taken
+  // up, and the run goes on (here to done) instead of ending on the answer.
+  expect(events).toContainEqual({ type: "message", text: "yes" })
+  expect(events.at(-1)).toMatchObject({ result: { status: "done", messages: ["yes"] } })
+  expect((await api.get("/history")).runs[0]).toMatchObject({ id, messages: ["yes"] })
+  expect((await api.get("/history")).runs[0].late).toBeUndefined()
+})
+
+test("a message the run had no step left to take up is kept as late", async () => {
+  // Sent while the actor's last call is out: it answers done (on Android, with no check), and the run ends.
+  script = []
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
+  await Bun.sleep(50)
+  expect(await api.post(`/runs/${id}/message`, { text: "and then home" })).toEqual({ waiting: 1 })
+  open()
+  gate = undefined
+  const events = await follow(id)
+  expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: and then home" })
   // it was acknowledged, so it is kept with the run, as one the run did nothing with
-  expect(events.at(-1)).toMatchObject({ result: { status: "needs", late: ["yes"] } })
-  expect((await api.get("/history")).runs[0]).toMatchObject({ id, late: ["yes"] })
+  expect(events.at(-1)).toMatchObject({ result: { status: "done", late: ["and then home"] } })
+  expect((await api.get("/history")).runs[0]).toMatchObject({ id, late: ["and then home"] })
   expect((await api.get("/history")).runs[0].messages).toBeUndefined()
+})
+
+// The review of #90: an intent saved before goals were bounded was scheduled straight into Runs.start, past the
+// HTTP check, and its 1001 characters went to the actor.
+test("a goal too long for a run, or empty, is refused where the scheduler starts it, before a phone or a model is taken", async () => {
+  const taken: string[] = []
+  const runs = new Runs({ pickDevice: async () => (taken.push("phone"), device), resolveBrain: () => (taken.push("model"), { actor: {} as never }) })
+  const refused = await runs.start({ goal: "g".repeat(1001), intentId: "i1" }, { way: "schedule", agent: "none" }).catch((error) => error)
+  expect(refused).toBeInstanceOf(TooLongError)
+  expect(refused.message).toStartWith("the goal is 1001 characters, more than the 1000 Manina takes")
+  // The review of #90: an old goal of only spaces is refused there too, as POST /runs refuses it.
+  const empty = await runs.start({ goal: " \n\t ", intentId: "i1" }, { way: "schedule", agent: "none" }).catch((error) => error)
+  expect(empty).toBeInstanceOf(InputError)
+  expect(empty.message).toStartWith("the goal is empty")
+  expect(taken).toEqual([])
 })
 
 test("a run takes only so many messages", async () => {
   script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  // The run reads no screen until all are sent: it takes up what waits right after its first screen, so with the
+  // screen held none is taken up meanwhile and the eleventh always finds ten waiting.
   let open!: () => void
-  gate = new Promise((resolve) => (open = resolve))
+  const shown = new Promise<void>((resolve) => (open = resolve))
+  const frame = device.frame
+  device.frame = async (signal) => (await shown, frame(signal))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
-  for (let n = 1; n <= 10; n++) expect(await api.post(`/runs/${id}/message`, { text: "m" + n })).toEqual({ waiting: n })
-  const refused = await api.post(`/runs/${id}/message`, { text: "one too many" }).catch((error) => error)
-  expect(refused.status).toBe(429)
-  expect(refused.message).toStartWith("too many messages for one run")
-  open()
-  gate = undefined
-  // the ten that waited are taken up, in order, at the run's first step
-  expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
+  try {
+    for (let n = 1; n <= 10; n++) expect(await api.post(`/runs/${id}/message`, { text: "m" + n })).toEqual({ waiting: n })
+    const refused = await api.post(`/runs/${id}/message`, { text: "one too many" }).catch((error) => error)
+    expect(refused.status).toBe(429)
+    expect(refused.message).toStartWith("too many messages for one run")
+    open()
+    // the ten that waited are taken up, in order, at the run's first step
+    expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
+  } finally {
+    // Ended even when a check above failed, so the phone is free for the tests after this one.
+    open()
+    device.frame = frame
+    await api.post(`/runs/${id}/stop`).catch(() => {})
+    await follow(id)
+  }
 })
+
+// The bug hunt of 2026-12-04: api.manina.ai takes a goal of 1000 characters at most, and a message is given to the
+// models with the goal; one that took it past that had every later step refused, and the run ended in error.
+test("a goal, or a message that would take the goal, past 1000 characters is refused when it is sent, and the run goes on", async () => {
+  // The account's API, with its rule.
+  const lengths: number[] = []
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  let acts = 0
+  const account = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+    const body = (await req.json()) as { goal: string }
+    lengths.push(body.goal.trim().length)
+    if (body.goal.trim().length > 1000) return new Response("{}", { status: 400 })
+    if (new URL(req.url).pathname.endsWith("/plan")) return Response.json({ plan: ["点设置"] })
+    await gate
+    return Response.json(acts++ ? { op: "DONE", op_prob: 0.95, step: "done" } : { op: "TAP", op_prob: 0.95, step: "step 1", point: { x: 10, y: 10 }, present_prob: 0.9 })
+  } })
+  const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${account.port}`)))
+  const phone: Device = { ...device, tap: async () => {} }
+  const { app: own } = createApp({ token: "t", pickDevice: async () => phone, resolveBrain: () => ({ actor: brain, planner: brain }) })
+  const local = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: own.fetch })
+  const client = new Connection({ url: `http://127.0.0.1:${local.port}`, token: "t" })
+  try {
+    // Counted as the account counts it for /act and /plan: trimmed, in UTF-16 code units. 500 emoji are 1000 (the
+    // review of #90: one ASCII character more, 1001, was taken here and refused by the account).
+    for (const [goal, length] of [["g".repeat(1001), 1001], ["x" + "😀".repeat(500), 1001]] as const) {
+      for (const path of ["/runs", "/intents"]) {
+        const refused = await client[path === "/runs" ? "post" : "put"](path, { title: "t", goal }).catch((error) => error)
+        expect(refused).toMatchObject({ status: 400, message: `bad request: goal is ${length} characters, more than the 1000 Manina takes` })
+      }
+    }
+    expect(await client.put("/intents", { title: "emoji", goal: ` ${"😀".repeat(500)} ` })).toMatchObject({ intent: { goal: "😀".repeat(500) } })
+    const { id } = await client.post("/runs", { goal: "打开设置" })
+    // Every message too long is refused the same way, 422, however long (a body limit of its own once made 2001 a 400).
+    for (const text of ["z".repeat(1200), "z".repeat(2001)]) {
+      const refused = await client.post(`/runs/${id}/message`, { text }).catch((error) => error)
+      expect(refused).toMatchObject({ status: 422, message: expect.stringContaining("the goal would be") })
+    }
+    // One that takes it to 1000 exactly is taken; after it, not one character more.
+    const fits = "y".repeat(1000 - goalWith("打开设置", ["x"]).length + 1)
+    expect(goalWith("打开设置", [fits])).toHaveLength(1000)
+    expect(await client.post(`/runs/${id}/message`, { text: fits })).toEqual({ waiting: 1 })
+    expect(await client.post(`/runs/${id}/message`, { text: "y" }).catch((error) => error.status)).toBe(422)
+    open()
+    const events: ServerEvent[] = []
+    for await (const event of client.events(id)) events.push(event)
+    expect(events.at(-1)).toMatchObject({ result: { status: "done", messages: [fits] } })
+    expect(Math.max(...lengths)).toBe(1000)
+  } finally {
+    open()
+    local.stop(true)
+    account.stop(true)
+  }
+}, 20_000)
 
 /** A model that answers questions in these tests, and what it was asked. */
 function talker(id: string, vision: boolean) {
@@ -676,7 +785,7 @@ test("find says where a thing is in device pixels, and taps it when asked", asyn
 })
 
 test("a key is saved for a provider, a provider of your own is added, and its models are listed", async () => {
-  expect(api.put("/auth/nowhere", { key: "k" })).rejects.toThrow('no provider "nowhere"')
+  expect(api.put("/auth/nowhere", { key: "k" })).rejects.toMatchObject({ status: 404, message: 'no provider "nowhere"' })
   const connected = async () => (await api.get("/auth")).providers.filter((p: any) => p.connected).map((p: any) => p.id)
   expect(await connected()).not.toContain("deepseek")
   await api.put("/auth/deepseek", { key: "k" })
@@ -685,7 +794,7 @@ test("a key is saved for a provider, a provider of your own is added, and its mo
   expect(await connected()).toEqual(expect.arrayContaining(["deepseek", "mine"]))
   expect((await api.get("/models?provider=mine")).models).toEqual([{ id: "mine/seer", name: "seer", vision: true, chat: true }])
   expect((await api.get("/models")).models.map((m: any) => m.id)).toEqual(expect.arrayContaining(["mine/seer"]))
-  expect(api.get("/models?provider=nowhere")).rejects.toThrow('no provider "nowhere"')
+  expect(api.get("/models?provider=nowhere")).rejects.toMatchObject({ status: 404, message: 'no provider "nowhere"' })
   expect(await api.put("/config", { actor: "mine/seer" })).toMatchObject({ actor: "mine/seer", provider: { mine: { api: "https://mine.test/v1" } } })
   expect(await api.delete("/auth/deepseek")).toEqual({ removed: true })
   expect(await connected()).not.toContain("deepseek")
@@ -779,6 +888,13 @@ test("a Manina sign-in that waits is not cancelled by a second one that is refus
 test("a run's record for the account maps the statuses it knows", () => {
   const record = runRecord({ id: "1", at: "t", goal: "g", phone: "p", planner: "own", plan: "", status: "max_steps", text: "x", seconds: 2, steps: [{ n: 1, op: "TAP", capture_ms: 10, act_ms: 20 }] }, "adb", "i1")
   expect(record).toMatchObject({ status: "error", plan: null, runner: "cli", source: "adb", intentId: "i1", steps: [{ op: "TAP", text: "", confidence: null, ms: 30 }] })
+  // The account keeps a goal of 1000 characters at most: one longer (an intent kept before that rule) is cut, not
+  // refused, and never in the middle of an emoji (the review of #90: it ended in a lone 0xD83D).
+  const goal = (text: string) => runRecord({ id: "1", at: "t", goal: text, phone: "p", planner: "auto", plan: "", status: "done", text: "", seconds: 1, steps: [] }, "iphone").goal
+  expect(goal("g".repeat(1001))).toBe("g".repeat(1000))
+  expect(goal("x".repeat(999) + "😀")).toBe("x".repeat(999))
+  expect(goal("😀".repeat(600))).toBe("😀".repeat(500))
+  expect(goal(`  ${"g".repeat(1000)}  `)).toBe("g".repeat(1000))
 })
 
 test("the iPhone's screen for a client that only shows it: with no iPhone held, there is none", async () => {
@@ -821,6 +937,9 @@ test("a request refused for what the person can see to (no phone, a phone not re
   expect((await post("/runs", { goal: "g" }))[0]).toBe(200)
   expect(await post("/runs", { goal: "g" })).toEqual([409, "busy", "run.start"])
   release()
+  // Signed out of the Manina account: the person's to see to as well, and not a 401, which says the token was refused.
+  const account = await refusing.request("http://127.0.0.1/account", { headers: { Authorization: "Bearer secret" } })
+  expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
 })
 
 test("a direct phone command refused for what the person can see to is a 409 with its code too", async () => {

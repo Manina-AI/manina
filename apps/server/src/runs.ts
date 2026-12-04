@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
-import type { LiveRun, Progress, QuestionAnswered, RunRequest, ServerEvent, Step } from "@manina/contracts"
+import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, describeFailure, formatPlan, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { NotReadyError } from "./phones.ts"
@@ -29,8 +29,8 @@ interface Live {
    * gets this run's screen.
    */
   answerer?: Answerer
-  /** How many messages the run was sent in all. */
-  sent: number
+  /** What the run was sent in all, in order. */
+  said: string[]
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
@@ -66,6 +66,9 @@ export class TooManyError extends Error {
   }
 }
 
+/** A goal longer than a run takes, or a message that would make it so with what was sent before (see MAX_GOAL). */
+export class TooLongError extends Error {}
+
 /** The run is over: nothing more can be sent to it. */
 export class EndedError extends Error {
   constructor() {
@@ -98,6 +101,11 @@ export class Runs {
 
   /** Start a task; it goes on whether or not anyone follows it. */
   async start(request: RunRequest, origin: Origin = { way: "api", agent: "none" }): Promise<Live> {
+    // POST /runs refuses it already; an intent scheduled before that rule comes here as it was saved. Refused before
+    // a phone is taken or a model called: every model call would refuse it.
+    if (!request.goal.trim()) throw new InputError("the goal is empty: give it one (for a scheduled intent, save it again with a goal)")
+    const long = goalTooLong(request.goal)
+    if (long) throw new TooLongError(`the goal ${long}: shorten it (for a scheduled intent, save it again with a shorter goal)`)
     const refused = (code: FailureCode) => (error: unknown): never => {
       // Said on the error too: the answer to the client (409, see REFUSALS) has the same code as these stats.
       coded(error, code, "run.start")
@@ -124,7 +132,7 @@ export class Runs {
     stat("phone_used", { via: origin.way, agent: origin.agent })
     const mode = request.mode ?? readConfig().mode
     let counted: RunStats | undefined
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -249,22 +257,28 @@ export class Runs {
   message(live: Live, text: string): number {
     if (live.result || live.stop.signal.aborted) throw new EndedError()
     // Every message goes to the model with the goal at every step from then on.
-    if (live.messages.length >= MAX_WAITING || live.sent >= MAX_MESSAGES) throw new TooManyError()
-    live.sent++
+    if (live.messages.length >= MAX_WAITING || live.said.length >= MAX_MESSAGES) throw new TooManyError()
+    // The models are given it with the goal: refused here, it is not a run that every model call refuses.
+    const length = goalWith(live.goal, [...live.said, text]).trim().length
+    if (length > MAX_GOAL) throw new TooLongError(`with this message the goal would be ${length} characters, more than the ${MAX_GOAL} a run takes: send something shorter, or stop it and start again with a shorter goal`)
+    live.said.push(text)
     corrected(live, "message")
     return live.messages.push(text)
   }
 
-  /** Stop a run; its end still comes through. */
-  stop(live: Live): void {
-    if (!live.result && !live.stop.signal.aborted) corrected(live, "stop")
+  /** Stop a run; its end still comes through. A run that has already ended, or is already stopping, is left so. */
+  stop(live: Live): RunStopped {
+    if (live.result) return { stopped: false, status: live.result.status }
+    if (live.stop.signal.aborted) return { stopped: false, status: "stopping" }
+    corrected(live, "stop")
     live.stop.abort()
+    return { stopped: true }
   }
 
   /** Answer the question the run waits on; false when it is not waiting on that one. */
-  answer(live: Live | undefined, id: number, yes: boolean): boolean {
-    const pending = live?.pending
-    if (!live || id !== pending?.id) return false
+  answer(live: Live, id: number, yes: boolean): boolean {
+    const pending = live.pending
+    if (id !== pending?.id) return false
     if (!yes) {
       const asked = live.events[id]
       corrected(live, asked?.type === "ask" && asked.final ? "declined_final" : "declined")
@@ -291,19 +305,20 @@ export class Runs {
   }
 }
 
-/** The server's own error classes, as the usage stats name them. */
 /**
  * Why a request is refused that is the person's to see to, not a fault: another task has the phone, no model or
- * phone is ready. Answered with 409 and the code, so a client counts the same failure as the server does.
+ * phone is ready, the Manina account is signed out. Answered with 409 and the code, so a client counts the same
+ * failure as the server does. (Not 401: that is every client's sign that the server refused its token.)
  */
 export const REFUSALS: readonly FailureCode[] = [
-  "busy", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
+  "busy", "signed_out", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
   "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
   // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
   // phone could be meant
   "mirroring_lost", "bluetooth_lost", "several_phones",
 ]
 
+/** The server's own error classes, as the usage stats name them. */
 export const SERVER_ERRORS: Parameters<typeof describeFailure>[2] = [
   [NotReadyError, "NotReadyError"],
   [BusyError, "BusyError"],
@@ -364,6 +379,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     homes: c.homes,
     waits: c.waits,
     by_person: c.by_person,
+    done_by_person: c.done_by_person,
     unsure: c.unsure,
     unchanged: c.unchanged,
     taps_unchanged: c.taps_unchanged,
@@ -390,7 +406,8 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
   return {
     id: result.id,
     at: result.at,
-    goal: result.goal,
+    // The account keeps no longer goal (a run's own goal is no longer; one from before that rule is cut).
+    goal: cutGoal(result.goal),
     source,
     planner: result.planner,
     plan: result.plan || null,
