@@ -3,7 +3,7 @@
 
 import { z } from "zod"
 import { MODES, type RunResult, type RunStatus, type Step } from "./run.ts"
-import type { Config, DeviceInfo, Intent, ModelInfo, ProviderInfo, Schedule } from "./things.ts"
+import { completeSchedule, type Config, type DeviceInfo, type Intent, type ModelInfo, type ProviderInfo, type Schedule } from "./things.ts"
 
 /** GET /health */
 export interface Health {
@@ -223,9 +223,7 @@ export interface History {
   runs: RunResult[]
 }
 
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:MM")
-
-/** PUT /intents: create (no id) or replace. Each kind of schedule has what it needs to run. */
+/** PUT /intents: create (no id) or replace. */
 export const intentBody = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
@@ -233,11 +231,8 @@ export const intentBody = z.object({
   steps: z.string().nullable().default(null),
   platform: z.string().default("any"),
   schedule: z
-    .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("daily"), time: clock }),
-      z.object({ kind: z.literal("weekly"), time: clock, days: z.array(z.number().int().min(0).max(6)).min(1) }),
-      z.object({ kind: z.literal("interval"), minutes: z.number().int().min(5).max(7 * 24 * 60) }),
-    ])
+    .object({ kind: z.enum(["daily", "weekly", "interval"]), time: z.string().optional(), days: z.array(z.number().int().min(0).max(6)).optional(), minutes: z.number().int().min(5).optional() })
+    .refine(completeSchedule, "daily takes an HH:MM time, weekly that and days 0-6, interval 5 to 10080 minutes")
     .nullable()
     .default(null),
   enabled: z.boolean().default(true),

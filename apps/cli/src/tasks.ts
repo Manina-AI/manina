@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
@@ -346,7 +346,7 @@ export async function schedule(out: Output, args: string[], connect: () => Promi
   } else if (sub === "list" || sub === "ls") {
     const state = await (await connect()).get<ScheduleState>("/schedule")
     const rows = state.schedules.map((row) => {
-      const next = !row.enabled ? "off" : row.next ? "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "starts counting when schedules run"
+      const next = whenNext(row)
       return { id: row.id, title: row.title, schedule: row.schedule, describes: row.describes, next }
     })
     const lines = rows.map((row) => `${row.title.padEnd(20)} ${row.describes.padEnd(18)} ${row.next}`)

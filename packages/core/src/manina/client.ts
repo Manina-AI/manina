@@ -96,14 +96,13 @@ export interface Located {
 export class Client {
   constructor(readonly session: Session) {}
 
-  /** One request; the time it may take includes refreshing the ID token first. */
+  /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
   private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
     const timeout = AbortSignal.timeout(timeoutMs)
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout
-    let res: Response
     try {
       const token = await this.session.token(both)
-      res = await fetch(this.session.env.api + path, {
+      const res = await fetch(this.session.env.api + path, {
         method,
         headers: {
           Authorization: "Bearer " + token,
@@ -113,12 +112,12 @@ export class Client {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: both,
       })
+      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)
+      return await res.text()
     } catch (error) {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
       throw error
     }
-    if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)
-    return res.text()
   }
 
   /** The part of GET /api/account that is shown. */

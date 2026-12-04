@@ -76,6 +76,28 @@ test("refreshing the ID token falls under the request's timeout", async () => {
   expect(new ApiError("unavailable", 503).message).toBe("Manina is unavailable right now (503)")
 })
 
+// The API sent 200 and part of the body, then held the connection: the read of the body was outside the timeout's
+// handling and threw a bare "TimeoutError: The operation timed out."
+test("an answer whose body stops coming is timed out like one that never came", async () => {
+  const stalled = Bun.serve({
+    port: 0,
+    fetch: () => new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode("{")) }), { headers: { "Content-Type": "application/json" } }),
+  })
+  try {
+    const call = (new Client(Session.fake(`http://127.0.0.1:${stalled.port}`)) as any).call("GET", "/api/account", undefined, 250)
+    const error = await call.catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ timedOut: true, message: "Manina did not answer in time" })
+    // The person stopping it is not a timeout.
+    const stop = new AbortController()
+    const stopped = (new Client(Session.fake(`http://127.0.0.1:${stalled.port}`)) as any).call("GET", "/api/account", undefined, 5_000, stop.signal)
+    setTimeout(() => stop.abort(), 50)
+    expect(await stopped.catch((e: unknown) => e)).not.toBeInstanceOf(ApiError)
+  } finally {
+    stalled.stop(true)
+  }
+})
+
 test("a new intent gets an id and a platform", async () => {
   const saved = await client.saveIntent({ title: "t", goal: "g", steps: null, platform: "", schedule: null, enabled: true })
   expect(saved.id).toMatch(/^[0-9a-f]{32}$/)

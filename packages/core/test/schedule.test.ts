@@ -16,11 +16,13 @@ test("the next run is the first one strictly after", () => {
 // An interval with no minutes was saved, then ran on every check and was listed as "Every undefined min".
 test("a schedule missing what its kind needs is refused, and one from the account never runs", () => {
   const intent = { title: "t", goal: "g" }
-  for (const schedule of [{ kind: "interval" }, { kind: "interval", minutes: 2 }, { kind: "daily" }, { kind: "daily", time: "8:30am" }, { kind: "weekly", time: "09:00", days: [] }])
+  for (const schedule of [{ kind: "interval" }, { kind: "interval", minutes: 2 }, { kind: "daily" }, { kind: "daily", time: "8:30am" }, { kind: "weekly", time: "09:00", days: [] }, { kind: "weekly", time: "09:00", days: [7] }, { kind: "interval", minutes: 1_000_000_000_000 }])
     expect(intentBody.safeParse({ ...intent, schedule }).success).toBe(false)
   expect(intentBody.parse({ ...intent, schedule: { kind: "interval", minutes: 30 } }).schedule).toEqual({ kind: "interval", minutes: 30 })
   expect(nextRun({ kind: "interval" }, new Date())).toBeNull()
   expect(nextRun({ kind: "weekly", time: "09:00" }, new Date())).toBeNull()
+  expect(nextRun({ kind: "interval", minutes: 1_000_000_000_000 }, new Date())).toBeNull()
+  expect(nextRun({ kind: "interval", minutes: 30 }, new Date("garbage"))).toBeNull()
   expect(describeSchedule({ kind: "daily" })).toBe("Incomplete schedule")
 })
 

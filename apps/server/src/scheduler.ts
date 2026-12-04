@@ -5,10 +5,11 @@ import type { Runs } from "./runs.ts"
 
 const file = () => join(configDir(), "schedule-last.json")
 
-/** When each scheduled intent last ran from this computer (or was first seen). */
+/** When each scheduled intent last ran from this computer (or was first seen); one that is no date was not seen. */
 export function lastRuns(): Record<string, string> {
   try {
-    return JSON.parse(readFileSync(file(), "utf8"))
+    const all: unknown = JSON.parse(readFileSync(file(), "utf8"))
+    return Object.fromEntries(Object.entries(all && typeof all === "object" ? all : {}).filter(([, at]) => typeof at === "string" && !Number.isNaN(Date.parse(at))))
   } catch {
     return {}
   }
