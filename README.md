@@ -181,11 +181,12 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
-With your own steps, a step that is only the text to type, `type "TEXT"`, `type: TEXT` or `输入：TEXT` (also
-`输入"TEXT"`, `输入「TEXT」`), types exactly that text when the run does that step: no model writes it. Put the tap on
-the field in a step of its own before it. An unsure tap is never taken for the typing, so the text does not go into
-a field that still has the focus. A step that says more (`Type "DELETE" to confirm`) is not typed: when the run has
-to type for it, it is left for you.
+With your own steps, a step that is only the text to type, `type "TEXT"`, `type: TEXT` (the rest of the line,
+trimmed) or `输入：TEXT` (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text when the model reading the screen
+answers that it types now, for that step by its number. Before, that answer was handed back to you. Only that answer
+changes, and the text goes into the field that has the focus: put the tap on the field in a step of its own before
+it. Everything else goes as before: an action the model is unsure of, a step number that is not one of yours, a
+typing step that says more (`Type "DELETE" to confirm`).
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the

@@ -129,6 +129,7 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
       let sure = op !== "WAIT" && p >= (op === "TAP" ? TAP_FLOOR : OTHER_FLOOR)
       if ((chosen === "done" && chosenProb >= 0.5) || (op === "DONE" && sure)) return result({ op: "DONE", opProb: Math.max(p, OTHER_FLOOR), step: "done", stepProb: chosenProb })
       const planned = verbOf(text)
+      const fromPlan = !sure && Boolean(planned)
       if (!sure && planned) {
         // Jev is unsure what to do, and the plan says it outright.
         op = planned
@@ -157,6 +158,7 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
         point: tap ? { x: ((box!.left + box!.right) / 2) * shot.width, y: ((box!.top + box!.bottom) / 2) * shot.height } : null,
         presentProb: tap ? (sure ? Math.max(boxProb, 0.5) : boxProb) : op === "TAP" ? 0 : null,
         confidence: op === "TAP" ? boxProb : p,
+        ...(fromPlan ? { fromPlan } : {}),
       })
     },
     async locate({ shot, text, signal }) {

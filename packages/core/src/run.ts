@@ -1048,9 +1048,9 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that). Not with the person's own steps: an unsure tap may be the one that focuses
-      // the field (another field still has the focus), and they type only on a TYPE for their step (see typed).
-      const quoted = this.result.planner === "own" ? "" : textFromStep(text)
+      // and the next frame shows that). The same with the person's own steps: their step's text is typed only on a
+      // TYPE (see typed), and never where the run would not type without it.
+      const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
       else if (quoted) {
         try {
@@ -1090,7 +1090,7 @@ class Loop {
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
       // A step of the person's own that is only text to type types that: no model writes it.
-      let value = kind === "open" ? app : this.typed(answer.step)
+      let value = kind === "open" ? app : this.typed(answer)
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
@@ -1134,15 +1134,17 @@ class Loop {
   }
 
   /**
-   * The text the person's own step types when the actor names it by its number and it is only text to type
-   * (typedText); else "". No step named, or one past their last, is none of theirs: it types none of their texts
-   * (the step loop reads a number past the end as the last step, which would type that one's text again).
+   * On a TYPE, the text the person's own step types, only when the step is certain: the actor chose TYPE itself
+   * (not its adapter from the step's words, see ActResult.fromPlan), names the step by its number, and that step
+   * is only text to type (typedText). Else "", and the TYPE goes as it did before: with their steps, no text, so
+   * it is handed back. No step named, or one past their last, is none of theirs: it types none of their texts (the
+   * step loop reads a number past the end as the last step, which would type that one's text again).
    */
-  private typed(step: string): string {
-    if (this.result.planner !== "own") return ""
+  private typed(answer: ActResult): string {
+    if (this.result.planner !== "own" || answer.fromPlan) return ""
     // Their steps are never written again: the plan is theirs for the whole run.
     const lines = planLines(this.plan.plan)
-    const no = Number(/^step (\d+)$/i.exec(step)?.[1])
+    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
     return no >= 1 && no <= lines.length ? typedText(lines[no - 1]!) : ""
   }
 

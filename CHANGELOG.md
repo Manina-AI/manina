@@ -3,11 +3,10 @@
 ## Unreleased
 
 - `--steps` can type: a step of your own that is only the text to type, `type "TEXT"`, `type: TEXT` or `输入：TEXT`
-  (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text, with no model writing it. Before, a run with your own
-  steps handed every typing step back to you. Only the step the run says it is doing types its text: one that is
-  not in your steps types nothing of yours. With your own steps, an unsure tap is no longer typed as the quoted
-  words of the step, which could put them into a field that still had the focus: it is a tap like any unsure tap
-  (asked about in mode `ask`).
+  (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text when the model answers that it types now for that
+  step, by its number. Before, a run with your own steps handed such an answer back to you. Only that answer
+  changes, and the text goes into the field that has the focus. An action the model is unsure of, a step number that
+  is not one of yours, and a TYPE that TypeSafe's Jev was unsure of (taken from the step's words) go as before.
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
