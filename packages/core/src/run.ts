@@ -349,6 +349,10 @@ export function goalWith(goal: string, said: readonly string[]): string {
   return `${goal}\nThe person changed the task while it ran. Each line overrides the goal and the lines before it:\n${said.map((text) => "- " + text).join("\n")}`
 }
 
+/** Today's planner quota used in a run with the person's own steps: they go on, but no check can confirm the end. */
+const OUT_WITH_OWN_STEPS =
+  "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal: your steps go on, and when the run says done you are asked to confirm it, or with no one to ask it ends as needs (not_done)"
+
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
 const IDLE_LIMIT = 5
 
@@ -658,7 +662,8 @@ class Loop {
       if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
         // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
         this.out = true
-        this.note((error as Error).message)
+        // "Write the steps with --steps" does not help a run that has them: say what the run does without the planner.
+        this.note(this.own && error.kind === "limit" ? OUT_WITH_OWN_STEPS : (error as Error).message)
       } else this.note("planner unavailable, carrying on: " + (error as Error).message)
       this.counts.plan_failures++
       this.counts.plan_failure_code = describeFailure(error, { code: "model_error", stage: "run.plan" }).code

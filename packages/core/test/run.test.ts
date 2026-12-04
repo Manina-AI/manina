@@ -981,14 +981,17 @@ test("with the person's own steps, the planner checks the screen but never repla
   const shown: string[] = []
   const histories: string[] = []
   let n = 0
-  const going: Actor = { id: "a", act: async ({ plan, history }) => (shown.push(plan), histories.push(history), ++n === 2 ? answer({ step_text: "Tap A", point: { x: 270, y: 600 }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  // A tap, done (not confirmed), a second tap, done (confirmed).
+  const going: Actor = { id: "a", act: async ({ plan, history }) => (shown.push(plan), histories.push(history), ++n % 2 ? answer({ step_text: "Tap A", point: { x: 270, y: 300 * n }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
   let checks = 0
   const { device, did } = phone(true, "iphone")
   const carried = await run({ actor: going, planner: checker(() => (checks++ ? "DONE" : "1. Tap B")) }, device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s) })
   expect(carried).toMatchObject({ status: "done", plan: "1. Tap A" })
-  expect(did).toEqual(["tap 270 600"])
-  expect(shown).toEqual(["1. Tap A", "1. Tap A", "1. Tap A"])
-  expect(histories[2]).toContain('"action": "tap"')
+  expect(did).toEqual(["tap 270 300", "tap 270 900"])
+  expect(shown).toEqual(["1. Tap A", "1. Tap A", "1. Tap A", "1. Tap A"])
+  // The actor's next turn after the check still has the tap made before it.
+  expect(histories[1]).toContain('"action": "tap"')
+  expect(histories[2]).toBe(histories[1])
   expect(asked).toEqual(["check done", "check done"])
   expect(stats).toMatchObject({ done_checks: 2, not_done: 1, replans: 0 })
   // Disputed: done again with nothing done since. Unattended, no new plan: not done.
@@ -1012,8 +1015,12 @@ test("with the person's own steps, the planner checks the screen but never repla
   // The planner out for today: no check can, and the run is not broken by it.
   asked.length = 0
   const out: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), Promise.reject(new ApiError("limit", 429))) }
-  const unchecked = await run({ actor: done, planner: out }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s) })
+  const notes: string[] = []
+  const unchecked = await run({ actor: done, planner: out }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s), onEvent: (e) => e.type === "note" && notes.push(e.text) })
   expect(unchecked).toMatchObject({ status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })
+  // Told what happens without the planner, not to write the steps it already has.
+  expect(notes.some((note) => note.startsWith("the planner is out for today") && note.includes("your steps go on"))).toBe(true)
+  expect(notes.some((note) => note.includes("--steps"))).toBe(false)
   expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 1 })
   expect(asked).toEqual(["check"])
   // The plan's last step done, then back to an earlier one: checked too.
@@ -1240,9 +1247,12 @@ test("an iPhone run that loses its visual planner before the first check still n
   } }
   const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
   let stats: RunStats | undefined
-  const result = await run({ actor, planner }, phone(false, "iphone").device, { goal: "g", onStats: (s) => (stats = s) })
+  const notes: string[] = []
+  const result = await run({ actor, planner }, phone(false, "iphone").device, { goal: "g", onStats: (s) => (stats = s), onEvent: (e) => e.type === "note" && notes.push(e.text) })
   expect(result).toMatchObject({ status: "needs", text: WHY_UNCHECKED })
   expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 0 })
+  // A planned run can still be given steps of its own.
+  expect(notes).toContain("the planner is out for today (2,000 plans a day); write the steps with --steps")
   expect(asked).toEqual(["plan"])
 })
 
