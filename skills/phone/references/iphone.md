@@ -1,7 +1,7 @@
 # An iPhone
 
 The phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer. Both
-have to be up before anything works. `manina iphone status --json` says which is not.
+have to be up before anything works. `manina doctor` says which is not, and `manina iphone status` shows the same.
 
 | `status` says | What to do |
 |---|---|
@@ -14,7 +14,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 
 ## What the screen may be when you first look
 
-- **Black, or `screen` says there is no picture:** the phone sleeps. Try `manina home` once and look again; if it
+- **Black screen:** the phone may be asleep. Try `manina home` once and look again; if it
   is still black, ask the person to wake it.
 - **A passcode pad** (输入密码, Enter Passcode): stop. The person unlocks it.
 - **The Lock Screen** with no passcode asked: `manina home`.
@@ -28,12 +28,14 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
   the App Library. Only type after you see the intended field focused and the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.
 - **A sheet or a menu** you did not want: tap an empty place outside it, and look.
-- The picture shows a grey round button near the right edge (AssistiveTouch) and, while a command runs, a small
-  round pointer. Neither is part of the app. Do not tap the grey button.
+- The picture shows a grey round button near an edge (AssistiveTouch) and, while a command runs, a small round
+  pointer. Neither is part of the app. Do not tap the grey button; when it covers a control, `drag` it aside
+  ([pitfalls.md](pitfalls.md)). The person can hide it while the pointer is connected: Settings > Accessibility >
+  Touch > AssistiveTouch > Always Show Menu, off.
 
 ## Typing
 
 - English uses the English keyboard. Chinese uses Simplified Pinyin. Enable the keyboards needed for your
-  text. Check the field after typing. Plain ASCII returns without reading it back.
+  text. Check the field after typing. Plain ASCII returns without reading it back. On iPhone an actual newline anywhere in the argument presses Return. In a messaging field this can send immediately. In Bash and zsh, `$'query\n'` ends with Return, while `'query\n'` types a literal backslash and n. Keep drafts on one line.
 - Full-width punctuation is typed as its half-width mark, and emoji are left out.
 - A dozen mixed characters take up to a minute. Do not send a second `type` before the first returns.

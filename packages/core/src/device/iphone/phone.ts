@@ -42,7 +42,16 @@ const PAIRING_MS = 180_000
  */
 const POINTER = [-71, 543, 1177] as const
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
+const POINTER_UNSEEN =
+  "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
+const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
+const NOT_ENGLISH =
+  "the keyboard could not be brought to English: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
+  "if it is up, add the English keyboard under Settings > General > Keyboard > Keyboards"
+const NOT_PINYIN =
+  "the keyboard could not be brought to Simplified Pinyin: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
+  "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
   "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
@@ -256,30 +265,54 @@ export class IPhone implements Device {
 
   /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
-   * corrects the aim: pointer acceleration makes a long move land a little off.
+   * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the look that
+   * saw the pointer on the place, and where on it the pointer is, in thousandths: never without `correct`, and
+   * not after the last correction unless `confirm` adds a look for it. With `size`, every frame looked at must
+   * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
+   * between two steps.
    */
-  private async point(x: number, y: number, correct = true): Promise<void> {
+  private async point(
+    x: number,
+    y: number,
+    { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
+  ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
     const [x0, width, height] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
+    const look = async (frame: Uint8Array) => {
+      const gray = await this.gray(frame)
+      if (size && (gray.width !== size[0] || gray.height !== size[1])) throw coded(new InputError(SCREEN_TURNED), "text_moving", "iphone.input")
+      return gray
+    }
+    signal?.throwIfAborted()
     await this.input("home")
-    const before = correct ? await this.gray(await this.frame()) : undefined
+    const before = correct ? await look(await this.frame()) : undefined
+    signal?.throwIfAborted()
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+    if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
-    // show and nothing else (no look is added for them, and nothing they count changes what is done).
-    for (let round = 0; before && round < 2; round++) {
+    // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
+    // `confirm` adds after the last correction is not counted.
+    for (let round = 0; ; round++) {
       await Bun.sleep(300)
-      const seen = pointerAt(before, await this.gray(await this.frame()), x, y)
+      signal?.throwIfAborted()
+      const frame = await this.frame()
+      const seen = pointerAt(before, await look(frame), x, y)
       if (!seen) {
-        this.aim.notFound++
-        return
+        if (round < 2) this.aim.notFound++
+        return undefined
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen }
+      if (round === 2) return undefined
+      signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
       this.aim.corrections++
       // The second and last correction: the first left the pointer off, and no more are made after this one.
-      if (round === 1) this.aim.gaveUp++
+      if (round === 1) {
+        this.aim.gaveUp++
+        if (!confirm) return undefined
+      }
     }
   }
 
@@ -302,7 +335,7 @@ export class IPhone implements Device {
       await this.input("home")
       await Bun.sleep(500)
       const away = await this.gray(await this.frame())
-      await this.point(x, y, false)
+      await this.point(x, y, { correct: false })
       await Bun.sleep(500)
       const there = await this.gray(await this.frame())
       await this.input("home")
@@ -338,6 +371,28 @@ export class IPhone implements Device {
     await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
   }
 
+  /**
+   * A tap at (x, y) on a frame of `size`, the size the caller found its place on. It clicks only once a look
+   * of that size shows the pointer on the place, and `check` (when given) passes on that look and on where the
+   * pointer is on it, in its pixels: the click lands there. When a frame on the way has another size, the
+   * pointer cannot be found there or is still off after the corrections, `check` throws, or `signal` is aborted
+   * before the click, nothing is clicked.
+   */
+  async tapConfirmed(
+    x: number,
+    y: number,
+    [width, height]: readonly [number, number],
+    signal?: AbortSignal,
+    check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
+  ): Promise<void> {
+    const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height] })
+    if (!there) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
+    // What is under the pointer is checked on the very picture that showed it there, and nothing waits after that.
+    await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
+    signal?.throwIfAborted()
+    await this.input("click")
+  }
+
   /** The phone for a client that chooses its own actions. Back uses the edge swipe. */
   unaided(): DirectDevice {
     return {
@@ -347,7 +402,9 @@ export class IPhone implements Device {
       verify: () => this.verify(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
+      tapConfirmed: (x, y, size, signal, check) => this.tapConfirmed(x, y, size, signal, check),
       press: (x, y, ms) => this.press(x, y, ms),
+      drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
       swipe: (direction) => this.swipe(direction),
       back: () => this.goBack(),
       home: () => this.home(),
@@ -362,15 +419,34 @@ export class IPhone implements Device {
     await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
   }
 
+  /**
+   * The pointer to (x, y), the button held down, then moved to (toX, toY) at the speed `point` is measured at
+   * (no acceleration there: the distance comes out as asked), and let go.
+   */
+  async drag(x: number, y: number, toX: number, toY: number, hold: number): Promise<void> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
+    const [, across, down] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
+    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    try {
+      await this.input("press")
+      await Bun.sleep(hold)
+      await this.input(`move ${Math.round(((toX - x) * across) / width)} ${Math.round(((toY - y) * down) / height)} 10`)
+      await Bun.sleep(150)
+    } finally {
+      await this.input("release")
+    }
+  }
+
   async swipe(direction: Direction): Promise<void> {
     const [dx, dy] = FLICKS[direction]
-    await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), false)
+    await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), { correct: false })
     await this.input(`flick ${dx} ${dy} 10`)
   }
 
   /** A fast flick up from the home bar: iOS ignores the Home key and Cmd+H from a Bluetooth keyboard. */
   async home(): Promise<void> {
-    await this.point(500, 1000, false)
+    await this.point(500, 1000, { correct: false })
     await this.input("move 0 120 10") // into the bottom edge, where the bar takes the press
     await this.input("flick 0 -1000 40")
   }
@@ -383,7 +459,7 @@ export class IPhone implements Device {
     // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
     const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
-    await this.point(0, 500, false)
+    await this.point(0, 500, { correct: false })
     await this.input("flick 400 0 20") // the edge swipe that goes back
   }
 
@@ -465,7 +541,7 @@ export class IPhone implements Device {
   async type(text: string): Promise<void> {
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
-      if (!(await this.setKeyboard("english"))) throw coded(new InputError("the keyboard could not be brought to English"), "keyboard_not_english", "iphone.keyboard")
+      if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
     const { pieces } = runs(text)
@@ -477,11 +553,11 @@ export class IPhone implements Device {
       if (kind === "latin") {
         // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
         // taken with the keys before it.
-        if (!(await this.setKeyboard("english"))) throw coded(new InputError("the keyboard could not be brought to English"), "keyboard_not_english", "iphone.keyboard")
+        if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
         await this.keys(piece)
         continue
       }
-      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError("the keyboard could not be brought to Simplified Pinyin (add it in the iPhone's keyboard settings)"), "keyboard_not_pinyin", "iphone.keyboard")
+      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
@@ -504,7 +580,7 @@ export class IPhone implements Device {
         const found = choose(bar, wanted)
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"})`), "candidate_not_found", "iphone.type")
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
         }
         // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
         // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
@@ -522,6 +598,6 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const shown = (await this.read()).map((token) => token.text).join("")
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
-    if (missing.length) throw coded(new InputError("typed, but not seen on the screen afterwards: " + missing.join(", ")), "typed_not_seen", "iphone.type")
+    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
   }
 }

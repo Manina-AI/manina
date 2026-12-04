@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { intentBody } from "@manina/contracts"
 import { describeSchedule, findIntent, intentStore, nextRun, parseSchedule } from "../src/index.ts"
 
 test("the next run is the first one strictly after", () => {
@@ -10,6 +11,19 @@ test("the next run is the first one strictly after", () => {
   expect(nextRun({ kind: "daily", time: "11:30" }, after)).toEqual(new Date(2026, 10, 29, 11, 30))
   expect(nextRun({ kind: "weekly", time: "09:00", days: [3] }, after)).toEqual(new Date(2026, 11, 2, 9, 0))
   expect(nextRun({ kind: "interval", minutes: 30 }, after)).toEqual(new Date(2026, 10, 29, 10, 30))
+})
+
+// An interval with no minutes was saved, then ran on every check and was listed as "Every undefined min".
+test("a schedule missing what its kind needs is refused, and one from the account never runs", () => {
+  const intent = { title: "t", goal: "g" }
+  for (const schedule of [{ kind: "interval" }, { kind: "interval", minutes: 2 }, { kind: "daily" }, { kind: "daily", time: "8:30am" }, { kind: "weekly", time: "09:00", days: [] }, { kind: "weekly", time: "09:00", days: [7] }, { kind: "interval", minutes: 1_000_000_000_000 }])
+    expect(intentBody.safeParse({ ...intent, schedule }).success).toBe(false)
+  expect(intentBody.parse({ ...intent, schedule: { kind: "interval", minutes: 30 } }).schedule).toEqual({ kind: "interval", minutes: 30 })
+  expect(nextRun({ kind: "interval" }, new Date())).toBeNull()
+  expect(nextRun({ kind: "weekly", time: "09:00" }, new Date())).toBeNull()
+  expect(nextRun({ kind: "interval", minutes: 1_000_000_000_000 }, new Date())).toBeNull()
+  expect(nextRun({ kind: "interval", minutes: 30 }, new Date("garbage"))).toBeNull()
+  expect(describeSchedule({ kind: "daily" })).toBe("Incomplete schedule")
 })
 
 test("schedule flags are read and described", () => {

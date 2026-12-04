@@ -1,20 +1,15 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
-
-// The rules for answers are the client package's: the interface and the page in a browser go by the same ones.
-export { confirmCode, describeProgress, readAnswer, readFinal, TYPED_BEFORE_MS }
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
   return readFileSync(spec === "-" ? 0 : spec, "utf8")
 }
-
-const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
 export interface Task {
   goal: string
@@ -46,14 +41,15 @@ export interface Typing {
   code: () => string
 }
 
-/**
- * Start one task on the server and follow it to its end. What the person types while it runs is an answer when
- * the run is asking, and else a message that changes the task from its next step on.
- */
 /** What ended the last run this command followed when it was not done, as the server counted it for its stats. */
 let ended: Extract<ServerEvent, { type: "end" }>["failure"]
 export const runFailure = () => ended
 
+/**
+ * Start one task on the server and follow it to its end. What the person types while it runs is an answer when
+ * the run is asking, and else a message that changes the task from its next step on. The rules for answers are
+ * the client package's: the interface and the page in a browser go by the same ones.
+ */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, ...typing }
   const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
@@ -267,9 +263,9 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
     const lines = runs.slice(0, 30).map((r) => `${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
-    if (!rest[0] || runs.length === 0) throw new UsageError("manina history show ID|latest")
+    if (!rest[0]) throw new UsageError("manina history show ID|latest")
     const found = runs.find((r) => rest[0] === "latest" || r.id.startsWith(rest[0]!))
-    if (!found) throw new Error(`no run "${rest[0]}"`)
+    if (!found) throw new Error(runs.length ? `no run "${rest[0]}"` : "no runs yet")
     out.print(found, JSON.stringify(found, null, 2))
   } else if (sub === "export") {
     const a = parse(rest, { output: "value" }, "manina history export [--output FILE]")
@@ -280,7 +276,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 }
 
 const INTENTS_USAGE = `manina intents [list]
-manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform android|iphone] [--off]
+manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone] [--off]
 manina intents run NAME|ID [--phone P] [--mode ask|auto|always]
 manina intents rm NAME|ID`
 
@@ -299,6 +295,9 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true }, INTENTS_USAGE)
     if (a.rest.length < 2) throw new UsageError(INTENTS_USAGE)
     const title = a.rest[0]!
+    // Checked now: a scheduled intent with a phone that is not one would fail at each of its runs, unseen.
+    const platform = a.value("platform") ?? "any"
+    if (!/^(any|iphone|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
     // The same name replaces the intent.
     const old = list.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
     const { intent } = await api.put<IntentSaved>("/intents", {
@@ -306,7 +305,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
       title,
       goal: a.rest.slice(1).join(" "),
       steps: readSteps(a.value("steps")) || null,
-      platform: a.value("platform") ?? "any",
+      platform,
       schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),
       enabled: !a.flag("off"),
     })
@@ -347,7 +346,7 @@ export async function schedule(out: Output, args: string[], connect: () => Promi
   } else if (sub === "list" || sub === "ls") {
     const state = await (await connect()).get<ScheduleState>("/schedule")
     const rows = state.schedules.map((row) => {
-      const next = !row.enabled ? "off" : row.next ? "next " + new Date(row.next).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "starts counting when schedules run"
+      const next = whenNext(row)
       return { id: row.id, title: row.title, schedule: row.schedule, describes: row.describes, next }
     })
     const lines = rows.map((row) => `${row.title.padEnd(20)} ${row.describes.padEnd(18)} ${row.next}`)

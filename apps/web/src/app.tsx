@@ -7,7 +7,7 @@
 // ready and done, red for stop and for what broke.
 
 import { clock, planRows, Session, stepParts, type Line } from "@manina/client"
-import { MODES, type DeviceInfo, type DeviceList, type History, type Intent, type IntentList, type RunStatus } from "@manina/contracts"
+import { completeSchedule, MODES, type DeviceInfo, type DeviceList, type History, type Intent, type IntentList, type RunStatus } from "@manina/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
 
@@ -43,6 +43,7 @@ export function editDraft(previous: Draft, text: string, now: number): Draft {
 export function scheduleLabel(intent: Pick<Intent, "schedule" | "enabled">): string {
   const s = intent.schedule
   if (!s) return "—"
+  if (!completeSchedule(s)) return "Incomplete schedule"
   if (!intent.enabled) return "off"
   if (s.kind === "interval") return `every ${s.minutes} min`
   if (s.kind === "weekly") return `${(s.days ?? []).map((day) => DAYS[day]).join(" ")} ${s.time ?? ""}`.trim()

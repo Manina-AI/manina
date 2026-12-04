@@ -122,7 +122,7 @@ export class Radio {
 
   /** Send one input report; an InputError when the phone does not take it. */
   async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
-    if (!this.status.ready) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer (manina iphone status)"), "bluetooth_lost", "iphone.radio")
+    if (!this.status.ready) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer: wait ten seconds and try again; if it stays so, `manina doctor` says what to do"), "bluetooth_lost", "iphone.radio")
     const ticket = ++this.ticket
     const accepted = new Promise<boolean | undefined>((resolve) => {
       this.pending.set(ticket, resolve)
@@ -131,7 +131,7 @@ export class Radio {
     this.send({ op: "hid", ticket, report, data: Buffer.from(data).toString("base64") })
     const ok = await accepted
     this.pending.delete(ticket)
-    if (ok === undefined) throw coded(new InputError("Bluetooth acknowledgement timed out"), "bluetooth_ack_timeout", "iphone.radio")
+    if (ok === undefined) throw coded(new InputError("Bluetooth acknowledgement timed out: look with `manina screen` (it may have been done), then try again"), "bluetooth_ack_timeout", "iphone.radio")
     if (!ok) throw coded(new InputError("Bluetooth report was not accepted"), "bluetooth_report_refused", "iphone.radio")
   }
 

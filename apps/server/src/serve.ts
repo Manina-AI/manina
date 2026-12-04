@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION } from "@manina/core"
+import { Connection } from "@manina/client"
+import type { Health } from "@manina/contracts"
 import { createApp } from "./app.ts"
 import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
@@ -38,6 +40,19 @@ export function readServerInfo(): ServerInfo | undefined {
   }
 }
 
+export const endpoint = (info: ServerInfo) => ({ url: `http://127.0.0.1:${info.port}`, token: info.token })
+
+/** The server `info` names, with its version and whether it runs schedules, when it answers. */
+export async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefined> {
+  if (!info) return undefined
+  try {
+    const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000))
+    return { ...info, version: health.version, schedules: health.schedules }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Run the server until it is told to end: it holds the phones, does the runs, and answers the clients on this
  * computer. It listens on 127.0.0.1 only, and every API request needs the token in server.json.
@@ -48,8 +63,7 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   // One server per config dir: two would both hold the phone.
   const other = readServerInfo()
   if (other && other.pid !== process.pid) {
-    const up = await fetch(`http://127.0.0.1:${other.port}/health`, { headers: { ...statsHeaders(), Authorization: "Bearer " + other.token }, signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)
-    if (up) {
+    if (await alive(other)) {
       console.error(`manina is already serving on http://127.0.0.1:${other.port} (pid ${other.pid}): manina serve --stop ends it`)
       return
     }
