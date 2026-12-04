@@ -7,17 +7,18 @@ import { follow, report } from "../src/tasks.ts"
 const result: RunResult = { id: "run", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "done", seconds: 1, steps: [] }
 const step: ServerEvent = { type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } }
 
-/** The clock lines are judged on: it moves only when a test says the person took their time. */
-let clock = 0
-
 /** A server and a terminal, both scripted: what the run says and when, and what is typed and when. */
-function scene(script: (say: (event: ServerEvent) => void, type: (line: string | undefined) => void, posted: [string, any][]) => Promise<void>, refuse?: (path: string, body: any) => ServerError | undefined, slow?: (path: string, body: any) => number) {
+function scene(script: (say: (event: ServerEvent) => void, type: (line: string | undefined) => void, posted: [string, any][], later: (ms: number) => Promise<void>) => Promise<void>, refuse?: (path: string, body: any) => ServerError | undefined, slow?: (path: string, body: any) => number) {
   const posted: [string, any][] = []
   const events: ServerEvent[] = []
   let wakeEvents = () => {}
   const lines: (string | undefined)[] = []
   let wakeLines = () => {}
   const prompts: string[] = []
+  /** The clock lines are judged on, this scene's own: it moves only when the script says time went by. */
+  let clock = 0
+  /** Once what was said and typed is taken in, `ms` go by. */
+  const later = (ms: number) => settle().then(() => void (clock += ms))
   const api = {
     async post(path: string, body: unknown) {
       if (path === "/runs") return { id: "run", phone: "p" }
@@ -55,12 +56,12 @@ function scene(script: (say: (event: ServerEvent) => void, type: (line: string |
   const done = follow(api, new Output(false), { goal: "g" }, typing)
   const say = (event: ServerEvent) => (events.push(event), wakeEvents())
   const type = (line: string | undefined) => (lines.push(line), wakeLines())
-  return script(say, type, posted).then(async () => (say({ type: "end", result }), { result: await done, posted, prompts }))
+  return script(say, type, posted, later).then(async () => (say({ type: "end", result }), { result: await done, posted, prompts }))
 }
 
 const settle = () => Bun.sleep(20)
-/** Longer than a line can be mistaken for one typed before the question: once what was said is taken in. */
-const read = () => settle().then(() => void (clock += TYPED_BEFORE_MS + 50))
+/** Longer than a line can be mistaken for one typed before the question. */
+const READ = TYPED_BEFORE_MS + 50
 const ask = (id: number, final = true): ServerEvent => ({ type: "ask", id, question: "This step sends: Tap Send. Do it?", final })
 const QUESTION = "This step sends: Tap Send. Do it? Type 4821 to do it, or n: "
 
@@ -79,9 +80,9 @@ test("a line typed while the run works is a message, and a y typed before a ques
 })
 
 test("a step that sends is done only for the code shown with the question, however late a y arrives", async () => {
-  const { posted, prompts } = await scene(async (say, type) => {
+  const { posted, prompts } = await scene(async (say, type, _posted, later) => {
     say(ask(7))
-    await read()
+    await later(READ)
     // a y that was typed before the prompt and only read now, long after it
     type("y")
     await settle()
@@ -95,25 +96,30 @@ test("a step that sends is done only for the code shown with the question, howev
 })
 
 test("a line read just as a question appears was typed before it", async () => {
-  const { posted, prompts } = await scene(async (say, type) => {
+  const { posted, prompts } = await scene(async (say, type, _posted, later) => {
     say(ask(7, false))
-    await settle()
+    // an Enter read a moment after the question appeared, and one read just before the window ends
+    await later(1)
     type("")
-    await read()
+    await later(TYPED_BEFORE_MS - 2)
+    type("")
+    // the window is over: what is read now was typed for the question
+    await later(1)
     type("open the next one")
     await settle()
     type("")
     await settle()
   })
   expect(posted).toEqual([["/runs/run/answer", { id: 7, yes: true }]])
-  expect(prompts).toEqual(["This step sends: Tap Send. Do it? [Y/n] ", "That was typed before the question: answer it now. [Y/n] ", "Answer the question first. [Y/n] "])
+  const early = "That was typed before the question: answer it now. [Y/n] "
+  expect(prompts).toEqual(["This step sends: Tap Send. Do it? [Y/n] ", early, early, "Answer the question first. [Y/n] "])
 })
 
 test("an answer typed while the one before it is still on its way is not taken for the next question", async () => {
   const { posted } = await scene(
-    async (say, type) => {
+    async (say, type, _posted, later) => {
       say(ask(7, false))
-      await read()
+      await later(READ)
       type("n")
       await settle()
       // typed while the first answer has not arrived: it is judged now, when no question is open to it
@@ -144,9 +150,9 @@ test("messages arrive in the order they were typed, though the first is slow, an
 })
 
 test("a question another client answered is closed here at once: the next line is a message", async () => {
-  const { posted } = await scene(async (say, type) => {
+  const { posted } = await scene(async (say, type, _posted, later) => {
     say(ask(7))
-    await read()
+    await later(READ)
     say({ type: "answered", id: 7, yes: true })
     await settle()
     type("then stop")
@@ -156,9 +162,9 @@ test("a question another client answered is closed here at once: the next line i
 })
 
 test("a code typed after another client answered its question is not sent to the task as a message", async () => {
-  const { posted } = await scene(async (say, type) => {
+  const { posted } = await scene(async (say, type, _posted, later) => {
     say(ask(7))
-    await read()
+    await later(READ)
     say({ type: "answered", id: 7, yes: false })
     say(step)
     await settle()
@@ -174,9 +180,9 @@ test("a code typed after another client answered its question is not sent to the
 test("the end of input while an answer is on its way: when that answer does not arrive it is sent again, and nobody is asked again", async () => {
   let failed = false
   const { posted, prompts } = await scene(
-    async (say, type) => {
+    async (say, type, _posted, later) => {
       say(ask(7, false))
-      await read()
+      await later(READ)
       type("y")
       type(undefined)
       // the answer is on its way, fails, and is sent again, all while the run goes on
@@ -192,9 +198,9 @@ test("the end of input while an answer is on its way: when that answer does not 
 test("an answer that did not arrive leaves the question open: the retry is an answer, not a message", async () => {
   let failed = false
   const { posted, prompts } = await scene(
-    async (say, type) => {
+    async (say, type, _posted, later) => {
       say(ask(7))
-      await read()
+      await later(READ)
       type("4821")
       await settle()
       type("n")
@@ -239,9 +245,9 @@ test("? and a question is asked beside the run at any time, also while the run a
   const real = console.error
   console.error = (text: string) => void said.push(text)
   try {
-    const { posted, prompts } = await scene(async (say, type) => {
+    const { posted, prompts } = await scene(async (say, type, _posted, later) => {
       say(ask(7))
-      await read()
+      await later(READ)
       type("？ is this the right item")
       await Bun.sleep(100)
       type("n")
