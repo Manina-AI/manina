@@ -1019,7 +1019,7 @@ test("with the person's own steps, the planner checks the screen but never repla
   const unchecked = await run({ actor: done, planner: out }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s), onEvent: (e) => e.type === "note" && notes.push(e.text) })
   expect(unchecked).toMatchObject({ status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })
   // Told what happens without the planner, not to write the steps it already has.
-  const outNote = "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal: in mode ask with someone following the run, you are asked instead (whether the goal is done, or to do the step on the phone); otherwise the run ends as needs (not_done)"
+  const outNote = "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal"
   expect(notes).toContain(outNote)
   expect(notes.some((note) => note.includes("--steps"))).toBe(false)
   expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 1 })

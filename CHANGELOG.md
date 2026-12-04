@@ -9,9 +9,8 @@
   going back and forth or back after the last step once the three checks are used asks you too, or ends as `needs`
   (`stuck`), also with `--max-steps 0`. Your steps are still never replaced: no plan is written or rewritten, and
   a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
-  fails as it does in a planned run, and the run says what follows: in mode `ask` with someone following, you are
-  asked (is the goal done, or do the step on the phone), otherwise it ends as `needs` (`not_done`); it no longer
-  says to write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
+  fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
+  write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
   what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
   a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).

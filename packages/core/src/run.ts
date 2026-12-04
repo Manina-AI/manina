@@ -351,11 +351,11 @@ export function goalWith(goal: string, said: readonly string[]): string {
 
 /**
  * Today's planner quota used in a run with the person's own steps. The planner is only asked for checks there, so
- * it is a check that failed: like one that fails in a planned run, it asks the person (is the goal done, or do the
- * step on the phone) in mode ask with someone following, and else ends the run as needs (not_done).
+ * it is a check that failed, and the run goes on as after one in a planned run. The note says only that: what comes
+ * next depends on the mode, who follows, and messages that came during the call.
  */
 const OUT_WITH_OWN_STEPS =
-  "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal: in mode ask with someone following the run, you are asked instead (whether the goal is done, or to do the step on the phone); otherwise the run ends as needs (not_done)"
+  "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal"
 
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
 const IDLE_LIMIT = 5
