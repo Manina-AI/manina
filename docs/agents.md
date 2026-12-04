@@ -29,8 +29,9 @@ involved. This document is about the second way, which two things make up:
   A connection made before mirroring, with no picture to say which way, counts as upright: upright stays as on
   main, and a phone that connected sideways before mirroring and is upright now is not caught. Which way the
   screen was is noted only by the connect callback, from the picture then. Nothing is clicked, pressed or dragged
-  while that way is known to differ from the screen's, checked on the final picture too: when it cannot connect
-  again (a phone may pair, or it turned again during two reconnects), the action is refused (`bluetooth_turned`).
+  while that way is known to differ from the screen's, checked on the final picture too: it connects again first,
+  also while a phone may pair (the new helper is told so), and only when the phone kept turning through two
+  reconnects is the action refused (`bluetooth_turned`).
   This guards the pointer only: typing and keys are never refused for it and never make it connect again. The
   rule behind it: this may refuse, or do other than main, only on a sign that main's action would go wrong (a
   pointer connected the other way, a sideways picture for main's upright moves, a screen that turned or changed
@@ -42,11 +43,14 @@ involved. This document is about the second way, which two things make up:
   nowhere else; whatever else changes (an animated game, a video) is left aside. Without it nothing is done
   (`pointer_unseen`, naming an animated screen); the tap is then aimed from where those moves left the pointer.
   `home` there flicks twice at most, a second apart, from the bottom middle, and fails when the screen still shows
-  sideways. The check that the pointer reaches the phone (`verify`) is main's, made once per Bluetooth device and
-  mirroring session as on main, before any command (typing too); sideways the pointer seen following moves passes
-  it too. A turn or a reconnect of the same device does not make it again, and it never connects again. Looking
-  never waits on it: `GET /phones/screen` and `POST /find` without `tap` hold the phone but do not check the pointer, as on
-  main. Refusals tap nothing: 422 with
+  sideways. Upright on a pointer connected upright, every command runs main's code: the check that the pointer
+  reaches the phone (`verify`) is main's own, once per Bluetooth device and mirroring session, kept when another
+  device fails it, and made by `GET /phones/screen` and `POST /find` too, as on main; it never turns a device away,
+  and looking is never refused when it fails. When main's check fails on a sideways picture, the pointer seen
+  following moves passes it too. Gestures with no picture to be had flick as main does, unless the last picture
+  was sideways (or, for `home`, the pointer connected sideways). `packages/core/test/differential.main.test.ts`
+  (`MANINA_DIFF=1`) runs main's driver and this one through the same simulated scenes and holds them to that.
+  Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI

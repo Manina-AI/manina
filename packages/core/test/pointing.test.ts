@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
+import { screen, simulate, type Turn } from "./iphone-sim.ts"
 import { blobs, differs, follows, pointerAt } from "../src/device/iphone/pointing.ts"
 
 // Nothing here has a phone behind it to wait for: the waits between a move and a look take no time.
@@ -8,18 +9,6 @@ let sleep: ReturnType<typeof spyOn>
 beforeAll(() => void (sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})))
 afterAll(() => sleep.mockRestore())
 
-/** A screen of one gray, 480 x 1040 unless said, with discs drawn on it: [x, y, diameter] in pixels. */
-function screen(discs: [number, number, number][] = [], level = 40, [width, height] = [480, 1040]): Gray {
-  const data = new Uint8Array(width * height).fill(level)
-  for (const [cx, cy, across] of discs) {
-    for (let y = Math.floor(cy - across / 2); y <= cy + across / 2; y++) {
-      for (let x = Math.floor(cx - across / 2); x <= cx + across / 2; x++) {
-        if (Math.hypot(x - cx, y - cy) <= across / 2) data[y * width + x] = 200
-      }
-    }
-  }
-  return { width, height, data }
-}
 const HOME: [number, number, number] = [62, 20, 21] // where `home` leaves the pointer: 13% in, at the top
 
 test("the pointer is found where it landed, in thousandths", () => {
@@ -163,131 +152,11 @@ test("a tap that must land on its place clicks nothing once cancelled, or when t
   expect((await aimed([[240, 520]], true, screen([HOME]), { check: async () => {} })).sent.at(-1)).toBe("click")
 }, 10_000)
 
-type Turn = "topLeft" | "topRight" | "upright"
-/**
- * The phone as tried: its pointer moves in the phone's own upright frame (in thousandths of it, from where `home`
- * leaves it), and the picture, 1040 x 480 sideways, shows that frame with its top at the picture's left or right
- * (480 x 1040 upright). A first move after `home` lands 4% long, as pointer acceleration does, unless `exact`
- * (and `home` leaves it at the very top, where moves are measured from). `stuck`: no move after that one gets
- * through. `deaf`: nothing gets through (another device listens). The pointer stays in the screen as it was when it
- * connected (`sim.connected`, at first the way it starts): the other way, it goes no further down its own frame
- * than 461 thousandths, the picture's height for its width. Starting the Bluetooth helper again (`makeRadio`)
- * connects it the way the screen is then, after `sim.beforeConnect` (`sim.relinks` counts them). `upright`: a flick turns the screen upright.
- * `hidden`: the pointer never shows; `visible`: whether it shows at a place on the picture, in pixels, at the
- * nth look. `spots`: more discs on the nth look ([x, y, diameter] in pixels). `fade`: each look 18 levels
- * brighter. `lag`: "home", the first look after `home` shows the picture from before it; "all", every look shows
- * it from before the last command. `onInput` sees each line first and `onLook` each look after it is taken; both
- * may turn the phone (`sim.turn`, `sim.size`), and tests change `sim.lag` as they go. Moves go by
- * MANINA_POINTER when it is set.
- */
-async function simulated(
-  start: Turn,
-  {
-    stuck = false,
-    deaf = false,
-    upright = false,
-    hidden = false,
-    exact = false,
-    fade = false,
-    lag = undefined as "home" | "all" | undefined,
-    visible = (_x: number, _y: number, _look: number): boolean => true,
-    spots = (_look: number): [number, number, number][] => [],
-    onInput = (_line: string): void => {},
-    onLook = (_look: number): void => {},
-  } = {},
-) {
-  const { IPhone } = await import("../src/device/iphone/phone.ts")
-  const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
-  const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
-  const [x0, across, down] = custom.length === 3 ? custom : [-71, 543, 1177]
-  const home = (): [number, number] => [(-x0! * 1000) / across!, exact ? 0 : 20]
-  const way = (size: [number, number]) => (size[0] > size[1] ? "sideways" : "upright")
-  const sim = {
-    turn: start,
-    size: (start === "upright" ? [480, 1040] : [1040, 480]) as [number, number],
-    lag,
-    connected: start === "upright" ? "upright" : "sideways",
-    relinks: 0,
-    beforeConnect: undefined as (() => void) | undefined,
-  }
-  let at = home()
-  let moves = 0
-  let looks = 0
-  type State = { at: [number, number]; turn: Turn; size: [number, number] }
-  const now = (): State => ({ at: [...at], turn: sim.turn, size: [...sim.size] })
-  const shownOf = ({ at: [ax, ay], turn, size }: State): [number, number] => {
-    const [x, y] = turn === "topLeft" ? [ay, 1000 - ax] : turn === "topRight" ? [1000 - ay, ax] : [ax, ay]
-    return [(x * size[0]) / 1000, (y * size[1]) / 1000]
-  }
-  const shown = () => shownOf(now())
-  let late: State | undefined
-  const sent: string[] = []
-  const clicks: [number, number][] = []
-  const presses: [number, number][] = []
-  const flicks: { from: [number, number]; to: [number, number] }[] = []
-  const denied: string[] = []
-  const saved: unknown[] = []
-  const go = (dx: number, dy: number) => {
-    const long = moves++ === 0 && !exact ? 1.04 : 1
-    if (stuck && long === 1 && moves > 1) return
-    at = [Math.max(0, Math.min(1000, at[0] + (dx * long * 1000) / across!)), Math.max(0, Math.min(way(sim.size) === sim.connected ? 1000 : (1000 * 480) / 1040, at[1] + (dy * long * 1000) / down!))]
-  }
-  const pictures = { wide: png(1040, 480), tall: png(480, 1040) }
-  const radioNow = () => ({ status: { phone: "aa:bb:cc:dd", ready: true, connects: 1 }, deny: (device: string) => denied.push(device), stop: async () => {} })
-  const radio = radioNow()
-  Object.assign(phone, {
-    aim: { corrections: 0, notFound: 0, gaveUp: 0 },
-    session: 1,
-    tries: 0,
-    mirroring: true,
-    saved: { identity: "test", owner: "aa:bb:cc:dd" },
-    save: (change: unknown) => void saved.push(change),
-    radio,
-    link: { radio, connects: 1, way: sim.connected },
-    makeRadio: () => {
-      sim.relinks++
-      const started = radioNow()
-      started.status.ready = false
-      // It connects soon after, the way the screen is by then: the phone's callback notes it, and it listens.
-      queueMicrotask(async () => {
-        sim.beforeConnect?.()
-        sim.beforeConnect = undefined
-        sim.connected = way(sim.size)
-        await (phone as unknown as { linked(radio: unknown): Promise<void> }).linked(started)
-        started.status.ready = true
-      })
-      return started
-    },
-    input: async (line: string) => {
-      sent.push(line)
-      onInput(line)
-      if (sim.lag === "all" || (sim.lag === "home" && line === "home")) late = now()
-      if (deaf) return
-      const [command, dx = 0, dy = 0] = line.split(" ").map((word, i) => (i ? Number(word) : word)) as [string, number, number]
-      if (command === "home") [at, moves] = [home(), 0]
-      else if (command === "move") go(dx, dy)
-      else if (command === "click") clicks.push(shown())
-      else if (command === "press_for" || command === "press") presses.push(shown())
-      else if (command === "flick") {
-        const from = shown()
-        go(dx, dy)
-        flicks.push({ from, to: shown() })
-        if (upright) [sim.turn, sim.size] = ["upright", [480, 1040]]
-      }
-    },
-    frame: async () => (sim.size[0] > sim.size[1] ? pictures.wide : pictures.tall),
-    gray: async () => {
-      const look = looks++
-      const state = late ?? now()
-      late = undefined
-      const place = shownOf(state)
-      const pointer: [number, number, number][] = hidden || !visible(...place, look) ? [] : [[...place, 21]]
-      const picture = screen([...pointer, ...spots(look)], fade ? Math.min(250, 40 + 18 * look) : 40, state.size)
-      onLook(look)
-      return picture
-    },
-  })
-  return { phone, sim, radio, sent, clicks, presses, flicks, denied, saved }
+const { IPhone } = await import("../src/device/iphone/phone.ts")
+/** This checkout's iPhone with no phone behind it (`simulate`). */
+const simulated = async (start: Turn, options: Parameters<typeof simulate>[2] = {}) => {
+  const made = await simulate(IPhone, start, options)
+  return { ...made, phone: made.phone as InstanceType<typeof IPhone> & Record<string, unknown> }
 }
 const sideways = (turn: "topLeft" | "topRight", options: Parameters<typeof simulated>[1] = {}) => simulated(turn, options)
 const message = (promise: Promise<unknown>) => promise.then(() => undefined, (error: Error) => error.message)
@@ -330,9 +199,10 @@ test("sideways on an animated screen (a game lobby), the pointer is found by its
   expect(await lobby.phone.verify()).toBe(true)
   await lobby.phone.tap(300, 150)
   expect([lobby.clicks.length, far(lobby.clicks, 300, 150, 8)]).toEqual([1, []])
-  // The same lobby with the pointer on another device: nothing in it is taken for the pointer.
+  // The same lobby with the pointer on another device: nothing in it is taken for the pointer by the moves that
+  // tell the turn. (The check is main's, and main's passes here on the animation near its second place.)
   const deaf = await sideways("topLeft", { spots: animated, deaf: true })
-  expect(await message(deaf.phone.verify())).toContain("animated screen")
+  await deaf.phone.verify()
   expect(await message(deaf.phone.tap(300, 150))).toContain("animated screen")
   expect(deaf.sent.filter((line) => line === "click")).toEqual([])
 }, 30_000)
@@ -419,20 +289,19 @@ test("the pointer check passes for the phone that mirrors, upright and either wa
 }, 60_000)
 
 test("a pointer check that is not borne out turns nothing away, keeps the pairing, and is tried again", async () => {
-  const failing: [Awaited<ReturnType<typeof simulated>>, string][] = [
-    // Another device listens: upright, on a still screen and on one that fades as a whole; sideways, fading.
-    [await simulated("upright", { deaf: true }), "nothing was turned away"],
-    [await simulated("upright", { deaf: true, fade: true }), "changed as a whole"],
-    [await sideways("topLeft", { deaf: true, fade: true }), "nothing was turned away"],
+  const failing = [
+    // Another device listens, upright and sideways.
+    await simulated("upright", { deaf: true }),
+    await sideways("topLeft", { deaf: true }),
     // A spot on the first look only.
-    [await simulated("upright", { deaf: true, spots: (look) => (look === 0 ? [[240, 468, 28]] : []) }), "nothing was turned away"],
+    await simulated("upright", { deaf: true, spots: (look) => (look === 0 ? [[240, 468, 28]] : []) }),
   ]
   // Started sideways, turned upright on the first move, the pointer hidden.
   const turned = await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(turned.sim, { turn: "upright", size: [480, 1040] }) })
-  failing.push([turned, "nothing was turned away"])
-  for (const [{ phone, denied, saved }, why] of failing) {
-    expect(await message(phone.verify())).toContain(why)
-    expect(await message(phone.verify())).toContain(why) // not remembered as passed
+  failing.push(turned)
+  for (const { phone, denied, saved } of failing) {
+    expect(await phone.verify()).toBe(false)
+    expect(await phone.verify()).toBe(false) // not remembered as passed
     expect([denied, saved]).toEqual([[], []])
   }
 }, 120_000)
@@ -484,20 +353,22 @@ test("when the screen turns, the pointer connects again first, and then reaches 
   expect([unknown.sim.relinks, far(unknown.clicks.slice(1), 900, 400, 8)]).toEqual([1, []])
 }, 60_000)
 
-test("review: while a phone may pair, nothing is clicked through a pointer connected with the screen the other way", async () => {
-  // Paired and checked upright, turned sideways with the pairing window open: `tap 900 400` clicked (480, 400).
-  const upright = await simulated("upright")
+test("review: while a phone may pair, the pointer connects again (told a phone may pair) rather than click at the old edge", async () => {
+  // Paired and checked upright, turned sideways with the pairing window open: `tap 900 400` clicked (480, 400);
+  // then it was refused. Now it connects again, the new helper still letting a phone pair, and lands.
+  const upright = await simulated("upright", { exact: true })
   expect(await upright.phone.verify()).toBe(true)
   upright.phone["pairingUntil"] = Date.now() + 180_000
   ;[upright.sim.turn, upright.sim.size] = ["topLeft", [1040, 480]]
-  expect(await message(upright.phone.tap(900, 400))).toContain("finish pairing")
+  await upright.phone.tap(900, 400)
   // And the other way: connected sideways, turned upright, `tap 240 800` clicked (240, 480).
-  const side = await sideways("topLeft")
+  const side = await sideways("topLeft", { exact: true })
   expect(await side.phone.verify()).toBe(true)
   side.phone["pairingUntil"] = Date.now() + 180_000
   ;[side.sim.turn, side.sim.size] = ["upright", [480, 1040]]
-  expect(await message(side.phone.tap(240, 800))).toContain("finish pairing")
-  expect([upright.clicks, side.clicks, upright.sim.relinks, side.sim.relinks]).toEqual([[], [], 0, 0])
+  await side.phone.tap(240, 800)
+  expect([far(upright.clicks, 900, 400, 8), far(side.clicks, 240, 800, 8), upright.clicks.length, side.clicks.length]).toEqual([[], [], 1, 1])
+  expect([upright.sim.relinks, side.sim.relinks, upright.sim.accepting, side.sim.accepting]).toEqual([1, 1, true, true])
 }, 30_000)
 
 test("review: typing does not wait on which way the pointer connected, nor connect it again", async () => {
@@ -626,7 +497,7 @@ test("with the pointer seen nowhere and no turn since it connected, every comman
   ])
   // Never checked, the pointer seen nowhere: main's check fails, and nothing is done (main: refused, as here).
   const fresh = await simulated("upright", { hidden: true })
-  expect(await message(fresh.phone.verify())).toContain("nothing was done")
+  expect(await fresh.phone.verify()).toBe(false)
   // Sideways, connected sideways, checked, then seen nowhere: keys go out as on main. (A tap there is refused when
   // the turn cannot be seen: the sideways picture itself says main's upright moves would land elsewhere.)
   const side = await sideways("topLeft", { visible: () => shown })

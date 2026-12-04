@@ -243,7 +243,7 @@ export function createApp(options: AppOptions) {
     const { phone, device } = await pickOne(c.req.query("phone"))
     const signal = c.req.raw.signal
     signal.throwIfAborted()
-    using held = await runs.hold(device, "command", false) // looking never waits on the pointer check
+    using held = await runs.hold(device, "command", "try") // looking is never refused for the pointer check
     signal.throwIfAborted()
     const view = await makeView(await device.frame(signal))
     const text = c.req.query("text") ? await readView(view, signal) : undefined
@@ -417,8 +417,8 @@ export function createApp(options: AppOptions) {
   app.post("/find", async (c) => {
     const body = findBody.parse(await c.req.json())
     const device = await deps.pickDevice(body.phone)
-    // Finding is looking: the pointer is checked only when it is to tap.
-    using held = await runs.hold(device, "command", Boolean(body.tap))
+    // Finding is looking: refused for the pointer check only when it is to tap.
+    using held = await runs.hold(device, "command", body.tap ? true : "try")
     const shot = await makeShot(await device.frame())
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
     const [x, y] = toDevice(shot, hit.point.x, hit.point.y)

@@ -12,8 +12,7 @@ export interface Box {
  * The square searched near (x, y), in thousandths of the screen: a quarter of the short side across (the
  * phone's width whichever way it is turned), cut at the edges.
  */
-function near({ width: w, height: h }: Gray, x: number, y: number) {
-  const reach = Math.floor(Math.min(w, h) / 8)
+function near({ width: w, height: h }: Gray, x: number, y: number, reach = Math.floor(Math.min(w, h) / 8)) {
   const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
   const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
   return { left, top, right: Math.min(w, left + 2 * reach), bottom: Math.min(h, top + 2 * reach) }
@@ -70,13 +69,14 @@ export function differs(before: Gray, after: Gray): boolean {
 }
 
 /**
- * Pixels that differ near (x, y), in thousandths of the screen, within the reach `pointerAt` searches: the
- * pointer arriving there, or leaving, shows as about a disc's worth.
+ * Pixels that differ near (x, y), in thousandths of the screen, within a quarter of the width across, as on main
+ * whichever way the screen is (the pointer check is main's): the pointer arriving there, or leaving, shows as
+ * about a disc's worth.
  */
 export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
   if (before.width !== after.width || before.height !== after.height) return 0
   const w = before.width
-  const { left, top, right, bottom } = near(before, x, y)
+  const { left, top, right, bottom } = near(before, x, y, Math.floor(w / 8))
   let changed = 0
   for (let py = top; py < bottom; py++)
     for (let px = left; px < right; px++)

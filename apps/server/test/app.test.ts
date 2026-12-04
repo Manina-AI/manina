@@ -832,20 +832,21 @@ test("a run that had no model to answer is told about by one connected later, wi
   answerer = undefined
 })
 
-test("looking at the screen never waits on the pointer check; acting does", async () => {
+test("looking at the screen is never refused for the pointer check; acting is", async () => {
   // A phone whose pointer check fails (an animated game lobby): it can still be looked at.
   let checks = 0
   const unchecked: Device = { ...device, verify: async () => (checks++, Promise.reject(new InputError("the pointer was not seen"))) }
   const { app: looking } = createApp({ token: "t", pickOne: async () => ({ phone: "p", device: unchecked }), pickDevice: async () => unchecked, resolveBrain: () => ({ actor }) })
   const call = (method: string, path: string, body?: object) =>
     looking.request(path, { method, headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: body && JSON.stringify(body) })
+  // The check is made as main makes it (what passes is remembered), but a failed one does not refuse looking.
   expect((await call("GET", "/phones/screen")).status).toBe(200)
   expect((await call("POST", "/find", { what: "the button" })).status).toBe(200)
-  expect(checks).toBe(0)
+  expect(checks).toBe(2)
   for (const [path, body] of [["/find", { what: "the button", tap: true }], ["/phones/act", { op: "tap", x: 10, y: 10 }]] as const) {
     expect((await call("POST", path, body)).status).toBe(422)
   }
-  expect(checks).toBe(2)
+  expect(checks).toBe(4)
 })
 
 test("find says where a thing is in device pixels, and taps it when asked", async () => {
