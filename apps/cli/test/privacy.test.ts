@@ -74,6 +74,8 @@ const planner: Planner = {
 const { app, runs } = createApp({
   token: "secret",
   resolveBrain: () => ({ actor, planner }),
+  // A synthetic OCR result for `tap --text`, also on hosts without the reader.
+  readText: async () => [{ text: "SECRET-LABEL", x: 12, y: 34, left: 2, top: 24, right: 22, bottom: 44 }],
   pickOne: async (spec) => {
     if (!spec) throw new SeveralError(["iphone", "SECRET-OTHER-PHONE"])
     return { phone: spec, device: phone() }
@@ -210,8 +212,8 @@ test("each direct command counts only its name and whether it acted, including a
     await directPhone(api, out, name, argv)
     stat("cli_command", commandStat([name, ...argv], { code: 0 })!)
   }
-  await directPhone(api, out, "tap", ["--text", "SECRET-LABEL"])
-  stat("cli_command", commandStat(["tap", "--text", "SECRET-LABEL"], { code: 0 })!)
+  await directPhone(api, out, "tap", ["--text", "SECRET-LABEL", "--phone", "SECRET-PHONE"])
+  stat("cli_command", commandStat(["tap", "--text", "SECRET-LABEL", "--phone", "SECRET-PHONE"], { code: 0 })!)
   stat("cli_command", commandStat(["doctor", "--phone", "SECRET-PHONE"], { code: 0 })!)
   const error = await directPhone(api, out, "home", []).catch((e: unknown) => e)
   expect(error).toMatchObject({ status: 409, code: "several_phones", stage: "phones.pick" })

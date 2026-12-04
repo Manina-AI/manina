@@ -4,7 +4,8 @@
 
 - New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
   or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
-  text on the screen that reads LABEL; `manina wait "TEXT"` waits until TEXT is on the screen (`--gone`: until it
+  text on the screen that reads LABEL, read and tapped by the server while it holds the phone, and refuses (tapping
+  nothing) when the label goes or moves before the tap or, on iPhone, the pointer is not seen on it; `manina wait "TEXT"` waits until TEXT is on the screen (`--gone`: until it
   is not); `manina doctor` checks the server, Bluetooth, mirroring, reading the screen's text and the account, with
   the next step for each failure. Errors from typing, a busy phone and a lost Bluetooth link say what to do next.
   The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch

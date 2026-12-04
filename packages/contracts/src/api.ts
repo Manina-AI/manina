@@ -200,7 +200,11 @@ export interface Screen {
 
 /** POST /phones/act: one thing done on the phone, with nothing deciding it here. */
 export const actBody = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("tap"), x: z.number().int(), y: z.number().int(), phone: z.string().optional() }),
+  // A place on the picture (x, y), or a label (text): the server reads the screen, finds the one piece of text that
+  // is the label, and taps it while it holds the phone, so nothing else acts on it in between.
+  z
+    .object({ op: z.literal("tap"), x: z.number().int().optional(), y: z.number().int().optional(), text: z.string().trim().min(1).max(200).optional(), phone: z.string().optional() })
+    .refine((b) => (b.x === undefined) === (b.y === undefined) && (b.x === undefined) !== (b.text === undefined), "a tap is a place (x and y) or a label (text)"),
   z.object({ op: z.literal("press"), x: z.number().int(), y: z.number().int(), ms: z.number().int().min(100).max(10_000).optional(), phone: z.string().optional() }),
   z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), phone: z.string().optional() }),
   z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
@@ -212,6 +216,10 @@ export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
   ok: true
   phone: string
+  /** A tap on a label: the text that was tapped, and its middle on the picture. */
+  text?: string
+  x?: number
+  y?: number
 }
 
 /** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */

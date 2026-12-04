@@ -87,7 +87,7 @@ test("every manina command line the skill shows is taken as written by the progr
   expect((await dryRun("manina press 100 200 --for 800")).asked[0]!.body).toEqual({ op: "press", x: 100, y: 200, ms: 800, phone: undefined })
   expect((await dryRun(`manina screen ${picture} --text --phone iphone`)).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
   expect((await dryRun("manina drag 100 200 300 400 --hold 800")).asked[0]!.body).toEqual({ op: "drag", x: 100, y: 200, toX: 300, toY: 400, hold: 800, phone: undefined })
-  expect((await dryRun('manina tap --text "Done"')).asked[0]!.path).toBe("/phones/screen?text=1")
+  expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/phones/act", body: { op: "tap", text: "Done", phone: undefined } }])
   // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
   // `open` is not a command (yet): the skill must not lead the agent to it.
   for (const wrong of ["manina press 100 200 --hold 800", "manina tap 100 200 --for 800", "manina drag 100 200 --for 800", "manina wait", "manina back now", "manina swipe upward", "manina screens", "manina open 设置"]) {

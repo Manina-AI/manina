@@ -66,8 +66,10 @@ export const FAILURES = [
   // the phone: the screen
   "screenshot_failed", "mirroring_lost", "video_helper_stopped", "ocr_failed",
   // the phone: Bluetooth, the pointer and the keyboard
-  "bluetooth_lost", "bluetooth_ack_timeout", "bluetooth_report_refused", "input_invalid",
+  "bluetooth_lost", "bluetooth_ack_timeout", "bluetooth_report_refused", "input_invalid", "pointer_unseen",
   "spotlight_failed", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen",
+  // a direct tap on a label read off the screen, refused before anything is clicked
+  "text_not_found", "text_ambiguous", "text_moving",
   // the phone, when nothing above says more
   "unsupported", "phone_error",
   // the models

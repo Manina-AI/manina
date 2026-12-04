@@ -24,6 +24,11 @@ export interface Device {
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: a tap only once the mirrored picture shows the pointer on (x, y); otherwise an InputError and nothing
+   * is clicked. A phone that taps at the coordinates themselves (Android) has none: its `tap` is already exact.
+   */
+  tapConfirmed?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /** A long press there, held for `ms`. */
   press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /**

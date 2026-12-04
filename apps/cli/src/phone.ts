@@ -41,7 +41,6 @@ export function lookUp(seen: readonly Seen[], label: string): Seen[] {
 }
 
 const quoted = (text: string) => JSON.stringify(text)
-const places = (hits: readonly Seen[]) => hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
 
 /** The screen now with its text, which also tells the server the size of the picture taps are given on. */
 async function read(api: Connection, chosen?: string, signal?: AbortSignal) {
@@ -119,44 +118,18 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   out.print(done, `ok  ${done.phone}`)
 }
 
-/** Maximum attempts and delay between reads for a label that is still moving. */
-export const STILL = { looks: 4, gap: 250 }
-
-/** A tap on the one piece of text that is LABEL, read off the screen now. */
+/**
+ * A tap on the one piece of text that is LABEL. The server reads the screen, waits for the label to stand still,
+ * reads it once more and taps it, all while it holds the phone: one request, so no other command acts in between.
+ */
 async function tapText(api: Connection, out: Output, args: string[]): Promise<void> {
   const usage = USAGE.tap
   const a = parse(args, { text: "value", phone: "value" }, usage)
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
-  // The screen may still be moving (a page sliding in, a list loading): the label is tapped once two looks in a
-  // row find it in the same place.
-  let screen = await read(api, a.value("phone"))
-  const chosen = screen.phone
-  const wanted = label.trim().normalize("NFC")
-  const matching = (s: typeof screen) => s.text.filter((piece) => piece.text.trim().normalize("NFC") === wanted)
-  let hits = matching(screen)
-  for (let look = 1; look < STILL.looks && hits.length === 1; look++) {
-    await Bun.sleep(STILL.gap)
-    const again = await read(api, chosen)
-    if (again.phone !== chosen || again.width !== screen.width || again.height !== screen.height) {
-      throw new Error("the phone or screen size changed: look at the screen again")
-    }
-    const now = matching(again)
-    const [before, after] = [hits[0]!, now[0]]
-    ;[screen, hits] = [again, now]
-    if (now.length === 1 && after!.x === before.x && after!.y === before.y) break
-    if (look === STILL.looks - 1 && now.length === 1) throw new Error(`${quoted(label)} is still moving on the screen: look again once it settles`)
-  }
-  if (hits.length === 0) {
-    throw new Error(`${quoted(label)} is not on the screen as text: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`)
-  }
-  if (hits.length > 1) {
-    throw new Error(`${quoted(label)} is on the screen ${hits.length} times (at ${places(hits)}): look at the picture and tap the one you mean with \`manina tap X Y\``)
-  }
-  const [hit] = hits as [Seen]
-  const done = await api.post<Acted>("/phones/act", { op: "tap", x: hit.x, y: hit.y, phone: chosen })
+  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone: a.value("phone") })
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
-  out.print({ ...done, text: hit.text, x: hit.x, y: hit.y }, `ok  ${done.phone}  tapped ${quoted(hit.text)} at ${hit.x} ${hit.y}`)
+  out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)
 }
 
 /** How long `wait` gives the screen by default, and at most. */

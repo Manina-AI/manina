@@ -86,6 +86,7 @@ Pairing is once. After that the phone reconnects by itself, and Manina can use i
 <summary>How the iPhone is driven</summary>
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
+  A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
   Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
   `MANINA_POINTER="x0 width height"` (in pointer units).
 - **Opening an app**, in a `manina run`, goes home with a swipe up from the home bar, brings up Spotlight with
@@ -266,7 +267,8 @@ When using the phone:
 - There is no command for an agent to open an app: it goes Home and taps the app's icon (a tap on its label does
   nothing), or hands the task to `manina run`.
 - `tap --text` and `wait` match what the Mac's text recognition reads, which can misread small or stylised text;
-  they need the macOS helper. On iPhone, `drag` moves at one fixed speed.
+  they need the macOS helper. `tap --text` taps nothing when the label is missing, there twice, still moving, gone
+  in the last look before the tap, or, on iPhone, when the pointer is not seen on it. On iPhone, `drag` moves at one fixed speed.
 - On iPhone every actual newline in `type` presses Return and can send a message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters.
 - `home` on the Home Screen can open the app switcher instead; a tap on an empty place closes it.
 - Passcode, password, Face ID and verification-code screens are yours to get past: the skill tells the agent to
@@ -289,7 +291,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the macOS helper |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still, reads it once more right before the tap, and on iPhone clicks only once the pointer is seen on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the macOS helper |
 | `doctor [--phone iphone\|android:SERIAL]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, reading the screen's text, the Manina account; each failure with the next step. Exit 1 when the phone cannot be used |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |

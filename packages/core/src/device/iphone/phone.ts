@@ -42,6 +42,8 @@ const PAIRING_MS = 180_000
  */
 const POINTER = [-71, 543, 1177] as const
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
+const POINTER_UNSEEN =
+  "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
 const NOT_ENGLISH =
   "the keyboard could not be brought to English: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
@@ -262,30 +264,37 @@ export class IPhone implements Device {
 
   /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
-   * corrects the aim: pointer acceleration makes a long move land a little off.
+   * corrects the aim: pointer acceleration makes a long move land a little off. Whether a look saw the pointer
+   * on the place: never without `correct`, and not after the last correction unless `confirm` adds a look for it.
    */
-  private async point(x: number, y: number, correct = true): Promise<void> {
+  private async point(x: number, y: number, correct = true, confirm = false): Promise<boolean> {
     const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
     const [x0, width, height] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
     await this.input("home")
     const before = correct ? await this.gray(await this.frame()) : undefined
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+    if (!before) return false
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
-    // show and nothing else (no look is added for them, and nothing they count changes what is done).
-    for (let round = 0; before && round < 2; round++) {
+    // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
+    // `confirm` adds after the last correction is not counted.
+    for (let round = 0; ; round++) {
       await Bun.sleep(300)
       const seen = pointerAt(before, await this.gray(await this.frame()), x, y)
       if (!seen) {
-        this.aim.notFound++
-        return
+        if (round < 2) this.aim.notFound++
+        return false
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return true
+      if (round === 2) return false
       await this.input(`move ${dx} ${dy} 10`)
       this.aim.corrections++
       // The second and last correction: the first left the pointer off, and no more are made after this one.
-      if (round === 1) this.aim.gaveUp++
+      if (round === 1) {
+        this.aim.gaveUp++
+        if (!confirm) return false
+      }
     }
   }
 
@@ -344,6 +353,18 @@ export class IPhone implements Device {
     await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
   }
 
+  /**
+   * A tap only once the mirrored picture shows the pointer on the place. When it cannot be found there, or is
+   * still off after the corrections, nothing is clicked.
+   */
+  async tapConfirmed(x: number, y: number): Promise<void> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    if (!(await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height), true, true))) {
+      throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
+    }
+    await this.input("click")
+  }
+
   /** The phone for a client that chooses its own actions. Back uses the edge swipe. */
   unaided(): DirectDevice {
     return {
@@ -353,6 +374,7 @@ export class IPhone implements Device {
       verify: () => this.verify(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
+      tapConfirmed: (x, y) => this.tapConfirmed(x, y),
       press: (x, y, ms) => this.press(x, y, ms),
       drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
       swipe: (direction) => this.swipe(direction),

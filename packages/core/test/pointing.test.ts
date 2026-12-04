@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
+import { png } from "./png.ts"
 import { changedNear, differs, pointerAt } from "../src/device/iphone/pointing.ts"
 
 /** A 480 x 1040 screen of one gray, with discs drawn on it: [x, y, diameter] in pixels. */
@@ -56,24 +57,31 @@ test("a pointer arriving shows near its place; on another device's pointer nothi
  * An iPhone with no phone behind it: what it is sent is kept, and its screen shows the pointer at each place in
  * `seen` in turn ([x, y] in pixels, or nothing). A look more than those fails, as a frame that cannot be read.
  */
-async function aimed(seen: ([number, number] | undefined)[]) {
+async function aimed(seen: ([number, number] | undefined)[], exact = false, first = screen([HOME])) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
   const sent: string[] = []
-  const looks = [screen([HOME]), ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
+  const looks = [first, ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
   Object.assign(phone, {
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     input: async (line: string) => void sent.push(line),
-    frame: async () => new Uint8Array(),
+    frame: async () => blank,
     gray: async () => {
       const look = looks.shift()
       if (!look) throw new Error("the mirrored picture could not be read")
       return look
     },
   })
+  // the frame's size makes (240, 520) on it the place (500, 500) in thousandths
+  if (exact) {
+    const error = await phone.tapConfirmed(240, 520).catch((error: Error) => error)
+    return { aim: phone.aim, sent, error }
+  }
   await (phone as unknown as { tapAt(x: number, y: number): Promise<void> }).tapAt(500, 500)
-  return { aim: phone.aim, sent }
+  return { aim: phone.aim, sent, error: undefined }
 }
+/** A 480 x 1040 PNG: the size `tapConfirmed` turns its pixels into thousandths with. */
+const blank = png(480, 1040)
 
 test("the pointer's aim is corrected twice at most, from one look each, and the stats count only what those looks saw", async () => {
   // Off twice: two corrections, and given up; no third look (it would fail here), so what follows is done as before.
@@ -89,4 +97,22 @@ test("the pointer's aim is corrected twice at most, from one look each, and the 
   // Not seen at first, or after a correction: nothing more is corrected.
   expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
   expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0 })
+}, 10_000)
+
+test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {
+  // The mirrored picture does not change at all (another device's pointer, or a frozen picture): no click.
+  const frozen = await aimed([undefined], true, screen())
+  expect(frozen.error).toBeInstanceOf(Error)
+  expect(frozen.error?.message).toContain("nothing was tapped")
+  expect(frozen.error?.message).toContain("manina tap X Y")
+  expect(frozen.sent).not.toContain("click")
+  // Still off after both corrections: a look is added for this, and it is off too.
+  const off = await aimed([[275, 555], [275, 555], [275, 555]], true)
+  expect([off.error?.message, off.sent.includes("click")]).toEqual([expect.stringContaining("nothing was tapped"), false])
+  expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
+  // The second correction landed: the added look sees it, and it clicks.
+  const landed = await aimed([[275, 555], [275, 555], [240, 520]], true)
+  expect([landed.error, landed.sent.at(-1)]).toEqual([undefined, "click"])
+  // Right at once.
+  expect((await aimed([[240, 520]], true)).sent.at(-1)).toBe("click")
 }, 10_000)

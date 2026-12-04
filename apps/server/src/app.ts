@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, MODES, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, oneOf, readConfig,
-  readView, forget, resolveBrain, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
+  readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { Phones } from "./phones.ts"
@@ -26,7 +26,12 @@ export interface AppOptions extends Partial<RunDeps> {
   shutdown?: () => void
   /** The phone to act on by hand, and its --phone value (tests give their own). */
   pickOne?: (spec?: string) => Promise<{ phone: string; device: DirectDevice }>
+  /** What reads the text on a picture (tests give their own). */
+  readText?: (view: View, signal?: AbortSignal) => Promise<Seen[]>
 }
+
+/** How many looks a label gets to stand still before a tap on it, and the time between them. */
+export const STILL = { looks: 4, gap: 250 }
 
 /** A sign-in that is under way, or how it ended: which attempt it is, and how to stop it. */
 interface Going {
@@ -231,6 +236,58 @@ export function createApp(options: AppOptions) {
     frames.set(device.id, [view.frameWidth, view.frameHeight])
     return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
   })
+  const readText = options.readText ?? readView
+  /**
+   * Tap the one piece of text on the screen that is `label`, on a phone the caller holds. The screen may still be
+   * moving (a page sliding in, a list loading): the label must be in the same place in two looks in a row, and
+   * once more right before the tap. Nothing is tapped when it is missing, there more than once, or moving; on an
+   * iPhone, nor when the pointer is not seen on it.
+   */
+  async function tapText(device: DirectDevice, label: string, signal: AbortSignal): Promise<Seen> {
+    const wanted = label.trim().normalize("NFC")
+    const quoted = JSON.stringify(label)
+    let size: [number, number] | undefined
+    const look = async () => {
+      signal.throwIfAborted()
+      const view = await makeView(await device.frame(signal))
+      if (size && (size[0] !== view.frameWidth || size[1] !== view.frameHeight)) {
+        throw coded(new InputError(`the screen turned while ${quoted} was read, and nothing was tapped: look with \`manina screen FILE --text\` and try again`), "text_moving", "server")
+      }
+      size = [view.frameWidth, view.frameHeight]
+      return { view, hits: (await readText(view, signal)).filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
+    }
+    const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
+    let { view, hits } = await look()
+    let still = false
+    for (let n = 1; n < STILL.looks && hits.length === 1 && !still; n++) {
+      await Bun.sleep(STILL.gap)
+      const again = await look()
+      still = same(hits, again.hits)
+      ;({ view, hits } = again)
+    }
+    if (hits.length === 0) {
+      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
+    }
+    if (hits.length > 1) {
+      const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
+      throw coded(new InputError(`${quoted} is on the screen ${hits.length} times (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
+    }
+    if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")
+    // The last look, right before the tap: what was read may have gone since.
+    const last = await look()
+    if (!same(hits, last.hits)) {
+      const gone = last.hits.length === 0
+      throw coded(
+        new InputError(`${quoted} ${gone ? "left the screen" : "moved"} right before the tap, and nothing was tapped: look with \`manina screen FILE --text\` to see what the screen shows now`),
+        gone ? "text_not_found" : "text_moving",
+        "server",
+      )
+    }
+    const [hit] = hits as [Seen]
+    const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
+    await (device.tapConfirmed ? device.tapConfirmed(...at, signal) : device.tap(...at, signal))
+    return hit
+  }
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await c.req.json())
     const { phone, device } = await pickOne(body.phone)
@@ -243,7 +300,11 @@ export function createApp(options: AppOptions) {
       }
       return [width, height] as const
     }
-    if (body.op === "tap") await device.tap(...toFrame(body.x, body.y, ...(await size())))
+    if (body.op === "tap" && body.text !== undefined) {
+      const hit = await tapText(device, body.text, c.req.raw.signal)
+      return c.json({ ok: true, phone, text: hit.text, x: hit.x, y: hit.y })
+    }
+    if (body.op === "tap") await device.tap(...toFrame(body.x!, body.y!, ...(await size())))
     else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
     else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")

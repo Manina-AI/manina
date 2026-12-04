@@ -31,4 +31,4 @@ Seen on an iPhone 15 Pro Max (iOS 26) driven this way in December 2026.
 - **The person was using the phone.** If the screen is somewhere the task never went (a chat, a call), stop and
   ask before touching anything.
 - **Text recognition can misread small labels**, such as 设直 for 设置. For `tap --text`, copy the whole label
-  with its case and internal spaces. When it refuses, inspect the picture before choosing a coordinate.
+  with its case and internal spaces. When it refuses, nothing was tapped: inspect the picture before choosing a coordinate.
