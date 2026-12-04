@@ -16,9 +16,9 @@
 import { Database } from "bun:sqlite"
 import { spawn, type ChildProcess } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { base, configDir, FUNNEL, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, type EventName, type Value } from "@manina/core"
+import { base, configDir, FUNNEL, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Value } from "@manina/core"
 
 declare const MANINA_TELEMETRY_KEY: string
 const KEY = typeof MANINA_TELEMETRY_KEY === "string" ? MANINA_TELEMETRY_KEY : ""
@@ -109,16 +109,7 @@ function read(now: number): Read {
 }
 
 /** Write the state whole, under another name first: a reader never sees half of it. */
-function write(state: State): void {
-  const fresh = `${file()}.${randomBytes(6).toString("hex")}.tmp`
-  try {
-    writeFileSync(fresh, JSON.stringify(state), { mode: 0o600 })
-    renameSync(fresh, file())
-  } catch (error) {
-    rmSync(fresh, { force: true })
-    throw error
-  }
-}
+const write = (state: State) => writePrivate(file(), JSON.stringify(state))
 
 /**
  * Read, decide and write as one step across every manina process on this computer (the server and each command
@@ -265,7 +256,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       if (queue.length > MOST) queue.splice(0, queue.length - MOST)
       // The server lives on: what it noted goes out a little later. A command sends at its end.
       timer ??= setTimeout(flush, 10_000)
-      timer.unref?.()
+      timer.unref()
     },
     flush,
     /** A client whose stats are off used this server: what is waiting and being sent is dropped. */
