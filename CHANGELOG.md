@@ -6,18 +6,14 @@
   图) is no longer taken: the first with Right and Return; another with Right to it and Return only once that one
   box, and no other, is seen lit (not on a screen that dimmed or turned); else with a click, only when the
   place the click lands (where the pointer is seen, never while it is seen on another) is inside the candidate's
-  box as it is now.
+  box as it is now. A box read as two candidates at once no longer keeps one read on its own from being taken.
   Each part of Chinese is then checked in the field it went into, on that field's own line, and all it put there
   is compared with what was wanted: suggestions and titles are not looked at, and 視 for 视 or ， for , read there
   are the same text. Seen wrong on two looks in a row (another word of the bar, a longer one, pinyin left over, the
-  text twice, or an empty field seen blank where the pinyin was), all of it is deleted and typed again once, and checked against the field as it was before, so a
-  retype cannot leave the text twice; when it cannot be told, typing goes on instead of stopping. A part with no
-  candidate to take is keyed again in shorter halves. It reads the screen less: 7 times for 15 characters, before
-  9. Switching to Simplified Pinyin or English goes on past Emoji, handwriting and other keyboards until it reads
-  the one wanted; when a keyboard told apart by its language and the words on its keys (English and German are
-  two) comes round again, the one wanted is not there, so it goes back to the keyboard it started on and says
-  which keyboards it went through. As before, a keyboard with 空格 on its space bar is pinyin however few letter
-  keys are read, and it gives up after seven presses.
+  text twice), all of it is deleted and typed again once, and checked against the field as it was before, so a
+  retype cannot leave the text twice; when it cannot be told (nothing read there, a field that moved), typing goes
+  on instead of stopping. A part with no candidate to take is keyed again in shorter halves. It reads the screen
+  less: 7 times for 15 characters, before 9.
 - `manina run --steps` can type: a step of your own that is just `type "你好"`, `type: 你好`, `输入"你好"`,
   `输入“你好”`, `输入「你好」` or `输入：你好` types that text (`type "tea" then tap "Search"` types nothing). Before, only the planner, which your own steps turn off, could
   say what to type.

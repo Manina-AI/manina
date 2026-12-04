@@ -50,55 +50,17 @@ export function letters(text: string): string {
   return pinyin(text, { toneType: "none", type: "array", v: true }).join("")
 }
 
-/** Letter keys read on the keyboard before it is taken for English or pinyin. */
-const LETTERS = 5
 /** A first candidate starts this near the bar's left edge: an emoji OCR does not read can sit before it. */
 export const FIRST = 0.08
 
-/**
- * The on-screen keyboard's language from what is written on it. Pinyin: a Chinese mark on its keys (空格 on the
- * space bar), with any number of letter keys read. "unknown": handwriting or Emoji, read by their own marks;
- * undefined: nothing of a keyboard is read for sure, as when none is up (ASCII alone then goes in as it is, as
- * it always did).
- */
-export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | "unknown" | undefined {
+/** The on-screen keyboard's language from what is written on it; undefined when no keyboard is read. */
+export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
   const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
-  const letters = [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length
-  const marked = (marks: string[]) => marks.some((word) => words.has(word))
-  if (marked(["空白", "改行", "かな"])) return "other" // Japanese
-  if (marked(["手写", "常用"])) return "unknown"
-  if (marked(["空格", "拼", "换行", "拼音"])) return "pinyin"
+  if (["空格", "拼", "换行", "拼音"].some((word) => words.has(word))) return "pinyin"
+  if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
-  // language's marks are English. Fewer letter keys read, but the English space bar's own word.
-  return letters >= LETTERS || (letters >= 3 && words.has("space")) ? "english" : undefined
-}
-
-/**
- * What tells one keyboard from another: its language and every word read on its keys, the space bar's label
- * with them (English "space", German "Leerzeichen"). Undefined when nothing is read there (Emoji): such a
- * keyboard cannot be told from another.
- */
-export function keyboardMark(tokens: Token[]): string | undefined {
-  const words = [...new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text))].sort()
-  return words.length ? `${keyboardLanguage(tokens)}: ${words.join(" ")}` : undefined
-}
-
-/**
- * How many Ctrl+Space presses go round the keyboards, from the marks read after each (the first: before any).
- * Known only when the last keyboard is told apart (`keyboardMark`) and was read before, and every keyboard read
- * since then repeats the one read that many presses before it. Undefined: not known to have come round.
- */
-export function round(marks: (string | undefined)[]): number | undefined {
-  const n = marks.length - 1
-  if (marks[n] === undefined) return undefined
-  for (let p = 1; p <= n; p++) {
-    if (marks[n - p] !== marks[n]) continue
-    let repeats = true
-    for (let i = p; i <= n && repeats; i++) repeats = marks[i] === marks[i - p]
-    // The same keyboard right after a press may be a press that was lost: believed once it repeats again.
-    if (repeats && (p > 1 || n >= 2)) return p
-  }
-  return undefined
+  // language's marks are English.
+  return [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length >= 5 ? "english" : undefined
 }
 
 /** How far down the screen the keyboard's top row of letters is; undefined when it is not read. */
@@ -125,24 +87,23 @@ export const merged = (token: Token): boolean => /\s/u.test(token.text.trim())
 export const words = (bar: Token[]): string[] => bar.flatMap((t) => t.text.trim().split(/\s+/u)).filter(Boolean)
 
 /**
- * What to take from the bar for the characters still wanted: the longest candidate that starts them, and its
- * place in the bar (0: the first). The first is taken by keys only when its box starts at the bar's left edge
- * (an emoji OCR does not read may sit before it). When OCR read part of the bar as one text, where each candidate
- * is is not known: then only the first candidate of a box at the left edge is taken, and nothing else.
- * Undefined: nothing can be taken for sure.
+ * What to take from the bar for the characters still wanted: the longest candidate that starts them in a box of
+ * its own, wherever it is, and its place in the bar (0: the first). A box OCR read as one text, spaces and all,
+ * holds more than one candidate and is never matched whole; only when no box of its own matches is the first
+ * word of such a box at the bar's left edge taken (it is the first candidate). `first`: taken by keys as the
+ * first, at the bar's left edge. `counted`: its place counts the candidates before it, for Right (the bar is
+ * read from its left edge, and no box before it holds more than one). Undefined: nothing can be taken for sure.
  */
-export function pick(bar: Token[], wanted: string): { token: Token; text: string; index: number; first: boolean } | undefined {
-  const first = bar[0]
-  if (!first) return undefined
-  if (bar.some(merged)) {
-    const text = first.text.trim().split(/\s+/u)[0]!
-    return first.left < FIRST && han.test(text) && wanted.startsWith(text) ? { token: first, text, index: 0, first: true } : undefined
-  }
+export function pick(bar: Token[], wanted: string): { token: Token; text: string; index: number; first: boolean; counted: boolean } | undefined {
+  const edge = bar[0] !== undefined && bar[0].left < FIRST
   let best: Token | undefined
-  for (const token of bar) if (han.test(token.text) && wanted.startsWith(token.text) && (!best || token.text.length > best.text.length)) best = token
-  if (!best) return undefined
-  const index = bar.indexOf(best)
-  return { token: best, text: best.text, index, first: index === 0 && first.left < FIRST }
+  for (const token of bar) if (!merged(token) && han.test(token.text) && wanted.startsWith(token.text) && (!best || token.text.length > best.text.length)) best = token
+  if (best) {
+    const index = bar.indexOf(best)
+    return { token: best, text: best.text, index, first: index === 0 && edge, counted: edge && !bar.slice(0, index).some(merged) }
+  }
+  const text = bar[0]?.text.trim().split(/\s+/u)[0] ?? ""
+  return edge && merged(bar[0]!) && han.test(text) && wanted.startsWith(text) ? { token: bar[0]!, text, index: 0, first: true, counted: true } : undefined
 }
 
 /**
@@ -229,8 +190,6 @@ export interface Field {
   top: number
   bottom: number
   left: number
-  /** Where the box the pinyin was read in ends. */
-  right: number
   before: string
   after: string
 }
@@ -258,35 +217,7 @@ export function composing(tokens: Token[], keys: string): Field | undefined {
   const text = norm(row.map((t) => t.text).join(""))
   const start = text.indexOf(keys)
   if (text.indexOf(keys, start + 1) >= 0) return undefined
-  return { top: box.top, bottom: box.bottom, left: row[0]!.left, right: box.right, before: text.slice(0, start), after: text.slice(start + keys.length) }
-}
-
-/** Whether a field that was empty but for the pinyin has nothing read on its line, with the keyboard still up. */
-export function unread(tokens: Token[], field: Field): boolean {
-  return !field.before && !field.after && !line(tokens, field.top, field.bottom).length && keysTop(tokens) !== undefined
-}
-
-/**
- * Whether nothing is drawn where the pinyin was but a caret: no more than 0.6% of the screen's width of columns
- * with ink. Text OCR did not read is drawn there, so it is not blank.
- */
-export function blank(gray: Gray, field: Field): boolean {
-  const { width: w, height: h, data } = gray
-  const [left, right] = [Math.max(0, Math.floor(field.left * w)), Math.min(w, Math.ceil(field.right * w))]
-  const [top, bottom] = [Math.max(0, Math.floor(field.top * h)), Math.min(h, Math.ceil(field.bottom * h))]
-  if (right <= left || bottom <= top) return false
-  const shades: number[] = []
-  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) shades.push(data[y * w + x]!)
-  const ground = shades.sort((a, b) => a - b)[shades.length >> 1]!
-  let inked = 0
-  for (let x = left; x < right; x++) {
-    for (let y = top; y < bottom; y++)
-      if (Math.abs(data[y * w + x]! - ground) > 40) {
-        inked++
-        break
-      }
-  }
-  return inked <= Math.max(2, Math.round(0.006 * w))
+  return { top: box.top, bottom: box.bottom, left: row[0]!.left, before: text.slice(0, start), after: text.slice(start + keys.length) }
 }
 
 /** A candidate taken: its text, and the other words of the bar it was taken from. */
@@ -311,8 +242,9 @@ function once(text: string, part: string, from: number): number {
  * - "ok": exactly the characters wanted (`next`: the letters of the next part, which may compose after them).
  * - "wrong": made only of what the keys could have put there, the characters of the bar's words and of the
  *   ones wanted, and pinyin of this part still composing, but not the characters wanted: another word of the
- *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it; or nothing at all, the
- *   text before and after the pinyin read side by side (for an empty field, see `blank`). `erase`: all the characters that went in, deleted before it is typed again.
+ *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it. Only text read there
+ *   is: nothing read (a field that moved, a line not read) is never wrong. `erase`: all the characters that went
+ *   in, deleted before it is typed again.
  * - "unclear": anything else, as a field not found, a line that moved or wrapped, a character no key here gave
  *   (OCR read it otherwise), fewer characters than wanted (OCR may have missed one).
  */
@@ -332,7 +264,6 @@ export function check(field: Field, tokens: Token[], taken: Taken[], next = ""):
   const committed = inserted.replace(/[a-z]+$/u, "")
   const left = inserted.slice(committed.length) // letters still composing
   if (committed === wanted && next.startsWith(left)) return { verdict: "ok" }
-  if (!committed && next.startsWith(left)) return { verdict: "wrong", erase: 0, composing: false } // nothing went in
   const typed = new Set([...wanted, ...taken.flatMap((t) => t.others.flatMap((word) => [...norm(word)]))])
   if (![...committed].every((c) => typed.has(c))) return unclear
   const erase = [...committed].length
