@@ -13,6 +13,14 @@
   The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch
   covering a control, `home` opening the app switcher), and asks the agent to suggest an issue on GitHub when the
   person says something went wrong.
+- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, and `native/SOURCE.receiver`
+  says how to build it, with the SHA-256 of the files it was built from and the libplist and OpenSSL versions read
+  from the libraries linked in. In a release it also names the tag of the release in
+  [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), and the release's page
+  has that source with UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
+  csrp (MIT), llhttp (MIT), libplist (LGPL-2.1-or-later) and OpenSSL (Apache-2.0). The
+  receiver is no longer compiled for the building CPU (`-march=native`), so the Intel Mac one runs on older Intel Macs
+  too.
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
   instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
   its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat
