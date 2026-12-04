@@ -22,7 +22,8 @@ export interface Step {
   value?: string
 }
 
-export type RunStatus = "done" | "needs" | "error" | "stopped" | "max_steps"
+export const RUN_STATUSES = ["done", "needs", "error", "stopped", "max_steps"] as const
+export type RunStatus = (typeof RUN_STATUSES)[number]
 
 /** How a run ended. */
 export interface RunResult {
