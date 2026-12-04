@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, lineOf, listed, runs } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -114,6 +114,8 @@ export class IPhone implements Device {
   /** Presses of Ctrl+Space that went from one keyboard to another, learned while typing; "now": the one in use. */
   private hops = new Map<string, number>()
   private keyboardNow?: string
+  /** When the list of keyboards of a press taken at once from it has gone from the screen. */
+  private listGone = 0
 
   constructor() {
     const host = iphoneHost()
@@ -259,7 +261,13 @@ export class IPhone implements Device {
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
-    return ocr(this.helper, await this.frame())
+    return (await this.look()).tokens
+  }
+
+  /** The text on the screen now, and the picture it was read on. */
+  private async look(): Promise<{ tokens: Token[]; frame: Uint8Array }> {
+    const frame = await this.frame()
+    return { tokens: await ocr(this.helper, frame), frame }
   }
 
   /** A place on the frame now, in its pixels, as thousandths of the screen. */
@@ -495,7 +503,9 @@ export class IPhone implements Device {
    * On a pinyin keyboard the letters of an English sentence are taken for syllables and every space picks a
    * candidate. Ctrl+Space goes to the next input source, and the space bar says which one is in use. The list
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
-   * distance is one wait.
+   * distance is one wait. After a press, while that list is up, it is read: when it says for certain that the
+   * keyboard wanted is the one chosen (`listed`), that is taken at once, as a known distance is. Otherwise it
+   * waits for the list to go and reads the keys, as before.
    */
   private async setKeyboard(want: "english" | "pinyin"): Promise<boolean> {
     if (this.keyboardNow === want) return true
@@ -511,7 +521,10 @@ export class IPhone implements Device {
       this.keyboardNow = want
       return true
     }
-    const start = keyboardLanguage(await this.read())
+    // The look the next list is compared with is taken once the last list this took at once is gone.
+    await Bun.sleep(Math.max(0, this.listGone - Date.now()))
+    let seen = await this.look()
+    const start = keyboardLanguage(seen.tokens)
     let now = start
     for (let pressed = 0; pressed < 7; pressed++) {
       if (now === want) {
@@ -522,8 +535,36 @@ export class IPhone implements Device {
       // No keyboard to read: ASCII goes in as it is, Chinese cannot.
       if (now === undefined) return want === "english"
       await this.input("key ctrl+space")
-      await Bun.sleep(2600) // until the list is gone from over the keys
-      now = keyboardLanguage(await this.read())
+      const sent = Date.now()
+      if (await this.onList(want, seen.frame, sent)) {
+        this.listGone = sent + 2000
+        this.hops.set(`${start}>${want}`, pressed + 1)
+        this.keyboardNow = want
+        return true
+      }
+      await Bun.sleep(Math.max(0, sent + 2600 - Date.now())) // until the list is gone from over the keys
+      seen = await this.look()
+      now = keyboardLanguage(seen.tokens)
+    }
+    return false
+  }
+
+  /**
+   * Whether the list of keyboards a press of Ctrl+Space at `sent` shows says for certain that `want` was chosen
+   * (`listed`), against `before`, the picture the keyboard was read on before the press. Three looks at most,
+   * from 0.4 s after the press (the list is drawn by then) and none begun after 1.3 s (it fades from 1.5 s). A
+   * look not done 2.6 s after the press is not waited for, and any failure is a no.
+   */
+  private async onList(want: "english" | "pinyin", before: Uint8Array, sent: number): Promise<boolean> {
+    const end = sent + 2600
+    const old = await within(this.gray(before), end)
+    if (!old) return false
+    await Bun.sleep(Math.max(0, sent + 400 - Date.now()))
+    for (let looks = 0; looks < 3 && Date.now() - sent < 1300; looks++) {
+      if (looks) await Bun.sleep(100)
+      const now = await within(this.look().then(async ({ tokens, frame }) => ({ tokens, gray: await this.gray(frame) })), end)
+      if (!now) return false
+      if (listed(want, now.tokens, now.gray, old)) return true
     }
     return false
   }
@@ -542,20 +583,7 @@ export class IPhone implements Device {
     const end = Date.now() + 1000
     const line: [number, number] | undefined = field && [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
     // A picture by the deadline, or undefined: one asked for and not come by then is not waited for.
-    const picture = async (): Promise<Gray | undefined> => {
-      let stop = () => {}
-      const late = new Promise<undefined>((resolve) => {
-        const timer = setTimeout(resolve, Math.max(0, end - Date.now()))
-        stop = () => clearTimeout(timer)
-      })
-      try {
-        return await Promise.race([this.frame().then((frame) => this.gray(frame)), late])
-      } catch {
-        return undefined
-      } finally {
-        stop()
-      }
-    }
+    const picture = () => within(this.frame().then((frame) => this.gray(frame)), end)
     const changed = (a: Gray, b: Gray, [top, bottom]: [number, number]) => {
       if (a.width !== b.width || a.height !== b.height) return true
       let moved = 0
@@ -567,7 +595,12 @@ export class IPhone implements Device {
     while (line && before && Date.now() < end) {
       await Bun.sleep(Math.min(50, Math.max(0, end - Date.now())))
       const now = await picture()
-      if (!now || !changed(before, now, line)) break
+      if (!now) {
+        // Nothing is known of what has landed: no change after the last key may count, and the second is waited out.
+        before = undefined
+        break
+      }
+      if (!changed(before, now, line)) break
       before = now
     }
     await this.keys(text.slice(-1))
@@ -662,6 +695,22 @@ export class IPhone implements Device {
     const shown = (await this.read()).map((token) => token.text).join("")
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
+  }
+}
+
+/** What `promise` gives by the time `end` (a time by the clock), or undefined: when it fails, or has not come by then (it is not waited for). */
+async function within<T>(promise: Promise<T>, end: number): Promise<T | undefined> {
+  let stop = () => {}
+  const late = new Promise<undefined>((resolve) => {
+    const timer = setTimeout(resolve, Math.max(0, end - Date.now()))
+    stop = () => clearTimeout(timer)
+  })
+  try {
+    return await Promise.race([promise, late])
+  } catch {
+    return undefined
+  } finally {
+    stop()
   }
 }
 

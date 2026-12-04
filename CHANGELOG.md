@@ -4,6 +4,10 @@
 
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
+- iPhone typing switches between the English and pinyin keyboards about 2 s faster (0.8 s instead of 2.9 s per
+  switch on an iPhone 15 Pro Max): the list of keyboards Ctrl+Space shows is read while it is up, and when it says
+  for certain that the keyboard wanted is the one chosen, typing goes on at once. Otherwise it waits for the list
+  to go and reads the keys, as before.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
   character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds
