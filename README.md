@@ -71,10 +71,13 @@ For three minutes a phone may pair, and the first one that starts mirroring beco
 2. **Control Centre > Screen Mirroring > Manina**.
 3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows. Manina checks that the pointer
    shows on the mirrored picture while pairing, and before `manina screen`, `tap` and the other direct commands,
-   `find`, a run or `manina doctor` use the phone. If the check fails and Manina turns the phone away, `manina doctor`
-   reports that and lists AssistiveTouch first. If it fails and the phone is not turned away, doctor says to run it
-   again in ten seconds. A check that passed is not made again for the same Bluetooth device and mirroring session,
-   so AssistiveTouch turned off after it is not noticed.
+   `find`, a run or `manina doctor` use the phone. A check that passed is not made again for the same Bluetooth
+   device and mirroring session, so AssistiveTouch turned off after it is not noticed. A failed check can turn the
+   phone away: `manina iphone status` then says it is not paired and was turned away, and `manina doctor` reports
+   that and lists AssistiveTouch first, until the Manina server restarts or `manina iphone pair` or `forget` runs.
+   When doctor's own check fails and the status read right after shows no phone turned away, doctor says to run it
+   again in ten seconds. A failed check of an earlier command that turned nothing away is not reported: when
+   doctor's own check passes, it says nothing of it.
 4. On the same page, under **Pointer Devices**, turn **Always Show Menu** off (recommended). The floating
    AssistiveTouch button then stays hidden while Manina is connected, so it cannot cover a control in an app, and
    the pointer still works. It shows again while Manina is not connected.
