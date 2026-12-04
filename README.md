@@ -150,7 +150,9 @@ manina run "Open Settings and go to Wi-Fi"
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
 the current screen, and the phone does it. When the run ends, it prints its status (`done`, `needs`, ...), how
 many steps it took and how long; `--json` prints the whole result for the agent to read. The agent spends none of
-its own turns on the steps. This way runs on the [Manina account](#4-sign-in-to-manina).
+its own turns on the steps. This way runs on the [Manina account](#4-sign-in-to-manina). The skill has the agent
+plan before it hands over: one specific goal per run, a bigger task split into several runs, its own steps
+(`--steps`) when it knows the way, and a look at the screen when a run ends.
 
 <p align="center">
   <img src="assets/terminal.png" alt="The terminal interface, waiting for a code before a step that sends" width="38%">

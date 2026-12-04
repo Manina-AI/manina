@@ -22,8 +22,9 @@ involved. This document is about the second way, which two things make up:
   away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
   `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
-  how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
-  and when to stop and ask the person.
+  how to use those commands, when to hand the task to `manina run` instead and how to plan what it hands over
+  (`references/runs.md`: one specific goal per run, several runs for a bigger task, its own `--steps`, what to do
+  when a run is not `done`), what each state of the phone means, and when to stop and ask the person.
 
 ## The skill's format
 
