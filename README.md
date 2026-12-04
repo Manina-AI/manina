@@ -275,12 +275,14 @@ A run ends as one of:
 On an iPhone (an Android run does none of what follows):
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
-  With automatic planning and a planner that sees the screen, it asks the planner to check completion up to
-  three times per run, including the checks for repeated steps below. The Manina account planner receives the
-  screenshot. A chat planner receives the screenshot for a check only when it is the actor's own model and takes
-  pictures. With your own steps, no planner, or a different or text-only chat planner, the actor's `done` stands.
-  When the planner returns remaining steps, the actor starts those steps with fresh history. The planner can
-  still see the five most recent actions across that reset. A run configured to check completion ends as `done`
+  With a planner that sees the screen, it asks the planner to check completion up to three times per run,
+  including the checks for repeated steps below, with automatic planning and with your own steps (`--steps`)
+  alike. The Manina account planner receives the screenshot. A chat planner receives the screenshot for a check
+  only when it is the actor's own model and takes pictures. With no planner (`--planner none`), or a different or
+  text-only chat planner, the actor's `done` stands. When the planner returns remaining steps, the actor starts
+  those steps with fresh history. The planner can still see the five most recent actions across that reset. Your
+  own steps are never replaced: when a check finds the goal not done, the run goes on with your steps and the
+  actor's history as they were, and the remaining steps the planner returned are not used. A run configured to check completion ends as `done`
   in one of two ways: the planner's check confirms it, or, when no check can (the planner becomes unavailable,
   including a quota error before the first check; a check fails or times out; or the actor reports completion
   again after three negative checks), you say so. Only in mode `ask` with someone following the run: it asks you
@@ -296,9 +298,10 @@ On an iPhone (an Android run does none of what follows):
   `needs`, stuck).
 - Where it alternates between two pages over five screens (A → B → A → B → A), or
   it has done the plan's last step and goes back to an earlier one, the planner is asked whether the screen shows
-  the goal done. A confirmed check ends the run. Otherwise the actor follows the remaining plan. If a cycle is
-  detected with no visual planner or no checks left, the run asks you or ends as `needs` with failure code
-  `stuck`. If the check fails, the code is `not_done`. This also applies with `--max-steps 0`.
+  the goal done. A confirmed check ends the run. Otherwise the actor follows the remaining plan (or goes on with
+  your own steps). If a cycle is detected with no visual planner or no checks left, the run asks you or ends as
+  `needs` with failure code `stuck`. If the check fails, the code is `not_done`. This also applies with
+  `--max-steps 0`.
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
