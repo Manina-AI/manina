@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
+  what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
+  then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
+  `manina serve --stop`, `manina iphone pair`). Before, it said the phone was not paired, or that the keyboard
+  reached another device. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
+  so its floating button stays hidden while Manina is connected (the pointer still works).
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
