@@ -24,7 +24,8 @@ command line know nothing else about a phone.
 packages/core/src/device/
   types.ts        Device: what every phone does
   view.ts         the screen for whoever looks at it themselves (`manina screen`, `tap`, ...): the picture
-                  shown, places on it as places on the frame, and the text on it
+                  shown, places on it as places on the frame, and the text on it (`ocr`, which the iPhone's
+                  typing reads the keyboard with too)
   android.ts      an Android phone, through adb. Nothing in it depends on the computer.
   iphone/
     phone.ts      the iPhone as a Device: pointing (in the phone's upright frame, also with the screen sideways),

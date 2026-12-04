@@ -1,26 +1,49 @@
 import type { Gray } from "../../pixels.ts"
 
+/** A box on the picture, in thousandths of it: left and top inside, right and bottom just outside. */
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * The square searched near (x, y), in thousandths of the screen: a quarter of the short side across (the
+ * phone's width whichever way it is turned), cut at the edges.
+ */
+function near({ width: w, height: h }: Gray, x: number, y: number) {
+  const reach = Math.floor(Math.min(w, h) / 8)
+  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
+  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
+  return { left, top, right: Math.min(w, left + 2 * reach), bottom: Math.min(h, top + 2 * reach) }
+}
+
+/** Where `home` leaves the pointer on an upright screen: at the top a little in from the left. */
+export const HOME_BOX: Box = { left: 80, top: 0, right: 180, bottom: 40 }
+
 /**
  * Where the pointer shows near (x, y), in thousandths of the screen: what differs there between a picture
- * taken with the pointer where `home` leaves it (`home`, in thousandths of this picture: a little in from the
- * left at the top when the screen is upright) and one taken after it moved. Undefined when what differs is not
+ * taken with the pointer where `home` leaves it and one taken after it moved. Nothing inside `homes` (boxes in
+ * thousandths of this picture: HOME_BOX on an upright screen, and sideways each place `home` may leave it)
+ * counts, so a pointer that left one is never taken for one that arrived. Undefined when what differs is not
  * the pointer. Sizes go by the picture's short side, which is the phone's width whichever way it is turned.
  */
-export function pointerAt(before: Gray, after: Gray, x: number, y: number, home: readonly [number, number] = [130, 20]): [number, number] | undefined {
+export function pointerAt(before: Gray, after: Gray, x: number, y: number, homes: readonly Box[] = [HOME_BOX]): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   const { width: w, height: h } = before
   const side = Math.min(w, h)
-  const reach = Math.floor(side / 8)
-  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
-  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
-  const right = Math.min(w, left + 2 * reach)
-  const bottom = Math.min(h, top + 2 * reach)
-  // `before` has the pointer at `home`: not the one sought.
-  const [hx, hy, near] = [(home[0] * w) / 1000, (home[1] * h) / 1000, side * 0.05]
+  const { left, top, right, bottom } = near(before, x, y)
+  const masks = homes.map((box) => ({
+    left: Math.floor((w * box.left) / 1000),
+    top: Math.floor((h * box.top) / 1000),
+    right: Math.floor((w * box.right) / 1000),
+    bottom: Math.floor((h * box.bottom) / 1000),
+  }))
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1]
   for (let py = top; py < bottom; py++) {
     for (let px = left; px < right; px++) {
-      if (Math.abs(px - hx) < near && Math.abs(py - hy) < near) continue
+      if (masks.some((box) => py >= box.top && py < box.bottom && px >= box.left && px < box.right)) continue
       const i = py * w + px
       if (Math.abs(before.data[i]! - after.data[i]!) <= 14) continue
       if (px < minX) minX = px
@@ -52,13 +75,11 @@ export function differs(before: Gray, after: Gray): boolean {
  */
 export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
   if (before.width !== after.width || before.height !== after.height) return 0
-  const { width: w, height: h } = before
-  const reach = Math.floor(Math.min(w, h) / 8)
-  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
-  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
+  const w = before.width
+  const { left, top, right, bottom } = near(before, x, y)
   let changed = 0
-  for (let py = top; py < Math.min(h, top + 2 * reach); py++)
-    for (let px = left; px < Math.min(w, left + 2 * reach); px++)
+  for (let py = top; py < bottom; py++)
+    for (let px = left; px < right; px++)
       if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) > 14) changed++
   return changed
 }

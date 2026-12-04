@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
+  run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
+  character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds
+  for `manina iphone input type`, which no longer drops a no-break space, vertical tab or form feed at the end of its
+  text and types the rest. A tab is typed as Tab anywhere in the text, and Windows line ends as one Return.
+  Reading the iPhone's screen while typing Chinese no longer holds up the server: other requests and the live
+  picture go on while the text is read, and the read stops after 30 seconds.
+- `manina stop [--run ID]` stops a running task from any terminal: the only one going on, or the one `--run`
+  names. Before, a run was stopped from where it was followed (Ctrl-C in the terminal of `manina run`, Esc or
+  `/stop` in `manina`, Stop or Esc on the page of `manina web`) or with every other run by `manina serve --stop`.
+  A run that ended on its own before the stop came, or that an earlier stop is already ending, is not reported
+  as stopped: `manina stop` says so and exits 1.
+- The server API: `POST /runs/:id/stop` answers `{ "stopped": true }`, or `{ "stopped": false, "status": … }` with
+  how the run ended when it had already ended (a run is kept for ten minutes after it ends), or `"stopping"` when
+  an earlier stop is already ending it, instead of `{ "ok": true }` either way.
 - The server API: `GET /account` signed out of Manina is a 409 with code `signed_out`, not a 500; an answer to a
   run that does not exist is a 404, as for the other run routes, not a 409.
 - A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them

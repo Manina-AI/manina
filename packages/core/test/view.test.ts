@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test"
-import { makeView, OutsideError, toFrame, viewSize, VIEW_MAX } from "../src/device/view.ts"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { makeView, ocr, OutsideError, toFrame, viewSize, VIEW_MAX } from "../src/device/view.ts"
 import { png } from "./png.ts"
 
 test("a frame no longer than the limit is shown as it is, a longer one shrunk to it", () => {
@@ -23,4 +26,38 @@ test("the picture made from a frame is a JPEG of the size shown", async () => {
   const view = await makeView(png(1080, 2400, () => 128))
   expect([view.width, view.height, view.frameWidth, view.frameHeight]).toEqual([702, 1560, 1080, 2400])
   expect(await new Bun.Image(view.picture).metadata()).toMatchObject({ width: 702, height: 1560, format: "jpeg" })
+})
+
+/** A helper that runs `script` (sh) for `ocr PICTURE`. */
+function helper(script: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "manina-fake-helper-"))
+  const program = join(dir, "helper")
+  writeFileSync(program, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  return program
+}
+
+test("ocr reads a picture through the helper without holding up anything else", async () => {
+  const program = helper(`[ "$1" = ocr ] && [ "$(cat "$2")" = picture ] || exit 3; echo "$2" > "$0.seen"; sleep 0.3; echo '[{"text":"备忘录","left":0.1,"top":0.6,"right":0.2,"bottom":0.65}]'`)
+  let ticks = 0
+  const timer = setInterval(() => ticks++, 10)
+  const tokens = await ocr(program, new TextEncoder().encode("picture")).finally(() => clearInterval(timer))
+  expect(tokens).toEqual([{ text: "备忘录", left: 0.1, top: 0.6, right: 0.2, bottom: 0.65 }])
+  expect(ticks).toBeGreaterThan(10)
+  // The picture it was given is gone afterwards.
+  expect(existsSync(readFileSync(program + ".seen", "utf8").trim())).toBe(false)
+})
+
+test("ocr says why it failed, stops at its time limit, and stops when asked", async () => {
+  const picture = new Uint8Array([1])
+  expect(ocr(helper("echo 'no picture' >&2; exit 1"), picture)).rejects.toThrow("reading the screen failed: no picture")
+  const slow = helper("exec sleep 5")
+  let started = Date.now()
+  expect(ocr(slow, picture, { timeout: 200 })).rejects.toThrow("reading the screen took more than 0.2 s")
+  expect(Date.now() - started).toBeLessThan(2000)
+  started = Date.now()
+  const stop = new AbortController()
+  setTimeout(() => stop.abort(), 100)
+  const stopped = await ocr(slow, picture, { signal: stop.signal }).catch((error: unknown) => error)
+  expect((stopped as Error).name).toBe("AbortError")
+  expect(Date.now() - started).toBeLessThan(2000)
 })

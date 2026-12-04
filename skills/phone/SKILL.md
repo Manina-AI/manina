@@ -22,7 +22,8 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to the 
 - **Hand over the whole goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.
   Manina's own model (the Manina account, which bills each step) plans and does it. Good for a plain goal the
   person just wants done. Check the end on screen yourself. If it ends with `needs`, or its steps repeat, take
-  over step by step from what the screen shows.
+  over step by step from what the screen shows. To stop a run you started (it goes the wrong way, or the person
+  asks): `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
 - **Step by step**, with the commands below: no account needed. Better when you must read things off the screen,
   judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
 
@@ -35,7 +36,7 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to the 
 
    | Command | |
    |---|---|
-   | `manina tap X Y` | a tap at a place on the picture. On iPhone it refuses, tapping nothing, if the pointer is not seen there |
+   | `manina tap X Y` | a tap at a place on the picture |
    | `manina tap --text "Label"` | a tap on the one piece of text reading Label. It refuses, tapping nothing, if there are none or several, or it moves (even as the pointer arrives) or the pointer misses it |
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |

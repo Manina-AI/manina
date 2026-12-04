@@ -185,9 +185,22 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   script = Array.from({ length: 50 }, () => ({ op: "BACK", step: "step 1", step_text: "Go back" }))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
   expect(api.post("/runs", { goal: "another" })).rejects.toThrow("another manina run is using this phone")
-  await api.post(`/runs/${id}/stop`)
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: true })
+  // A second stop while it ends (in the pause after Back) does not claim it.
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "stopping" })
   expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
   script = []
+})
+
+test("a run that ended on its own before the stop came is not stopped, and the stop says how it ended", async () => {
+  script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back" })
+  // Listed while it goes on, then it finishes before the stop arrives (it is kept for ten minutes).
+  expect((await api.get("/runs")).runs.map((run: { id: string }) => run.id)).toContain(id)
+  expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "done" } })
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "done" })
+  expect((await api.get(`/runs/${id}`)).status).toBe("done")
+  await expect(api.post("/runs/nothing/stop")).rejects.toMatchObject({ status: 404 })
 })
 
 test("the screen is a picture with its size and its phone, and a place on it is the same place on the phone", async () => {

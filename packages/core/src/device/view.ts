@@ -70,32 +70,52 @@ export class NoReaderError extends InputError {
   }
 }
 
-/** The text on a view, top to bottom, read by the computer's own text recognition (the helper's `ocr`). */
+/** A piece of text read off a picture, with its box in 0..1 of the picture from the top left. */
+export interface Token {
+  text: string
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * The text on a picture, read by `program`'s `ocr` (the helper: the computer's own text recognition). It runs
+ * beside everything else instead of holding it up, and is stopped after `timeout` ms or when `signal` aborts.
+ */
+export async function ocr(program: string, picture: Uint8Array, { signal, timeout = 30_000 }: { signal?: AbortSignal; timeout?: number } = {}): Promise<Token[]> {
+  signal?.throwIfAborted()
+  const dir = mkdtempSync(join(tmpdir(), "manina-ocr-"))
+  const path = join(dir, "screen.jpg")
+  try {
+    writeFileSync(path, picture, { mode: 0o600 })
+    const limit = AbortSignal.timeout(timeout)
+    const proc = Bun.spawn([program, "ocr", path], { stdout: "pipe", stderr: "pipe", signal: signal ? AbortSignal.any([signal, limit]) : limit })
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+    signal?.throwIfAborted()
+    if (code !== 0 && limit.aborted) throw coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")
+    if (code !== 0) throw coded(new Error("reading the screen failed: " + stderr.trim()), "ocr_failed", "iphone.ocr")
+    return JSON.parse(stdout) as Token[]
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** The text on a view, top to bottom, in the view's pixels. */
 export async function readView(view: View, signal?: AbortSignal): Promise<Seen[]> {
   signal?.throwIfAborted()
   const host = iphoneHost()
   if (!host || !hasNative(host.helper)) throw new NoReaderError(host !== undefined)
-  const dir = mkdtempSync(join(tmpdir(), "manina-view-"))
-  const path = join(dir, "screen.jpg")
-  try {
-    writeFileSync(path, view.picture, { mode: 0o600 })
-    const proc = Bun.spawn([nativePath(host.helper), "ocr", path], { stdout: "pipe", stderr: "pipe", timeout: 30_000, signal })
-    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
-    if (code !== 0) throw coded(new Error("reading the screen failed: " + stderr.trim()), "ocr_failed", "iphone.ocr")
-    const tokens = JSON.parse(stdout) as { text: string; left: number; top: number; right: number; bottom: number }[]
-    const px = (part: number, size: number) => Math.round(part * size)
-    return tokens
-      .map((t) => ({
-        text: t.text,
-        x: px((t.left + t.right) / 2, view.width),
-        y: px((t.top + t.bottom) / 2, view.height),
-        left: px(t.left, view.width),
-        top: px(t.top, view.height),
-        right: px(t.right, view.width),
-        bottom: px(t.bottom, view.height),
-      }))
-      .sort((a, b) => a.top - b.top || a.left - b.left)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const px = (part: number, size: number) => Math.round(part * size)
+  return (await ocr(nativePath(host.helper), view.picture, { signal }))
+    .map((t) => ({
+      text: t.text,
+      x: px((t.left + t.right) / 2, view.width),
+      y: px((t.top + t.bottom) / 2, view.height),
+      left: px(t.left, view.width),
+      top: px(t.top, view.height),
+      right: px(t.right, view.width),
+      bottom: px(t.bottom, view.height),
+    }))
+    .sort((a, b) => a.top - b.top || a.left - b.left)
 }

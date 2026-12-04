@@ -22,6 +22,8 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 ## Ways around
 
 - **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
+- **`tap`, `press` and `drag`** refuse, doing nothing, when the pointer is not seen on the place
+  (`pointer_unseen`): look, move the grey button aside if it covers the place, and try again.
 - **Sideways** (a video full screen): `tap`, `swipe` and `back` follow the picture as it shows. `home` may need
   two flicks there, and fails when the screen still shows sideways: look, then `home` again.
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
@@ -39,5 +41,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 
 - English uses the English keyboard. Chinese uses Simplified Pinyin. Enable the keyboards needed for your
   text. Check the field after typing. Plain ASCII returns without reading it back. On iPhone an actual newline anywhere in the argument presses Return. In a messaging field this can send immediately. In Bash and zsh, `$'query\n'` ends with Return, while `'query\n'` types a literal backslash and n. Keep drafts on one line.
-- Full-width punctuation is typed as its half-width mark, and emoji are left out.
+- Full-width punctuation is typed as its half-width mark. Anything else outside ASCII and Chinese (an accented
+  letter, an emoji) cannot be typed: `type` then types nothing and names those characters. Type the text without
+  them (`cafe` for `café`), or ask the person to add them.
 - A dozen mixed characters take up to a minute. Do not send a second `type` before the first returns.

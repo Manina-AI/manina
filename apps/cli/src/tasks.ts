@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
-import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type ScheduleState, type ServerEvent } from "@manina/contracts"
+import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -209,6 +209,25 @@ export async function askCommand(api: Connection, out: Output, args: string[]): 
   }
   const told = await api.post<QuestionAnswered>(`/runs/${run.id}/ask`, { question })
   out.print({ run: run.id, ...told }, told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only the model that looks at the screen for this run is shown it)`))
+}
+
+/** Stop a running task: the only one, or the one --run names. */
+export async function stopCommand(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = "manina stop [--run ID]   stop a running task (ID: the start of its id, from `manina runs`)"
+  const a = parse(args, { run: "value" }, usage)
+  if (a.rest.length) throw new UsageError(usage)
+  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const short = run.id.slice(0, 8)
+  // A server from before this answer says only { ok: true }, and it did stop the run.
+  const said = await api.post<Partial<RunStopped>>(`/runs/${run.id}/stop`).catch((error) => {
+    // It ended between the list and the stop, and is no longer kept.
+    if (error instanceof ServerError && error.status === 404) throw new Error(`${short} is no longer going on (manina runs)`)
+    throw error
+  })
+  if (said.stopped === false && said.status === "stopping") throw new Error(`${short} is already stopping: nothing more to do`)
+  // It ended on its own between the list and the stop: nothing was stopped.
+  if (said.stopped === false && said.status) throw new Error(`${short} had already ended (${said.status}): nothing was stopped`)
+  out.print({ run: run.id, goal: run.goal }, `Stopped ${short} (${run.goal}).`)
 }
 
 /** Print how a run ended; the exit code is 0 only for "done". */

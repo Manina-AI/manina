@@ -8,7 +8,7 @@ import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { skillCommand } from "./skill.ts"
-import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand } from "./tasks.ts"
+import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
 import { offBecause, setOff } from "./telemetry.ts"
 
@@ -35,6 +35,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (in the terminal of \`manina run\`, type the message and press Enter)
   ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
+  stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
@@ -189,6 +190,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "ask":
         await askCommand(api, out, args)
+        return 0
+      case "stop":
+        await stopCommand(api, out, args)
         return 0
       case "runs":
         await runs(api, out)

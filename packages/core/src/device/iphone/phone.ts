@@ -1,17 +1,17 @@
 import { randomBytes } from "node:crypto"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
 import type { Device, DirectDevice } from "../types.ts"
+import { ocr, type Token } from "../view.ts"
 import { configDir } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
-import { InputError, Pointer } from "./hid.ts"
-import { candidates, choose, keyboardLanguage, letters, runs, type Token } from "./pinyin.ts"
-import { changedNear, differs, pointerAt } from "./pointing.ts"
+import { InputError, Pointer, shown } from "./hid.ts"
+import { candidates, choose, keyboardLanguage, letters, runs } from "./pinyin.ts"
+import { changedNear, differs, HOME_BOX, pointerAt, type Box } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
 import { coded } from "../../stats.ts"
@@ -41,12 +41,17 @@ const PAIRING_MS = 180_000
  * MANINA_POINTER="x0 width height".
  */
 const POINTER = [-71, 543, 1177] as const
-/** Where `home` leaves the pointer, in thousandths of the phone's own frame: 13% in from the left, at the top. */
-const HOME_SPOT = [130, 20] as const
 /** A place in the phone's own frame the pointer is moved to from `home`, to see which way a sideways screen turned. */
 const PROBE = [300, 400] as const
-/** Swipes as seen on the picture, in thousandths of it: where the pointer starts, and how far it flicks. */
-const FLICKS: Record<Direction, [x: number, y: number, dx: number, dy: number]> = {
+/**
+ * Places in the phone's own frame the pointer goes to from `home` to check that it reaches the phone that
+ * mirrors: each in another direction from where `home` leaves it.
+ */
+const CHECKS: readonly (readonly [number, number])[] = [[500, 450], [300, 700], [850, 200]]
+/** Swipes on an upright screen, in pointer units: how far it flicks. */
+const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
+/** Swipes on a sideways screen, in thousandths of the picture: where the pointer starts, and how far it flicks. */
+const SIDE_FLICKS: Record<Direction, [x: number, y: number, dx: number, dy: number]> = {
   up: [500, 613, 0, -382],
   down: [500, 388, 0, 382],
   left: [675, 500, -645, 0],
@@ -58,8 +63,10 @@ const TURN_UNSEEN =
   "nothing was done: the screen is sideways, and the pointer could not be seen to tell which way the phone is turned. Look with `manina screen FILE` and try again, or turn the phone upright"
 const STILL_SIDEWAYS =
   "home was tried twice and the screen still shows sideways: the app may still be open (or this phone's Home Screen turns too). Look with `manina screen FILE`"
-const CHECK_SIDEWAYS =
-  "the Bluetooth pointer could not be checked against the mirrored picture while the screen was sideways or turning: nothing was done and nothing was turned away. Turn the phone upright and try again"
+const NOT_PRESSED =
+  "nothing was pressed: the pointer could not be brought onto the place and seen there (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE` and try again"
+const UNCHECKED =
+  "the Bluetooth pointer could not be checked against the mirrored picture (the screen was sideways, turned or changed while it moved): nothing was done and nothing was turned away. Hold the phone upright on a still screen and try again"
 const POINTER_UNSEEN =
   "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
@@ -97,6 +104,19 @@ function upright(turn: Turn, x: number, y: number): [number, number] {
 /** A place in the phone's own frame, in thousandths, as the same place on the picture. */
 function onPicture(turn: Turn, x: number, y: number): [number, number] {
   return turn === "topLeft" ? [y, 1000 - x] : turn === "topRight" ? [1000 - y, x] : [x, y]
+}
+
+/**
+ * Where `home` may have left the pointer on a picture with `turn`, in thousandths of it. Sideways, both places
+ * it may be: the phone may have been turned the other way since it was last seen.
+ */
+function homes(turn: Turn): Box[] {
+  if (turn === "upright") return [HOME_BOX]
+  return (["topLeft", "topRight"] as const).map((way) => {
+    const [x1, y1] = onPicture(way, HOME_BOX.left, HOME_BOX.top)
+    const [x2, y2] = onPicture(way, HOME_BOX.right, HOME_BOX.bottom)
+    return { left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) }
+  })
 }
 
 /** A way across the picture, in thousandths of it, as pointer units in the phone's own frame. */
@@ -274,10 +294,17 @@ export class IPhone implements Device {
     await Promise.all([this.radio.stop(), this.air.stop(), this.video.stop()])
   }
 
-  /** One keyboard or pointer command, as `Pointer.run` takes them: "click", "move 300 600", "key cmd+space", "type hello". */
+  /**
+   * One keyboard or pointer command, as `Pointer.run` takes them: "click", "move 300 600", "key cmd+space", "type hello".
+   * What follows "type " is the text as it is: trimming it would drop a trailing no-break space, tab or form feed
+   * before `Pointer.run` could refuse it, and type the rest as if it were all.
+   */
   input(line: string): Promise<void> {
-    const [command = "", ...rest] = line.trim().split(" ")
-    const next = this.busy.then(() => this.pointer.run(command, rest.join(" ")))
+    const start = line.trimStart()
+    const space = start.indexOf(" ")
+    const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
+    const rest = space < 0 ? "" : start.slice(space + 1)
+    const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
     this.busy = next.catch(() => {})
     return next
   }
@@ -303,15 +330,13 @@ export class IPhone implements Device {
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
-    const path = join(tmpdir(), `manina-${process.pid}-${Date.now()}.jpg`)
-    writeFileSync(path, await this.frame(), { mode: 0o600 })
-    try {
-      const done = Bun.spawnSync([this.helper, "ocr", path], { timeout: 30_000 })
-      if (done.exitCode !== 0) throw coded(new Error("reading the screen failed: " + done.stderr.toString().trim()), "ocr_failed", "iphone.ocr")
-      return JSON.parse(done.stdout.toString())
-    } finally {
-      rmSync(path, { force: true })
-    }
+    return ocr(this.helper, await this.frame())
+  }
+
+  /** A place on the frame now, in its pixels, as thousandths of the screen. */
+  private async thousandths(x: number, y: number): Promise<[number, number]> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    return [Math.round((x * 1000) / width), Math.round((y * 1000) / height)]
   }
 
   private async sizeNow(): Promise<[number, number]> {
@@ -326,53 +351,74 @@ export class IPhone implements Device {
   }
 
   /**
-   * Which way the phone's own frame lies on a picture of `size` (else of the picture now). Upright when the
-   * picture is taller than wide.
-   * Sideways, the pointer goes from `home` to PROBE and is looked for where each way would show it; what is
-   * found holds for the mirroring session and picture size, until an aim fails.
+   * Which way the phone's own frame lies on a picture of `size` (else of the picture now), and whether that was
+   * remembered rather than seen now. Upright when the picture is taller than wide.
+   * Sideways, the pointer goes from `home` to PROBE and is looked for where each way would show it. What is
+   * found is remembered for the mirroring session and picture size, until an aim fails or an upright picture is
+   * seen; `fresh` looks again, for what cannot see where the pointer went (a swipe, `home`, the edge swipe).
    */
-  private async turnOf(size?: readonly [number, number]): Promise<Turn> {
+  private async turnOf(size?: readonly [number, number], fresh = false): Promise<{ turn: Turn; remembered: boolean }> {
     const [width, height] = size ?? (await this.sizeNow())
-    if (width <= height) return "upright"
+    if (width <= height) {
+      this.sideways = undefined
+      return { turn: "upright", remembered: false }
+    }
     const key = `${this.session}|${width}x${height}`
-    if (this.sideways?.key === key) return this.sideways.turn
+    if (!fresh && this.sideways?.key === key) return { turn: this.sideways.turn, remembered: true }
+    this.sideways = undefined
     await this.input("home")
     await Bun.sleep(300)
     const before = await this.gray(await this.frame())
     await this.moveTo(...PROBE)
     await Bun.sleep(300)
     const after = await this.gray(await this.frame())
-    const found = (["topLeft", "topRight"] as const).filter((turn) =>
-      pointerAt(before, after, ...onPicture(turn, ...PROBE), onPicture(turn, ...HOME_SPOT)),
-    )
-    if (found.length !== 1 || before.width !== width || before.height !== height) {
+    const found = (["topLeft", "topRight"] as const).filter((turn) => pointerAt(before, after, ...onPicture(turn, ...PROBE), homes(turn)))
+    if (found.length !== 1 || [before, after].some((look) => look.width !== width || look.height !== height)) {
       throw coded(new InputError(TURN_UNSEEN), "pointer_unseen", "iphone.input")
     }
     this.sideways = { key, turn: found[0]! }
-    return found[0]!
+    return { turn: found[0]!, remembered: false }
   }
 
   /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
    * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the look that
-   * saw the pointer on the place, and where on it the pointer is, in thousandths: never without `correct`, and
-   * not after the last correction unless `confirm` adds a look for it. With `size`, every frame looked at must
-   * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
-   * between two steps. The move and every correction are made in the phone's own frame (`turn`, else `turnOf`).
+   * saw the pointer on the place, where on it the pointer is, in thousandths, and which way the screen is turned:
+   * never without `correct`, and not after the last correction unless `confirm` adds a look for it. With `size`,
+   * every frame looked at must be that many pixels across and down: otherwise the screen turned, and it stops
+   * there. `signal` stops it between two steps. The move and every correction are made in the phone's own frame
+   * (`turn`, else `turnOf`); when a remembered way is not borne out, the way is looked for again, once.
    */
   private async point(
     x: number,
     y: number,
-    { correct = true, confirm = false, signal, size, turn }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; turn?: Turn } = {},
-  ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+    options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; turn?: Turn } = {},
+  ): Promise<{ frame: Uint8Array; at: [number, number]; turn: Turn } | undefined> {
+    if (options.turn) return this.aimAt(x, y, options.turn, options)
+    options.signal?.throwIfAborted()
+    const { turn, remembered } = await this.turnOf(options.size)
+    const there = await this.aimAt(x, y, turn, options)
+    if (there || !remembered || options.correct === false) return there
+    // The phone may have been turned the other way since: the pointer went elsewhere.
+    options.signal?.throwIfAborted()
+    return this.aimAt(x, y, (await this.turnOf(options.size, true)).turn, options)
+  }
+
+  private async aimAt(
+    x: number,
+    y: number,
+    turn: Turn,
+    { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] },
+  ): Promise<{ frame: Uint8Array; at: [number, number]; turn: Turn } | undefined> {
     const [, width, height] = calibration()
     const look = async (frame: Uint8Array) => {
       const gray = await this.gray(frame)
-      if (size && (gray.width !== size[0] || gray.height !== size[1])) throw coded(new InputError(SCREEN_TURNED), "text_moving", "iphone.input")
+      if (size && (gray.width !== size[0] || gray.height !== size[1])) {
+        this.sideways = undefined
+        throw coded(new InputError(SCREEN_TURNED), "text_moving", "iphone.input")
+      }
       return gray
     }
-    signal?.throwIfAborted()
-    turn ??= await this.turnOf(size)
     // An aim that fails sideways may have taken the wrong way: the next one looks again.
     const missed = () => {
       if (turn !== "upright") this.sideways = undefined
@@ -392,7 +438,8 @@ export class IPhone implements Device {
       await Bun.sleep(300)
       signal?.throwIfAborted()
       const frame = await this.frame()
-      const seen = pointerAt(before, await look(frame), x, y, onPicture(turn, ...HOME_SPOT))
+      // Only a pointer that arrived counts: sideways, where `home` may have left it is not looked at.
+      const seen = pointerAt(before, await look(frame), x, y, homes(turn))
       if (!seen) {
         if (round < 2) this.aim.notFound++
         return missed()
@@ -400,7 +447,7 @@ export class IPhone implements Device {
       const [sx, sy] = upright(turn, ...seen)
       const dx = Math.round(((ux - sx) * width) / 1000)
       const dy = Math.round(((uy - sy) * height) / 1000)
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen }
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen, turn }
       if (round === 2) return missed()
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
@@ -415,9 +462,12 @@ export class IPhone implements Device {
 
   /**
    * Whether the keyboard and pointer reach the phone that mirrors, checked once per Bluetooth device and
-   * mirroring session: the pointer goes to a place and back, and the mirrored picture must change there both
-   * times. Nothing is clicked or typed before that. A device that fails on an upright screen that stayed so is
-   * turned away for good; sideways or turning, nothing is turned away and it throws, to be checked again.
+   * mirroring session: the pointer goes to each of CHECKS and back, and the mirrored picture must change there
+   * both times, every time, at the places one way of the screen puts them. Nothing is clicked or typed before
+   * that. A device is turned away for good only on firm evidence: an upright picture that stayed one size from
+   * before the first move to the last look, and nothing changing near any of the places. Anything else (sideways,
+   * turning, or something changing that is not the pointer going to each place) turns nothing away and throws,
+   * to be checked again.
    */
   verify(): Promise<boolean> {
     this.checking ??= this.check().finally(() => (this.checking = undefined))
@@ -429,9 +479,11 @@ export class IPhone implements Device {
     if (!device || !this.radio.status.ready || !this.mirroring) return false
     const key = `${device}|${this.session}`
     if (this.checked === key) return true
-    let sideways = false
-    // Places in the phone's own frame, which the pointer moves in: sideways, either way the screen may be turned.
-    for (const place of [[500, 450], [300, 700]] as [number, number][]) {
+    // The picture before anything moves: the screen may turn while the pointer does.
+    const start = await this.gray(await this.frame())
+    const { width, height } = start
+    const looks: { place: readonly [number, number]; away: Gray; there: Gray; back: Gray }[] = []
+    for (const place of CHECKS) {
       await this.input("home")
       await Bun.sleep(500)
       const away = await this.gray(await this.frame())
@@ -440,23 +492,29 @@ export class IPhone implements Device {
       const there = await this.gray(await this.frame())
       await this.input("home")
       await Bun.sleep(500)
-      const back = await this.gray(await this.frame())
-      const { width, height } = away
-      const turns: Turn[] = width > height ? ["topLeft", "topRight"] : ["upright"]
-      if (width > height || [there, back].some((look) => look.width !== width || look.height !== height)) sideways = true
-      const disc = (Math.min(width, height) * 0.02) ** 2
+      looks.push({ place, away, there, back: await this.gray(await this.frame()) })
+    }
+    const steady = looks.every(({ away, there, back }) => [away, there, back].every((look) => look.width === width && look.height === height))
+    const upright = width <= height
+    const disc = (Math.min(width, height) * 0.02) ** 2
+    const turns: Turn[] = upright ? ["upright"] : ["topLeft", "topRight"]
+    if (steady) {
       for (const turn of turns) {
-        const [x, y] = onPicture(turn, ...place)
-        if (changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) {
+        const tracked = looks.every(({ place, away, there, back }) => {
+          const [x, y] = onPicture(turn, ...place)
+          return changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc
+        })
+        if (tracked) {
           this.checked = key
           this.checkNote = ""
           return true
         }
       }
     }
-    if (sideways) {
-      this.checkNote = "the pointer could not be checked while the screen was sideways: turn the phone upright"
-      throw coded(new InputError(CHECK_SIDEWAYS), "pointer_unseen", "iphone.input")
+    const still = looks.every(({ place, away, there, back }) => changedNear(away, there, ...place) < disc && changedNear(there, back, ...place) < disc)
+    if (!steady || !upright || !still) {
+      this.checkNote = "the pointer could not be checked: hold the phone upright on a still screen"
+      throw coded(new InputError(UNCHECKED), "pointer_unseen", "iphone.input")
     }
     if (this.radio.status.phone === device) {
       this.radio.deny(device)
@@ -480,8 +538,8 @@ export class IPhone implements Device {
   }
 
   async tap(x: number, y: number): Promise<void> {
-    const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height), [width, height])
+    const size = await this.sizeNow()
+    await this.tapAt(Math.round((x * 1000) / size[0]), Math.round((y * 1000) / size[1]), size)
   }
 
   /**
@@ -526,34 +584,49 @@ export class IPhone implements Device {
   }
 
   async press(x: number, y: number, ms: number): Promise<void> {
-    const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    const there = await this.point(...(await this.thousandths(x, y)), { confirm: true })
+    if (!there) throw coded(new InputError(NOT_PRESSED), "pointer_unseen", "iphone.input")
     await this.input(`press_for ${ms}`)
     await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
   }
 
   /**
    * The pointer to (x, y), the button held down, then moved to (toX, toY) at the speed `point` is measured at
-   * (no acceleration there: the distance comes out as asked), and let go.
+   * (no acceleration there: the distance comes out as asked), and let go. Nothing is pressed unless a look sees
+   * the pointer on (x, y).
    */
   async drag(x: number, y: number, toX: number, toY: number, hold: number): Promise<void> {
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    const turn = await this.turnOf([width, height])
-    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height), { turn })
+    const there = await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height), { confirm: true, size: [width, height] })
+    if (!there) throw coded(new InputError(NOT_PRESSED), "pointer_unseen", "iphone.input")
+    const [, across, down] = calibration()
+    const way =
+      there.turn === "upright"
+        ? [Math.round(((toX - x) * across) / width), Math.round(((toY - y) * down) / height)]
+        : units(there.turn, ((toX - x) * 1000) / width, ((toY - y) * 1000) / height)
     try {
       await this.input("press")
       await Bun.sleep(hold)
-      await this.input(`move ${units(turn, ((toX - x) * 1000) / width, ((toY - y) * 1000) / height).join(" ")} 10`)
+      await this.input(`move ${way.join(" ")} 10`)
       await Bun.sleep(150)
     } finally {
       await this.input("release")
     }
   }
 
-  /** A flick across the picture: `swipe left` moves what is on it to the left, whichever way the screen is turned. */
+  /**
+   * A flick across the picture: `swipe left` moves what is on it to the left, whichever way the screen is turned.
+   * Sideways, which way it is turned is looked for each time: a flick shows nothing of where the pointer went.
+   */
   async swipe(direction: Direction): Promise<void> {
-    const [x, y, dx, dy] = FLICKS[direction]
-    const turn = await this.turnOf()
+    const { turn } = await this.turnOf(undefined, true)
+    if (turn === "upright") {
+      const [dx, dy] = FLICKS[direction]
+      await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), { correct: false, turn })
+      await this.input(`flick ${dx} ${dy} 10`)
+      return
+    }
+    const [x, y, dx, dy] = SIDE_FLICKS[direction]
     await this.point(x, y, { correct: false, turn })
     await this.input(`flick ${units(turn, dx, dy).join(" ")} 10`)
   }
@@ -565,12 +638,17 @@ export class IPhone implements Device {
    * tried).
    */
   async home(): Promise<void> {
-    const turn = await this.turnOf()
+    const { turn } = await this.turnOf(undefined, true)
+    if (turn === "upright") {
+      await this.point(500, 1000, { correct: false, turn })
+      await this.input("move 0 120 10") // into the bottom edge, where the bar takes the press
+      await this.input("flick 0 -1000 40")
+      return
+    }
     for (let attempt = 0; ; attempt++) {
       await this.point(500, 1000, { correct: false, turn })
-      await this.input(`move ${units(turn, 0, 102).join(" ")} 10`) // into the bottom edge, where the bar takes the press
+      await this.input(`move ${units(turn, 0, 102).join(" ")} 10`)
       await this.input(`flick ${units(turn, 0, -850).join(" ")} 40`)
-      if (turn === "upright") return
       await Bun.sleep(1000)
       const [width, height] = await this.sizeNow()
       if (width <= height) return
@@ -586,9 +664,9 @@ export class IPhone implements Device {
     // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
     const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
-    const turn = await this.turnOf()
+    const { turn } = await this.turnOf(undefined, true)
     await this.point(0, 500, { correct: false, turn })
-    await this.input(`flick ${units(turn, 737, 0).join(" ")} 20`) // the edge swipe that goes back
+    await this.input(`flick ${turn === "upright" ? "400 0" : units(turn, 737, 0).join(" ")} 20`) // the edge swipe that goes back
   }
 
   /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
@@ -653,10 +731,10 @@ export class IPhone implements Device {
     return false
   }
 
-  /** ASCII through the keyboard as it is, a space and a new line as their keys. */
+  /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
   private async keys(text: string): Promise<void> {
-    for (const part of text.match(/ |\n|[^ \n]{1,40}/g) ?? []) {
-      await this.input(part === " " ? "key space" : part === "\n" ? "key enter" : "type " + part)
+    for (const part of text.match(/[ \t\n]|[^ \t\n]{1,40}/g) ?? []) {
+      await this.input(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part)
     }
   }
 
@@ -664,15 +742,18 @@ export class IPhone implements Device {
    * Type text in English and Chinese. Latin words go through the English keyboard and Chinese through the
    * pinyin one: a run of characters is keyed as pinyin at once, then the bar is read and the candidate that
    * is the next characters wanted is taken, Right and Return for the first, a tap for another, until the run
-   * is in.
+   * is in. Nothing is typed unless all of it can be: what no key makes would otherwise be left out of a text
+   * that reads as done.
    */
   async type(text: string): Promise<void> {
+    text = text.replace(/\r\n?/g, "\n").normalize("NFC")
+    const { pieces, dropped } = runs(text)
+    if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
       if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
-    const { pieces } = runs(text)
     for (const [kind, piece] of pieces) {
       if (kind === "plain") {
         await this.keys(piece) // ASCII marks and digits go in as they are on either keyboard
@@ -728,4 +809,16 @@ export class IPhone implements Device {
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
   }
+}
+
+/**
+ * What `type` says of characters no key here makes. Option-key accents on a US layout were not taken up: they
+ * depend on the layout chosen for each keyboard on the phone, and the read-back could not check them.
+ */
+function untypeable(chars: string[]): string {
+  const list = [...new Set(chars)].map(shown).join(" ")
+  return (
+    `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
+    "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
+  )
 }
