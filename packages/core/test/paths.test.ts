@@ -1,0 +1,45 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { credentials, saveCredential } from "../src/auth.ts"
+import { writePrivate } from "../src/paths.ts"
+
+let dir: string
+let before: string | undefined
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "manina-paths-"))
+  before = process.env.MANINA_CONFIG_DIR
+  process.env.MANINA_CONFIG_DIR = dir
+})
+
+afterEach(() => {
+  if (before === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = before
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test.skipIf(process.platform === "win32")("a credential saved under a tight umask survives the next save", () => {
+  const umask = process.umask(0o477)
+  try {
+    saveCredential("a", { type: "api_key", key: "A" })
+  } finally {
+    process.umask(umask)
+  }
+  process.umask(0o022)
+  try {
+    saveCredential("b", { type: "api_key", key: "B" })
+  } finally {
+    process.umask(umask)
+  }
+  expect(Object.keys(credentials()).sort()).toEqual(["a", "b"])
+  expect(statSync(join(dir, "auth.json")).mode & 0o777).toBe(0o600)
+})
+
+test("a name as long as the filesystem allows is written", () => {
+  const file = join(dir, `${"a".repeat(251)}.jpg`)
+  writePrivate(file, "picture")
+  expect(readFileSync(file, "utf8")).toBe("picture")
+  expect(readdirSync(dir)).toEqual([`${"a".repeat(251)}.jpg`])
+})
