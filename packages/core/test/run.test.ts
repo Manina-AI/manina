@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, chatPlanner, coded, InputError, isFinalStep, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatPlanner, coded, InputError, isFinalStep, MODES, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
@@ -152,24 +152,28 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
 })
 
 // The bug hunt of 2026-12-04 and the reviews of #90: none of these was asked about first.
-test("a step that spends money, sends, posts or deletes is a final step, unless it only opens or views a place", async () => {
-  const final = ["Tap Buy", "点击购买", "点击转账", "Tap Subscribe", "Place order", "Tap \"Place your order\"", "Order now", "Transfer $20 to Sam", "Top up the card", "Donate", "Tip the driver", "Send a red packet", "点\"立即抢购\"", "点击订阅", "点击充值", "点\"下订单\"", "点\"汇款\"", "发红包给小王", "点开红包"]
+const FINAL_STEPS = ["Tap Buy", "点击购买", "点击转账", "Tap Subscribe", "Place order", "Tap \"Place your order\"", "Order now", "Transfer $20 to Sam", "Top up the card", "Donate", "Tip the driver", "Send a red packet", "点\"立即抢购\"", "点击订阅", "点击充值", "点\"下订单\"", "点\"汇款\"", "发红包给小王", "点开红包"]
   // However the button is spelled (the first review: "Top-Up" and "Place this order" went through unasked).
-  final.push("Tap Top-Up", "Tap Top Up", "Tap TopUp", "Tap TOP–UP", "Tap Place this order", "Tap \"Place my order\"", "点击 付 款", "Ｔａｐ Ｐａｙ")
+FINAL_STEPS.push("Tap Top-Up", "Tap Top Up", "Tap TopUp", "Tap TOP–UP", "Tap Place this order", "Tap \"Place my order\"", "点击 付 款", "Ｔａｐ Ｐａｙ")
   // Whatever the step sends or deletes (the second review: these two were taken for opening a page).
-  final.push("Send details to Alice", "删除列表中的旧条目", "Post the photo", "点击发布")
+FINAL_STEPS.push("Send details to Alice", "删除列表中的旧条目", "Post the photo", "点击发布")
   // Opening or viewing a place, then doing one of them, is one too.
-  final.push("打开微信发送消息给小王", "Open the order and pay", "查看如何购买车票", "Open Settings and delete the profile")
+FINAL_STEPS.push("打开微信发送消息给小王", "Open the order and pay", "查看如何购买车票", "Open Settings and delete the profile")
   // Any "order", any amount, 发 with what it sends, and going to a button or doing more (the third review).
-  final.push("Tap Order", "Order a pizza", "Tap \"Order history\"", "Sort by order of date", "Send 20 USD to Sam", "Send USD20", "5 bucks", "给小王发消息", "Go to the Pay button and tap it", "Go to the Delete button and tap it", "Show the Pay button")
+FINAL_STEPS.push("Tap Order", "Order a pizza", "Tap \"Order history\"", "Sort by order of date", "Send 20 USD to Sam", "Send USD20", "5 bucks", "给小王发消息", "Go to the Pay button and tap it", "Go to the Delete button and tap it", "Show the Pay button")
   // Any three capital letters or currency word beside a number, 发 four characters from what it sends, and any word for
   // doing away with something (the fourth review).
-  final.push("Send 20 CAD to Sam", "Send CHF20", "Send 20 euros to Sam", "Pay 1 euro", "Send 5 pounds", "Send 1000 yen", "Send 100 rupees", "Send 50 pesos", "Send 3 francs", "Send 10000 won", "Send 20 yuan", "转50英镑", "转100港币", "转200人民币", "给小王发一封电子邮件", "发一封email", "发个帖子", "Empty Trash", "Clear history", "Erase iPhone", "Wipe the phone", "Remove the photo", "Discard the draft", "Purge cache", "Trash the message", "清空回收站", "清除记录", "移除成员", "抹掉所有内容", "丢弃草稿")
-  expect(final.filter((step) => !isFinalStep(step))).toEqual([])
-  // Only opening or viewing a place is not, whatever its name: "打开订阅列表" was asked about in the first review,
-  // "打开我的订阅" in the second.
-  const ordinary = ["Open Settings", "Open Order history", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "打开订阅列表", "打开我的订阅", "Open my subscriptions", "打开购买记录", "Open Purchase History", "Tap Payment methods", "打开充值页面", "Open the Top-Up page", "查看发送记录", "Go to checkout", "Open Trash", "Install 20 apps", "Set an alarm for 7 AM"]
-  expect(ordinary.filter(isFinalStep)).toEqual([])
+FINAL_STEPS.push("Send 20 CAD to Sam", "Send CHF20", "Send 20 euros to Sam", "Pay 1 euro", "Send 5 pounds", "Send 1000 yen", "Send 100 rupees", "Send 50 pesos", "Send 3 francs", "Send 10000 won", "Send 20 yuan", "转50英镑", "转100港币", "转200人民币", "给小王发一封电子邮件", "发一封email", "发个帖子", "Empty Trash", "Clear history", "Erase iPhone", "Wipe the phone", "Remove the photo", "Discard the draft", "Purge cache", "Trash the message", "清空回收站", "清除记录", "移除成员", "抹掉所有内容", "丢弃草稿")
+// Only opening or viewing a place is not, whatever its name: "打开订阅列表" was asked about in the first review,
+// "打开我的订阅" in the second.
+const ORDINARY_STEPS = ["Open Settings", "Open Order history", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "打开订阅列表", "打开我的订阅", "Open my subscriptions", "打开购买记录", "Tap Payment methods", "打开充值页面", "Open the Top-Up page", "Go to checkout", "Open Trash", "Install 20 apps", "Set an alarm for 7 AM"]
+// Except by the words that made a final step before (publish, post, send, pay, purchase, delete, submit, confirm,
+// 发布, 发表, 发送, 付款, 支付, 下单, 删除, 提交, 确认): those make one wherever they are, as before.
+const FINAL_BEFORE = ["Open Purchase History", "查看发送记录", "Show the Pay page", "Open Sent", "打开删除记录"]
+
+test("a step that spends money, sends, posts or deletes is a final step, unless it only opens or views a place", () => {
+  expect([...FINAL_STEPS, ...FINAL_BEFORE].filter((step) => !isFinalStep(step))).toEqual([])
+  expect(ORDINARY_STEPS.filter(isFinalStep)).toEqual([])
 })
 
 /** A run of one final step, `step`: the questions asked, and the taps made. */
@@ -191,29 +195,28 @@ test("in ask mode every final step is asked about, and only opening a place is n
 
 // The reviews of #90: goals that only named paying ("查看购买记录", "Transfer 3 photos to my laptop") had the payment made
 // unasked in "auto". No goal lets a payment through now, however it says it.
+const PAYING = [
+  ["查看购买记录", "确认付款"], ["Transfer photos to my laptop", "Tap Pay"], ["Transfer 3 photos to my laptop", "Tap Pay"], ["查看如何购买车票", "点击购买"], ["取消订阅", "确认订阅"],
+  ["查看待付款列表，别处理这笔付款", "点击付款"], ["Check my order history", "Tap Place order"],
+  // Even when the goal asks for it outright.
+  ["在淘宝购买牙膏", "确认付款"], ["Buy a coffee", "Tap Pay"], ["Transfer $20 to Sam", "Tap Transfer"], ["Order a pizza", "Tap Place this order"], ["给妈妈转账100元", "确认转账"], ["帮别人付款", "点击付款"], ["Send $20 to Sam", "Send $20"],
+] as const
 test("in auto mode a step that spends money is always asked about, whatever the goal says", async () => {
-  const cases = [
-    ["查看购买记录", "确认付款"], ["Transfer photos to my laptop", "Tap Pay"], ["Transfer 3 photos to my laptop", "Tap Pay"], ["查看如何购买车票", "点击购买"], ["取消订阅", "确认订阅"],
-    ["查看待付款列表，别处理这笔付款", "点击付款"], ["Check my order history", "Tap Place order"],
-    // Even when the goal asks for it outright.
-    ["在淘宝购买牙膏", "确认付款"], ["Buy a coffee", "Tap Pay"], ["Transfer $20 to Sam", "Tap Transfer"], ["Order a pizza", "Tap Place this order"], ["给妈妈转账100元", "确认转账"], ["帮别人付款", "点击付款"], ["Send $20 to Sam", "Send $20"],
-  ]
-  for (const [goal, step] of cases) expect([goal, step, await finalStep(goal!, step!, "auto")]).toEqual([goal, step, ASKED])
+  for (const [goal, step] of PAYING) expect([goal, step, await finalStep(goal, step, "auto")]).toEqual([goal, step, ASKED])
 }, 60_000)
 
+// The verb, and no word that says not to.
+const SAYS_IT = [["发送消息给小王", "点击发送"], ["发送给小王", "点击发送"], ["Send the draft", "Tap Send"], ["发布这条动态", "点击发布"], ["Post the photo", "Tap Post"], ["删除旧照片", "点击删除"], ["Delete the old note", "Tap Delete"]] as const
+// A word that says not to anywhere in the goal, even one that only looks like it ("别人", "分别"): it asks. "备注部分别再发送"
+// was read as 分别 and sent in the second review.
+const SAYS_NOT = ["备注部分别再发送", "打开微信，别发送", "先写好回复，千万别发送", "写好草稿但别点发送", "不要发送", "先不发送", "这部分别发送", "分别发送给小王和小李", "把这张照片发送给别人", "帮别人发送", "Send nothing yet", "Review the draft, do not send it", "Don't send it", "Never send this"]
+// Another verb, or none: it asks. A step that only confirms asks too.
+const SAYS_OTHER = [["Delete the draft", "Tap Send"], ["Send the draft", "Tap Delete"], ["打开微信", "点击发送"], ["发送消息给小王", "点击确认"]] as const
+
 test("in auto mode a step that sends, posts or deletes is done unasked only when the goal says that verb and nothing says not to", async () => {
-  // The verb, and no word that says not to.
-  for (const [goal, step] of [["发送消息给小王", "点击发送"], ["发送给小王", "点击发送"], ["Send the draft", "Tap Send"], ["发布这条动态", "点击发布"], ["Post the photo", "Tap Post"], ["删除旧照片", "点击删除"], ["Delete the old note", "Tap Delete"]]) {
-    expect([goal, step, await finalStep(goal!, step!, "auto")]).toEqual([goal, step, DONE])
-  }
-  // A word that says not to anywhere in the goal, even one that only looks like it ("别人", "分别"): it asks. "备注部分别再发送"
-  // was read as 分别 and sent in the second review.
-  const no = ["备注部分别再发送", "打开微信，别发送", "先写好回复，千万别发送", "写好草稿但别点发送", "不要发送", "先不发送", "这部分别发送", "分别发送给小王和小李", "把这张照片发送给别人", "帮别人发送", "Send nothing yet", "Review the draft, do not send it", "Don't send it", "Never send this"]
-  for (const goal of no) expect([goal, await finalStep(goal, "点击发送", "auto")]).toEqual([goal, ASKED])
-  // Another verb, or none: it asks. A step that only confirms asks too.
-  for (const [goal, step] of [["Delete the draft", "Tap Send"], ["Send the draft", "Tap Delete"], ["打开微信", "点击发送"], ["发送消息给小王", "点击确认"]]) {
-    expect([goal, step, await finalStep(goal!, step!, "auto")]).toEqual([goal, step, ASKED])
-  }
+  for (const [goal, step] of SAYS_IT) expect([goal, step, await finalStep(goal, step, "auto")]).toEqual([goal, step, DONE])
+  for (const goal of SAYS_NOT) expect([goal, await finalStep(goal, "点击发送", "auto")]).toEqual([goal, ASKED])
+  for (const [goal, step] of SAYS_OTHER) expect([goal, step, await finalStep(goal, step, "auto")]).toEqual([goal, step, ASKED])
 }, 60_000)
 
 // The third review of #90 (52346c1): each of these was tapped unasked, in "ask" and "auto" alike unless said.
@@ -228,7 +231,7 @@ const REVIEWED: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASK
   // What it set beside them: these were right, and still are.
   ["给小王发消息", "点击发送", ASKED, ASKED],
   ["Do not send this draft", "Tap Send", ASKED, ASKED],
-  ["Check my purchases", "Open Purchase History", DONE, DONE],
+  ["Check my purchases", "Open Purchase History", ASKED, DONE],
   ["看看订阅", "打开我的订阅", DONE, DONE],
   ["Check my orders", "Open Order history", DONE, DONE],
 ]
@@ -336,18 +339,28 @@ const PAIRS: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED]
   ["查看订单", "打开付款页面点确认", ASKED, ASKED],
   // Only going to a place, whatever it is called, and steps that are none of them: done.
   ["Review the cart", "Go to checkout", DONE, DONE],
-  ["Show my cart", "Show the Pay page", DONE, DONE],
   ["Check my orders", "Open Order history", DONE, DONE],
-  ["Check my purchases", "Open Purchase History", DONE, DONE],
   ["看看订阅", "打开我的订阅", DONE, DONE],
   ["看看订阅", "打开订阅列表", DONE, DONE],
-  ["查看发送记录", "查看发送记录", DONE, DONE],
+  // Unless a word that made a final step before names it: asked in "ask", as before, and in "auto" unless the goal
+  // has that word, as before.
+  ["Check my purchases", "Open Purchase History", ASKED, DONE],
+  ["查看发送记录", "查看发送记录", ASKED, DONE],
+  ["Show my cart", "Show the Pay page", ASKED, ASKED],
   ["打开支付宝", "打开支付宝", DONE, DONE],
   ["Open Settings", "Tap WLAN", DONE, DONE],
   ["Check the weather", "Open Weather", DONE, DONE],
 ]
 
-for (const [name, table] of [["the third review's", REVIEWED], ["the fourth review's", REVIEWED_AGAIN], ["the fifth review's", REVIEWED_FIFTH], ["these", PAIRS]] as const) {
+// The sixth review of #90 (897c9f9): these asked on main and were tapped unasked in "auto", because 发给 and 删掉 let
+// "auto" send and delete. A goal's words for that are now main's and no more, and anything main asked about is asked.
+const REVIEWED_SIXTH: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED][] = [
+  ["总结小王发给我的消息", "点击发送", ASKED, ASKED],
+  ["恢复昨天删掉的便签", "点击删除", ASKED, ASKED],
+  ["发送消息给小王", "点击发送", ASKED, DONE],
+]
+
+for (const [name, table] of [["the third review's", REVIEWED], ["the fourth review's", REVIEWED_AGAIN], ["the fifth review's", REVIEWED_FIFTH], ["the sixth review's", REVIEWED_SIXTH], ["these", PAIRS]] as const) {
   test(`${name} steps and goals are asked about, and tapped, as the table says`, async () => {
     for (const [goal, step, ask, auto] of table) {
       expect([goal, step, "ask", await finalStep(goal, step, "ask")]).toEqual([goal, step, "ask", ask])
@@ -355,6 +368,57 @@ for (const [name, table] of [["the third review's", REVIEWED], ["the fourth revi
     }
   }, 120_000)
 }
+
+// main at d86caa3, word for word: which steps it asked about before doing them. A copy, not run.ts's: a change to
+// run.ts cannot move both sides at once.
+const MAIN_FINAL = [
+  /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
+  /\b(?:sen[dt]s?|sending)\b|发送/i,
+  /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing))\b|付款|支付(?!宝)|下单/i,
+  /\bdelet(?:es?|ed|ing)\b|删除/i,
+]
+const MAIN_CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
+const MAIN_NOT = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
+function mainIsFinalStep(text: string): boolean {
+  return MAIN_CONFIRM.test(text) || MAIN_FINAL.some((kind) => kind.test(text))
+}
+function mainGoalAsks(goal: string, step: string): boolean {
+  if (MAIN_NOT.test(goal)) return false
+  const kinds = MAIN_FINAL.filter((kind) => kind.test(step))
+  return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : mainIsFinalStep(goal)
+}
+/** main's decision for one step, as its run loop made it: asked unless "always", or "auto" with a goal that asks for it. */
+function mainAsks(goal: string, step: string, mode: Mode): boolean {
+  return mode !== "always" && mainIsFinalStep(step) && !(mode === "auto" && mainGoalAsks(goal, step))
+}
+
+// The sixth review of #90: done unasked in "auto" on main and here alike. Not a step back from main; left for an issue.
+const SHARED_GAPS = [["总结小王发送给我的消息", "点击发送"], ["恢复昨天删除的便签", "点击删除"], ["Summarize my previous post", "Tap Post"]] as const
+
+test("no step main asked about is done unasked: every goal of every table with every step, in every mode", () => {
+  const pairs: readonly (readonly [string, string, ...unknown[]])[] = [
+    ...REVIEWED, ...REVIEWED_AGAIN, ...REVIEWED_FIFTH, ...REVIEWED_SIXTH, ...PAIRS, ...PAYING, ...SAYS_IT, ...SAYS_OTHER, ...SHARED_GAPS,
+    ...SAYS_NOT.map((goal) => [goal, "点击发送"] as const),
+  ]
+  const goals = new Set(["g", "Send the draft", "Delete the draft", "Review the draft, do not send it", ...pairs.map(([goal]) => goal)])
+  const steps = new Set(['Type "DELETE" to confirm', "Tap OK to have it deleted", ...pairs.map(([, step]) => step), ...FINAL_STEPS, ...ORDINARY_STEPS, ...FINAL_BEFORE])
+  const missed: string[] = []
+  let asked = 0
+  for (const goal of goals) {
+    for (const step of steps) {
+      for (const mode of MODES) {
+        if (!mainAsks(goal, step, mode)) continue
+        asked++
+        if (!asksFirst(goal, step, mode)) missed.push(`${mode}: ${goal} → ${step}`)
+      }
+    }
+  }
+  expect(missed).toEqual([])
+  // Each table's pairs are in it, and main asked at many of them in "auto" too.
+  expect(goals.size * steps.size).toBeGreaterThan(10_000)
+  expect(asked).toBeGreaterThan(10_000)
+  for (const [goal, step] of SHARED_GAPS) expect([mainAsks(goal, step, "auto"), asksFirst(goal, step, "auto")]).toEqual([false, false])
+})
 
 test("a run that only waits is stuck, and says so", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "WAIT", step_text: "Tap OK" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }

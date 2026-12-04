@@ -185,20 +185,45 @@ function onlyGoes(step: string): boolean {
   return !FINAL.some((word) => word.test(rest))
 }
 
-/** Whether a plan step publishes, sends, pays or deletes. */
-export function isFinalStep(text: string): boolean {
-  const step = plain(text)
+/**
+ * The rules before 2026-12-04 (main at d86caa3), word for word: a final step's words by kind, which are also the
+ * goal's words that let "auto" do it, and the words that said not to. The rules above and below only add questions
+ * to them, never take one away (see asksFirst).
+ */
+const BEFORE = {
+  post: /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
+  send: /\b(?:sen[dt]s?|sending)\b|发送/i,
+  pay: /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing))\b|付款|支付(?!宝)|下单/i,
+  delete: /\bdelet(?:es?|ed|ing)\b|删除/i,
+}
+const NOT_BEFORE = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
+function finalBefore(text: string): boolean {
+  return CONFIRM.test(text) || Object.values(BEFORE).some((kind) => kind.test(text))
+}
+function goalAskedBefore(goal: string, step: string): boolean {
+  if (NOT_BEFORE.test(goal)) return false
+  const kinds = Object.values(BEFORE).filter((kind) => kind.test(step))
+  return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : finalBefore(goal)
+}
+
+/** A final step by the words above: any of them, unless it only goes to a place. */
+function finalNow(step: string): boolean {
   return !onlyGoes(step) && FINAL.some((word) => word.test(step))
 }
 
 /**
- * A goal's words that let "auto" send, post or delete unasked: the verb, anywhere in the goal. Money has none.
+ * Whether a plan step publishes, sends, pays or deletes: by the words before, anywhere in it, or by the words above,
+ * unless it only goes to a place.
  */
-const ASKS = {
-  send: /\bsend\b|发送|发给/i,
-  post: /\bpost\b|\bpublish\b|发布|发表/i,
-  delete: /\bdelete\b|删除|删掉/i,
+export function isFinalStep(text: string): boolean {
+  return finalBefore(text) || finalNow(plain(text))
 }
+
+/**
+ * A goal's words that let "auto" send, post or delete unasked: the verb, anywhere in the goal, and no other words
+ * than before (no 发给, no 删掉). Money has none.
+ */
+const ASKS = { send: BEFORE.send, post: BEFORE.post, delete: BEFORE.delete }
 /**
  * Words that say not to, anywhere in the goal: then "auto" asks at every final step ("帮别人发送" asks too). "not allowed"
  * and "no need" are read by "not" and "no", 禁止 and 严禁 by 禁, 不准, 不许 and 不得 by 不.
@@ -223,6 +248,20 @@ function goalAsks(goal: string, text: string): boolean {
   if (MONEY.test(step) || CODE.test(step) || NOT.test(asked) || READS.test(asked)) return false
   const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter((kind) => KINDS[kind].test(step))
   return kinds.length > 0 && kinds.every((kind) => ASKS[kind].test(asked))
+}
+
+/**
+ * Whether a plan step is asked about before anything is done for it, in a mode ("auto" with a message sent since the
+ * goal is "ask": a message may have taken back what the goal asked for, and words alone do not tell). "always" asks
+ * nothing. In "ask" and "auto" a step is asked about whenever the rules before asked about it, and also whenever
+ * the rules now do: so none is done unasked that was asked about before. A test holds the two to it.
+ */
+export function asksFirst(goal: string, step: string, mode: Mode): boolean {
+  if (mode === "always") return false
+  const auto = mode === "auto"
+  const before = finalBefore(step) && !(auto && goalAskedBefore(goal, step))
+  const now = finalNow(plain(step)) && !(auto && goalAsks(goal, step))
+  return before || now
 }
 
 /**
@@ -904,13 +943,12 @@ class Loop {
     const app = appFromStep(text, this.ios)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
-    // mode says not to: "always", or "auto" with a goal that names that step's verb (see goalAsks) and no message since
-    // (a message may have taken that back, and words alone do not tell). With nobody to ask,
-    // the run ends with the step left for them.
+    // mode says not to (see asksFirst). With nobody to ask, the run ends with the step left for them.
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
-      if (final && !(this.mode === "auto" && this.said.length === 0 && finals.every((step) => goalAsks(this.o.goal, step)))) {
+      const mode = this.said.length === 0 ? this.mode : "ask"
+      if (finals.some((step) => asksFirst(this.o.goal, step, mode))) {
         const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))
         if (yes === "changed") return true
         if (!yes) {

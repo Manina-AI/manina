@@ -210,7 +210,7 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 | Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
 |---|---|---|---|
 | `ask` (default) | asks you | asks you | asks you |
-| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something; else asks you | asks you |
+| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something, and earlier versions did it too; else asks you | asks you |
 | `always` | does it | does it | does it |
 
 - **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
@@ -225,11 +225,14 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   "Clear history", "Remove", "清空", "清除", "移除"), so "Clear search" asks too.
   The one step that is not one only opens or views a place: it starts with open, view, go to, show, 打开, 查看 or
   进入, taps nothing (no tap, click, press, hit, select, choose, button, 点, 按, 选), adds no other action (no and,
-  then, 然后, 并, 再, 接着), and only the place it opens may be named by such a word ("打开订阅列表", "Open Purchase
-  History", "Open Order history", "打开我的订阅"). "打开微信发送消息", "Open the order and pay" and "Go to the Pay button
-  and tap it" are final steps.
+  then, 然后, 并, 再, 接着), and only the place it opens may be named by such a word ("打开订阅列表", "Open Order
+  history", "打开我的订阅"). "打开微信发送消息", "Open the order and pay" and "Go to the Pay button and tap it" are final
+  steps. The words that made a final step in earlier versions still make one wherever they are, a place's name too:
+  publish, post, send, pay, purchase, delete, submit, confirm (in any form), 发布, 发表, 发送, 付款, 支付 (not 支付宝),
+  下单, 删除, 提交 and 确认 ("Open Purchase History" and "查看发送记录" are asked about in `ask`, as before).
 - In `auto`, a step that sends, publishes or deletes is done unasked only when both hold: the goal has the verb (send,
-  发送 or 发给; post, publish, 发布 or 发表; delete, 删除 or 删掉), and the goal has no word that says not to anywhere
+  sent, sending or 发送; post, publish, 发布 or 发表; delete, deleted or 删除; but not 发给 or 删掉, so "总结小王发给我的消息"
+  and "恢复昨天删掉的便签" ask), and the goal has no word that says not to anywhere
   in it (not, cannot, n't, no, never, without, avoid, refrain, skip, stop, cancel, forbidden, prohibited, 别, 不, 没,
   勿, 莫, 无需, 禁, 取消 and the like). Words that only
   contain one ("帮别人发送", "分别发送") ask too: Manina would rather ask once too often than miss a "don't". A goal
@@ -237,6 +240,10 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   看看, 看一下, 浏览, 阅读, 读, 检查, 打开, 找, 搜索) asks as well: in "查看小王发给我的消息", "查看昨天删掉的便签" or
   "Read my previous post" the verb names what is looked at, not what to do. So does a goal that also does it
   ("打开微信发送消息给小王"); "发送消息给小王" does not. A step that only confirms ("点击确认", "Tap Submit") asks.
+- On top of that, `auto` asks wherever earlier versions asked: a step with one of their words above is done unasked
+  only if the goal has the same kind of word and none of not, never, without, n't, 不要, 不用, 不必, 无需, 别 or 勿. So no
+  step is done unasked that an earlier version asked about; a test checks it for every goal and step in the tests,
+  against a copy of the earlier rules.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 

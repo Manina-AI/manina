@@ -23,17 +23,22 @@
   seemed to ask for it, and read goals such as "查看购买记录" or "Transfer photos to my laptop" that way; no goal
   lets a payment through now. `always` still asks nothing.
 - In `auto`, a step that sends, publishes or deletes is done unasked only when the goal has that verb (send/发送,
-  post/发布, delete/删除) and no word that says not to anywhere in it (not, cannot, never, without, avoid, 别, 不,
+  post/发布/发表, delete/删除: the same words as before, so "发给" and "删掉" are not one and "总结小王发给我的消息" or
+  "恢复昨天删掉的便签" asks) and no word that says not to anywhere in it (not, cannot, never, without, avoid, 别, 不,
   勿, 莫, 取消, forbidden, prohibited, 禁止...).
   This asks more often than before ("帮别人发送", "分别发送" ask): before, "备注部分别再发送" was taken as a yes.
   A goal that reads, views or looks for something (view, read, check, open, find, search, 查看, 看看, 浏览, 读, 检查,
   打开, 找, 搜索...) asks too: "查看小王发送给我的消息" no longer sends and "Read my previous post" no longer posts
   unasked. A goal that also does it asks as well ("打开微信发送消息给小王").
   A step that only confirms asks.
+  And `auto` asks wherever it asked before: a step is done unasked only when the rules before this release would
+  have done it too, so none is done unasked that was asked about before. A test checks it for every goal and step
+  in the tests, in every mode, against a copy of the rules before.
 - Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
   "删除列表中的旧条目", "给小王发消息", "给小王发一封电子邮件", "Empty Trash" were not; any word for doing away with
   something, "clear", "remove", "清空" and the like, now deletes), except one that only opens or views a place and taps nothing and does
-  nothing more ("打开订阅列表", "打开我的订阅"; "Go to the Pay button and tap it" was taken for one).
+  nothing more ("打开订阅列表", "打开我的订阅"; "Go to the Pay button and tap it" was taken for one). The words that made a
+  final step before still make one wherever they are ("Open Purchase History" and "查看发送记录" ask in `ask`, as before).
 - A scheduled intent saved with a goal of only spaces is refused when its time comes, before the phone is taken, as
   `POST /runs` refuses it.
 - `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit, and so is a number
