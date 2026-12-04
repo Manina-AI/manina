@@ -8,7 +8,7 @@ import { macos } from "./macos.ts"
  * same on every computer: it talks to two native programs through pipes, and those programs are the computer's.
  *
  * Another operating system is one more file like macos.ts, a line in HOSTS, and its two programs in native/
- * speaking what radio.ts, video.ts, airplay.ts and `ocr` in phone.ts read and write.
+ * speaking what radio.ts, video.ts, airplay.ts and `ocr` in view.ts read and write.
  */
 export interface Host {
   /** The helper program, under the native directory. Its commands are `radio`, `video` and `ocr PICTURE`. */

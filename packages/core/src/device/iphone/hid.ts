@@ -25,6 +25,20 @@ export function asciiKey(char: string): [modifier: number, key: number] {
   throw new InputError("unsupported character")
 }
 
+/** A character for an error message: as itself, or as its code point ("U+200B") when it cannot be seen. */
+export function shown(char: string): string {
+  return /^[\p{C}\p{Z}]$/u.test(char) && char !== " " ? `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}` : JSON.stringify(char)
+}
+
+function keyable(char: string): boolean {
+  try {
+    asciiKey(char)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The keyboard report for a combination like "cmd+space" or "ctrl+shift+a". */
 export function keyboardReport(combo: string): Uint8Array {
   let modifiers = 0
@@ -151,6 +165,9 @@ export class Pointer {
     else if (command === "type") {
       const started = Date.now()
       const chars = [...arg]
+      // Nothing is sent unless every character has a key.
+      const unkeyed = chars.find((char) => !keyable(char))
+      if (unkeyed !== undefined) throw new InputError(`typed 0 of ${chars.length}: no key for ${shown(unkeyed)}`)
       for (const [i, char] of chars.entries()) {
         try {
           // One command types for four seconds at most: longer text is sent in parts.

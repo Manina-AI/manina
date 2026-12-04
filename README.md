@@ -93,6 +93,8 @@ Pairing is once. After that the phone reconnects by itself, and Manina can use i
   Cmd+Space, types the app's name and taps the icon if it can locate it, otherwise pressing Return.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
+  Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
+  is typed, with the characters named.
 - **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
   again and start mirroring.
 - **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change

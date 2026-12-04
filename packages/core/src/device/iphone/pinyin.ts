@@ -6,15 +6,7 @@
 // whose text is the next characters wanted, and nothing is guessed.
 
 import { pinyin } from "pinyin-pro"
-
-/** A word read on the screen, with its box in 0..1 from the top left. */
-export interface Token {
-  text: string
-  left: number
-  top: number
-  right: number
-  bottom: number
-}
+import type { Token } from "../view.ts"
 
 const HAN = "㐀-䶿一-鿿"
 const han = new RegExp(`[${HAN}]`)
@@ -26,9 +18,10 @@ export const PIECES = 8
 export type Run = ["han" | "latin" | "plain", string]
 
 /**
- * The text as runs, and the characters no keyboard here can make. "latin": a run of ASCII letters, which a
- * pinyin keyboard would compose, so it needs the English one; "plain": other ASCII, which goes in as it is.
- * Full-width punctuation becomes its ASCII mark.
+ * The text as runs, and the characters no keyboard here can make: an accented letter, an emoji, a control
+ * character, a Chinese character with no pinyin known. "latin": a run of ASCII letters, which a pinyin keyboard
+ * would compose, so it needs the English one; "plain": other ASCII, a tab and a new line, which go in as they
+ * are. Full-width punctuation becomes its ASCII mark.
  */
 export function runs(text: string): { pieces: Run[]; dropped: string[] } {
   const pieces: Run[] = []
@@ -37,9 +30,10 @@ export function runs(text: string): { pieces: Run[]; dropped: string[] } {
   for (const piece of plain.match(new RegExp(`[${HAN}]+|[A-Za-z]+|[^${HAN}A-Za-z]`, "gu")) ?? []) {
     if (han.test(piece)) {
       const chars = [...piece]
+      dropped.push(...chars.filter((char) => !/^[a-z]+$/.test(letters(char))))
       for (let i = 0; i < chars.length; i += PIECES) pieces.push(["han", chars.slice(i, i + PIECES).join("")])
     } else if (/^[A-Za-z]+$/.test(piece)) pieces.push(["latin", piece])
-    else if (/^[\x20-\x7e\n]$/.test(piece)) {
+    else if (/^[\x20-\x7e\n\t]$/.test(piece)) {
       const last = pieces.at(-1)
       if (last?.[0] === "plain") last[1] += piece
       else pieces.push(["plain", piece])
