@@ -13,7 +13,7 @@ const HAN = "㐀-䶿一-鿿"
 const han = new RegExp(`[${HAN}]`)
 /** The pinyin keyboard gives ASCII punctuation from a hardware keyboard; the full-width marks are keyed as these. */
 const MARKS: Record<string, string> = Object.fromEntries([..."，。？！：；（）、“”‘’《》…—"].map((mark, i) => [mark, ",.?!:;(),\"\"''<>.-"[i]!]))
-/** Characters keyed at most before the bar is read: a longer run of syllables is rarely one candidate. */
+/** Characters keyed before the bar is read: a longer run of syllables is rarely one candidate. */
 export const PIECES = 8
 
 export type Run = ["han" | "latin" | "plain", string]
@@ -32,9 +32,7 @@ export function runs(text: string): { pieces: Run[]; dropped: string[] } {
     if (han.test(piece)) {
       const chars = [...piece]
       dropped.push(...chars.filter((char) => !/^[a-z]+$/.test(letters(char))))
-      // In even parts: a run of nine is five and four, not eight and one character keyed alone.
-      const size = Math.ceil(chars.length / Math.ceil(chars.length / PIECES))
-      for (let i = 0; i < chars.length; i += size) pieces.push(["han", chars.slice(i, i + size).join("")])
+      for (let i = 0; i < chars.length; i += PIECES) pieces.push(["han", chars.slice(i, i + PIECES).join("")])
     } else if (/^[A-Za-z]+$/.test(piece)) pieces.push(["latin", piece])
     else if (/^[\x20-\x7e\n\t]$/.test(piece)) {
       const last = pieces.at(-1)
@@ -50,9 +48,6 @@ export function letters(text: string): string {
   return pinyin(text, { toneType: "none", type: "array", v: true }).join("")
 }
 
-/** A first candidate starts this near the bar's left edge: an emoji OCR does not read can sit before it. */
-export const FIRST = 0.08
-
 /** The on-screen keyboard's language from what is written on it; undefined when no keyboard is read. */
 export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
   const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
@@ -63,84 +58,23 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   return [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length >= 5 ? "english" : undefined
 }
 
-/** Names the list Ctrl+Space shows gives keyboards (iOS in Chinese or English). */
-const KEYBOARD = /^(简体|繁体|繁體)(拼音|双拼|雙拼|笔画|筆畫|手写|手寫|五笔|五筆|注音|仓颉|倉頡|速成|大易)|^(English|Deutsch|Français|Español|Italiano|Português)\b|^(表情符号|表情符號|Emoji)$|^日本語|^한국어|^(Chinese|Pinyin|Shuangpin|Stroke|Handwriting|Zhuyin|Cangjie|Sucheng|Wubi)\b/u
-
-/**
- * The keyboard Ctrl+Space just chose, read on the list of keyboards it shows for a moment (简体拼音, English (US),
- * 表情符号 …). The list: a column of two rows at least above the keys, every text in it from its first row to its
- * last a keyboard's name (a page's own labels, as 拼音练习, are not). The chosen one: the one row of it in a
- * highlight, where the shade just left of its name differs from that of the list's margin further left (a row
- * behind a toolbar has the toolbar's shade on both sides). Undefined on anything else (no list, a row missed, a
- * list fading): main's way is taken then.
- */
-export function chosen(tokens: Token[], gray: Gray): "pinyin" | "english" | "other" | undefined {
-  const above = (keysTop(tokens) ?? 0.7) - 0.09 // over the bar and the keys
-  const names = tokens.filter((t) => t.top < above && KEYBOARD.test(t.text.trim()))
-  const column = names.filter((name) => names.filter((other) => Math.abs(other.left - name.left) < 0.02).length >= 2)
-  if (!column.length || column.some((row) => Math.abs(row.left - column[0]!.left) >= 0.02)) return undefined
-  const [top, bottom] = [Math.min(...column.map((t) => t.top)), Math.max(...column.map((t) => t.bottom))]
-  const inside = tokens.filter((t) => t.top >= top && t.bottom <= bottom && Math.abs(t.left - column[0]!.left) < 0.02)
-  if (inside.length !== column.length) return undefined
-  const { width: w, height: h, data } = gray
-  const shade = (row: Token, from: number, to: number) => {
-    const values: number[] = []
-    const middle = (row.top + row.bottom) / 2
-    for (let y = Math.floor((middle - 0.005) * h); y <= Math.ceil((middle + 0.005) * h); y++)
-      for (let x = Math.floor((row.left - from) * w); x <= Math.ceil((row.left - to) * w); x++) values.push(data[y * w + x] ?? 0)
-    return values.sort((a, b) => a - b)[values.length >> 1]!
-  }
-  const lift = column.map((row) => Math.abs(shade(row, 0.025, 0.01) - shade(row, 0.05, 0.045)))
-  const lit = column.filter((_, i) => lift[i]! > 12)
-  if (lit.length !== 1 || lift.some((value) => value > 4 && value <= 12)) return undefined
-  return /拼音|pinyin/iu.test(lit[0]!.text) ? "pinyin" : /^english/iu.test(lit[0]!.text) ? "english" : "other"
-}
-
-/** How far down the screen the keyboard's top row of letters is; undefined when it is not read. */
-function keysTop(tokens: Token[]): number | undefined {
-  const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
-  if (topRow.length < 4) return undefined
-  return topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
-}
-
-/**
- * The candidate bar, left to right: every box OCR gives whose middle is on the line of text just above the
- * keyboard's top row of letters (0.015 to 0.065 of the screen above that row's top, the bar's own line, about
- * 0.04, with room either side), Chinese or not, so a box's place is its place in the bar. A row of search
- * results just above the bar (Maps) is outside it.
- */
+/** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
 export function candidates(tokens: Token[]): Token[] {
-  const keys = keysTop(tokens)
-  if (keys === undefined) return []
+  const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
+  if (topRow.length < 4) return []
+  const keys = topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
   return tokens
-    .filter((t) => keys - (t.top + t.bottom) / 2 >= 0.015 && keys - (t.top + t.bottom) / 2 <= 0.065)
+    .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085 && han.test(t.text))
     .sort((a, b) => a.left - b.left)
 }
 
-/** A box of the bar that holds more than one candidate: OCR read part of the bar as one text, spaces and all. */
-export const merged = (token: Token): boolean => /\s/u.test(token.text.trim())
-
-/** The words of the bar, in order: a box read as one text gives each of its words. */
-export const words = (bar: Token[]): string[] => bar.flatMap((t) => t.text.trim().split(/\s+/u)).filter(Boolean)
-
-/**
- * What to take from the bar for the characters still wanted: the longest candidate that starts them in a box of
- * its own, wherever it is, and its place in the bar (0: the first). A box OCR read as one text, spaces and all,
- * holds more than one candidate and is never matched whole; only when no box of its own matches is the first
- * word of such a box at the bar's left edge taken (it is the first candidate). `first`: taken by keys as the
- * first, at the bar's left edge. `counted`: its place counts the candidates before it, for Right (the bar is
- * read from its left edge, and no box before it holds more than one). Undefined: nothing can be taken for sure.
- */
-export function pick(bar: Token[], wanted: string): { token: Token; text: string; index: number; first: boolean; counted: boolean } | undefined {
-  const edge = bar[0] !== undefined && bar[0].left < FIRST
-  let best: Token | undefined
-  for (const token of bar) if (!merged(token) && han.test(token.text) && wanted.startsWith(token.text) && (!best || token.text.length > best.text.length)) best = token
-  if (best) {
-    const index = bar.indexOf(best)
-    return { token: best, text: best.text, index, first: index === 0 && edge, counted: edge && !bar.slice(0, index).some(merged) }
+/** The candidate to take for the characters still wanted: the longest that starts them, with its place in the bar. */
+export function choose(bar: Token[], wanted: string): { index: number; token: Token } | undefined {
+  let best: { index: number; token: Token } | undefined
+  for (const [index, token] of bar.entries()) {
+    if (wanted.startsWith(token.text) && (!best || token.text.length > best.token.text.length)) best = { index, token }
   }
-  const text = bar[0]?.text.trim().split(/\s+/u)[0] ?? ""
-  return edge && merged(bar[0]!) && han.test(text) && wanted.startsWith(text) ? { token: bar[0]!, text, index: 0, first: true, counted: true } : undefined
+  return best
 }
 
 /**
@@ -197,125 +131,13 @@ export function inPlace(bar: Token[], seen: Token[], target: Token, [x, y]: [num
 }
 
 /**
- * Traditional characters OCR may read for the simplified ones the keyboard gives (視 for 视): the same character
- * to the post-check, not another one.
+ * The line of text that holds `text` above the keyboard, as where the field typed into is: the one box there
+ * whose text ends with it (spaces and case aside). Undefined when none or more than one does.
  */
-const VARIANTS: Record<string, string> = Object.fromEntries(
-  [
-    ..."視视說说這这們们個个時时會会來来對对開开關关門门問问間间見见現现發发號号東东車车點点長长書书話话語语認认識识讓让還还進进過过運运動动機机電电腦脑網网頁页園园國国學学氣气熱热鬧闹買买賣卖錢钱飯饭館馆場场" +
-      "歡欢樂乐愛爱親亲聽听寫写讀读問问題题應应該该為为麼么嗎吗沒没從从後后與与幾几條条張张區区縣县廣广營营業业實实際际頭头風风雲云陽阳陰阴雙双邊边區区" +
-      "請请謝谢對对錯错難难聲声體体醫医藥药飛飞鳥鸟魚鱼馬马龍龙華华萬万無无雜杂經经驗验總总結结節节級级紅红綠绿藍蓝黃黄",
-  ]
-    .join("")
-    .match(/../gu)!
-    .map((pair) => [pair[0]!, pair[1]!]),
-)
-
-/**
- * Text as the post-check compares it: full-width forms as their ASCII ones, the traditional characters above as
- * simplified, Latin letters in lower case, and no spaces or apostrophes (pinyin keeps syllables apart with them).
- */
-export function norm(text: string): string {
-  return [...text.normalize("NFKC").toLowerCase()]
-    .map((c) => VARIANTS[c] ?? MARKS[c] ?? c)
-    .join("")
-    .replace(/[\s']/gu, "")
-}
-
-/** The field typed into: the line of text where the pinyin was composing, and what stood around the pinyin. */
-export interface Field {
-  top: number
-  bottom: number
-  left: number
-  before: string
-  after: string
-}
-
-/** The boxes on the same line as `top`..`bottom` (a field's text that OCR cut in two is one line), left to right. */
-function line(tokens: Token[], top: number, bottom: number): Token[] {
-  const middle = (top + bottom) / 2
-  const slack = Math.max(0.6 * (bottom - top), 0.008)
-  return tokens.filter((t) => Math.abs((t.top + t.bottom) / 2 - middle) < slack).sort((a, b) => a.left - b.left)
-}
-
-/**
- * The field being typed into, found by its pinyin: the one box above the bar that holds `keys`, the letters
- * keyed, while they compose, once on its line. Undefined when none or more than one does, or the line holds the
- * letters twice (the same letters typed there before): where they compose is not known, and the post-check
- * cannot tell.
- */
-export function composing(tokens: Token[], keys: string): Field | undefined {
-  const top = keysTop(tokens)
-  if (top === undefined) return undefined
-  const boxes = tokens.filter((t) => top - t.top > 0.095 && norm(t.text).includes(keys))
-  if (boxes.length !== 1) return undefined
-  const box = boxes[0]!
-  const row = line(tokens, box.top, box.bottom)
-  const text = norm(row.map((t) => t.text).join(""))
-  const start = text.indexOf(keys)
-  if (text.indexOf(keys, start + 1) >= 0) return undefined
-  return { top: box.top, bottom: box.bottom, left: row[0]!.left, before: text.slice(0, start), after: text.slice(start + keys.length) }
-}
-
-/** A candidate taken: its text, and the other words of the bar it was taken from. */
-export interface Taken {
-  text: string
-  others: string[]
-}
-
-/** What the post-check says of a part: what to delete when it is wrong, and whether pinyin is left composing. */
-export type Verdict = { verdict: "ok" | "unclear" } | { verdict: "wrong"; erase: number; composing: boolean; rest?: string }
-
-/** Where `part` is once in `text` from `from` on, or -1. */
-function once(text: string, part: string, from: number): number {
-  const found = text.indexOf(part, from)
-  return found >= 0 && text.indexOf(part, found + 1) < 0 ? found : -1
-}
-
-/**
- * What the field shows after the candidates in `taken` were taken there, compared on its own line only (a list
- * of suggestions under it, or a title, is not looked at). What went in is the whole text between what stood
- * before the pinyin and what stood after it, and it is compared whole:
- * - "ok": exactly the characters wanted (`next`: the letters of the next part, which may compose after them).
- * - "wrong": made only of what the keys could have put there, the characters of the bar's words and of the
- *   ones wanted, and pinyin of this part still composing, but not the characters wanted: another word of the
- *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it. When the start of the
- *   characters wanted went in and the pinyin of the rest still composes, `rest` is the rest, to be taken from
- *   its bar with nothing deleted. Otherwise only when text was read before the insertion, in both reads, so how
- *   much is ours is seen; else unclear. Only text read there
- *   is: nothing read (a field that moved, a line not read) is never wrong. `erase`: all the characters that went
- *   in, deleted before it is typed again.
- * - "unclear": anything else, as a field not found, a line that moved or wrapped, a character no key here gave
- *   (OCR read it otherwise), fewer characters than wanted (OCR may have missed one).
- */
-export function check(field: Field, tokens: Token[], taken: Taken[], next = ""): Verdict {
-  const unclear = { verdict: "unclear" } as const
-  const row = line(tokens, field.top, field.bottom)
-  if (!row.length || Math.abs(row[0]!.left - field.left) > 0.05) return unclear
-  const text = norm(row.map((t) => t.text).join(""))
-  const tail = field.before.slice(-4)
-  const from = text.startsWith(field.before) ? field.before.length : tail && once(text, tail, 0) >= 0 ? once(text, tail, 0) + tail.length : -1
-  if (from < 0) return unclear
-  const head = field.after.slice(0, 4)
-  const to = text.endsWith(field.after) && text.length - field.after.length >= from ? text.length - field.after.length : head ? once(text, head, from) : -1
-  if (to < 0) return unclear
-  const inserted = text.slice(from, to)
-  const wanted = norm(taken.map((t) => t.text).join(""))
-  const committed = inserted.replace(/[a-z]+$/u, "")
-  const left = inserted.slice(committed.length) // letters still composing
-  if (committed === wanted && next.startsWith(left)) return { verdict: "ok" }
-  const typed = new Set([...wanted, ...taken.flatMap((t) => t.others.flatMap((word) => [...norm(word)]))])
-  if (![...committed].every((c) => typed.has(c))) return unclear
-  const erase = [...committed].length
-  if (left && !next.startsWith(left)) {
-    if (left.length < 2 || !letters(wanted).includes(left)) return unclear
-    // The start of what was wanted went in and the pinyin of the rest still composes: the rest is taken from its
-    // bar, and nothing is deleted.
-    if (committed !== wanted && wanted.startsWith(committed)) return { verdict: "wrong", erase: 0, composing: true, rest: [...wanted].slice(erase).join("") }
-  }
-  // Deleting needs where the insertion starts seen: the text before it, read before and after. With nothing read
-  // there (an empty field, or one scrolled so the start is not seen) what went before may be in it.
-  if (!field.before) return unclear
-  if (left && !next.startsWith(left)) return { verdict: "wrong", erase, composing: true }
-  return erase >= [...wanted].length ? { verdict: "wrong", erase, composing: false } : unclear
+export function lineOf(tokens: Token[], text: string): { top: number; bottom: number } | undefined {
+  const keys = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
+  const above = keys.length >= 4 ? Math.min(...keys.map((t) => t.top)) - 0.09 : 0.6
+  const tail = text.replace(/\s/gu, "").toLowerCase().slice(-6)
+  const boxes = tail ? tokens.filter((t) => t.top < above && t.text.replace(/\s/gu, "").toLowerCase().endsWith(tail)) : []
+  return boxes.length === 1 ? { top: boxes[0]!.top, bottom: boxes[0]!.bottom } : undefined
 }

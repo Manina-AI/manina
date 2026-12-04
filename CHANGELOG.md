@@ -2,26 +2,13 @@
 
 ## Unreleased
 
-- iPhone Chinese typing takes the candidate that matches from the bar, so a homophone next to it (工 for 公, 吐 for
-  图) is no longer taken: the first with Right and Return; another with Right to it and Return only once that one
-  box, and no other, is seen lit (not on a screen that dimmed or turned); else with a click, only when the
-  place the click lands (where the pointer is seen, never while it is seen on another) is inside the candidate's
-  box as it is now. A box read as two candidates at once no longer keeps one read on its own from being taken. A
-  row of search results just above the bar (Maps) is not taken for it.
-  Each part of Chinese is then checked in the field it went into, on that field's own line, and all it put there
-  is compared with what was wanted: suggestions and titles are not looked at, and 視 for 视 or ， for , read there
-  are the same text. Seen wrong on two looks in a row (another word of the bar, a longer one, the text twice), all
-  of it is deleted and typed again once, and checked against the field as it was before, so a retype cannot leave
-  the text twice; only text seen to have gone in is deleted, so only where the text before it is read too (never
-  in a field that was empty or scrolled). The start of a part in with the pinyin of the rest still composing is
-  finished from its bar, with nothing deleted; when it cannot be told (nothing read there, a field that moved), typing goes
-  on at once instead of looking again or stopping. A part with no candidate to take is keyed again in shorter
-  halves. It reads the screen less: 7 times for 15 characters, before 9.
+- iPhone Chinese typing no longer takes a homophone next to the candidate wanted (工 for 公, 吐 for 图): the
+  first candidate with Right and Return, as before; another with Right to it and Return only once that one box,
+  and no other, is seen lit (not on a screen that dimmed or turned); else with a click only while the pointer is
+  seen inside the candidate's box as it is now (never while it is on another). When neither can be done, nothing
+  is taken and `type` says so.
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
-  `wal`): Ctrl+Space waits until the field shows that letter. After Ctrl+Space the keyboard is read on the list
-  of keyboards it shows, where the one chosen is lit, so pinyin is known though its space bar's 拼 is too faint to
-  read, and the switch takes a fraction of a second instead of 2.6 s. Only a column of keyboard names counts as
-  that list; when it cannot be read for sure, it waits and reads the keys, as before.
+  `wal`): Ctrl+Space waits until the field shows that letter.
 - `manina run --steps` can type: a step of your own that is just `type "你好"`, `type: 你好`, `输入"你好"`,
   `输入“你好”`, `输入「你好」` or `输入：你好` types that text (`type "tea" then tap "Search"` types nothing). Before, only the planner, which your own steps turn off, could
   say what to type.

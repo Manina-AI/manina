@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, check, chosen, composing, type Field, inPlace, keyboardLanguage, letters, lit, merged, norm, pick, runs, type Taken, type Verdict, words } from "./pinyin.ts"
+import { candidates, choose, inPlace, keyboardLanguage, letters, lineOf, lit, runs } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -52,12 +52,6 @@ const NOT_ENGLISH =
 const NOT_PINYIN =
   "the keyboard could not be brought to Simplified Pinyin: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
   "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
-/** A picture of the screen, and the text read on it. */
-type Look = { frame: Uint8Array; tokens: Token[] }
-/** A part of Chinese taken from the bar: where it went, and what was taken for it. */
-type Part = { verdict?: undefined; piece: string; field?: Field; taken: Taken[] }
-/** A part seen wrong in its field, and how much of it to delete (see `check`). */
-type Wrong = Extract<Verdict, { verdict: "wrong" }>
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
   "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
@@ -506,9 +500,7 @@ export class IPhone implements Device {
    * On a pinyin keyboard the letters of an English sentence are taken for syllables and every space picks a
    * candidate. Ctrl+Space goes to the next input source, and the space bar says which one is in use. The list
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
-   * distance is one wait. After a press it waits only for the screen to change, and reads the list: the one
-   * chosen there is the keyboard (`chosen`), its space bar unread. Else it waits for the list to go, as before,
-   * and reads the keys.
+   * distance is one wait.
    */
   private async setKeyboard(want: "english" | "pinyin"): Promise<boolean> {
     if (this.keyboardNow === want) return true
@@ -534,64 +526,15 @@ export class IPhone implements Device {
       }
       // No keyboard to read: ASCII goes in as it is, Chinese cannot.
       if (now === undefined) return want === "english"
-      now = await this.nextKeyboard()
+      await this.input("key ctrl+space")
+      await Bun.sleep(2600) // until the list is gone from over the keys
+      now = keyboardLanguage(await this.read())
     }
     return false
   }
 
-  /** Ctrl+Space, and the keyboard it went to: on the list it shows, else on the keys once the list is gone. */
-  private async nextKeyboard(): Promise<"pinyin" | "english" | "other" | undefined> {
-    const before = await this.gray(await this.frame())
-    const pressed = Date.now()
-    await this.input("key ctrl+space")
-    for (let frame = await this.frame(); Date.now() - pressed < 2600; frame = await this.frame()) {
-      const gray = await this.gray(frame)
-      if (differs(before, gray)) {
-        await Bun.sleep(200) // the list fades in
-        frame = await this.frame()
-        const listed = chosen(await this.readOf(frame), await this.gray(frame))
-        if (listed) return listed
-        break
-      }
-      await Bun.sleep(100)
-    }
-    await Bun.sleep(Math.max(0, 2600 - (Date.now() - pressed))) // until the list is gone from over the keys
-    return keyboardLanguage(await this.read())
-  }
-
-  /**
-   * ASCII keyed (`keys`) before Ctrl+Space, held until the field shows its last key: a Ctrl+Space sent at once
-   * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal).
-   * Only the field's line and the one under it (where the text wraps) are watched, from the field a part of
-   * Chinese last went into, or else the screen between the status bar and the keyboard; the keys before the last
-   * are let settle there first, so the change waited for is the last key's. A second at most.
-   */
-  private async keysShown(text: string, field?: Field): Promise<void> {
-    const [top, bottom] = field ? [field.top, field.bottom + 1.5 * (field.bottom - field.top)] : [0.08, 0.55]
-    const changed = (a: Gray, b: Gray) => {
-      if (a.width !== b.width || a.height !== b.height) return true
-      let moved = 0
-      for (let y = Math.floor(top * a.height); y < Math.ceil(bottom * a.height); y++)
-        for (let x = 0; x < a.width; x++) if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 24) moved++
-      return moved > 60
-    }
-    await this.keys(text.slice(0, -1))
-    let before = await this.gray(await this.frame())
-    for (const end = Date.now() + 600; Date.now() < end; ) {
-      await Bun.sleep(50)
-      const now = await this.gray(await this.frame())
-      if (!changed(before, now)) break
-      before = now
-    }
-    await this.keys(text.slice(-1))
-    for (const end = Date.now() + 1000; Date.now() < end; ) {
-      await Bun.sleep(50)
-      if (changed(before, await this.gray(await this.frame()))) return
-    }
-  }
-
   /** A picture of the screen now, and the text read on it. */
-  private async look(): Promise<Look> {
+  private async look(): Promise<{ frame: Uint8Array; tokens: Token[] }> {
     const frame = await this.frame()
     return { frame, tokens: await this.readOf(frame) }
   }
@@ -609,11 +552,9 @@ export class IPhone implements Device {
     await this.input("key enter")
     return true
   }
-
   private async highlighted(frame: Uint8Array, bar: Token[], index: number): Promise<boolean> {
     return lit(await this.gray(frame), await this.gray(await this.frame()), bar, index)
   }
-
   /**
    * Click a candidate of the bar. Over the bar the pointer may turn into a highlight and not show, so it need
    * not be seen at the end (a click after the corrections landed 20 times in 20 on the real phone); but one
@@ -635,6 +576,42 @@ export class IPhone implements Device {
     }
     return false
   }
+  /**
+   * ASCII keyed (`keys`) before Ctrl+Space, held until the field shows its last key: a Ctrl+Space sent at once
+   * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal on
+   * the phone, 10 times in 25). Only the field's line and the one under it (where the text wraps) are watched:
+   * the line a part of Chinese last composed on, or else the one read holding the keys before the last; the keys
+   * before the last are let settle there first, so the change waited for is the last key's. A second at most;
+   * the whole second when the line is not known.
+   */
+  private async keysShown(text: string, field?: { top: number; bottom: number }): Promise<void> {
+    await this.keys(text.slice(0, -1))
+    field ??= text.length > 1 ? lineOf(await this.read(), text.slice(0, -1)) : undefined
+    if (!field) {
+      await this.keys(text.slice(-1))
+      return Bun.sleep(1000)
+    }
+    const [top, bottom] = [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
+    const changed = (a: Gray, b: Gray) => {
+      if (a.width !== b.width || a.height !== b.height) return true
+      let moved = 0
+      for (let y = Math.max(0, Math.floor(top * a.height)); y < Math.min(a.height, Math.ceil(bottom * a.height)); y++)
+        for (let x = 0; x < a.width; x++) if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 24) moved++
+      return moved > 60
+    }
+    let before = await this.gray(await this.frame())
+    for (const end = Date.now() + 600; Date.now() < end; ) {
+      await Bun.sleep(50)
+      const now = await this.gray(await this.frame())
+      if (!changed(before, now)) break
+      before = now
+    }
+    await this.keys(text.slice(-1))
+    for (const end = Date.now() + 1000; Date.now() < end; ) {
+      await Bun.sleep(50)
+      if (changed(before, await this.gray(await this.frame()))) return
+    }
+  }
 
   /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
   private async keys(text: string): Promise<void> {
@@ -644,135 +621,11 @@ export class IPhone implements Device {
   }
 
   /**
-   * Key `piece` as pinyin and take candidates from the bar until all of it is in, each only once it is known to
-   * be the one wanted: the first by keys as soon as its box is first; another by keys when the highlight is seen
-   * on it, and else by a click on it, still in its place. When none can be, the pinyin is let go with Esc and
-   * the rest keyed again in two halves (a shorter run is more often a first candidate); a single character that
-   * still cannot be taken stops it there. `previous`: the part of Chinese just before, not yet checked: the first
-   * look, with this part's pinyin composing after it, checks it, and when it is seen wrong this part's pinyin is
-   * let go and that is what comes back. `composed`: its pinyin already composes, and is not keyed again.
-   */
-  private async compose(piece: string, previous?: Part, composed = false): Promise<Part | Wrong> {
-    const keys = letters(piece)
-    if (!composed) await this.input("type " + keys)
-    const taken: Taken[] = []
-    let field: Field | undefined
-    let wanted = piece
-    let mended = false
-    for (let looks = 0; wanted; looks++) {
-      await Bun.sleep(600)
-      let seen = await this.look()
-      if (looks === 0) {
-        field = composing(seen.tokens, keys)
-        if (previous) {
-          const verdict = await this.confirm(previous, seen, keys)
-          // (A rest of the one before cannot compose under this part's pinyin: that is not wrong here.)
-          if (verdict.verdict === "wrong" && verdict.rest === undefined) {
-            await this.input("key esc") // this part's pinyin, and any left of the one before with it
-            return { ...verdict, composing: false }
-          }
-          if (verdict.verdict === "ok") seen = verdict.seen ?? seen
-        }
-      } else if (!mended && !norm(seen.tokens.map((t) => t.text).join("")).includes(letters(wanted))) {
-        // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate taken
-        // held more than was read of it (an emoji OCR does not see): that extra is deleted and the rest keyed
-        // again, once.
-        mended = true
-        await this.input("key backspace")
-        await this.input("type " + letters(wanted))
-        continue
-      }
-      const bar = candidates(seen.tokens)
-      const found = pick(bar, wanted)
-      let took = false
-      if (found?.first) {
-        // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it moved
-        // the highlight on instead.
-        await this.input("key right")
-        await this.input("key enter")
-        took = true
-      } else if (found) {
-        // Keys by its place only when the bar is read from its left edge: nothing unread is before it.
-        took = (found.index > 0 && found.counted && (await this.keyCandidate(seen.frame, bar, found.index))) || (await this.clickCandidate(bar, found.token))
-      }
-      if (took) {
-        taken.push({ text: found!.text, others: words(bar).filter((word) => word !== found!.text) })
-        wanted = wanted.slice(found!.text.length)
-        continue
-      }
-      await this.input("key esc") // nothing half-typed stays in the field
-      const chars = [...wanted]
-      if (chars.length > 1) {
-        const half = Math.ceil(chars.length / 2)
-        for (const part of [chars.slice(0, half).join(""), chars.slice(half).join("")]) taken.push(...((await this.compose(part)) as Part).taken)
-        break
-      }
-      const saw = bar.map((c) => c.text).join(" | ") || "none"
-      if (!found && bar.some(merged)) throw coded(new InputError(`nothing was taken for "${wanted}": the candidate bar was read as one text (${saw}), so where each candidate is is not known. Look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
-      if (!found) throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${saw}): look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
-      throw coded(new InputError(`nothing was taken for "${wanted}": the candidate "${found.text}" moved, or the pointer was seen off it, and the one next to it may be another word. Look at the field with \`manina screen\`, and type what is missing again`), "pointer_unseen", "iphone.type")
-    }
-    return { piece, field, taken }
-  }
-
-  /**
-   * Check a part of Chinese where it went in, on its field's own line (`check`): on `seen` when given (read with
-   * `next`, the next part's pinyin, composing after it), else on a new look. Unclear, it is trusted at once, its
-   * candidates having been taken for sure. Wrong, it is looked at again, and it is wrong only when that look sees
-   * the same wrong, with the same to delete: one misread never changes the field. A part whose field was not found is trusted unread. What comes
-   * back with ok is the last look.
-   */
-  private async confirm(part: Part, seen?: Look, next = ""): Promise<{ verdict: "ok"; seen?: Look } | Wrong> {
-    if (!part.field) return { verdict: "ok", seen }
-    if (!seen) {
-      await Bun.sleep(600)
-      seen = await this.look()
-    }
-    const first = check(part.field, seen.tokens, part.taken, next)
-    if (first.verdict !== "wrong") return { verdict: "ok", seen }
-    await Bun.sleep(300)
-    seen = await this.look()
-    const again = check(part.field, seen.tokens, part.taken, next)
-    const same = again.verdict === "wrong" && again.erase === first.erase && again.composing === first.composing && again.rest === first.rest
-    return same ? again : { verdict: "ok", seen }
-  }
-
-  /**
-   * Put right a part seen wrong. With `rest`, the start of it is in and the pinyin of the rest still composes:
-   * the rest is taken from its bar, nothing deleted (with no bar up after all, it is trusted). Else all that
-   * went in is deleted (pinyin left composing with Esc, characters with Backspace, as many as were seen go in)
-   * and the part keyed once more. Either is checked against the field as it was before the part first went in,
-   * so a delete that left some behind reads as more than wanted, which is wrong. Seen wrong again, it is
-   * deleted and `type` stops; a rest wrong again is left as it is.
-   */
-  private async mend(part: Part, wrong: Wrong): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
-      let again: Part
-      if (wrong.rest !== undefined) {
-        if (attempt === 1 || !candidates((await this.look()).tokens).length) return
-        const rest = (await this.compose(wrong.rest, undefined, true)) as Part
-        const start = [...part.piece].slice(0, [...part.piece].length - [...wrong.rest].length).join("")
-        again = { ...rest, piece: part.piece, taken: [{ text: start, others: [] }, ...rest.taken] }
-      } else {
-        if (wrong.composing) await this.input("key esc")
-        for (let i = 0; i < wrong.erase; i++) await this.input("key backspace")
-        if (attempt === 1)
-          throw coded(new InputError(`"${part.piece}" went into the field as other characters twice, and was deleted. Look at the field with \`manina screen\`, and type it in shorter parts`), "typed_not_seen", "iphone.type")
-        again = (await this.compose(part.piece)) as Part
-      }
-      const verdict = await this.confirm({ ...again, field: part.field })
-      if (verdict.verdict === "ok") return
-      wrong = verdict
-    }
-  }
-
-
-  /**
    * Type text in English and Chinese. Latin words go through the English keyboard and Chinese through the
-   * pinyin one, keyed in parts of up to eight characters (`compose`). Nothing is typed unless all of it can be:
-   * what no key makes would otherwise be left out of a text that reads as done. Each part of Chinese is then
-   * checked on the field's own line, with the next part's pinyin when one follows at once (no extra look):
-   * seen wrong, it is put right once; unclear, it is trusted, and typing goes on.
+   * pinyin one: a run of characters is keyed as pinyin at once, then the bar is read and the candidate that
+   * is the next characters wanted is taken, Right and Return for the first, a tap for another, until the run
+   * is in. Nothing is typed unless all of it can be: what no key makes would otherwise be left out of a text
+   * that reads as done.
    */
   async type(text: string): Promise<void> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
@@ -783,19 +636,10 @@ export class IPhone implements Device {
       if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
-    let pending: Part | undefined // the last part of Chinese, not yet checked
-    const settle = async (part: Part) => {
-      const verdict = await this.confirm(part)
-      if (verdict.verdict === "wrong") await this.mend(part, verdict)
-    }
+    let field: { top: number; bottom: number } | undefined // the line the last part of Chinese composed on
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
-    let field: Field | undefined // where the last part of Chinese went
     const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
     for (const [i, [kind, piece]] of pieces.entries()) {
-      if (kind !== "han" && pending) {
-        await settle(pending)
-        pending = undefined
-      }
       if (kind === "plain") {
         await keyed(i, piece) // ASCII marks and digits go in as they are on either keyboard
         continue
@@ -808,15 +652,50 @@ export class IPhone implements Device {
         continue
       }
       if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
-      let part = await this.compose(piece, pending)
-      if (part.verdict === "wrong") {
-        await this.mend(pending!, part)
-        part = await this.compose(piece)
+      await this.input("type " + letters(piece))
+      let wanted = piece
+      let mended = false
+      for (let looks = 0; wanted; looks++) {
+        await Bun.sleep(600)
+        const { frame, tokens } = await this.look()
+        if (looks === 0) field = lineOf(tokens, letters(piece)) ?? field
+        if (wanted !== piece && !mended) {
+          // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
+          // taken held more than was read of it (an emoji OCR does not see): that extra is deleted and the
+          // rest keyed again, once.
+          const shown = tokens.map((token) => token.text).join("").toLowerCase()
+          if (!shown.includes(letters(wanted))) {
+            mended = true
+            await this.input("key backspace")
+            await this.input("type " + letters(wanted))
+            continue
+          }
+        }
+        const bar = candidates(tokens)
+        const found = choose(bar, wanted)
+        if (!found) {
+          await this.input("key esc") // nothing half-typed stays in the field
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
+        }
+        // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
+        // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
+        // read: then it is clicked, not keyed. Another: Right to it and Return once its highlight is seen, or
+        // a click while it is under the pointer (the one next to it is another word that sounds the same).
+        if (found.index === 0 && found.token.left < 0.08) {
+          await this.input("key right")
+          await this.input("key enter")
+        } else if (!(found.index > 0 && bar[0]!.left < 0.08 && (await this.keyCandidate(frame, bar, found.index))) && !(await this.clickCandidate(bar, found.token))) {
+          await this.input("key esc") // nothing half-typed stays in the field
+          throw coded(new InputError(`nothing was taken for "${wanted}": the candidate "${found.token.text}" moved, or the pointer was seen off it, and the one next to it may be another word. Look at the field with \`manina screen\`, and type what is missing again`), "pointer_unseen", "iphone.type")
+        }
+        wanted = wanted.slice(found.token.text.length)
       }
-      pending = part as Part
-      field = pending.field ?? field
     }
-    if (pending) await settle(pending)
+    // Read back: every run of Chinese, and every Latin word of some length, should now be on the screen.
+    await Bun.sleep(600)
+    const shown = (await this.read()).map((token) => token.text).join("")
+    const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
+    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
   }
 }
 
