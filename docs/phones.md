@@ -27,8 +27,8 @@ packages/core/src/device/
                   shown, places on it as places on the frame, and the text on it
   android.ts      an Android phone, through adb. Nothing in it depends on the computer.
   iphone/
-    phone.ts      the iPhone as a Device: pointing, typing (English and pinyin), opening apps, checking that
-                  the keyboard reaches the phone that mirrors
+    phone.ts      the iPhone as a Device: pointing (in the phone's upright frame, also with the screen sideways),
+                  typing (English and pinyin), opening apps, checking that the keyboard reaches the phone that mirrors
     hid.ts        keyboard and pointer reports
     pinyin.ts     which keys make which characters, and reading the candidate bar
     pointing.ts   finding the pointer on the mirrored picture

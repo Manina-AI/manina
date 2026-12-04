@@ -35,7 +35,7 @@ With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to the 
 
    | Command | |
    |---|---|
-   | `manina tap X Y` | a tap at a place on the picture |
+   | `manina tap X Y` | a tap at a place on the picture. On iPhone it refuses, tapping nothing, if the pointer is not seen there |
    | `manina tap --text "Label"` | a tap on the one piece of text reading Label. It refuses, tapping nothing, if there are none or several, or it moves (even as the pointer arrives) or the pointer misses it |
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |

@@ -2,23 +2,25 @@ import type { Gray } from "../../pixels.ts"
 
 /**
  * Where the pointer shows near (x, y), in thousandths of the screen: what differs there between a picture
- * taken with the pointer in the top left corner and one taken after it moved. Undefined when what differs
- * is not the pointer.
+ * taken with the pointer where `home` leaves it (`home`, in thousandths of this picture: a little in from the
+ * left at the top when the screen is upright) and one taken after it moved. Undefined when what differs is not
+ * the pointer. Sizes go by the picture's short side, which is the phone's width whichever way it is turned.
  */
-export function pointerAt(before: Gray, after: Gray, x: number, y: number): [number, number] | undefined {
+export function pointerAt(before: Gray, after: Gray, x: number, y: number, home: readonly [number, number] = [130, 20]): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   const { width: w, height: h } = before
-  const reach = Math.floor(w / 8)
+  const side = Math.min(w, h)
+  const reach = Math.floor(side / 8)
   const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
   const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
   const right = Math.min(w, left + 2 * reach)
   const bottom = Math.min(h, top + 2 * reach)
-  // `before` has the pointer where `home` leaves it, at the top a little in from the left: not the one sought.
-  const corner = { left: Math.floor((w * 80) / 1000), right: Math.floor((w * 180) / 1000), bottom: Math.floor((h * 40) / 1000) }
+  // `before` has the pointer at `home`: not the one sought.
+  const [hx, hy, near] = [(home[0] * w) / 1000, (home[1] * h) / 1000, side * 0.05]
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1]
   for (let py = top; py < bottom; py++) {
     for (let px = left; px < right; px++) {
-      if (py < corner.bottom && px >= corner.left && px < corner.right) continue
+      if (Math.abs(px - hx) < near && Math.abs(py - hy) < near) continue
       const i = py * w + px
       if (Math.abs(before.data[i]! - after.data[i]!) <= 14) continue
       if (px < minX) minX = px
@@ -28,11 +30,11 @@ export function pointerAt(before: Gray, after: Gray, x: number, y: number): [num
     }
   }
   if (maxX < 0) return undefined
-  // The pointer is a disc 4.5% of the width across. Anything else that differs is the screen changing, or
-  // the pointer melted into a control it hovers; a correction from that sent it off a circle it was on.
+  // The pointer is a disc 4.5% of the phone's width across. Anything else that differs is the screen changing,
+  // or the pointer melted into a control it hovers; a correction from that sent it off a circle it was on.
   const across = maxX + 1 - minX
   const down = maxY + 1 - minY
-  if (across < w * 0.033 || across > w * 0.058 || Math.abs(across - down) > w * 0.009) return undefined
+  if (across < side * 0.033 || across > side * 0.058 || Math.abs(across - down) > side * 0.009) return undefined
   return [((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)]
 }
 
@@ -51,7 +53,7 @@ export function differs(before: Gray, after: Gray): boolean {
 export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
   if (before.width !== after.width || before.height !== after.height) return 0
   const { width: w, height: h } = before
-  const reach = Math.floor(w / 8)
+  const reach = Math.floor(Math.min(w, h) / 8)
   const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
   const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
   let changed = 0

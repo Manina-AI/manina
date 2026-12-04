@@ -22,6 +22,8 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 ## Ways around
 
 - **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
+- **Sideways** (a video full screen): `tap`, `swipe` and `back` follow the picture as it shows. `home` may need
+  two flicks there, and fails when the screen still shows sideways: look, then `home` again.
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
