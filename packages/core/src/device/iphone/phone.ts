@@ -300,13 +300,16 @@ export class IPhone implements Device {
 
   /**
    * Before the pointer is used on a screen that is `way`: when the pointer's connection was made with the screen the
-   * other way, or it is not known which, the Bluetooth helper alone is started again (mirroring stays up) and the
-   * phone connects again as it is now, so the pointer reaches all of the screen (RELINK_MS). Not while a phone may
-   * pair: that window is for pairing.
+   * other way, the Bluetooth helper alone is started again (mirroring stays up) and the phone connects again as it
+   * is now, so the pointer reaches all of the screen (RELINK_MS). A connection made when no picture showed which
+   * way (before mirroring) counts as upright, as upright stays as on main: so a sideways screen then is the other
+   * way, and one that was sideways at that connection and is upright now is not seen. Not while a phone may pair:
+   * that window is for pairing.
    */
   private async reach(way: Way): Promise<void> {
     const link = this.link
-    if (this.pairingUntil || (link?.radio === this.radio && link.connects === this.radio.status.connects && link.way === way)) return
+    const connected = link?.radio === this.radio && link.connects === this.radio.status.connects ? link.way : "upright"
+    if (this.pairingUntil || connected === way) return
     this.relinks++
     this.checked = undefined
     await this.radio.stop()

@@ -456,6 +456,16 @@ test("when the screen turns, the pointer connects again first, and then reaches 
   // No more while it stays that way; the mirroring session is the same throughout.
   await phone.tap(100, 800)
   expect([sim.relinks, clicks.length, phone["session"], phone["mirroring"]]).toEqual([2, 3, 1, true])
+  // Connected before mirroring, the way unknown: it counts as upright. Upright, nothing is started again (as on
+  // main); the first picture sideways is the other way.
+  const unknown = await simulated("upright")
+  unknown.phone["link"] = undefined
+  expect(await unknown.phone.verify()).toBe(true)
+  await unknown.phone.tap(240, 520)
+  expect(unknown.sim.relinks).toBe(0)
+  ;[unknown.sim.turn, unknown.sim.size, unknown.sim.connected] = ["topLeft", [1040, 480], "upright"]
+  await unknown.phone.tap(900, 400)
+  expect([unknown.sim.relinks, far(unknown.clicks.slice(1), 900, 400, 8)]).toEqual([1, []])
 }, 60_000)
 
 test("upright, every gesture and every click decision is what main made, with any MANINA_POINTER", async () => {
