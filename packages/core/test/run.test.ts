@@ -1019,7 +1019,8 @@ test("with the person's own steps, the planner checks the screen but never repla
   const unchecked = await run({ actor: done, planner: out }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s), onEvent: (e) => e.type === "note" && notes.push(e.text) })
   expect(unchecked).toMatchObject({ status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })
   // Told what happens without the planner, not to write the steps it already has.
-  expect(notes.some((note) => note.startsWith("the planner is out for today") && note.includes("your steps go on"))).toBe(true)
+  const outNote = "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal: in mode ask with someone following the run, you are asked instead (whether the goal is done, or to do the step on the phone); otherwise the run ends as needs (not_done)"
+  expect(notes).toContain(outNote)
   expect(notes.some((note) => note.includes("--steps"))).toBe(false)
   expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 1 })
   expect(asked).toEqual(["check"])
@@ -1031,6 +1032,29 @@ test("with the person's own steps, the planner checks the screen but never repla
   expect((await run({ actor: stopwatch, planner: checker(() => "DONE") }, watch.device, { goal: "start and stop the stopwatch", steps: "Start\nStop", maxSteps: 10 })).status).toBe("done")
   expect(watch.did).toHaveLength(2)
   expect(asked).toEqual(["check again"])
+  // That check out for today, as in a planned run: unattended, not done right away; in mode ask with someone
+  // following, the person is asked to do the step.
+  for (const attended of [false, true]) {
+    asked.length = 0
+    notes.length = 0
+    k = 0
+    const questions: string[] = []
+    const cycled = phone(true, "iphone")
+    const ended = await run({ actor: stopwatch, planner: out }, cycled.device, {
+      goal: "start and stop the stopwatch",
+      steps: "Start\nStop",
+      maxSteps: 10,
+      onStats: (s) => (stats = s),
+      onEvent: (e) => e.type === "note" && notes.push(e.text),
+      ...(attended ? { mode: "ask" as const, ask: async (q: string) => (questions.push(q), false) } : {}),
+    })
+    expect(ended).toMatchObject({ status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })
+    expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 1 })
+    expect(cycled.did).toHaveLength(2)
+    expect(asked).toEqual(["check"])
+    expect(notes).toContain(outNote)
+    expect(questions).toEqual(attended ? ["Needs you: the planner could not check the screen against the goal, so Manina can't say it is done. Do it on the phone, then continue?"] : [])
+  }
   // Android, and a planner that does not see the screen: the actor's word stands, and nothing is asked.
   asked.length = 0
   expect((await run({ actor: done, planner: checker(() => "1. Tap B") }, phone(true).device, { goal: "g", steps: "Tap A" })).status).toBe("done")

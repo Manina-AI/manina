@@ -8,9 +8,10 @@
   done again after three that found it not done), you are asked (mode `ask`) or it ends as `needs` (`not_done`);
   going back and forth or back after the last step once the three checks are used asks you too, or ends as `needs`
   (`stuck`), also with `--max-steps 0`. Your steps are still never replaced: no plan is written or rewritten, and
-  a check that finds the goal not done lets the run go on with them. With today's planner quota used, the run says
-  so and that you will be asked to confirm its end, not to write the steps with `--steps`. Before, the actor's
-  `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
+  a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
+  fails as it does in a planned run, and the run says what follows: in mode `ask` with someone following, you are
+  asked (is the goal done, or do the step on the phone), otherwise it ends as `needs` (`not_done`); it no longer
+  says to write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
 - When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
   what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
   then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
