@@ -12,13 +12,12 @@ have to be up before anything works. `manina doctor` says which is not, and `man
 
 Do not try to choose Screen Mirroring yourself: without a picture you cannot see where the row is.
 
-When `doctor` fails on `pointer`, the check that the Bluetooth pointer shows on the picture failed, and the Mac
-turned the phone away for it. Ask the person to check, most likely first: AssistiveTouch on (Settings >
-Accessibility > Touch > AssistiveTouch: an iPhone shows no pointer without it); a still screen (a playing video or
-a game can hide the pointer); no other device on their Apple Account holding the Manina keyboard. Then follow the
-rest of what `doctor` says (pairing again needs the person, as above) and run it again. A check that passed is not
-made again for the same Bluetooth device and mirroring session: when taps land nowhere and no pointer shows in the
-picture while `doctor` says all is well, ask the person whether AssistiveTouch is on.
+When `doctor` fails on `pointer`, Manina could not see the Bluetooth pointer and turned the phone away. Ask the
+person to check, in this order: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch: an iPhone
+shows no pointer without it); a still screen (a playing video or a game can hide the pointer); no other device on
+their Apple Account holding the Manina keyboard. Then follow the rest of what `doctor` says (pairing again needs the
+person, as above) and run it again. When taps land nowhere and no pointer shows in the picture, ask the person
+whether AssistiveTouch is on, whatever `doctor` says.
 
 ## What the screen may be when you first look
 

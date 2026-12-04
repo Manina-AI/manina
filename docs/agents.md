@@ -18,17 +18,9 @@ involved. This document is about the second way, which two things make up:
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI
   reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
-  server what is in the way. On an iPhone its look at the screen holds the phone, and holding it checks that the
-  pointer shows on the picture (`verify`; one that passed holds for the same Bluetooth device and mirroring session). When the phone was turned
-  away for a failed check (`iphone status`: not paired, `stage` "turned away …"; read right after an `other_device`
-  refusal too), doctor names AssistiveTouch first, then a screen that hides the pointer, then another device on the
-  Apple Account, since the picture alone cannot tell these apart, and then `iphone forget`, `serve --stop` and
-  `iphone pair`. When doctor's own screen read is refused with `other_device` and the status read right after
-  shows no phone turned away (the Bluetooth device changed or left during the check), it keeps the plain next step:
-  run it again in ten seconds. A failed check of an earlier command that turned nothing away is not reported: when
-  doctor's own check passes, it says nothing of it. The status keeps a refusal until the server
-  restarts or `iphone pair` or `forget` runs. A check that passed for the same Bluetooth device and mirroring session is not made again, so
-  doctor does not see the pointer then. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
+  server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
+  away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
+  `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
   and when to stop and ask the person.

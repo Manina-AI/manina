@@ -2,15 +2,11 @@
 
 ## Unreleased
 
-- `manina doctor` says when the iPhone was turned away because the check that its Bluetooth pointer shows on the
-  mirrored picture failed, with the checks to make, most likely first: AssistiveTouch on (Settings > Accessibility >
-  Touch > AssistiveTouch), a still screen, and no other device on the Apple Account holding the Manina keyboard;
-  then how to let the phone in again. It says so until the Manina server restarts or `manina iphone pair` or
-  `forget` runs. Before, it said the phone was not paired, or that the keyboard reached another device. When
-  doctor's own check fails and the status read right after shows no phone turned away, it still says to run it again
-  in ten seconds; a failed check of an earlier command that turned nothing away is not reported when doctor's own
-  check passes. As before, a check that passed is not made again for the same Bluetooth device and mirroring
-  session. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
+- When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
+  what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
+  then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
+  `manina serve --stop`, `manina iphone pair`). Before, it said the phone was not paired, or that the keyboard
+  reached another device. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
   so its floating button stays hidden while Manina is connected (the pointer still works).
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
