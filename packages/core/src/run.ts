@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -17,6 +17,8 @@ import type { ActionKind, ErrorClass, FailureCode, Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
+/** How long a WAIT waits. */
+const WAIT_MS = 1000
 
 /**
  * Stops a run that goes nowhere before it spends much: tasks take 3-10 steps in our tests, so 100 is 10x the
@@ -55,6 +57,8 @@ export interface RunOptions {
   /** How the steps went, in counts and totals, once the run is over: for the usage stats. */
   onStats?: (stats: RunStats) => void
   signal?: AbortSignal
+  /** Pauses in ms, for tests: after an action for the screen to settle (700), and a WAIT (1000). */
+  pauses?: { settle: number; wait: number }
 }
 
 /**
@@ -378,7 +382,7 @@ class Loop {
         break
       }
       if (!more) break
-      await Bun.sleep(SETTLE_MS)
+      await Bun.sleep(this.o.pauses?.settle ?? SETTLE_MS)
       if (this.stopped) {
         this.end("stopped", "stopped")
         break
@@ -421,19 +425,19 @@ class Loop {
       await this.device.home(this.o.signal)
       this.counts.homes++
       this.counts.actions++
-      await Bun.sleep(SETTLE_MS)
+      await Bun.sleep(this.o.pauses?.settle ?? SETTLE_MS)
     } catch (error) {
       if (!this.stopped) this.note("couldn't go to the Home Screen first: " + (error as Error).message)
     }
   }
 
-  private async planner(shot: Shot, ask: Ask, signal = this.o.signal): Promise<string> {
+  private async planner(shot: Shot, ask: Ask): Promise<string> {
     if (!this.auto || !this.brain.planner) return ""
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
     try {
-      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal })
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
@@ -735,7 +739,7 @@ class Loop {
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
     if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
-      const next = await this.planner(this.current, { kind: "replan", plan: this.plan, history: historyText(this.history) }, undefined)
+      const next = await this.planner(this.current, { kind: "replan", plan: this.plan, history: historyText(this.history) })
       if (next) {
         this.plan = next
         this.same = 0
@@ -884,7 +888,7 @@ class Loop {
   }
 
   private async wait(): Promise<boolean> {
-    await Bun.sleep(1000)
+    await Bun.sleep(this.o.pauses?.wait ?? WAIT_MS)
     this.record({ action: "wait" })
     return true
   }
