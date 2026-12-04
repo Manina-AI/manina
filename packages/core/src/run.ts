@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
+import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
@@ -1048,9 +1048,8 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that). With the person's own steps, only what their step says to type: never
-      // the actor's words for it.
-      const quoted = this.result.planner === "own" ? typedText(line) : textFromStep(text)
+      // and the next frame shows that).
+      const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
       else if (quoted) {
         try {
@@ -1089,9 +1088,7 @@ class Loop {
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      // A step of the person's own that says what to type (type "你好", 输入：你好) types that: no planner is
-      // asked with their steps. Never the actor's words for the step: they may read "type into the field".
-      let value = kind === "open" ? app : this.result.planner === "own" ? typedText(line) : ""
+      let value = kind === "open" ? app : ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value

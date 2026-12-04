@@ -6,7 +6,6 @@
 // whose text is the next characters wanted, and nothing is guessed.
 
 import { pinyin } from "pinyin-pro"
-import type { Gray } from "../../pixels.ts"
 import type { Token } from "../view.ts"
 
 const HAN = "㐀-䶿一-鿿"
@@ -78,56 +77,18 @@ export function choose(bar: Token[], wanted: string): { index: number; token: To
 }
 
 /**
- * How a box changed between two pictures of the same size: the share of its pixels that differ, and which way
- * they went (above 0: lighter, below: darker).
+ * Where a pointer seen at (`x`, `y`) (shares of the screen) is, on the picture that showed it, for a click on the
+ * candidate `text`. "on": inside a box that reads as it, as that box is now. "off": inside another box of the bar;
+ * or outside every box that reads as it, one being read on the bar or just above or below the pointer (it moved
+ * off). Undefined when nothing tells: no bar read, or the candidate hidden under the pointer.
  */
-function boxChange(before: Gray, after: Gray, box: Token): { share: number; way: number } {
-  const w = before.width
-  const [left, right] = [Math.floor(box.left * w), Math.ceil(box.right * w)]
-  const [top, bottom] = [Math.floor(box.top * before.height), Math.ceil(box.bottom * before.height)]
-  let changed = 0
-  let all = 0
-  let way = 0
-  for (let y = Math.max(0, top); y < Math.min(before.height, bottom); y++)
-    for (let x = Math.max(0, left); x < Math.min(w, right); x++, all++) {
-      const delta = after.data[y * w + x]! - before.data[y * w + x]!
-      if (Math.abs(delta) > 14) changed++, (way += delta)
-    }
-  return { share: all ? changed / all : 0, way }
-}
-
-/**
- * Whether the highlight that Right moves along the bar is on the box at `index`, between the picture the bar
- * was read on and one taken after the presses: on pictures of the same size, exactly one box took a change,
- * the one at `index`. The first box may change too, only the other way: the highlight left it. Anything else
- * is not: a screen that turned, a bar that changed or moved, a whole screen that dimmed.
- */
-export function lit(before: Gray, after: Gray, bar: Token[], index: number): boolean {
-  if (before.width !== after.width || before.height !== after.height) return false
-  const change = bar.map((box) => boxChange(before, after, box))
-  const target = change[index]!
-  if (index === 0 || target.share < 0.15) return false
-  return change.every(({ share, way }, i) => i === index || share < 0.05 || (i === 0 && Math.sign(way) === -Math.sign(target.way)))
-}
-
-/**
- * Whether a click at (`x`, `y`) (shares of the screen) lands on `target`, on the picture taken right before it:
- * the box of the bar across from `x` reads as the target, on its line, and holds the click point, across and
- * down. When no box is across from `x` (the pointer or a highlight hides it), the target must be read nowhere
- * else and the rest of the bar be just as it was, in the same places. A picture with no keyboard or bar on it
- * has nothing to click.
- */
-export function inPlace(bar: Token[], seen: Token[], target: Token, [x, y]: [number, number]): boolean {
-  const now = candidates(seen)
-  if (!now.length) return false
-  const same = (a: Token, b: Token) => a.text === b.text && Math.abs(a.top - b.top) < 0.01
-  const there = now.filter((t) => t.left <= x && x <= t.right)
-  if (there.length) return there.length === 1 && same(there[0]!, target) && there[0]!.top <= y && y <= there[0]!.bottom
-  // Read in another place on the bar, or above or below its own: it moved off the pointer.
-  if (now.some((t) => t.text === target.text)) return false
-  if (seen.some((t) => t.text === target.text && t.left < target.right && target.left < t.right && Math.abs(t.top - target.top) < 0.1)) return false
-  const rest = bar.filter((t) => t !== target)
-  return rest.length > 0 && now.length === rest.length && now.every((t, i) => same(t, rest[i]!) && Math.abs(t.left - rest[i]!.left) < 0.01)
+export function under(tokens: Token[], text: string, [x, y]: [number, number]): "on" | "off" | undefined {
+  const bar = candidates(tokens)
+  const inside = (t: Token) => t.left <= x && x <= t.right && t.top <= y && y <= t.bottom
+  const read = [...bar, ...tokens.filter((t) => t.left <= x && x <= t.right && Math.abs((t.top + t.bottom) / 2 - y) < 0.1)].filter((t) => t.text === text)
+  if (read.some(inside)) return "on"
+  if (read.length || bar.some(inside)) return "off"
+  return undefined
 }
 
 /**

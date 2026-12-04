@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { candidates, choose, inPlace, keyboardLanguage, letters, lit, PIECES, runs } from "../src/device/iphone/pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, PIECES, runs, under } from "../src/device/iphone/pinyin.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -136,8 +136,6 @@ interface Sim {
   clicked?: string[]
   /** The bar read on the picture with the pointer on it; "gone": no keyboard there. */
   aimed?: Token[] | "gone"
-  /** The highlight that Right moves is not seen: keys take nothing but the first. */
-  unlit?: boolean
   /** The pointer is never seen. */
   unseen?: boolean
   /** Where the pointer is seen after the corrections, off the place aimed at, in thousandths across. */
@@ -232,7 +230,6 @@ function typist(o: Sim = {}) {
     frame: async () => (flush(), new Uint8Array()),
     // A picture: its shade changes with every key that lands.
     gray: async () => ({ width: 200, height: 200, data: new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40) }),
-    highlighted: async (_frame: Uint8Array, _bar: Token[], index: number) => !o.unlit && state.lit === index,
     point: async (x: number, y: number) => {
       const at = o.off ?? x
       Object.assign(state, { x: at / 1000, aiming: true })
@@ -269,50 +266,46 @@ test("typing counts: a sentence of 15 characters, and one of Chinese and English
     expect(mixed.state.reads).toBeLessThanOrEqual(8)
   }))
 
-/** A 100 x 100 picture of the bar's line, lit (darker) across x = from..to. */
-function gray(lit: [number, number][] = [], shade = 200) {
-  const data = new Uint8Array(100 * 100).fill(shade)
-  for (const [from, to] of lit) for (let y = 64; y < 68; y++) for (let x = from; x < to; x++) data[y * 100 + x] = shade - 80
-  return { width: 100, height: 100, data }
-}
-
-test("pure checks: a highlight is seen on its box, and a click needs the candidate under the pointer", () => {
+test("a pointer seen is on the candidate only inside its box as it is now, wherever that moved", () => {
   const bar = [box("工", 0.02, 0.06), box("公", 0.1, 0.14), box("功", 0.18, 0.22)]
-  expect(lit(gray(), gray([[10, 14]]), bar, 1)).toBe(true)
-  expect(lit(gray(), gray([[18, 22]]), bar, 1)).toBe(false)
-  expect(lit(gray([[2, 6]]), gray([[10, 14]]), bar, 1)).toBe(true) // the first one let go of it
-  expect(lit(gray(), gray([[10, 14], [18, 22]]), bar, 1)).toBe(false) // the bar changed
-
-  expect(inPlace(bar, [...bar, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(true)
-  expect(inPlace(bar, [bar[0]!, bar[2]!, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(true) // the pointer hides it
-  expect(inPlace(bar, [bar[0]!, box("工", 0.1, 0.14), bar[2]!, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(false)
-  expect(inPlace(bar, [bar[0]!, box("公", 0.1, 0.14, 0.6), bar[2]!, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(false) // moved up, off the pointer
-  expect(inPlace([box("公", 0.1, 0.14)], [token("备忘录", 0.1, 0.1)], box("公", 0.1, 0.14), [0.12, 0.66])).toBe(false) // no keyboard
+  expect(under([...bar, ...KEYS], "公", [0.12, 0.66])).toBe("on")
+  // Moved down 0.011, the pointer still inside: on.
+  expect(under([bar[0]!, box("公", 0.1, 0.14, 0.656), bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBe("on")
+  expect(under([...bar, ...KEYS], "公", [0.2, 0.66])).toBe("off") // on 功
+  expect(under([bar[0]!, box("公", 0.1, 0.14, 0.6), bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBe("off") // moved up off it
+  expect(under([bar[0]!, box("公", 0.15, 0.19), ...KEYS], "公", [0.12, 0.66])).toBe("off") // moved right off it
+  expect(under([bar[0]!, bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBeUndefined() // hidden under the pointer
+  expect(under([token("备忘录", 0.1, 0.1)], "公", [0.12, 0.66])).toBeUndefined() // no keyboard read
 })
 
-test("Return needs one box lit at its place: not two dimmed together, nor a screen that turned", () => {
-  const bar = [box("工", 0.02, 0.06), box("公", 0.1, 0.14)]
-  expect(lit(gray(), gray([], 120), bar, 1)).toBe(false) // the whole screen dimmed: both boxes darker
-  expect(lit(gray(), { width: 100, height: 46, data: new Uint8Array(4600) }, bar, 1)).toBe(false) // turned
-})
-
-test("no click with the pointer seen on another candidate, nor at a place the candidate moved from", () =>
-  quick(async () => {
-    // Aimed at 公, seen on 功 after both corrections.
-    const off = typist({ bars: { gong: ["工", "公", "功"] }, unlit: true, off: 225 })
-    expect(await failure(off.phone.type("公"))).toContain("nothing was taken")
-    expect(off.sent).not.toContain("click")
-    // 公 moved right, still over the place aimed at: what is under the click is no box, and 公 is read elsewhere.
-    const bar = [box("工", 0.02, 0.1), box("公", 0.14, 0.22)]
-    expect(inPlace(bar, [bar[0]!, box("公", 0.2, 0.28), ...KEYS], bar[1]!, [0.18, 0.66])).toBe(false)
-  }))
-
-test("no click with the candidate's box moved down off the pointer", () =>
+test("a candidate after the first is clicked; only a pointer seen off its box as it is now stops the click", () =>
   quick(async () => {
     const bars = { gong: ["工", "公", "功"] }
-    // 公 read 0.02 lower, still across from the pointer: the pointer is above its box.
-    const down = typist({ bars, unlit: true, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.665), box("功", 0.2, 0.25)] })
-    expect(await failure(down.phone.type("公"))).toContain("nothing was taken")
+    const clicked = typist({ bars })
+    await clicked.phone.type("公")
+    expect(clicked.sent).toEqual(["type gong", "click"])
+    expect(clicked.state.field).toBe("公")
+
+    // 公 read 0.011 lower on the picture with the pointer on it, still under the pointer: clicked.
+    const moved = typist({ bars, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.656), box("功", 0.2, 0.25)] })
+    await moved.phone.type("公")
+    expect(moved.sent).toEqual(["type gong", "click"])
+
+    // Not seen, or seen with no bar read: nothing tells it is off, so it clicks where it was aimed, as main.
+    for (const o of [{ unseen: true, aimed: "gone" as const }, { aimed: "gone" as const }]) {
+      const blind = typist({ bars, ...o })
+      await blind.phone.type("公")
+      expect(blind.sent).toEqual(["type gong", "click"])
+    }
+
+    // Seen on 功 after both corrections, aimed again and still there: nothing is clicked.
+    const off = typist({ bars, off: 225 })
+    expect(await failure(off.phone.type("公"))).toContain("the pointer was seen off the candidate")
+    expect(off.sent).toEqual(["type gong", "key esc"])
+
+    // 公 read 0.02 lower, the pointer above its box now: nothing is clicked.
+    const down = typist({ bars, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.665), box("功", 0.2, 0.25)] })
+    expect(await failure(down.phone.type("公"))).toContain("the pointer was seen off the candidate")
     expect(down.sent).not.toContain("click")
   }))
 
@@ -321,45 +314,4 @@ test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes i
     const run = typist({ lag: true })
     await run.phone.type("一下walk一下walk一下")
     expect(run.state.field).toBe("一下walk一下walk一下")
-  }))
-
-test("a candidate after the first is taken by Right to it and Return once its highlight is seen; else by a click", () =>
-  quick(async () => {
-    const bars = { gong: ["工", "公", "功", "共"] }
-    const keyed = typist({ bars })
-    await keyed.phone.type("公")
-    expect(keyed.sent).toEqual(["type gong", "key right", "key right", "key enter"])
-    expect(keyed.state.field).toBe("公")
-
-    const clicked = typist({ bars, unlit: true })
-    await clicked.phone.type("公")
-    expect(clicked.sent).toEqual(["type gong", "key right", "key right", "click"])
-    expect(clicked.state.field).toBe("公")
-
-    // The pointer turns into the candidate's highlight and is not seen: the bar in place is enough.
-    const unseen = typist({ bars, unlit: true, unseen: true })
-    await unseen.phone.type("公")
-    expect(unseen.state.field).toBe("公")
-  }))
-
-test("a click needs the bar in place under a pointer seen: not with the keyboard gone, nor with the candidate moved; a pointer not seen clicks as before", () =>
-  quick(async () => {
-    const bars = { gong: ["工", "公"] }
-    const gone = typist({ bars, unlit: true, aimed: "gone" })
-    expect(await failure(gone.phone.type("公"))).toContain("nothing was taken")
-    expect(gone.sent).toEqual(["type gong", "key right", "key right", "key esc"])
-    expect(gone.state.field).toBe("")
-
-    const up = typist({ bars, unlit: true, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.6)] })
-    expect(await failure(up.phone.type("公"))).toContain("nothing was taken")
-    expect(up.sent).not.toContain("click")
-
-    const swapped = typist({ bars, title: "公司", unlit: true, aimed: [box("公", 0.02, 0.07), box("工", 0.11, 0.16)] })
-    expect(await failure(swapped.phone.type("公"))).toContain("nothing was taken")
-    expect(swapped.sent).not.toContain("click")
-
-    // The pointer not seen: no evidence it is off, so it clicks where it was aimed, as main did.
-    const unseen = typist({ bars, unlit: true, unseen: true, aimed: "gone" })
-    await unseen.phone.type("公")
-    expect(unseen.sent).toEqual(["type gong", "key right", "key right", "click"])
   }))

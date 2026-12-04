@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, inPlace, keyboardLanguage, letters, lineOf, lit, runs } from "./pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, lineOf, runs, under } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -533,51 +533,26 @@ export class IPhone implements Device {
     return false
   }
 
-  /** A picture of the screen now, and the text read on it. */
-  private async look(): Promise<{ frame: Uint8Array; tokens: Token[] }> {
-    const frame = await this.frame()
-    return { frame, tokens: await this.readOf(frame) }
-  }
-
-  /**
-   * Take the candidate at `index` of the bar with the keys: Right moves a highlight along the bar from its first
-   * candidate, and Return takes the one highlighted. Return comes only once the highlight is seen on the
-   * candidate's box, on a picture taken after the presses, against `frame`, the one the bar was read on. False:
-   * it was not, and nothing was taken (a click then still takes the one clicked).
-   */
-  private async keyCandidate(frame: Uint8Array, bar: Token[], index: number): Promise<boolean> {
-    for (let i = 0; i <= index; i++) await this.input("key right")
-    await Bun.sleep(150)
-    if (!(await this.highlighted(frame, bar, index))) return false
-    await this.input("key enter")
-    return true
-  }
-  private async highlighted(frame: Uint8Array, bar: Token[], index: number): Promise<boolean> {
-    return lit(await this.gray(frame), await this.gray(await this.frame()), bar, index)
-  }
   /**
    * Click a candidate of the bar. Only a pointer seen in the wrong place stops a click: over the bar the pointer
-   * may turn into a highlight and not show, and one not seen is clicked where it was aimed, as before (a click
-   * after the corrections landed 20 times in 20 on the real phone). One seen outside the candidate's box is
-   * aimed again, once; seen, nothing is clicked unless the picture with the pointer on it has the candidate's
-   * box, as it is now, under the pointer (`inPlace`): the one next to it is another word that sounds the same
-   * (公 and 工, 图 and 吐 on the real phone).
+   * may turn into a highlight and not show, and one not seen is clicked where it was aimed, as main did (a click
+   * after the corrections landed 20 times in 20 on the real phone). One seen is read where it is, on the picture
+   * that showed it (`under`): seen on another candidate, or off the candidate's box as it is now, it is aimed
+   * again, once, and then nothing is clicked; the one next to it is another word that sounds the same (公 and
+   * 工, 图 and 吐 on the real phone). False: nothing was clicked.
    */
-  private async clickCandidate(bar: Token[], token: Token): Promise<boolean> {
+  private async clickCandidate(token: Token): Promise<boolean> {
     const x = Math.round(500 * (token.left + token.right))
     const y = Math.round(500 * (token.top + token.bottom))
     for (let attempt = 0; attempt < 2; attempt++) {
       const there = (await this.point(x, y, { confirm: true }))!
-      if (there.at) {
-        const [px, py] = there.at
-        if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
-        if (!inPlace(bar, await this.readOf(there.frame), token, [px / 1000, py / 1000])) return false
-      }
+      if (there.at && under(await this.readOf(there.frame), token.text, [there.at[0] / 1000, there.at[1] / 1000]) === "off") continue
       await this.input("click")
       return true
     }
     return false
   }
+
   /**
    * ASCII keyed (`keys`) before Ctrl+Space, held until the field shows its last key: a Ctrl+Space sent at once
    * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal on
@@ -659,7 +634,7 @@ export class IPhone implements Device {
       let mended = false
       for (let looks = 0; wanted; looks++) {
         await Bun.sleep(600)
-        const { frame, tokens } = await this.look()
+        const tokens = await this.read()
         if (looks === 0) field = lineOf(tokens, letters(piece)) ?? field
         if (wanted !== piece && !mended) {
           // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
@@ -681,14 +656,13 @@ export class IPhone implements Device {
         }
         // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
         // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
-        // read: then it is clicked, not keyed. Another: Right to it and Return once its highlight is seen, or
-        // a click while it is under the pointer (the one next to it is another word that sounds the same).
+        // read: then it is clicked, not keyed, as another is (never while the pointer is seen off it).
         if (found.index === 0 && found.token.left < 0.08) {
           await this.input("key right")
           await this.input("key enter")
-        } else if (!(found.index > 0 && bar[0]!.left < 0.08 && (await this.keyCandidate(frame, bar, found.index))) && !(await this.clickCandidate(bar, found.token))) {
+        } else if (!(await this.clickCandidate(found.token))) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`nothing was taken for "${wanted}": the candidate "${found.token.text}" moved, or the pointer was seen off it, and the one next to it may be another word. Look at the field with \`manina screen\`, and type what is missing again`), "pointer_unseen", "iphone.type")
+          throw coded(new InputError(`nothing was taken for "${wanted}": the pointer was seen off the candidate "${found.token.text}", and the one next to it may be another word. Look at the field with \`manina screen\`, and type what is missing again`), "pointer_unseen", "iphone.type")
         }
         wanted = wanted.slice(found.token.text.length)
       }

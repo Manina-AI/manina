@@ -92,32 +92,6 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(did).toEqual([])
 })
 
-test("a step of the person's own that says what to type types that, and nothing else does", async () => {
-  const typing = async (steps: string, said: string) => {
-    const script = [answer({ op: "TYPE", step_text: said }), answer({ op: "DONE", step: "done" })]
-    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-    const { device, did } = phone(true)
-    const result = await run({ actor }, device, { goal: "g", steps })
-    return { status: result.status, did }
-  }
-  expect(await typing(`type "don't stop"`, "type don")).toEqual({ status: "done", did: ["type don't stop"] })
-  expect(await typing("输入：你好", "type 你好")).toEqual({ status: "done", did: ["type 你好"] })
-  // Not the actor's words for a step that does not say what to type, nor 输入 as part of 输入框, nor a quote
-  // with more after it.
-  for (const [steps, said] of [["Focus the search field", "type into the field"], ["输入框获得焦点后继续", "输入框获得焦点后继续"], [`type "tea" then tap "Search"`, `type "tea" then tap "Search"`]]) {
-    const { status, did } = await typing(steps!, said!)
-    expect(status).not.toBe("done")
-    expect(did).toEqual([])
-  }
-  // An unsure TAP whose words read as typing: with the person's own steps, nothing is typed from them either.
-  const script = [answer({ op: "TAP", op_prob: 0.4, step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
-  const result = await run({ actor }, device, { goal: "g", steps: "Focus the search field" })
-  expect(result.status).not.toBe("done")
-  expect(did.filter((what) => what.startsWith("type"))).toEqual([])
-})
-
 test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const stop = new AbortController()
