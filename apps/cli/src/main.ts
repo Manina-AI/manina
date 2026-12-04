@@ -1,6 +1,6 @@
 import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
-import { connect, running, serve, stopServer, webAddress } from "@manina/server"
+import { connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { auth, models } from "./auth.ts"
 import { doctor } from "./doctor.ts"
@@ -125,9 +125,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         if (args.includes("--ensure")) {
           // For a program that is a client without being this one: the server is started
           // when it is not running, and where it is and its token are printed, as JSON, for that program alone.
-          await connectTo()
-          const info = await running()
-          if (!info) throw new Error("the manina server did not start")
+          const info = await ensureServer(connectTo)
           console.log(JSON.stringify({ url: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version, pid: info.pid }))
           return 0
         }
@@ -138,9 +136,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         const usage = "manina web [--no-open]"
         const { rest, flag } = parse(args, { "no-open": true }, usage)
         if (rest.length) throw new UsageError(usage)
-        await connectTo()
-        const info = await running()
-        if (!info) throw new Error("the manina server did not start")
+        const info = await ensureServer(connectTo)
         // A server of this version from before it had the page is taken for the one to use: it is not ended
         // here, because a task may be going on in it.
         if (!(await hasPage(info))) throw new Error("the Manina server that is running was started before it had the page: `manina serve --stop` ends it (and any task going on in it: `manina runs` lists them), then run `manina web` again")
@@ -230,6 +226,14 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     ran.failed = error
     return out.fail(error)
   }
+}
+
+/** The running server, started first when it is not running. */
+async function ensureServer(connectTo: (way?: Way) => Promise<Connection>): Promise<ServerInfo> {
+  await connectTo()
+  const info = await running()
+  if (!info) throw new Error("the manina server did not start")
+  return info
 }
 
 /** What comes before any "--": after it everything is typed text, "--json" too. */
