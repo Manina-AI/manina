@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -413,6 +413,8 @@ class Loop {
   private result: RunResult
   /** The plan the actor is shown, with its steps as written and their tags by place (see finalQuestion): only ever replaced whole. */
   private plan: Tagged = untagged("")
+  /** The lines of the person's own steps file, as read from it; empty without one. */
+  private ownSteps: string[] = []
   /** Whether the planner is still asked. */
   private auto: boolean
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -499,6 +501,7 @@ class Loop {
     })
     this.ios = device.source === "iphone"
     const own = Boolean(o.steps?.trim())
+    if (own) this.ownSteps = planLines(o.steps!)
     this.auto = !own && Boolean(brain.planner)
     if (own) this.plan = untagged(formatPlan(planLines(o.steps!)))
     this.result = {
@@ -1134,16 +1137,17 @@ class Loop {
   }
 
   /**
-   * On a TYPE, the text the person's own step types, only when the step is certain: the actor chose TYPE itself
-   * (not its adapter from the step's words, see ActResult.fromPlan), names the step by its number, and that step
-   * is only text to type (typedText). Else "", and the TYPE goes as it did before: with their steps, no text, so
-   * it is handed back. No step named, or one past their last, is none of theirs: it types none of their texts (the
-   * step loop reads a number past the end as the last step, which would type that one's text again).
+   * On a TYPE, the text the person's own step types, only when the step is certain:
+   * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
+   * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
+   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText).
+   * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
+   * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
+   * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
    */
   private typed(answer: ActResult): string {
-    if (this.result.planner !== "own" || answer.fromPlan) return ""
-    // Their steps are never written again: the plan is theirs for the whole run.
-    const lines = planLines(this.plan.plan)
+    if (answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""
+    const lines = this.ownSteps
     const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
     return no >= 1 && no <= lines.length ? typedText(lines[no - 1]!) : ""
   }

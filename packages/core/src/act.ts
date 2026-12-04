@@ -28,6 +28,8 @@ export interface ActResult {
    * not the model's choice (see typesafeActor).
    */
   fromPlan?: boolean
+  /** The step is the one the adapter took to be due, not one the model named itself (see typesafeActor). */
+  stepFromPlan?: boolean
 }
 
 export class InvalidAnswerError extends Error {

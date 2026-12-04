@@ -183,10 +183,16 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 
 With your own steps, a step that is only the text to type, `type "TEXT"`, `type: TEXT` (the rest of the line,
 trimmed) or `输入：TEXT` (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text when the model reading the screen
-answers that it types now, for that step by its number. Before, that answer was handed back to you. Only that answer
-changes, and the text goes into the field that has the focus: put the tap on the field in a step of its own before
-it. Everything else goes as before: an action the model is unsure of, a step number that is not one of yours, a
-typing step that says more (`Type "DELETE" to confirm`).
+answers TYPE and all of these hold:
+
+- it is sure of it: its `op_prob` is 0.7 or more, the bar below which any action counts as unsure;
+- it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due);
+- that number is a line of your steps file, and that line is only the text to type. The text is always that line's,
+  never the goal's or a plan's.
+
+Before, that answer was handed back to you, and it still is when any of these fails. Only that answer changes, and
+the text goes into the field that has the focus: put the tap on the field in a step of its own before it.
+Everything else goes as before, including what an action the model is unsure of types.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the

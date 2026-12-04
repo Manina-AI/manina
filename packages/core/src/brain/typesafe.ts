@@ -147,11 +147,14 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
       // The step is taken as carried out when what is done is what it names.
       if (sure && planned === op) state.due++
       const tap = op === "TAP" && box
+      const step = text ? `step ${state.due + (sure && planned === op ? 0 : 1)}` : "other"
+      // The step is Jev's own only when it named it surely; else it is the one due, which the adapter supplies.
+      const stepFromPlan = !(n && step === chosen)
       return result({
         op,
         // The loop's own bar is 0.7 for the operation and 0.5 for the place: what cleared Jev's floors clears them.
         opProb: sure ? Math.max(p, OTHER_FLOOR) : Math.min(p, 0.69),
-        step: text ? `step ${state.due + (sure && planned === op ? 0 : 1)}` : "other",
+        step,
         stepProb: chosenProb,
         stepText: text || null,
         box: tap ? [box!.left * shot.width, box!.top * shot.height, box!.right * shot.width, box!.bottom * shot.height] : null,
@@ -159,6 +162,7 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
         presentProb: tap ? (sure ? Math.max(boxProb, 0.5) : boxProb) : op === "TAP" ? 0 : null,
         confidence: op === "TAP" ? boxProb : p,
         ...(fromPlan ? { fromPlan } : {}),
+        ...(stepFromPlan ? { stepFromPlan } : {}),
       })
     },
     async locate({ shot, text, signal }) {

@@ -1477,6 +1477,41 @@ test("own steps: a TYPE the TypeSafe adapter took from the step's words types no
   }
 })
 
+// Round 2 of #104, each with main's outcome (needs, nothing tapped or typed): the step's text is typed only for a
+// TYPE the actor is sure of, on a step it named itself, from a line of the steps file.
+test("own steps: a TYPE that is unsure, on a step the actor did not name, or with no line of the file, types nothing", async () => {
+  const turns = (first: object) => {
+    let turn = 0
+    return chatActor("chat", async () => JSON.stringify(++turn === 1 ? first : { op: "DONE", step: "done", op_prob: 0.99 }))
+  }
+  const jev = (step: string) => async () => Response.json({ answers: { step: { choice: step, probabilities: { [step]: 0.99 } }, operation: { choice: "TYPE", probabilities: { TYPE: 0.99 } } } })
+  const cases: [name: string, steps: string, goal: string, actor: () => Actor, provider: (() => Promise<Response>) | undefined, typed: string[]][] = [
+    // Unsure: below the bar under which main calls an action unsure (0.7), down to 0.
+    ["op_prob 0.1", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0.1 }), undefined, []],
+    ["op_prob 0", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0 }), undefined, []],
+    ["op_prob 0.69", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0.69 }), undefined, []],
+    // Jev picks "other" surely: the adapter gives the step that is due, which Jev did not name.
+    ["Jev names other", 'type "tea"', "Fill the field", () => typesafeActor("", "https://offline.invalid"), jev("other"), []],
+    // A file with no line of its own has the goal for its plan: the goal's words are not the file's.
+    ["no line in the file", "1.\n", 'type "tea"', () => turns({ op: "TYPE", step: "step 1", op_prob: 0.98 }), undefined, []],
+    // Controls: sure, named by the actor, from the file's line.
+    ["sure chat TYPE", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0.98 }), undefined, ["tea"]],
+    ["Jev names step 1", 'type "tea"', "Fill the field", () => typesafeActor("", "https://offline.invalid"), jev("step 1"), ["tea"]],
+  ]
+  const real = globalThis.fetch
+  try {
+    for (const [name, steps, goal, actor, provider, typed] of cases) {
+      globalThis.fetch = (provider ?? (async () => { throw new Error("no network") })) as unknown as typeof fetch
+      const m = mail()
+      const tapped: string[] = []
+      const result = await run({ actor: actor() }, { ...m.device, tap: async (x, y) => (tapped.push(`${x} ${y}`), m.device.tap(x, y)) }, { goal, steps, maxSteps: 3 })
+      expect([name, result.status, m.typed, tapped]).toEqual([name, typed.length ? "done" : "needs", typed, []])
+    }
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test("own steps: the tap on the field, then a sure TYPE for the step that types, types into that field", async () => {
   const script = [answer({ step_text: "Tap the Body field", ...body }), answer({ op: "TYPE", step: "step 2", op_prob: 0.96, step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
   const m = mail()
