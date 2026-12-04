@@ -11,6 +11,9 @@
   `manina screen` does; it is still written where it is told (through a link, into a pipe).
 - `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
   check.
+- The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
+  what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
+  a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).
 - When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
   what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
   then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
