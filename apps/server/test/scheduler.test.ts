@@ -30,6 +30,20 @@ test("an intent is first seen, then run when due, one at a time, and never caugh
   expect(nextRuns(await localIntents.list())[a.id!]).toEqual(new Date(t0.getTime() + 61 * 60_000))
 })
 
+test("an intent from the account whose schedule misses what it needs never runs, and is logged once", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  await localIntents.save({ title: "Broken", goal: "never", steps: null, platform: "android", enabled: true, schedule: { kind: "interval" } })
+  const started: object[] = []
+  const lines: string[] = []
+  const runs = { start: async (request: object) => (started.push(request), { finished: Promise.resolve({ status: "done", text: "done" }) }) }
+  const scheduler = new Scheduler(runs as never, (line) => lines.push(line))
+  const t0 = new Date(2026, 11, 1, 8, 0)
+  for (const minutes of [0, 1, 60]) await scheduler.check(new Date(t0.getTime() + minutes * 60_000))
+  expect(started).toEqual([])
+  expect(lines).toEqual(['"Broken" has an incomplete schedule and does not run'])
+  expect(nextRuns(await localIntents.list())).toEqual({})
+})
+
 test("the phone is the flag's, else the intent's platform", () => {
   const intent = { title: "t", goal: "g", steps: null, schedule: null, enabled: true }
   expect(phoneFor({ ...intent, platform: "iphone" })).toBe("iphone")

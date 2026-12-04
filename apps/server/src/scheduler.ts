@@ -19,14 +19,15 @@ export function nextRuns(intents: Intent[]): Record<string, Date> {
   const last = lastRuns()
   const out: Record<string, Date> = {}
   for (const intent of intents) {
-    if (intent.schedule && intent.enabled && intent.id && last[intent.id]) out[intent.id] = nextRun(intent.schedule, new Date(last[intent.id]!))
+    const next = intent.schedule && intent.enabled && intent.id && last[intent.id] ? nextRun(intent.schedule, new Date(last[intent.id]!)) : null
+    if (next) out[intent.id!] = next
   }
   return out
 }
 
 /** --phone, else the intent's platform, else the default phone. */
 export function phoneFor(intent: Intent, flag = ""): string {
-  return flag || intent.platform === "any" ? flag : intent.platform
+  return flag || (intent.platform === "any" ? "" : intent.platform)
 }
 
 /** A desktop notification (macOS: Notification Center; Linux: notify-send when present). */
@@ -53,6 +54,8 @@ export class Scheduler {
   private intents: Intent[] = []
   private fetched = 0
   private working = false
+  /** Intents already logged as never running. */
+  private incomplete = new Set<string>()
 
   constructor(private runs: Runs, private log: (line: string) => void = (line) => console.error(new Date().toLocaleString("sv") + " " + line)) {}
 
@@ -90,7 +93,13 @@ export class Scheduler {
           mark(intent.id)
           continue
         }
-        if (nextRun(intent.schedule, new Date(last[intent.id]!)) > now) continue
+        const next = nextRun(intent.schedule, new Date(last[intent.id]!))
+        if (!next) {
+          if (!this.incomplete.has(intent.id)) this.log(`"${intent.title}" has an incomplete schedule and does not run`)
+          this.incomplete.add(intent.id)
+          continue
+        }
+        if (next > now) continue
         mark(intent.id)
         this.log(`running "${intent.title}"`)
         notify(intent.title, "Running")

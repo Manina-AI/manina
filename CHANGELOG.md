@@ -108,6 +108,10 @@
   itself and took the pointer while another phone mirrored; every device is now checked against the mirrored
   picture before anything is tapped, and one that fails is turned away. A phone on a cable to the Mac mirrors again.
 - The npm package no longer lists the 0.2.0 platform packages: the launcher fetches the release's archive.
+- A saved intent's schedule must have what its kind needs (an interval its minutes, 5 to 10080; daily its HH:MM;
+  weekly its HH:MM and at least one day). An interval with no minutes used to be saved, run on every check (30 s)
+  and show as "Every undefined min". One from the account that misses them is listed as "Incomplete schedule" and
+  does not run.
 
 ## 0.2.0 · 2026-12-01
 

@@ -21,11 +21,6 @@ export interface Refusal {
   stage?: string
 }
 
-/** The answer of a call that only does something. */
-export interface Ok {
-  ok: true
-}
-
 /** POST /runs: start a task. */
 export const runBody = z.object({
   goal: z.string().min(1),
@@ -228,7 +223,9 @@ export interface History {
   runs: RunResult[]
 }
 
-/** PUT /intents: create (no id) or replace. */
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:MM")
+
+/** PUT /intents: create (no id) or replace. Each kind of schedule has what it needs to run. */
 export const intentBody = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
@@ -236,7 +233,11 @@ export const intentBody = z.object({
   steps: z.string().nullable().default(null),
   platform: z.string().default("any"),
   schedule: z
-    .object({ kind: z.enum(["daily", "weekly", "interval"]), time: z.string().optional(), days: z.array(z.number().int().min(0).max(6)).optional(), minutes: z.number().int().min(5).optional() })
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("daily"), time: clock }),
+      z.object({ kind: z.literal("weekly"), time: clock, days: z.array(z.number().int().min(0).max(6)).min(1) }),
+      z.object({ kind: z.literal("interval"), minutes: z.number().int().min(5).max(7 * 24 * 60) }),
+    ])
     .nullable()
     .default(null),
   enabled: z.boolean().default(true),
