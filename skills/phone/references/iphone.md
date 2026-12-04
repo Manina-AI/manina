@@ -38,7 +38,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 - English uses the English keyboard. Chinese uses Simplified Pinyin. Enable the keyboards needed for your
   text. Check the field after typing. Plain ASCII returns without reading it back. On iPhone an actual newline anywhere in the argument presses Return. In a messaging field this can send immediately. In Bash and zsh, `$'query\n'` ends with Return, while `'query\n'` types a literal backslash and n. Keep drafts on one line.
 - Chinese is keyed as pinyin and the candidate that matches is taken from the bar, not the first one. Each part
-  is then checked in its field: seen wrong, it is deleted and typed again once; wrong twice, it is deleted and
+  is then checked in its field: seen wrong for sure, it is deleted and typed again once; wrong twice, it is deleted and
   `type` says so. When no candidate can be taken for sure, even in shorter parts, `type` stops there and says
   so; look at the field and type what is missing again.
 - Full-width punctuation is typed as its half-width mark. Anything else outside ASCII and Chinese (an accented

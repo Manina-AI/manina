@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, check, composing, type Field, FIRST, inPlace, keyboardLanguage, letters, lit, merged, norm, pick, runs, type Taken, words } from "./pinyin.ts"
+import { candidates, check, composing, type Field, FIRST, inPlace, keyboardLanguage, letters, lit, merged, norm, pick, runs, type Taken, type Verdict, words } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -46,8 +46,8 @@ const POINTER_UNSEEN =
   "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
 /**
- * Ctrl+Space presses before the keyboard wanted is given up on: four keyboards are three presses apart at most,
- * and coming round to one read before takes up to seven.
+ * Ctrl+Space presses before the keyboard wanted is given up on: coming round to a keyboard read before ends it
+ * sooner (four keyboards take four).
  */
 const KEYBOARD_PRESSES = 8
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
@@ -62,7 +62,7 @@ type Look = { frame: Uint8Array; tokens: Token[] }
 /** A part of Chinese taken from the bar: where it went, and what was taken for it. */
 type Part = { verdict?: undefined; piece: string; field?: Field; taken: Taken[] }
 /** A part seen wrong in its field, and how much of it to delete (see `check`). */
-type Wrong = { verdict: "wrong"; erase?: number; composing: boolean }
+type Wrong = Extract<Verdict, { verdict: "wrong" }>
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
   "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
@@ -283,17 +283,17 @@ export class IPhone implements Device {
 
   /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
-   * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the look that
-   * saw the pointer on the place, and where on it the pointer is, in thousandths: never without `correct`, and
-   * not after the last correction unless `confirm` adds a look for it. With `size`, every frame looked at must
-   * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
-   * between two steps.
+   * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the last
+   * look, with where on it the pointer is, in thousandths (`at`: undefined when it is not seen), and whether
+   * that is on the place (`on`): never without `correct`, and not after the last correction unless `confirm`
+   * adds a look for it. With `size`, every frame looked at must be that many pixels across and down: otherwise
+   * the screen turned, and it stops there. `signal` stops it between two steps.
    */
   private async point(
     x: number,
     y: number,
     { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
-  ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+  ): Promise<{ frame: Uint8Array; at?: [number, number]; on: boolean } | undefined> {
     const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
     const [x0, width, height] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
     const look = async (frame: Uint8Array) => {
@@ -317,12 +317,12 @@ export class IPhone implements Device {
       const seen = pointerAt(before, await look(frame), x, y)
       if (!seen) {
         if (round < 2) this.aim.notFound++
-        return undefined
+        return { frame, on: false }
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen }
-      if (round === 2) return undefined
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen, on: true }
+      if (round === 2) return { frame, at: seen, on: false }
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
       this.aim.corrections++
@@ -403,9 +403,9 @@ export class IPhone implements Device {
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
   ): Promise<void> {
     const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height] })
-    if (!there) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
+    if (!there?.on) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
     // What is under the pointer is checked on the very picture that showed it there, and nothing waits after that.
-    await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
+    await check?.(there.frame, [(there.at![0] * width) / 1000, (there.at![1] * height) / 1000])
     signal?.throwIfAborted()
     await this.input("click")
   }
@@ -513,27 +513,32 @@ export class IPhone implements Device {
    * reads the keyboard anew, and each press is read: on the real phone (Pinyin, English, Emoji, Japanese) it
    * stopped on Emoji, which has nothing to read, and on Japanese, and went on from there. A keyboard not read for
    * sure is never taken for the one wanted, and after a press the one wanted is read twice before anything is
-   * typed. Reading the other of English and pinyin a second time means it came round: the one wanted is not in
-   * the list, and it goes on to the keyboard it started on before it throws.
+   * typed. A keyboard read again means it came round: the one wanted is not in the list, and it goes on to the
+   * keyboard it started on before it throws. English and pinyin are known by their language; any other keyboard
+   * by its language and the words read on its keys (Emoji, handwriting and Japanese read apart).
    */
   private async setKeyboard(want: "english" | "pinyin", bare = false, screen?: Token[]): Promise<Token[]> {
     screen ??= await this.read()
     const start = keyboardLanguage(screen)
     if (start === want || (start === undefined && bare)) return screen
-    const other = want === "english" ? "pinyin" : "english"
+    const mark = (language: string | undefined, tokens: Token[]) =>
+      language === "english" || language === "pinyin" ? language : `${language}: ${tokens.filter((t) => t.top > 0.6).map((t) => t.text).sort().join(" ")}`
     const seen: (string | undefined)[] = [start]
+    const marks = [mark(start, screen)]
     for (let pressed = 1; pressed <= KEYBOARD_PRESSES; pressed++) {
       await this.input("key ctrl+space")
       await Bun.sleep(2600) // until the list is gone from over the keys
-      let now = keyboardLanguage(await this.read())
+      let tokens = await this.read()
+      let now = keyboardLanguage(tokens)
       if (now === want) {
-        screen = await this.read()
-        now = keyboardLanguage(screen)
-        if (now === want) return screen
+        tokens = await this.read()
+        now = keyboardLanguage(tokens)
+        if (now === want) return tokens
       }
       seen.push(now)
-      const first = seen.indexOf(other)
-      if (now === other && first < pressed) {
+      const first = marks.indexOf(mark(now, tokens))
+      marks.push(mark(now, tokens))
+      if (first >= 0) {
         const round = pressed - first
         for (let back = (round - (pressed % round)) % round; back > 0; back--) {
           await this.input("key ctrl+space")
@@ -575,20 +580,19 @@ export class IPhone implements Device {
   /**
    * Click a candidate of the bar. Over the bar the pointer may turn into a highlight and not show, so it need
    * not be seen at the end (a click after the corrections landed 20 times in 20 on the real phone); but one
-   * seen outside the candidate's box is aimed wrong, and nothing is clicked unless the picture taken right
-   * before the click still has the bar, with the candidate where it was read: the one next to it is another
-   * word that sounds the same (公 and 工, 图 and 吐 on the real phone).
+   * seen anywhere is where the click lands, and one seen outside the candidate's box is aimed again, once.
+   * Nothing is clicked unless the picture with the pointer on it (the last look on the way) has the candidate
+   * under the place the click lands, where the pointer is seen or else where it was aimed (`inPlace`): the one
+   * next to it is another word that sounds the same (公 and 工, 图 and 吐 on the real phone).
    */
   private async clickCandidate(bar: Token[], token: Token): Promise<boolean> {
     const x = Math.round(500 * (token.left + token.right))
     const y = Math.round(500 * (token.top + token.bottom))
     for (let attempt = 0; attempt < 2; attempt++) {
-      const there = await this.point(x, y, { confirm: true })
-      if (there) {
-        const [px, py] = there.at
-        if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
-      }
-      if (!inPlace(bar, await this.readOf(there?.frame ?? (await this.frame())), token)) return false
+      const there = (await this.point(x, y, { confirm: true }))!
+      const [px, py] = there.at ?? [x, y]
+      if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
+      if (!inPlace(bar, await this.readOf(there.frame), token, px / 1000)) return false
       await this.input("click")
       return true
     }
@@ -676,8 +680,10 @@ export class IPhone implements Device {
   /**
    * Check a part of Chinese where it went in, on its field's own line (`check`): on `seen` when given (read with
    * `next`, the next part's pinyin, composing after it), else on a new look. When that is not ok it is looked at
-   * once more, and only wrong then is wrong: unclear, it is trusted, its candidates having been taken for sure.
-   * A part whose field was not found is trusted unread. What comes back with ok is the last look.
+   * again, and it is wrong only when two looks in a row see the same wrong, with the same to delete (a third
+   * look when the second is the first wrong): one misread never changes the field. Anything else is trusted,
+   * its candidates having been taken for sure. A part whose field was not found is trusted unread. What comes
+   * back with ok is the last look.
    */
   private async confirm(part: Part, seen?: Look, next = ""): Promise<{ verdict: "ok"; seen?: Look } | Wrong> {
     if (!part.field) return { verdict: "ok", seen }
@@ -685,27 +691,33 @@ export class IPhone implements Device {
       await Bun.sleep(600)
       seen = await this.look()
     }
-    if (check(part.field, seen.tokens, part.taken, next).verdict === "ok") return { verdict: "ok", seen }
-    await Bun.sleep(300)
-    seen = await this.look()
-    const verdict = check(part.field, seen.tokens, part.taken, next)
-    return verdict.verdict === "wrong" ? verdict : { verdict: "ok", seen }
+    let last = check(part.field, seen.tokens, part.taken, next)
+    if (last.verdict === "ok") return { verdict: "ok", seen }
+    for (let looks = 1; looks < 3; looks++) {
+      await Bun.sleep(300)
+      seen = await this.look()
+      const verdict = check(part.field, seen.tokens, part.taken, next)
+      if (verdict.verdict !== "wrong") break
+      if (last.verdict === "wrong" && verdict.erase === last.erase && verdict.composing === last.composing) return verdict
+      last = verdict
+    }
+    return { verdict: "ok", seen }
   }
 
   /**
-   * Put right a part seen wrong: what went in is deleted (pinyin left composing with Esc, characters with
-   * Backspace) and the part keyed once more. Seen wrong again, it is deleted and `type` stops; so it does when
-   * how much to delete is not known, with what is there left as it is.
+   * Put right a part seen wrong: all that went in is deleted (pinyin left composing with Esc, characters with
+   * Backspace) and the part keyed once more. It is checked against the field as it was before the part first
+   * went in, so a delete that left some behind reads as more than wanted, which is wrong. Seen wrong again, it is
+   * deleted and `type` stops.
    */
   private async mend(part: Part, wrong: Wrong): Promise<Look | undefined> {
     for (let attempt = 0; ; attempt++) {
       if (wrong.composing) await this.input("key esc")
-      for (let i = 0; i < (wrong.erase ?? 0); i++) await this.input("key backspace")
-      if (wrong.erase === undefined)
-        throw coded(new InputError(`"${part.piece}" went into the field as other characters. Look at the field with \`manina screen FILE --text\`, and mend it`), "typed_not_seen", "iphone.type")
+      for (let i = 0; i < wrong.erase; i++) await this.input("key backspace")
       if (attempt === 1)
         throw coded(new InputError(`"${part.piece}" went into the field as other characters twice, and was deleted. Look at the field with \`manina screen\`, and type it in shorter parts`), "typed_not_seen", "iphone.type")
-      const verdict = await this.confirm((await this.compose(part.piece)) as Part)
+      const again = (await this.compose(part.piece)) as Part
+      const verdict = await this.confirm({ ...again, field: part.field })
       if (verdict.verdict === "ok") return verdict.seen
       wrong = verdict
     }

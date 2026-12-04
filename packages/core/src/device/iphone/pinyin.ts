@@ -119,43 +119,56 @@ export function pick(bar: Token[], wanted: string): { token: Token; text: string
   return { token: best, text: best.text, index, first: index === 0 && first.left < FIRST }
 }
 
-/** The share of a box's pixels that differ between two pictures of the same size. */
-function boxChange(before: Gray, after: Gray, box: Token): number {
-  if (before.width !== after.width || before.height !== after.height) return 1
+/**
+ * How a box changed between two pictures of the same size: the share of its pixels that differ, and which way
+ * they went (above 0: lighter, below: darker).
+ */
+function boxChange(before: Gray, after: Gray, box: Token): { share: number; way: number } {
   const w = before.width
   const [left, right] = [Math.floor(box.left * w), Math.ceil(box.right * w)]
   const [top, bottom] = [Math.floor(box.top * before.height), Math.ceil(box.bottom * before.height)]
   let changed = 0
   let all = 0
+  let way = 0
   for (let y = Math.max(0, top); y < Math.min(before.height, bottom); y++)
-    for (let x = Math.max(0, left); x < Math.min(w, right); x++, all++) if (Math.abs(before.data[y * w + x]! - after.data[y * w + x]!) > 14) changed++
-  return all ? changed / all : 0
+    for (let x = Math.max(0, left); x < Math.min(w, right); x++, all++) {
+      const delta = after.data[y * w + x]! - before.data[y * w + x]!
+      if (Math.abs(delta) > 14) changed++, (way += delta)
+    }
+  return { share: all ? changed / all : 0, way }
 }
 
 /**
- * Whether the highlight that Right moves along the bar is on the box at `index`: between the picture the bar
- * was read on and one taken after the presses, that box changed, and no other did but the first (which a
- * highlight may have left). Anything else, as a bar that changed or moved, is not.
+ * Whether the highlight that Right moves along the bar is on the box at `index`, between the picture the bar
+ * was read on and one taken after the presses: on pictures of the same size, exactly one box took a change,
+ * the one at `index`. The first box may change too, only the other way: the highlight left it. Anything else
+ * is not: a screen that turned, a bar that changed or moved, a whole screen that dimmed.
  */
 export function lit(before: Gray, after: Gray, bar: Token[], index: number): boolean {
+  if (before.width !== after.width || before.height !== after.height) return false
   const change = bar.map((box) => boxChange(before, after, box))
-  return change[index]! >= 0.15 && change.every((part, i) => i === index || i === 0 || part < 0.05)
+  const target = change[index]!
+  if (index === 0 || target.share < 0.15) return false
+  return change.every(({ share, way }, i) => i === index || share < 0.05 || (i === 0 && Math.sign(way) === -Math.sign(target.way)))
 }
 
 /**
- * Whether the bar on the picture taken right before a click still has `target` where it was read: the box at
- * its place reads as it, or nothing is read there (the pointer or a highlight hides it) and the rest of the bar
- * is as it was, on the same line. A picture with no keyboard or bar on it has nothing to click.
+ * Whether a click at `x` (a share of the screen's width) lands on `target`, on the picture taken right before
+ * it: the box of the bar under `x` reads as the target, on its line. When no box is under `x` (the pointer or a
+ * highlight hides it), the target must be read nowhere else and the rest of the bar be just as it was, in the
+ * same places. A picture with no keyboard or bar on it has nothing to click.
  */
-export function inPlace(bar: Token[], seen: Token[], target: Token): boolean {
+export function inPlace(bar: Token[], seen: Token[], target: Token, x: number): boolean {
   const now = candidates(seen)
   if (!now.length) return false
-  const there = now.filter((t) => t.left < target.right && target.left < t.right)
-  if (there.length) return there.length === 1 && there[0]!.text === target.text && Math.abs(there[0]!.top - target.top) < 0.01
-  // Read above or below its place: it moved off the pointer.
+  const same = (a: Token, b: Token) => a.text === b.text && Math.abs(a.top - b.top) < 0.01
+  const there = now.filter((t) => t.left <= x && x <= t.right)
+  if (there.length) return there.length === 1 && same(there[0]!, target)
+  // Read in another place on the bar, or above or below its own: it moved off the pointer.
+  if (now.some((t) => t.text === target.text)) return false
   if (seen.some((t) => t.text === target.text && t.left < target.right && target.left < t.right && Math.abs(t.top - target.top) < 0.1)) return false
   const rest = bar.filter((t) => t !== target)
-  return rest.length > 0 && now.length === rest.length && now.every((t, i) => t.text === rest[i]!.text && Math.abs(t.top - rest[i]!.top) < 0.01)
+  return rest.length > 0 && now.length === rest.length && now.every((t, i) => same(t, rest[i]!) && Math.abs(t.left - rest[i]!.left) < 0.01)
 }
 
 /**
@@ -175,14 +188,13 @@ const VARIANTS: Record<string, string> = Object.fromEntries(
 
 /**
  * Text as the post-check compares it: full-width forms as their ASCII ones, the traditional characters above as
- * simplified, Latin letters in lower case, and no spaces, apostrophes (pinyin keeps syllables apart with them) or
- * caret bars.
+ * simplified, Latin letters in lower case, and no spaces or apostrophes (pinyin keeps syllables apart with them).
  */
 export function norm(text: string): string {
   return [...text.normalize("NFKC").toLowerCase()]
     .map((c) => VARIANTS[c] ?? MARKS[c] ?? c)
     .join("")
-    .replace(/[\s'|]/gu, "")
+    .replace(/[\s']/gu, "")
 }
 
 /** The field typed into: the line of text where the pinyin was composing, and what stood around the pinyin. */
@@ -203,7 +215,9 @@ function line(tokens: Token[], top: number, bottom: number): Token[] {
 
 /**
  * The field being typed into, found by its pinyin: the one box above the bar that holds `keys`, the letters
- * keyed, while they compose. Undefined when none or more than one does: the post-check then cannot tell.
+ * keyed, while they compose, once on its line. Undefined when none or more than one does, or the line holds the
+ * letters twice (the same letters typed there before): where they compose is not known, and the post-check
+ * cannot tell.
  */
 export function composing(tokens: Token[], keys: string): Field | undefined {
   const top = keysTop(tokens)
@@ -212,9 +226,9 @@ export function composing(tokens: Token[], keys: string): Field | undefined {
   if (boxes.length !== 1) return undefined
   const box = boxes[0]!
   const row = line(tokens, box.top, box.bottom)
-  const at = row.indexOf(box)
   const text = norm(row.map((t) => t.text).join(""))
-  const start = norm(row.slice(0, at).map((t) => t.text).join("")).length + norm(box.text).indexOf(keys)
+  const start = text.indexOf(keys)
+  if (text.indexOf(keys, start + 1) >= 0) return undefined
   return { top: box.top, bottom: box.bottom, left: row[0]!.left, before: text.slice(0, start), after: text.slice(start + keys.length) }
 }
 
@@ -224,57 +238,46 @@ export interface Taken {
   others: string[]
 }
 
+/** What the post-check says of a part: what to delete when it is wrong, and whether pinyin is left composing. */
+export type Verdict = { verdict: "ok" | "unclear" } | { verdict: "wrong"; erase: number; composing: boolean }
+
+/** Where `part` is once in `text` from `from` on, or -1. */
+function once(text: string, part: string, from: number): number {
+  const found = text.indexOf(part, from)
+  return found >= 0 && text.indexOf(part, found + 1) < 0 ? found : -1
+}
+
 /**
  * What the field shows after the candidates in `taken` were taken there, compared on its own line only (a list
- * of suggestions under it, or a title, is not looked at).
- * - "ok": the characters wanted, where the pinyin was.
- * - "wrong": seen for sure to be wrong, with what to delete to put it right. Another word of the bar where a
- *   candidate should be, or pinyin letters left where the characters should be (`composing`: still composing).
- * - "unclear": anything else, as a field not found, a line that moved or wrapped, OCR that reads it otherwise.
- * `next`: the letters of the next part, composing after this one when the field is read with them.
+ * of suggestions under it, or a title, is not looked at). What went in is the whole text between what stood
+ * before the pinyin and what stood after it, and it is compared whole:
+ * - "ok": exactly the characters wanted (`next`: the letters of the next part, which may compose after them).
+ * - "wrong": made only of what the keys could have put there, the characters of the bar's words and of the
+ *   ones wanted, and pinyin of this part still composing, but not the characters wanted: another word of the
+ *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it. `erase`: all the
+ *   characters that went in, deleted before it is typed again.
+ * - "unclear": anything else, as a field not found, a line that moved or wrapped, a character no key here gave
+ *   (OCR read it otherwise), fewer characters than wanted (OCR may have missed one).
  */
-export function check(
-  field: Field,
-  tokens: Token[],
-  taken: Taken[],
-  next = "",
-): { verdict: "ok" | "unclear" } | { verdict: "wrong"; erase?: number; composing: boolean } {
+export function check(field: Field, tokens: Token[], taken: Taken[], next = ""): Verdict {
+  const unclear = { verdict: "unclear" } as const
   const row = line(tokens, field.top, field.bottom)
-  if (!row.length || Math.abs(row[0]!.left - field.left) > 0.05) return { verdict: "unclear" }
+  if (!row.length || Math.abs(row[0]!.left - field.left) > 0.05) return unclear
   const text = norm(row.map((t) => t.text).join(""))
-  let at: number
-  if (text.startsWith(field.before)) at = field.before.length
-  else {
-    const tail = field.before.slice(-4)
-    const found = text.indexOf(tail)
-    if (!tail || found < 0 || text.indexOf(tail, found + 1) >= 0) return { verdict: "unclear" }
-    at = found + tail.length
-  }
-  const wanted = taken.map((t) => t.text).join("")
-  const rest = text.slice(at)
-  // Pinyin of this part where its characters should be, after what did go in: still composing.
-  // (`done`: how much of `rest` is the characters wanted.) Two letters at least, after no more characters than
-  // were still wanted.
-  const stray = (here: string, done: number, keys: string) => {
-    const found = /^([^a-z]*?)([a-z]{2,})/.exec(here)
-    if (!found || [...found[1]!].length > [...wanted.slice(done)].length || next.startsWith(found[2]!) || !keys.includes(found[2]!)) return undefined
-    return { verdict: "wrong" as const, erase: [...rest.slice(0, done) + found[1]].length, composing: true }
-  }
-  let done = 0
-  for (const { text: word, others } of taken) {
-    const here = rest.slice(done)
-    if (here.startsWith(norm(word))) {
-      done += norm(word).length
-      continue
-    }
-    const left = stray(here, done, letters(wanted.slice(done)))
-    if (left) return left
-    const other = others.find((o) => !norm(word).startsWith(norm(o)) && here.startsWith(norm(o)))
-    // Another word of the same length: as many characters went in as were wanted, and those are deleted.
-    if (other) return { verdict: "wrong", erase: [...other].length === [...word].length ? [...wanted].length : undefined, composing: false }
-    return { verdict: "unclear" }
-  }
-  const after = rest.slice(done)
-  if (field.after && after.startsWith(field.after)) return { verdict: "ok" }
-  return stray(after, done, letters(wanted)) ?? { verdict: "ok" }
+  const tail = field.before.slice(-4)
+  const from = text.startsWith(field.before) ? field.before.length : tail && once(text, tail, 0) >= 0 ? once(text, tail, 0) + tail.length : -1
+  if (from < 0) return unclear
+  const head = field.after.slice(0, 4)
+  const to = text.endsWith(field.after) && text.length - field.after.length >= from ? text.length - field.after.length : head ? once(text, head, from) : -1
+  if (to < 0) return unclear
+  const inserted = text.slice(from, to)
+  const wanted = norm(taken.map((t) => t.text).join(""))
+  const committed = inserted.replace(/[a-z]+$/u, "")
+  const left = inserted.slice(committed.length) // letters still composing
+  if (committed === wanted && next.startsWith(left)) return { verdict: "ok" }
+  const typed = new Set([...wanted, ...taken.flatMap((t) => t.others.flatMap((word) => [...norm(word)]))])
+  if (![...committed].every((c) => typed.has(c))) return unclear
+  const erase = [...committed].length
+  if (left && !next.startsWith(left)) return left.length >= 2 && letters(wanted).includes(left) ? { verdict: "wrong", erase, composing: true } : unclear
+  return erase >= [...wanted].length ? { verdict: "wrong", erase, composing: false } : unclear
 }
