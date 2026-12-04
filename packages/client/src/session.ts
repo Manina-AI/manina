@@ -4,7 +4,7 @@
 import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
-import { confirmCode, describeProgress, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 
 /** One line of what has happened, kept above the input box. */
 export interface Line {
@@ -95,8 +95,6 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
 /runs  /follow ID                       the tasks going on now; follow another one
 /history                                the last tasks
 /help  /quit`
-
-const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
 /** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
 export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">

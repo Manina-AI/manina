@@ -115,6 +115,9 @@
 - A Manina account request that has to refresh the sign-in first counts that refresh in its own time limit (15 s for
   an action, 30 s otherwise): a sign-in service that did not answer used to hold the run until you stopped it. A
   request that runs out of time says "Manina did not answer in time" instead of "Manina is unavailable right now (0)".
+- `manina intents add --platform` takes only `any`, `android`, `android:SERIAL` or `iphone`: `--platform ios` was
+  saved, and a scheduled intent then failed at every run. `manina history show latest` with no runs says there are
+  none instead of printing the usage.
 
 ## 0.2.0 · 2026-12-01
 
