@@ -82,7 +82,7 @@ async function aimed(
   })
   // the frame's size makes (240, 520) on it the place (500, 500) in thousandths
   if (exact) {
-    const error = await phone.tapConfirmed(240, 520, confirmed.signal, confirmed.check).catch((error: Error) => error)
+    const error = await phone.tapConfirmed(240, 520, [480, 1040], confirmed.signal, confirmed.check).catch((error: Error) => error)
     return { aim: phone.aim, sent, error }
   }
   await (phone as unknown as { tapAt(x: number, y: number): Promise<void> }).tapAt(500, 500)

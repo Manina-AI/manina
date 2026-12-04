@@ -288,10 +288,11 @@ export function createApp(options: AppOptions) {
     if (hits.length > 1) throw several(hits)
     if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")
     const [hit] = hits as [Seen]
-    /** The label is still the one piece of text that reads it, and covers the place to be tapped. */
-    const stillThere = (last: Seen[], on: (piece: Seen) => boolean) => {
+    const covers = (piece: Seen, x: number, y: number) => piece.left <= x && x <= piece.right && piece.top <= y && y <= piece.bottom
+    /** The label is still the one piece of text that reads it, and `on` holds for it: that one is given back. */
+    const stillThere = (last: Seen[], on: (piece: Seen) => boolean): Seen => {
       if (last.length > 1) throw several(last, " right before the tap")
-      if (last.length === 1 && on(last[0]!)) return
+      if (last.length === 1 && on(last[0]!)) return last[0]!
       const gone = last.length === 0
       throw coded(
         new InputError(`${quoted} ${gone ? "left the screen" : "moved"} right before the tap, and nothing was tapped: look with \`manina screen FILE --text\` to see what the screen shows now`),
@@ -307,10 +308,23 @@ export function createApp(options: AppOptions) {
       await device.tap(...at, signal)
       return hit
     }
-    // On an iPhone the pointer takes a while to get there: the picture that shows it there is read once more, and
-    // the label must still cover the place (the pointer on it may shift what is read by a pixel or two).
-    await device.tapConfirmed(...at, signal, async (frame) => {
-      stillThere((await read(frame)).hits, (piece) => piece.left <= hit.x && hit.x <= piece.right && piece.top <= hit.y && hit.y <= piece.bottom)
+    // On an iPhone the click lands where the pointer is, a few pixels from the place at most. It is made only on
+    // one picture that shows both, of the size the label was read on (`read` refuses another): the label still
+    // the one there (the pointer on it may shift what is read by a pixel or two), and the pointer inside its box.
+    // A pointer just off the text is refused too: the text is what was asked for, and a miss of a pixel cannot be
+    // told from a miss of the control.
+    await device.tapConfirmed(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
+      const last = await read(frame)
+      const label = stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
+      const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]
+      if (covers(label, x, y)) return
+      throw coded(
+        new InputError(
+          `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
+        ),
+        "pointer_unseen",
+        "server",
+      )
     })
     return hit
   }

@@ -25,12 +25,20 @@ export interface Device {
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**
-   * iPhone: a tap only once the mirrored picture shows the pointer on (x, y); otherwise an InputError and nothing
-   * is clicked. `check` is given the frame that showed the pointer there, right before the click: when it throws,
-   * nothing is clicked. Nor is anything once `signal` is aborted. A phone that taps at the coordinates themselves
-   * (Android) has none: its `tap` is already exact.
+   * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored
+   * picture of that size shows the pointer there; otherwise an InputError and nothing is clicked, also when a
+   * frame on the way has another size. `check` is given that picture and where the pointer is on it, in its
+   * pixels (where the click lands, a few pixels from (x, y) at most), right before the click: when it throws,
+   * nothing is clicked. Nor is anything once `signal` is aborted. A phone that taps at the coordinates
+   * themselves (Android) has none: its `tap` is already exact.
    */
-  tapConfirmed?(x: number, y: number, signal?: AbortSignal, check?: (frame: Uint8Array) => Promise<void>): Promise<void>
+  tapConfirmed?(
+    x: number,
+    y: number,
+    size: readonly [width: number, height: number],
+    signal?: AbortSignal,
+    check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
+  ): Promise<void>
   /** A long press there, held for `ms`. */
   press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /**
