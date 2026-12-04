@@ -171,6 +171,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask` |
+| Stop a running task | Ctrl-C in the terminal of `manina run`, or `manina stop` |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
@@ -181,7 +182,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
 plan stays, the run says so, and the model that looks at the screen still gets the message with the goal.
-`manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
+`manina send "MESSAGE" --run ID` (and `manina ask` and `manina stop`) names one run when several are going on (`manina runs` lists them with their ids).
 A run takes up to 50 messages, 10 waiting at a time. The models get the goal with every message sent so far, and
 the Manina account takes 1,000 characters of that at most, trimmed and counted as JavaScript counts them (an emoji
 such as 😀 is two). A goal longer than that is refused when the run starts (400 from `POST /runs` and
@@ -331,7 +332,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `models [PROVIDER]` | the models of a provider, or of every connected one |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
-| `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
+| `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still, reads it once more right before the tap, and on iPhone clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the macOS helper |
 | `doctor [--phone iphone\|android:SERIAL]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, reading the screen's text, the Manina account; each failure with the next step. Exit 1 when the phone cannot be used |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `manina stop [--run ID]` stops a running task from any terminal: the only one going on, or the one `--run`
+  names. Before, only Ctrl-C in its own terminal, `/stop` in the interface or `manina serve --stop` (every run) did.
 - The server API: `GET /account` signed out of Manina is a 409 with code `signed_out`, not a 500; an answer to a
   run that does not exist is a 404, as for the other run routes, not a 409.
 - A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import type { Connection } from "@manina/client"
+import { ServerError, type Connection } from "@manina/client"
 import { UsageError } from "../src/args.ts"
 import { Output } from "../src/output.ts"
-import { history, intents, runCommand } from "../src/tasks.ts"
+import { history, intents, runCommand, stopCommand } from "../src/tasks.ts"
 
 /** A server that keeps what it was sent and goes no further. */
 function stops() {
@@ -86,4 +86,23 @@ test("intents add takes only a phone the runs can use", async () => {
 
 test("with no runs, history show says so", async () => {
   expect(history(server().api, new Output(true), ["show", "latest"])).rejects.toThrow("no runs yet")
+})
+
+test("stop stops the run --run names, or the only one going on, and says when it has ended", async () => {
+  const going = (ids: string[], ended = false) => {
+    const stopped: string[] = []
+    const api = {
+      get: async () => ({ runs: ids.map((id) => ({ id, goal: "goal " + id, phone: "iphone", steps: 1 })) }),
+      post: async (path: string) => (ended ? Promise.reject(new ServerError("no such run", 404)) : (stopped.push(path), { ok: true })),
+    }
+    return { api: api as unknown as Connection, stopped }
+  }
+  const named = going(["aaaa1111", "bbbb2222"])
+  await stopCommand(named.api, new Output(true), ["--run", "bbbb"])
+  expect(named.stopped).toEqual(["/runs/bbbb2222/stop"])
+  const only = going(["aaaa1111"])
+  await stopCommand(only.api, new Output(true), [])
+  expect(only.stopped).toEqual(["/runs/aaaa1111/stop"])
+  await expect(stopCommand(going([]).api, new Output(true), [])).rejects.toThrow("no run is going on")
+  await expect(stopCommand(going(["aaaa1111"], true).api, new Output(true), [])).rejects.toThrow("aaaa1111 is no longer going on")
 })

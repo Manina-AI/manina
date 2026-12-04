@@ -211,6 +211,20 @@ export async function askCommand(api: Connection, out: Output, args: string[]): 
   out.print({ run: run.id, ...told }, told.answer + (told.sawScreen ? "" : `\n(${told.model} answered from the steps alone: only the model that looks at the screen for this run is shown it)`))
 }
 
+/** Stop a running task: the only one, or the one --run names. */
+export async function stopCommand(api: Connection, out: Output, args: string[]): Promise<void> {
+  const usage = "manina stop [--run ID]   stop a running task (ID: the start of its id, from `manina runs`)"
+  const a = parse(args, { run: "value" }, usage)
+  if (a.rest.length) throw new UsageError(usage)
+  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  await api.post(`/runs/${run.id}/stop`).catch((error) => {
+    // It ended between the list and the stop.
+    if (error instanceof ServerError && error.status === 404) throw new Error(`${run.id.slice(0, 8)} is no longer going on (manina runs)`)
+    throw error
+  })
+  out.print({ run: run.id, goal: run.goal }, `Stopped ${run.id.slice(0, 8)} (${run.goal}).`)
+}
+
 /** Print how a run ended; the exit code is 0 only for "done". */
 export function report(out: Output, result: RunResult): number {
   let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
