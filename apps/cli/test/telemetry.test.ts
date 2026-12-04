@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { holdStatsOff, invalid, setStatsSink } from "@manina/core"
+import { holdStatsOff, invalid, setStatsSink, VERSION } from "@manina/core"
+import type { Socket } from "bun"
 import { Database } from "bun:sqlite"
 import { checkEvent, makeStats } from "../src/telemetry.ts"
 
@@ -22,29 +23,28 @@ type Sent = { event: string; distinct_id: string; timestamp: string; uuid: strin
  */
 function stats(options: { key?: string; env?: Record<string, string | undefined>; now?: () => number; due?: { count: number; wait: number }; start?: () => void } = {}) {
   const bodies: string[] = []
-  let recalled = 0
   let started = 0
   const drain = () => {
     started++
-    for (let batch = s.claim(); batch; batch = s.claim()) {
+    for (let batch = s.claim(true); batch; batch = s.claim(false)) {
       bodies.push(batch.body)
-      s.settle(batch.ids, "sent")
+      s.settle(batch, "sent")
     }
   }
   const s: ReturnType<typeof makeStats> = makeStats({
     key: options.key ?? "test-key",
     start: options.start ?? drain,
-    recall: () => recalled++,
     env: options.env ?? {},
     now: options.now,
     due: options.due ?? { count: 1, wait: 0 },
   })
   const sent = () => bodies.flatMap((body) => JSON.parse(body).batch as Sent[])
-  return { ...s, bodies, sent, recalled: () => recalled, started: () => started }
+  return { ...s, bodies, sent, started: () => started }
 }
 const command = { command: "run", subcommand: "", ok: true, agent: "none" } as const
 /** The queue on disk, as another process sees it. */
 const queue = () => new Database(join(process.env.MANINA_CONFIG_DIR!, "telemetry.lock"))
+const lockFile = () => join(process.env.MANINA_CONFIG_DIR!, "telemetry.lock")
 
 test("a build from source sends nothing, and says why", () => {
   const s = stats({ key: "" })
@@ -94,7 +94,7 @@ test("nothing is sent before the notice was shown in a terminal, and the notice 
   expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "phone_used"])
 })
 
-test.each([true, 2])("a previous notice (%s) is shown again, an upgrade is not a new install, and an invalid id is replaced", (noticed) => {
+test.each([true, 3])("a previous notice (%s) is shown again, an upgrade is not a new install, and an invalid id is replaced", (noticed) => {
   writeFileSync(stateFile(), JSON.stringify({ id: "alice@example.com", noticed }))
   const s = stats()
   s.track("cli_command", command)
@@ -114,7 +114,7 @@ test.each([true, 2])("a previous notice (%s) is shown again, an upgrade is not a
 
 test("a repaired id is saved before sending even when today and the first run were already counted", () => {
   const now = new Date()
-  writeFileSync(stateFile(), JSON.stringify({ id: "old-id", noticed: 3, first: now.toISOString(), day: now.toLocaleDateString("sv"), funnel: ["first_run"] }))
+  writeFileSync(stateFile(), JSON.stringify({ id: "old-id", noticed: 4, first: now.toISOString(), day: now.toLocaleDateString("sv"), funnel: ["first_run"] }))
   const s = stats({ now: () => now.getTime() })
   s.track("cli_command", command)
   s.flush()
@@ -246,7 +246,7 @@ test("a notice that could not be shown is not taken as shown: nothing is sent, a
   const said: string[] = []
   s.notice((text) => said.push(text))
   expect(said).toHaveLength(1)
-  expect(state().noticed).toBe(3)
+  expect(state().noticed).toBe(4)
   s.track("cli_command", command)
   s.flush()
   expect(s.sent().map((e) => e.event)).toContain("cli_command")
@@ -265,10 +265,10 @@ test("the CLI retries the notice after stderr could not be written", () => {
   const retry = Bun.spawnSync([...cli, "--json", "telemetry", "on"], { env, stderr: "pipe" })
   expect(retry.exitCode).toBe(0)
   expect(retry.stderr.toString()).toContain("anonymous usage stats")
-  expect(state().noticed).toBe(3)
+  expect(state().noticed).toBe(4)
 })
 
-test("held off by a client whose stats are off, the server drops what it noted and is waiting, and stops the senders going", () => {
+test("held off by a client whose stats are off, the server drops what it noted and is waiting", () => {
   const s = stats()
   const other = stats()
   setStatsSink(s.track, s.hold)
@@ -278,9 +278,10 @@ test("held off by a client whose stats are off, the server drops what it noted a
     other.track("cli_command", command)
     expect(s.pending()).toBe(4)
     holdStatsOff()
-    // Only what another process (a command whose stats are on) noted is left.
+    // Only what another process (a command whose stats are on) noted is left, and no mark stays behind.
     expect(s.pending()).toBe(1)
-    expect(s.recalled()).toBe(1)
+    expect(existsSync(join(process.env.MANINA_CONFIG_DIR!, "telemetry.held", "x"))).toBe(false)
+    expect(readdirSync(join(process.env.MANINA_CONFIG_DIR!, "telemetry.held"))).toEqual([])
     expect(s.offBecause()).toContain("a client whose stats are off")
     s.track("phone_used", { via: "web", agent: "none" })
     s.flush()
@@ -289,6 +290,31 @@ test("held off by a client whose stats are off, the server drops what it noted a
     holdStatsOff(false)
     setStatsSink(undefined)
   }
+})
+
+test("a hold while the queue is busy is kept on disk: after the server ended, no other process sends what it noted", () => {
+  const server = stats()
+  setStatsSink(server.track, server.hold)
+  try {
+    server.notice(() => {})
+    server.track("phone_used", { via: "web", agent: "none" })
+    // Another connection holds the queue longer than the hold waits for it.
+    const busy = queue()
+    busy.run("BEGIN IMMEDIATE")
+    holdStatsOff()
+    busy.run("ROLLBACK")
+    busy.close()
+    expect(server.pending()).toBe(3)
+  } finally {
+    holdStatsOff(false)
+    setStatsSink(undefined)
+  }
+  // The server has ended; a command notes its own and a batch is due.
+  const s = stats()
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.sent().map((e) => e.event)).toEqual(["cli_command"])
+  expect(s.pending()).toBe(0)
 })
 
 test("a stats file that cannot be read turns stats off and is not written over, until they are turned on", () => {
@@ -369,7 +395,7 @@ async function workers(runs: string[][]): Promise<string[]> {
 }
 
 test("processes at once on one file: what each notes waits in one queue, and the first event of the day and each step of the way in are sent once in all", async () => {
-  writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 3, first: new Date().toISOString() }))
+  writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 4, first: new Date().toISOString() }))
   const lines = await workers(Array.from({ length: 6 }, () => ["track", "15"]))
   expect(lines).not.toContain("FAILED")
   // None of them sent anything (a batch is not due yet): the next command takes it all.
@@ -385,7 +411,7 @@ test("processes at once on one file: what each notes waits in one queue, and the
 
 test("processes at once on one file: the off setting saved by one is never written back by another, and the queue is empty after it", async () => {
   for (let round = 0; round < 3; round++) {
-    writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 3, first: new Date().toISOString() }))
+    writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 4, first: new Date().toISOString() }))
     const lines = await workers([["track", "40"], ["track", "40"], ["off"], ["track", "40"]])
     expect(lines).not.toContain("FAILED")
     expect(state().off).toBe(true)
@@ -418,35 +444,64 @@ test("a batch is due when enough are waiting or the oldest has waited long enoug
   expect(s.pending()).toBe(0)
 })
 
-test("one sender at a time: while one has the queue no other is started, until its time is up", () => {
-  let now = Date.parse("2026-12-01T10:17:23.456Z")
+test("one sender at a time: while one holds the sender's lock no other is started, and one started anyway posts nothing", async () => {
   let started = 0
-  const s = stats({ now: () => now, start: () => started++ })
+  const s = stats({ start: () => started++ })
   s.notice(() => {})
   s.track("cli_command", command)
+  const sender = new Database(join(process.env.MANINA_CONFIG_DIR!, "telemetry.send"))
+  sender.run("BEGIN IMMEDIATE")
   s.flush()
+  expect(started).toBe(0)
+  expect(await s.send(host())).toBe(0)
+  sender.close()
   s.flush()
-  stats({ now: () => now, start: () => started++ }).flush()
   expect(started).toBe(1)
-  now += 2 * 60_000
-  s.flush()
-  expect(started).toBe(2)
+})
+
+test("a sender started when no batch is due, or the way an older server starts it, posts nothing", async () => {
+  received.length = 0
+  reply = 200
+  const s = stats({ due: { count: 10, wait: 15 * 60_000 } })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  expect(await s.send(host())).toBe(0)
+  // An older server hands its sender a batch made the old way; the queue is due, and still left alone.
+  const due = stats({ env: { MANINA_STATS: JSON.stringify({ api_key: "test-key", epoch: state().epoch, batch: [] }) } })
+  for (let i = 0; i < 10; i++) due.track("cli_command", command)
+  expect(await due.send(host())).toBe(0)
+  expect(received).toEqual([])
+  expect(s.pending()).toBe(13)
 })
 
 test("the queue keeps 1000 events at most and none older than a week", () => {
   let now = Date.parse("2026-12-01T10:17:23.456Z")
   const s = stats({ now: () => now, due: { count: 10_000, wait: 86_400_000 * 30 } })
   s.notice(() => {})
-  for (let i = 0; i < 1001; i++) s.track("cli_command", command)
-  expect(s.pending()).toBe(1000)
-  // The oldest were dropped: the first event of the day and the first run went first.
+  s.track("cli_command", command)
+  // Filled to just below the cap in one go, as many commands would.
   const db = queue()
-  expect(db.query<{ event: string }, []>("SELECT event FROM queue ORDER BY id LIMIT 1").get()!.event).toContain('"cli_command"')
+  const [row] = db.query<{ epoch: string; origin: string; event: string }, []>("SELECT epoch, origin, event FROM events ORDER BY rowid DESC LIMIT 1").all()
+  db.transaction(() => {
+    for (let i = 0; i < 996; i++) {
+      const uuid = crypto.randomUUID()
+      db.run("INSERT INTO events (uuid, epoch, origin, at, event) VALUES (?, ?, ?, ?, ?)", [uuid, row!.epoch, row!.origin, now, row!.event.replace(/"uuid":"[^"]+"/, `"uuid":"${uuid}"`)])
+    }
+  })()
   db.close()
+  expect(s.pending()).toBe(999)
+  s.track("cli_command", command)
+  s.track("cli_command", command)
+  expect(s.pending()).toBe(1000)
+  // The oldest went: the first event of the day first.
+  const after = queue()
+  expect(after.query<{ event: string }, []>("SELECT event FROM events ORDER BY at, rowid LIMIT 1").get()!.event).toContain('"funnel"')
+  after.close()
   now += 7 * 86_400_000 + 1
   s.track("cli_command", command)
+  // The week-old ones go when the queue is next looked at (here, by a command that ends); today's are kept.
+  expect(s.pending()).toBe(1000)
   s.flush()
-  // The week-old ones go when the queue is looked at; today's are kept.
   expect(s.pending()).toBe(2)
 })
 
@@ -467,11 +522,11 @@ afterAll(() => standIn.stop(true))
 const host = () => `http://127.0.0.1:${standIn.port}`
 const bodyOf = (line: string) => JSON.parse(line.slice("POST /batch/ ".length))
 
-/** Stats with an event waiting and no batch due on its own. */
+/** Stats with an event waiting and a batch due, for the sender here to take: none is started on its own. */
 function waiting(o: { now?: () => number } = {}) {
   received.length = 0
   reply = 200
-  const s = stats({ now: o.now, due: { count: 10_000, wait: 86_400_000 * 30 } })
+  const s = stats({ now: o.now, start: () => {} })
   s.notice(() => {})
   s.track("cli_command", command)
   return s
@@ -559,7 +614,7 @@ test("the sender posts nothing when stats are off where it runs or were turned o
   // Noted in an epoch that is not the file's: dropped, never sent.
   s.track("cli_command", command)
   const db = queue()
-  db.run("UPDATE queue SET epoch = '000000000000'")
+  db.run("UPDATE events SET epoch = '000000000000'")
   db.close()
   expect(await s.send(host())).toBe(0)
   expect(s.pending()).toBe(0)
@@ -573,8 +628,8 @@ test("the sender posts nothing when stats are off where it runs or were turned o
 test("the sender drops anything in the queue that is not as this program makes it, and posts the rest", async () => {
   const s = waiting()
   const db = queue()
-  const good = db.query<{ event: string }, []>("SELECT event FROM queue WHERE event LIKE '%cli_command%'").get()!.event
-  db.run("DELETE FROM queue")
+  const good = db.query<{ event: string }, []>("SELECT event FROM events WHERE event LIKE '%cli_command%'").get()!.event
+  db.run("DELETE FROM events")
   const changed = (change: (e: any) => void) => {
     const copy = JSON.parse(good)
     change(copy)
@@ -593,7 +648,9 @@ test("the sender drops anything in the queue that is not as this program makes i
     "SECRET",
   ]
   const epoch = state().epoch
-  for (const event of [...wrong, good]) db.run("INSERT INTO queue (epoch, origin, at, event) VALUES (?, 'x', ?, ?)", [epoch, Date.now(), event])
+  // Each under a uuid of its own in the queue; one row says another uuid than its event.
+  for (const event of [...wrong, good]) db.run("INSERT INTO events (uuid, epoch, origin, at, event) VALUES (?, ?, 'x', ?, ?)", [event === good ? JSON.parse(good).uuid : crypto.randomUUID(), epoch, Date.now(), event])
+  db.run("INSERT INTO events (uuid, epoch, origin, at, event) VALUES (?, ?, 'x', ?, ?)", [crypto.randomUUID(), epoch, Date.now(), good])
   db.close()
   expect(await s.send(host())).toBe(1)
   expect(received).toHaveLength(1)
@@ -602,3 +659,150 @@ test("the sender drops anything in the queue that is not as this program makes i
   expect(bodyOf(received[0]!).batch).toEqual([JSON.parse(good)])
   expect(s.pending()).toBe(0)
 })
+
+test.each(["sent", "refused"] as const)("an answer (%s) that comes after an off and on again takes out only what it was for, never what was noted since", (outcome) => {
+  const s = stats({ start: () => {} })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  const batch = s.claim(true)!
+  expect(batch.uuids).toHaveLength(3)
+  stats().setOff(true)
+  stats().setOff(false)
+  s.track("phone_used", { via: "web", agent: "none" })
+  const since = s.pending()
+  expect(since).toBeGreaterThan(0)
+  s.settle(batch, outcome)
+  expect(s.pending()).toBe(since)
+})
+
+test("events an older version noted are sent with the version they say; anything else in its place is not", () => {
+  const s = stats({ start: () => {} })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  const db = queue()
+  const from = `"version":"${VERSION}"`
+  db.run("UPDATE events SET event = replace(event, ?, ?) WHERE event LIKE '%\"active_day\"%'", [from, '"version":"0.1.9"'])
+  db.run("UPDATE events SET event = replace(event, ?, ?) WHERE event LIKE '%\"funnel\"%'", [from, '"version":"buy milk"'])
+  db.close()
+  const batch = s.claim(true)!
+  const sent = JSON.parse(batch.body).batch as Sent[]
+  expect(sent.map((e) => [e.event, e.properties.version])).toEqual([
+    ["active_day", "0.1.9"],
+    ["cli_command", VERSION],
+  ])
+})
+
+test("with the queue's database unreadable, off is still saved", () => {
+  const s = stats()
+  s.notice(() => {})
+  for (const end of ["-wal", "-shm"]) rmSync(lockFile() + end, { force: true })
+  writeFileSync(lockFile(), "not a database ".repeat(100))
+  s.setOff(true)
+  expect(state().off).toBe(true)
+  expect(s.offBecause()).toContain("telemetry off")
+})
+
+test.skipIf(process.platform === "win32")("noting events leaves no file open, nor does a transaction that fails; and a failed one keeps neither the event nor its mark", () => {
+  const s = stats({ start: () => {} })
+  s.notice(() => {})
+  expect(s.pending()).toBe(0)
+  const open = () => readdirSync("/dev/fd").length
+  const before = open()
+  for (let i = 0; i < 50; i++) s.track("cli_command", command)
+  expect(open()).toBe(before)
+  expect(s.pending()).toBe(52)
+  const db = queue()
+  db.run("DELETE FROM events")
+  db.run("DELETE FROM marks")
+  db.run("CREATE TRIGGER refuse BEFORE INSERT ON marks BEGIN SELECT RAISE(ABORT, 'refused'); END")
+  db.close()
+  for (let i = 0; i < 20; i++) s.track("cli_command", command)
+  expect(open()).toBe(before)
+  expect(s.pending()).toBe(0)
+  const again = queue()
+  again.run("DROP TRIGGER refuse")
+  again.close()
+  s.track("cli_command", command)
+  expect(s.claim(true)!.body).toContain('"active_day"')
+  // What was counted once is in the queue's database, not in telemetry.json.
+  expect(state().day).toBeUndefined()
+})
+
+test.skipIf(process.platform === "win32")("a queue file an older version left readable by others is made this account's only before anything is put in it", () => {
+  const old = new Database(lockFile())
+  old.run("BEGIN IMMEDIATE")
+  old.run("COMMIT")
+  old.close()
+  chmodSync(lockFile(), 0o644)
+  const s = stats({ start: () => {} })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  expect(s.pending()).toBe(3)
+  for (const path of [lockFile(), lockFile() + "-wal"]) expect(statSync(path).mode & 0o777).toBe(0o600)
+})
+
+// Off and a hold are immediate: a sender with a batch on its way stops, and nothing of it is posted after.
+
+/**
+ * A sender in a process of its own (stats-worker.ts), its request held at a proxy here before even its TLS
+ * handshake. `release` lets it go on; `after` is what the proxy got from it since.
+ */
+async function heldSender() {
+  const got: string[] = []
+  let socket: Socket | undefined
+  const proxy = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open: (s) => void (socket = s),
+      data: (_s, data) => void got.push(data.toString("latin1")),
+    },
+  })
+  const url = `http://127.0.0.1:${proxy.port}`
+  const env = { ...process.env, NODE_ENV: "production", HTTPS_PROXY: url, https_proxy: url, NO_PROXY: "", no_proxy: "" }
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "stats-worker.ts"), "send", "https://stats.invalid"], { env, stdout: "ignore", stderr: "inherit" })
+  for (let i = 0; i < 400 && !got.length; i++) await Bun.sleep(25)
+  expect(got.join("")).toStartWith("CONNECT stats.invalid:443")
+  return {
+    child,
+    async release() {
+      try {
+        socket?.write("HTTP/1.1 200 Connection established\r\n\r\n")
+      } catch {}
+      await Bun.sleep(500)
+      proxy.stop(true)
+      return got.slice(1)
+    },
+  }
+}
+
+test("turned off while a sender's batch waits for its connection, it is never posted: off returns once that sender has ended", async () => {
+  const s = stats({ start: () => {}, due: { count: 10_000, wait: 86_400_000 } })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  const sender = await heldSender()
+  const started = performance.now()
+  stats().setOff(true)
+  expect(performance.now() - started).toBeLessThan(5_000)
+  expect(await sender.release()).toEqual([])
+  // It ended because stats were turned off, and nothing it took is left.
+  expect(await sender.child.exited).toBe(3)
+  expect(s.pending()).toBe(0)
+}, 30_000)
+
+test("held off while a sender's batch waits for its connection, it is never posted", async () => {
+  const server = stats({ start: () => {}, due: { count: 10_000, wait: 86_400_000 } })
+  setStatsSink(server.track, server.hold)
+  try {
+    server.notice(() => {})
+    server.track("phone_used", { via: "web", agent: "none" })
+    const sender = await heldSender()
+    holdStatsOff()
+    expect(await sender.release()).toEqual([])
+    expect(await sender.child.exited).toBe(3)
+    expect(server.pending()).toBe(0)
+  } finally {
+    holdStatsOff(false)
+    setStatsSink(undefined)
+  }
+}, 30_000)

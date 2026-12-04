@@ -4,10 +4,15 @@
 
 - Usage stats go in batches: events wait in a queue in the config dir and are sent by a process of their own once
   50 are waiting or the oldest has waited 15 minutes, as the server looks every minute and each command as it ends,
-  instead of a send for every command. An event that could not be sent stays queued and is tried again later
-  (after 1, 2, 4… minutes, an hour at most); the queue keeps 1000 events, none older than a week. Each event carries
-  a random id of its own, so PostHog keeps one copy of an event sent twice. Off still drops what is waiting, and
-  nothing noted before an off is ever sent.
+  instead of a send for every command. One process sends at a time. An event that could not be sent stays queued
+  and is tried again later (after 1, 2, 4… minutes, an hour at most); a batch PostHog refuses for good (a 4xx other
+  than 408 or 429) is dropped. The queue keeps 1000 events, none older than a week; older ones are dropped when the
+  queue is next looked at. Each event carries a random id of its own (a UUID, version 4), so PostHog keeps one copy
+  of an event sent twice, and the notice is shown once more for it. After an upgrade, waiting events go with the
+  version that noted them, unless no longer declared; a batch an older server was about to send itself as the
+  upgrade happened is dropped. Off is immediate: once `manina telemetry off` returns, or a server has taken a
+  client's off header, nothing more of what was noted goes out, a send on its way included, and off is saved even
+  when the queue cannot be opened.
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
   instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
   its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat

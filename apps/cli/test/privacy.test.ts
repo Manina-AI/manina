@@ -91,9 +91,9 @@ const bodies: string[] = []
 const stats: ReturnType<typeof makeStats> = makeStats({
   key: "test-key",
   start: () => {
-    for (let batch = stats.claim(); batch; batch = stats.claim()) {
+    for (let batch = stats.claim(true); batch; batch = stats.claim(false)) {
       bodies.push(batch.body)
-      stats.settle(batch.ids, "sent")
+      stats.settle(batch, "sent")
     }
   },
   env: {},
