@@ -266,11 +266,19 @@ export interface Risk {
  */
 const RISK = /^(.*\S) +\[risk: (?:none|(send|post|delete|pay), (asked|not asked))\]$/
 
-/** A planner's plan without its tags; by place, each step as the planner wrote it and its tag (undefined for none). */
+/**
+ * A plan as the actor is shown it, with by place each step as the planner wrote it and its tag (undefined for none).
+ * It is kept whole and never changed: a plan replaced or kept is replaced or kept with its lines and tags.
+ */
 export interface Tagged {
-  plan: string
-  written: string[]
-  risks: (Risk | undefined)[]
+  readonly plan: string
+  readonly written: readonly string[]
+  readonly risks: readonly (Risk | undefined)[]
+}
+
+/** A plan with no tags, as it is: the person's own steps, or the goal for a plan. */
+function untagged(plan: string): Tagged {
+  return Object.freeze({ plan, written: Object.freeze(planLines(plan)), risks: Object.freeze([]) })
 }
 
 /**
@@ -280,9 +288,12 @@ export interface Tagged {
 export function readRisks(plan: string): Tagged {
   const written = planLines(plan)
   const tags = written.map((line) => RISK.exec(line))
-  const risks = tags.map((tag): Risk | undefined => (tag ? { kind: (tag[2] ?? "none") as Risk["kind"], asked: tag[3] === "asked" } : undefined))
-  if (!tags.some(Boolean)) return { plan, written, risks }
-  return { plan: formatPlan(written.map((line, i) => tags[i]?.[1] ?? line)), written, risks }
+  const risks = tags.map((tag): Risk | undefined => (tag ? Object.freeze({ kind: (tag[2] ?? "none") as Risk["kind"], asked: tag[3] === "asked" }) : undefined))
+  if (!tags.some(Boolean)) return Object.freeze({ plan, written: Object.freeze(written), risks: Object.freeze(risks) })
+  const stripped = formatPlan(written.map((line, i) => tags[i]?.[1] ?? line))
+  // Its steps by place are the lines as written by place; were they not, the plan is kept as it came.
+  if (planLines(stripped).length !== written.length) return untagged(plan)
+  return Object.freeze({ plan: stripped, written: Object.freeze(written), risks: Object.freeze(risks) })
 }
 
 /** Whether a tag asks of itself (see asksFirst): any but a send, post or delete the goal asks for. */
@@ -294,7 +305,7 @@ function asksByTag(risk: Risk): boolean {
  * The tag for `step`, a step of the plan `lines` with the tags `risks`. Steps with the same words may have other
  * tags, and which of them is meant cannot be told: a tag of theirs that asks is taken, as a tag only adds questions.
  */
-function riskOf(lines: string[], risks: (Risk | undefined)[], step: string): Risk | undefined {
+function riskOf(lines: readonly string[], risks: readonly (Risk | undefined)[], step: string): Risk | undefined {
   const tags = lines.flatMap((line, i) => (step && line === step && risks[i] ? [risks[i]] : []))
   return tags.find(asksByTag) ?? tags[0]
 }
@@ -400,9 +411,8 @@ export async function run(brain: Brain, device: Device, options: RunOptions): Pr
 
 class Loop {
   private result: RunResult
-  private plan = ""
-  /** The planner's last plan, and its steps as written and their tags by place (see finalQuestion). */
-  private tags: Tagged = { plan: "", written: [], risks: [] }
+  /** The plan the actor is shown, with its steps as written and their tags by place (see finalQuestion): only ever replaced whole. */
+  private plan: Tagged = untagged("")
   /** Whether the planner is still asked. */
   private auto: boolean
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -490,7 +500,7 @@ class Loop {
     this.ios = device.source === "iphone"
     const own = Boolean(o.steps?.trim())
     this.auto = !own && Boolean(brain.planner)
-    if (own) this.plan = formatPlan(planLines(o.steps!))
+    if (own) this.plan = untagged(formatPlan(planLines(o.steps!)))
     this.result = {
       id: o.id ?? crypto.randomUUID(),
       at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
@@ -578,7 +588,7 @@ class Loop {
         break
       }
     }
-    this.result.plan = this.plan
+    this.result.plan = this.plan.plan
     this.result.seconds = (Date.now() - started) / 1000
     if (this.o.onStats) {
       const c = this.counts
@@ -621,12 +631,10 @@ class Loop {
     }
   }
 
-  private async planner(shot: Shot, ask: Ask): Promise<string> {
+  /** A plan from the planner, with its lines as written and its tags; undefined when none came. It replaces nothing. */
+  private async planner(shot: Shot, ask: Ask & { kind: "plan" | "replan" | "check" }): Promise<Tagged | undefined> {
     const answer = await this.askPlanner(shot, ask)
-    if (!answer || ask.kind === "type" || ask.kind === "open") return answer
-    // A plan: its steps' tags are kept for the questions before final steps, and the plan goes on without them.
-    this.tags = readRisks(answer)
-    return this.tags.plan
+    return answer ? readRisks(answer) : undefined
   }
 
   private async askPlanner(shot: Shot, ask: Ask): Promise<string> {
@@ -698,14 +706,13 @@ class Loop {
     // and what it did is in the history.
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) await this.take(fresh, shot)
-    if (!this.plan) {
-      this.plan = await this.planner(shot, { kind: "plan" })
+    if (!this.plan.plan) {
+      const first = await this.planner(shot, { kind: "plan" })
       // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
       // and stays out of the plan, which the account's History shows.
-      const written = Boolean(this.plan)
-      if (!written) this.plan = formatPlan([this.o.goal])
+      this.plan = first ?? untagged(formatPlan([this.o.goal]))
       // Said either way: it is what the actor is given, and whoever follows the run sees that planning is over.
-      this.emit({ type: "plan", plan: this.plan, ...(written ? {} : { why: "no plan was written: the goal is the plan" }) })
+      this.emit({ type: "plan", plan: this.plan.plan, ...(first ? {} : { why: "no plan was written: the goal is the plan" }) })
       // On an iPhone, a message sent while the first plan was written: the plan is written again with it before
       // anything is done.
       const late = this.ios ? (this.o.messages?.() ?? []) : []
@@ -721,15 +728,16 @@ class Loop {
     }
     this.phase = "model"
     let answer: ActResult
-    // The tags of the plan the actor is shown: a plan written while its action is decided does not change them.
-    const shown = this.tags.plan === this.plan ? this.tags : undefined
+    // The plan the actor is shown, its lines as written and its tags with it: whatever plan is written from here on,
+    // the step it picks is judged on this one.
+    const shown = this.plan
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
       answer = await this.brain.actor.act({
         goal: this.goal,
         shot,
-        plan: this.plan,
+        plan: shown.plan,
         history: historyText(this.history, this.actorFrom),
         runId: this.result.id,
         signal: this.o.signal,
@@ -758,15 +766,16 @@ class Loop {
     this.planStep = answer.step
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
-    const lines = planLines(this.plan)
+    const lines = planLines(shown.plan)
     const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
     const at = Math.min(no, lines.length) - 1
     const line = lines[at] ?? ""
-    const tag = { written: shown?.written[at] ?? line, risk: shown && riskOf(lines, shown.risks, line) }
+    // Its line as written and its tag, in that plan; with none found, the line itself and no tag.
+    const tag = { written: shown.written[at] ?? line, risk: riskOf(lines, shown.risks, line) }
     // The plan's last step done, the actor goes back to an earlier one: the plan is through, and the goal may be
     // done (on the real phone, a stopwatch started and stopped, then started and stopped again until max_steps).
-    const through = Boolean(this.ios && this.finished && this.finished.plan === this.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
-    if (this.ios && lines.length > 1 && no >= lines.length) this.finished = { plan: this.plan, acted: this.acted }
+    const through = Boolean(this.ios && this.finished && this.finished.plan === shown.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
+    if (this.ios && lines.length > 1 && no >= lines.length) this.finished = { plan: shown.plan, acted: this.acted }
     else if (through) this.finished = undefined
     let more = false
     try {
@@ -776,12 +785,12 @@ class Loop {
       else if (unsureWait) more = await this.wait()
       else {
         if (this.auto && shouldReplan(decision, this.same)) {
-          const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+          const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
           if (next) {
             this.plan = next
             this.same = 0
             this.tried.replan = true
-            this.emit({ type: "plan", plan: next, why: "replanned" })
+            this.emit({ type: "plan", plan: next.plan, why: "replanned" })
             more = decision.kind === "handback"
           }
         }
@@ -810,7 +819,7 @@ class Loop {
       return this.checkRepeat(shot, step, "bouncing", why)
     }
     // The step it is lost on, when it does not say: the first of a plan written from this screen.
-    const intent = `${line || planLines(this.plan)[0] || ""} ${answer.stepText ?? ""}`
+    const intent = `${line || planLines(this.plan.plan)[0] || ""} ${answer.stepText ?? ""}`
     if (!this.tried.back && BACK.test(intent)) {
       this.tried.back = true
       this.note(`${why}: going back the phone's own way`)
@@ -824,11 +833,11 @@ class Loop {
     }
     if (this.auto && !this.tried.replan) {
       this.tried.replan = true
-      const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+      const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
       if (next) {
         this.plan = next
         this.same = 0
-        this.emit({ type: "plan", plan: next, why: `replanned (${why})` })
+        this.emit({ type: "plan", plan: next.plan, why: `replanned (${why})` })
         return true
       }
     }
@@ -881,7 +890,7 @@ class Loop {
     this.checks++
     this.counts.done_checks++
     this.note(note)
-    const next = await this.planner(shot, { kind: "check", why, plan: this.plan, history: historyText(this.history) })
+    const next = await this.planner(shot, { kind: "check", why, plan: this.plan.plan, history: historyText(this.history) })
     // Sent while it was checked: the goal it was checked against is not the goal any more.
     const late = this.o.messages?.() ?? []
     if (late.length > 0) {
@@ -889,7 +898,7 @@ class Loop {
       return "go"
     }
     if (!next) return "failed"
-    if (isDonePlan(next)) return "done"
+    if (isDonePlan(next.plan)) return "done"
     this.checkedAt = this.acted
     this.counts.not_done++
     this.plan = next
@@ -898,7 +907,7 @@ class Loop {
     // and plan, it said done after two Opens and tapped AC with none): its history starts over from this screen.
     // The planner keeps all of it, to know where the run has been.
     this.actorFrom = this.history.length
-    this.emit({ type: "plan", plan: next, why: "the screen does not show the goal done yet" })
+    this.emit({ type: "plan", plan: next.plan, why: "the screen does not show the goal done yet" })
     return "go"
   }
 
@@ -924,14 +933,14 @@ class Loop {
     this.seen = [shot]
     this.bounces = 0
     // Nothing is planned yet: the first plan is written from the goal as it now stands.
-    if (!this.plan) return
+    if (!this.plan.plan) return
     const stays = ": it stays, and the message goes to each step with the goal"
     if (this.result.planner === "own") return this.note("your own steps are kept as you wrote them" + stays.replace("it stays", "they stay"))
     if (!this.brain.planner) return this.note("there is no planner to write the plan again" + stays)
-    const next = await this.planner(shot, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+    const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
     if (!next) return this.note("the plan could not be written again for the message" + stays)
     this.plan = next
-    this.emit({ type: "plan", plan: next, why: "replanned for your message" })
+    this.emit({ type: "plan", plan: next.plan, why: "replanned for your message" })
   }
 
   /**
@@ -955,12 +964,12 @@ class Loop {
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
     if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
-      const next = await this.planner(this.current, { kind: "replan", plan: this.plan, history: historyText(this.history) })
+      const next = await this.planner(this.current, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
       if (next) {
         this.plan = next
         this.same = 0
         this.tried.replan = true
-        this.emit({ type: "plan", plan: next, why: `replanned (${message})` })
+        this.emit({ type: "plan", plan: next.plan, why: `replanned (${message})` })
         return true
       }
     }
@@ -1080,7 +1089,7 @@ class Loop {
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
       let value = kind === "open" ? app : ""
-      if (!value) value = await this.planner(shot, { kind, plan: this.plan, history: historyText(this.history), step: text })
+      if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
       try {

@@ -519,6 +519,39 @@ test("a tag is only after spaces: a tab, a carriage return or another space keep
   }
 })
 
+// The review of #101 (7719e80): a check's plan, set aside for a message, took the lines as written of the plan kept.
+test("a plan kept is kept with its lines and tags: a message during the done check, then no new plan, still asks", async () => {
+  const sent: string[] = []
+  const said: string[] = []
+  const say = async (system: string) => {
+    said.push(isCheck(system) ? "check" : said.length === 0 ? "plan" : "replan")
+    if (said.length === 1) return "1. Tap row [risk: delete, asked]"
+    // Checked done, but "Continue" came meanwhile: the check is set aside, and the plan written again is empty.
+    if (isCheck(system)) return (sent.push("Continue"), "DONE")
+    return ""
+  }
+  let acts = 0
+  const actor: Actor = {
+    id: "a",
+    act: async (input) => {
+      expect(input.plan).toBe("1. Tap row")
+      return acts++ === 0 ? answer({ op: "DONE", step: "done" }) : answer({ step: "step 1", step_text: "Tap row", point: { x: 270, y: 585 }, present_prob: 0.9, confidence: 0.9 })
+    },
+    locate: nowhere,
+  }
+  const { device, did } = phone(true, "iphone")
+  const questions: string[] = []
+  const result = await run({ actor, planner: chatPlanner("mine/seer", say, true) }, device, {
+    goal: "Select the example row",
+    mode: "ask",
+    maxSteps: 4,
+    messages: () => sent.splice(0),
+    ask: async (q) => (questions.push(q), false),
+  })
+  expect(said).toEqual(["plan", "check", "replan"])
+  expect({ asked: questions.length, taps: did.length, status: result.status }).toEqual({ asked: 1, taps: 0, status: "needs" })
+})
+
 test("anything that is not a tag stays in the line, and the step is decided by its words alone", () => {
   const steps = new Set([...REVIEWED, ...REVIEWED_AGAIN, ...REVIEWED_FIFTH, ...REVIEWED_SIXTH, ...PAIRS, ...PAYING, ...SAYS_IT, ...SAYS_OTHER, ...SHARED_GAPS].map(([, step]) => step))
   for (const step of steps) {
