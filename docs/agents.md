@@ -12,15 +12,17 @@ involved. This document is about the second way, which two things make up:
   still, reads it once more right before the tap, and taps; on iPhone through `tapConfirmed`, which clicks only
   on one picture that shows both: the label read again on it, still the only one, and the pointer measured on it
   inside the label's box (no margin: the click lands where the pointer is, not at the place asked for). Every frame
-  from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). A plain `tap`,
-  and a tap in `manina run`, clicks on iPhone only once a look sees the pointer on its place after the corrections:
-  otherwise nothing is clicked (`pointer_unseen`); `press` and `drag` press nothing then either. With the screen
-  sideways, the pointer still moves in the phone's upright frame: which way it is turned is learned from one move,
-  and taps, swipes, `back` and `drag` follow the picture. A tap keeps using that way while the pointer turns up
-  where it says, and looks again once when it does not (a phone turned the other way); a swipe, `back` and `home`
-  look again every time. Only a pointer that arrives counts, never the dot leaving where `home` put it. `home`
-  there flicks twice at most and fails when the screen still shows sideways. Upright, every gesture sends the
-  same reports as before. A cancelled request clicks nothing. Refusals tap nothing: 422 with
+  from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). On iPhone every
+  click, press and drag goes through one gate (`ready` in `phone.ts`). Upright it clicks as before, also where the
+  pointer was not seen at the end (it may melt into the control under it), and sends the same reports; it refuses
+  only when the screen turned (`text_moving`) or changed as a whole since the place was taken (a fade, another
+  scene: `text_moving`). With the screen sideways the pointer still moves in the phone's upright frame: before
+  each tap, swipe, `back`, `home`, press or drag, which way the phone is turned is seen in that picture by the
+  pointer following two moves (`follows` in `pointing.ts`), or nothing is done (`pointer_unseen`); the tap is then
+  aimed from where those moves left the pointer. iOS keeps a Bluetooth pointer sideways to the part of the
+  phone's frame as long as the screen is tall (a square at the end where the phone's top is), and a place outside
+  it is refused at once (`pointer_unseen`). `home` there flicks twice at most and fails when the screen still shows
+  sideways. A cancelled request clicks nothing. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI

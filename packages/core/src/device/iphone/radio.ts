@@ -15,6 +15,11 @@ export interface RadioStatus {
   stage: string
   /** The Bluetooth identity of the device the reports go to, when one listens. */
   phone?: string
+  /**
+   * How many times a device began to listen: iOS sets where the pointer may go as it connects (sideways, the
+   * top part of the screen only, kept after the phone is turned upright), so a check made before does not hold.
+   */
+  connects: number
 }
 
 export interface RadioOptions {
@@ -42,7 +47,7 @@ export class Radio {
   private pending = new Map<number, (ok: boolean) => void>()
   private accepting = false
   private owner?: string
-  readonly status: RadioStatus = { radio: "starting", advertising: false, ready: false, stage: "starting" }
+  readonly status: RadioStatus = { radio: "starting", advertising: false, ready: false, stage: "starting", connects: 0 }
 
   constructor(private o: RadioOptions) {
     this.owner = o.owner
@@ -85,6 +90,7 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") this.status.stage = m.stage
         else if (m.event === "hid") {
+          if (m.ready && !this.status.ready) this.status.connects++
           this.status.ready = m.ready
           this.status.phone = m.id ?? undefined
         }
