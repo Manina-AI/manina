@@ -533,11 +533,29 @@ export class IPhone implements Device {
    * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal on
    * the phone, 10 times in 25). Only the field's line and the one under it (where the text wraps) are watched,
    * the line a part of Chinese last composed on (`field`), by comparing pictures: the keys before the last are
-   * let settle there first, so the change waited for is the last key's. A second at most. With no line known, or
-   * a picture that cannot be had, it waits the whole second. Every key is sent whatever the pictures do.
+   * let settle there first, so the change waited for is the last key's. One second at most in all, from when the
+   * keys before the last are sent, by the clock: a picture not there by then is not waited for. With no line
+   * known, or no picture to be had, it waits out the second. Every key is sent whatever the pictures do.
    */
   private async keysShown(text: string, field?: { top: number; bottom: number }): Promise<void> {
     await this.keys(text.slice(0, -1))
+    const end = Date.now() + 1000
+    const line: [number, number] | undefined = field && [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
+    // A picture by the deadline, or undefined: one asked for and not come by then is not waited for.
+    const picture = async (): Promise<Gray | undefined> => {
+      let stop = () => {}
+      const late = new Promise<undefined>((resolve) => {
+        const timer = setTimeout(resolve, Math.max(0, end - Date.now()))
+        stop = () => clearTimeout(timer)
+      })
+      try {
+        return await Promise.race([this.frame().then((frame) => this.gray(frame)), late])
+      } catch {
+        return undefined
+      } finally {
+        stop()
+      }
+    }
     const changed = (a: Gray, b: Gray, [top, bottom]: [number, number]) => {
       if (a.width !== b.width || a.height !== b.height) return true
       let moved = 0
@@ -545,31 +563,23 @@ export class IPhone implements Device {
         for (let x = 0; x < a.width; x++) if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 24) moved++
       return moved > 60
     }
-    const line: [number, number] | undefined = field && [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
-    let before: Gray | undefined
-    try {
-      if (line) {
-        before = await this.gray(await this.frame())
-        for (const end = Date.now() + 600; Date.now() < end; ) {
-          await Bun.sleep(50)
-          const now = await this.gray(await this.frame())
-          if (!changed(before, now, line)) break
-          before = now
-        }
-      }
-    } catch {
-      before = undefined // no picture: the whole second instead
+    let before = line && (await picture())
+    while (line && before && Date.now() < end) {
+      await Bun.sleep(Math.min(50, Math.max(0, end - Date.now())))
+      const now = await picture()
+      if (!now || !changed(before, now, line)) break
+      before = now
     }
     await this.keys(text.slice(-1))
-    const end = Date.now() + 1000
-    try {
-      while (before && line && Date.now() < end) {
-        await Bun.sleep(50)
-        if (changed(before, await this.gray(await this.frame()), line)) return
-      }
-    } catch {}
+    while (line && before && Date.now() < end) {
+      await Bun.sleep(Math.min(50, Math.max(0, end - Date.now())))
+      const now = await picture()
+      if (!now) break
+      if (changed(before, now, line)) return
+    }
     await Bun.sleep(Math.max(0, end - Date.now()))
   }
+
 
   /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
   private async keys(text: string): Promise<void> {

@@ -137,8 +137,8 @@ interface Sim {
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
    * Ctrl+Space sent at once, on the keyboard it went to. */
   lag?: boolean
-  /** false: no picture of the screen can be had (its text still can be read). */
-  pictures?: false
+  /** No picture of the screen can be had (its text still can be read): false, asking fails; "stalled", it never comes. */
+  pictures?: false | "stalled"
 }
 
 /**
@@ -218,6 +218,7 @@ function typist(o: Sim = {}) {
     read: async () => look(),
     frame: async () => {
       if (o.pictures === false) throw new Error("no picture")
+      if (o.pictures === "stalled") return new Promise<Uint8Array>(() => {})
       flush()
       return new Uint8Array()
     },
@@ -276,3 +277,15 @@ test("pictures that cannot be had never keep a key from being sent: the whole se
     sleep.mockRestore()
   }
 })
+
+test("a picture asked for that never comes holds the last key a second at most, by the clock", () =>
+  quick(async () => {
+    const run = typist({ pictures: "stalled", bars: { gong: ["公"] } })
+    const started = Date.now()
+    await run.phone.type("公walk公")
+    const took = Date.now() - started
+    expect(run.state.field).toBe("公walk公")
+    expect(run.sent).toContain("type k")
+    expect(took).toBeGreaterThanOrEqual(900)
+    expect(took).toBeLessThan(1500)
+  }))
