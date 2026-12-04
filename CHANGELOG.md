@@ -5,16 +5,9 @@
 - iPhone with the screen sideways (a video full screen, a game): `tap`, `swipe`, `back`, `home`, `press` and `drag`
   follow the picture. Before, the pointer moved as if the phone were upright: a tap landed elsewhere and still said
   ok, and `home` said ok without leaving the app. Which way the phone is turned is seen each time from the pointer
-  following moves in three directions, found by its motion on an animated screen too, or nothing is done. iOS keeps
-  the pointer inside the screen as it was when the pointer connected: after the phone turns, the Bluetooth pointer
-  connects again (a few seconds, mirroring stays up) and then reaches all of the screen, in both ways, also while a
-  phone may pair. `screen` and `find` without `--tap` are never refused for the pointer check. Upright, aiming,
-  clicking and the pointer check are as before. Either way a tap, press or drag is refused when the screen turned
-  after the place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
-  A `tap --text`, or a run's tap, cancelled before its click sends no click (a coordinate `tap`, `press` or `drag`
-  through `manina` is not cancelled that way, as before). The pointer check is main's, once per device and mirroring
-  session, whichever way the screen is; typing is never refused for a turn. A button-down report the phone refuses
-  no longer leaves the button down, which made the next move a drag.
+  following moves, also on an animated screen, or nothing is done. iOS keeps the pointer inside the screen as it was
+  when it connected: after the phone turns, the Bluetooth pointer connects again (a few seconds, mirroring stays
+  up) and reaches all of the screen. Upright, nothing changes.
 
 - When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
   what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
@@ -210,9 +203,7 @@
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
 - iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by
   itself and took the pointer while another phone mirrored; every device is now checked against the mirrored
-  picture before anything is tapped, and nothing is done through one that fails: the command says why and the
-  check is tried again. It is never turned away and the pairing is never dropped by itself, only by
-  `manina iphone forget`. A phone on a cable to the Mac mirrors again.
+  picture before anything is tapped, and one that fails is turned away. A phone on a cable to the Mac mirrors again.
 - The npm package no longer lists the 0.2.0 platform packages: the launcher fetches the release's archive.
 - A saved intent's schedule must have what its kind needs (an interval its minutes, 5 to 10080; daily its HH:MM;
   weekly its HH:MM and at least one day). An interval with no minutes used to be saved, run on every check (30 s)

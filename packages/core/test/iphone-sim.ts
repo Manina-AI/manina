@@ -30,7 +30,8 @@ type Way = "upright" | "sideways"
  * is then, after `sim.beforeConnect` (`sim.relinks` counts them). `upright`: a flick turns the screen upright;
  * `goesHome`: one up from the bottom of the picture does (the app is left).
  * The pointer is a disc `across` pixels wide (21). `sim.hidden`: the pointer never shows; `visible`: whether it shows at a place on the picture, in pixels, at the
- * nth look, at `clock.now` ms. `spots`: more discs on the nth look ([x, y, diameter] in pixels). `fade`: each look
+ * nth look, at `clock.now` ms. `spots`: more discs on the nth look ([x, y, diameter] in pixels); `paint` may change
+ * any look's pixels after. `fade`: each look
  * 18 levels brighter. `lag`: "home", the first look after `home` shows the picture from before it; "all", every
  * look shows it from before the last command. Pictures come from a video helper (`video.frame`) as on the phone:
  * `sim.firstFrameAt`: before that (`clock.now`) it has none yet; `sim.helperGone`: it stopped; `sim.silent`: it
@@ -58,6 +59,7 @@ export async function simulate<P extends object>(
     sideSize = [1040, 480] as [number, number],
     visible = (_x: number, _y: number, _look: number, _now: number): boolean => true,
     spots = (_look: number): [number, number, number][] => [],
+    paint = (_picture: Gray, _look: number): void => {},
     onInput = (_line: string): void => {},
     onLook = (_look: number): void => {},
   } = {},
@@ -97,6 +99,8 @@ export async function simulate<P extends object>(
   const sent: string[] = []
   const clicks: [number, number][] = []
   const presses: [number, number][] = []
+  /** How long each press was held, in ms (`press_for`), in order. */
+  const pressed: number[] = []
   const flicks: { from: [number, number]; to: [number, number] }[] = []
   const drags: { from: [number, number]; to: [number, number] }[] = []
   const typed: Record<string, string> = {}
@@ -156,6 +160,7 @@ export async function simulate<P extends object>(
       else if (command === "click") clicks.push(shown())
       else if (command === "press_for" || command === "press") {
         presses.push(shown())
+        if (command === "press_for") pressed.push(dx)
         if (command === "press") held = shown()
       } else if (command === "release" && held) {
         drags.push({ from: held, to: shown() })
@@ -188,9 +193,10 @@ export async function simulate<P extends object>(
       const place = shownOf(state)
       const pointer: [number, number, number][] = sim.hidden || !visible(...place, look, clock.now) ? [] : [[...place, disc]]
       const picture = screen([...pointer, ...spots(look)], fade ? Math.min(250, 40 + 18 * look) : 40, state.size)
+      paint(picture, look)
       onLook(look)
       return picture
     },
   })
-  return { phone, sim, radio, sent, clicks, presses, flicks, drags, typed, denied, saved }
+  return { phone, sim, radio, sent, clicks, presses, pressed, flicks, drags, typed, denied, saved }
 }

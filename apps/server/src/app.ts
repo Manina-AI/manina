@@ -243,7 +243,7 @@ export function createApp(options: AppOptions) {
     const { phone, device } = await pickOne(c.req.query("phone"))
     const signal = c.req.raw.signal
     signal.throwIfAborted()
-    using held = await runs.hold(device, "command", "try") // looking is never refused for the pointer check
+    using held = await runs.hold(device)
     signal.throwIfAborted()
     const view = await makeView(await device.frame(signal))
     const text = c.req.query("text") ? await readView(view, signal) : undefined
@@ -349,17 +349,12 @@ export function createApp(options: AppOptions) {
       const hit = await tapText(device, body.text, c.req.raw.signal)
       return c.json({ ok: true, phone, text: hit.text, x: hit.x, y: hit.y })
     }
-    // The size the place is taken on goes with it: a phone that turned since then refuses (iPhone, `text_moving`).
-    if (body.op === "tap") {
-      const frame = await size()
-      await device.tap(...toFrame(body.x!, body.y!, ...frame), undefined, frame)
-    } else if (body.op === "press") {
-      const frame = await size()
-      await device.press(...toFrame(body.x, body.y, ...frame), body.ms ?? 800, undefined, frame)
-    } else if (body.op === "drag") {
+    if (body.op === "tap") await device.tap(...toFrame(body.x!, body.y!, ...(await size())))
+    else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
+    else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
       const frame = await size()
-      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300, undefined, frame)
+      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300)
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()
@@ -417,13 +412,12 @@ export function createApp(options: AppOptions) {
   app.post("/find", async (c) => {
     const body = findBody.parse(await c.req.json())
     const device = await deps.pickDevice(body.phone)
-    // Finding is looking: refused for the pointer check only when it is to tap.
-    using held = await runs.hold(device, "command", body.tap ? true : "try")
+    using held = await runs.hold(device)
     const shot = await makeShot(await device.frame())
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
     const [x, y] = toDevice(shot, hit.point.x, hit.point.y)
     const tapped = Boolean(body.tap && hit.on_screen)
-    if (tapped) await device.tap(x, y, undefined, [shot.frameWidth, shot.frameHeight])
+    if (tapped) await device.tap(x, y)
     return c.json({ x, y, on_screen: hit.on_screen, present_prob: hit.present_prob, tapped })
   })
 

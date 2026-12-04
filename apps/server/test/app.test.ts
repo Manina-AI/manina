@@ -492,15 +492,6 @@ test("on an iPhone a frame of another size while the pointer is on its way click
   expect([lateTap.reads(), late.sent.includes("click")]).toEqual([3, false])
 }, 10_000)
 
-test("review: an iPhone turned right after `press` took its size presses nothing", async () => {
-  // The route takes the place on a 480 x 1040 frame; the next frame, the first the phone looks at, is sideways.
-  const turned = pointingIphone(undefined, { sizes: [[480, 1040], [1040, 480]] })
-  const phone = readable([[]], undefined, undefined, turned.device)
-  const answer = await phone.request("POST", "/phones/act", { op: "press", x: 240, y: 260, ms: 100 })
-  expect(await refusal(answer)).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
-  expect(turned.sent).toEqual([])
-}, 10_000)
-
 /**
  * Review round 4: `tap --text Open` on an iPhone; 2 ms after the read that confirms the pointer on the label,
  * `then` happens, and from that read on a frame takes 20 ms to come. Main clicked right after that read, before
@@ -830,23 +821,6 @@ test("a run that had no model to answer is told about by one connected later, wi
   })
   gate = undefined
   answerer = undefined
-})
-
-test("looking at the screen is never refused for the pointer check; acting is", async () => {
-  // A phone whose pointer check fails (an animated game lobby): it can still be looked at.
-  let checks = 0
-  const unchecked: Device = { ...device, verify: async () => (checks++, Promise.reject(new InputError("the pointer was not seen"))) }
-  const { app: looking } = createApp({ token: "t", pickOne: async () => ({ phone: "p", device: unchecked }), pickDevice: async () => unchecked, resolveBrain: () => ({ actor }) })
-  const call = (method: string, path: string, body?: object) =>
-    looking.request(path, { method, headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: body && JSON.stringify(body) })
-  // The check is made as main makes it (what passes is remembered), but a failed one does not refuse looking.
-  expect((await call("GET", "/phones/screen")).status).toBe(200)
-  expect((await call("POST", "/find", { what: "the button" })).status).toBe(200)
-  expect(checks).toBe(2)
-  for (const [path, body] of [["/find", { what: "the button", tap: true }], ["/phones/act", { op: "tap", x: 10, y: 10 }]] as const) {
-    expect((await call("POST", path, body)).status).toBe(422)
-  }
-  expect(checks).toBe(4)
 })
 
 test("find says where a thing is in device pixels, and taps it when asked", async () => {

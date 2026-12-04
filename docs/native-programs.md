@@ -33,7 +33,7 @@ the phone connected: iOS keeps the pointer inside the screen as it was then. One
 | `{"op":"init","name":S,"owner":ID\|null,"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owner` is the phone that paired before; `denied` are devices that must never get reports. Sent once, first. |
 | `{"op":"accept","on":B}` | Open or close the window in which a phone that is not the owner may pair. |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing. |
-| `{"op":"deny","id":ID}` | This device is not the phone that mirrors: no more reports to it. The server does not send it now (nothing it sees is sure enough); devices denied by an older version stay in `init`'s list until `manina iphone forget`. |
+| `{"op":"deny","id":ID}` | This device is not the phone that mirrors: no more reports to it. |
 | `{"op":"hid","ticket":N,"report":1\|2\|3,"data":BASE64}` | Send one input report. Answer with `ack` for the same ticket. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask a connected, unbonded phone to pair. |
 | `{"op":"stop"}` | Stop advertising and exit. |

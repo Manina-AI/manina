@@ -56,7 +56,7 @@ test("review: a drag whose button-down report is refused leaves no button down f
     pointer,
     busy: Promise.resolve(),
     frame: async () => png(480, 1040),
-    mainPoint: async () => undefined,
+    point: async () => undefined,
   }) as IPhone
   expect(await phone.drag(240, 520, 300, 700, 0).then(() => "", (error: Error) => error.message)).toBe("report refused")
   // Let go at once (by the pointer, then by the drag), and nothing else.

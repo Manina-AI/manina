@@ -15,10 +15,7 @@ export interface RadioStatus {
   stage: string
   /** The Bluetooth identity of the device the reports go to, when one listens. */
   phone?: string
-  /**
-   * How many times a device began to listen: iOS keeps the pointer inside the screen as it was when it connected,
-   * so each connection is checked again.
-   */
+  /** How many times a device began to listen: iOS keeps the pointer inside the screen as it was then. */
   connects: number
 }
 

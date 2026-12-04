@@ -12,59 +12,28 @@ involved. This document is about the second way, which two things make up:
   still, reads it once more right before the tap, and taps; on iPhone through `tapConfirmed`, which clicks only
   on one picture that shows both: the label read again on it, still the only one, and the pointer measured on it
   inside the label's box (no margin: the click lands where the pointer is, not at the place asked for). Every frame
-  from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). On iPhone every
-  click, press and drag goes through one gate (`ready` in `phone.ts`). Upright it is main's aim and click, also
-  where the pointer was not seen at the end (it may melt into the control under it), with the same reports; it
-  refuses only when the screen turned (`text_moving`: a picture up to the last one the aim takes is not the size
-  the place was taken on, which `tap X Y`, `press` and `drag` pass from the screen they read) or the last picture
-  changed as a whole since the place was taken (more than half its pixels: `text_moving`). The size, that change
-  and the label's check are decided on that last picture, and no newer one is waited for, so the button goes down
-  no later than on main. The abort signal, where the caller passes one (`tap --text`, a run's taps), is checked
-  right before the click report goes out (`input` in `phone.ts`); `POST /phones/act` passes none for a coordinate
-  `tap`, `press` or `drag`, so those are not cancelled that way. iOS keeps a Bluetooth pointer inside the screen
-  as it was when the pointer connected, unrotated (connected upright, sideways reaches only the 46% at the phone's
-  top; connected sideways, upright only its top 46%). So before an action on a screen turned the other way, the
-  server starts the Bluetooth helper (`manina-helper radio`) again, alone: mirroring stays up, and the phone
-  connects again as it is now, in 1.6 to 2.9 s (`reach` in `phone.ts`; 10 s at most, or `bluetooth_not_connected`).
-  A connection made before mirroring, with no picture to say which way, counts as upright: upright stays as on
-  main, and a phone that connected sideways before mirroring and is upright now is not caught. Which way the
-  screen was is noted only by the connect callback, from the picture then. Nothing is clicked, pressed or dragged
-  while that way is known to differ from the screen's, checked on the final picture too: it connects again first,
-  also while a phone may pair (the new helper is told so), and only when the phone kept turning through two
-  reconnects is the action refused (`bluetooth_turned`).
-  This guards the pointer only: typing and keys are never refused for it and never make it connect again. The
-  rule behind it: this may refuse, or do other than main, only on a sign that main's action would go wrong (a
-  pointer connected the other way, a sideways picture for main's upright moves, a screen that turned or changed
-  as a whole); the pointer not being seen is no such sign.
-  With the screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`,
-  `home`, press or drag, which way the phone is turned is seen in that picture by the pointer following moves in
-  three directions (`follows` in `pointing.ts`, 25 degrees at most off each). It is found by its motion: a
-  pointer-sized patch that leaves where the last move put it and arrives where the next one should, and changes
-  nowhere else; whatever else changes (an animated game, a video) is left aside. Without it nothing is done
-  (`pointer_unseen`, naming an animated screen); the tap is then aimed from where those moves left the pointer.
-  `home` there flicks twice at most, a second apart, from the bottom middle, and fails when the screen still shows
-  sideways. While nothing says the screen is sideways (the newest picture taken was upright, or none was) and the
-  pointer did not connect sideways, every command runs main's own code, with nothing added before it: no picture
-  main does not take, no reconnect. The way of the screen is read from the pictures already taken (their header),
-  and the newest wins; the way the pointer connected, from the picture the connect callback takes. The check that
-  the pointer reaches the phone (`verify`) is main's own, once per Bluetooth device and mirroring session, kept
-  when another device fails it, made by `GET /phones/screen` and `POST /find` too, as on main; it never turns a
-  device away, looking is never refused when it fails, and a check during which another device took the keyboard
-  does not pass. When main's check fails on a sideways picture, the pointer seen following moves passes it too.
-  Before a button goes down sideways, a connect callback still running is waited for (a second at most), and a
-  connection known to be the other way connects again and aims again before anything is refused.
-  `packages/core/test/differential.main.test.ts` (`MANINA_DIFF=1`) runs main's driver and this one through the
-  same simulated scenes and compares the effect on the phone (text each device took, where taps, presses, drags
-  and flicks went).
-  Refusals tap nothing: 422 with
+  from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). A plain `tap`
+  and `manina run` click as before. A cancelled request clicks nothing. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI
   reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
   server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
   away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
-  `verify`/`check` in `packages/core/src/device/iphone/phone.ts`, which no longer turns a phone away (a failed
-  check refuses that command only), so that status is not reached now. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
+  `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
+- **iPhone with the screen sideways** (`phone.ts`, the functions named `side…`). The pointer moves in the phone's
+  upright frame whichever way the screen is, and iOS keeps it inside the screen as it was when it connected.
+  Main's code stays as it is; each of its functions that would go wrong sideways (`point`, `check`, `drag`,
+  `swipe`, `home`, `goBack`) has one line at its top that sends it to its sideways counterpart, decided only on
+  what main already has: the size of the newest picture taken (its header) and the way the screen was when the
+  pointer connected (the connect callback). Sideways, which way the phone is turned is seen each time from the
+  pointer following moves in three directions (`follows` in `pointing.ts`, by motion, also on an animated screen),
+  and a pointer that connected the other way is connected again first: the Bluetooth helper alone is started again,
+  mirroring stays up (10 s at most, after waiting for a connect callback still running; `bluetooth_turned` when
+  the phone keeps turning). The check passes sideways on main's check or on the pointer seen following moves, for
+  the device that listened throughout, and turns nothing away. `apps/server/test/differential.main.test.ts`
+  (`MANINA_DIFF=1`) runs main's driver and this one through the same routes and simulated scenes and compares the
+  effect on the phone.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
   and when to stop and ask the person.

@@ -156,7 +156,9 @@ const { IPhone } = await import("../src/device/iphone/phone.ts")
 /** This checkout's iPhone with no phone behind it (`simulate`). */
 const simulated = async (start: Turn, options: Parameters<typeof simulate>[2] = {}) => {
   const made = await simulate(IPhone, start, options)
-  return { ...made, phone: made.phone as InstanceType<typeof IPhone> & Record<string, unknown> }
+  const phone = made.phone as InstanceType<typeof IPhone> & Record<string, unknown>
+  await phone.frame() // the screen read first, as a person or a run does before acting
+  return { ...made, phone }
 }
 const sideways = (turn: "topLeft" | "topRight", options: Parameters<typeof simulated>[1] = {}) => simulated(turn, options)
 const message = (promise: Promise<unknown>) => promise.then(() => undefined, (error: Error) => error.message)
@@ -256,26 +258,15 @@ test("turned the other way in one session, with the picture a frame late after h
   }
 }, 60_000)
 
-test("the gate refuses when the screen turns or fades on the way, upright and sideways", async () => {
+test("sideways, nothing is pressed when the screen turns on the way", async () => {
   const turn = (sim: { turn: Turn; size: [number, number] }, to: Turn) => {
     sim.turn = to
     sim.size = to === "upright" ? [480, 1040] : [1040, 480]
   }
-  // Review: press(240, 260, 100) upright, turned sideways right after the first look.
-  const pressed = await simulated("upright", { onLook: (look) => look === 0 && turn(pressed.sim, "topLeft") })
-  expect(await message(pressed.phone.press(240, 260, 100))).toContain("the screen turned")
-  expect(pressed.presses).toEqual([])
-  const tapped = await simulated("upright", { onLook: (look) => look === 1 && turn(tapped.sim, "topLeft") })
-  expect(await message(tapped.phone.tap(240, 260))).toContain("the screen turned")
-  // Sideways, turned upright once the way it was turned was seen, while the pointer is on its way.
+  // Turned upright once the way it was turned was seen, while the pointer is on its way.
   const side = await sideways("topLeft", { onLook: (look) => look === 5 && turn(side.sim, "upright") })
   expect(await message(side.phone.tap(300, 150))).toContain("the screen turned")
-  // The whole screen fades: upright, the screen changed; sideways, the turn cannot be seen.
-  const faded = await simulated("upright", { fade: true })
-  expect(await message(faded.phone.tap(240, 520))).toContain("the screen changed as a whole")
-  const fadedSide = await sideways("topRight", { fade: true })
-  expect(await message(fadedSide.phone.drag(740, 330, 740, 200, 0))).toMatch(/which way the phone is turned|changed as a whole/)
-  for (const { sent } of [pressed, tapped, side, faded, fadedSide]) expect(sent.filter((line) => ["click", "press"].includes(line) || line.startsWith("press_for"))).toEqual([])
+  for (const { sent } of [side]) expect(sent.filter((line) => ["click", "press"].includes(line) || line.startsWith("press_for"))).toEqual([])
 }, 60_000)
 
 test("the pointer check passes for the phone that mirrors, upright and either way sideways", async () => {
@@ -288,22 +279,22 @@ test("the pointer check passes for the phone that mirrors, upright and either wa
   }
 }, 60_000)
 
-test("a pointer check that is not borne out turns nothing away, keeps the pairing, and is tried again", async () => {
+test("sideways, a pointer check that is not borne out turns nothing away and is tried again; upright it is main's", async () => {
   const failing = [
-    // Another device listens, upright and sideways.
-    await simulated("upright", { deaf: true }),
+    // Another device listens.
     await sideways("topLeft", { deaf: true }),
-    // A spot on the first look only.
-    await simulated("upright", { deaf: true, spots: (look) => (look === 0 ? [[240, 468, 28]] : []) }),
+    // Started sideways, turned upright on the first move, the pointer hidden.
+    await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(failing[1]!.sim, { turn: "upright", size: [480, 1040] }) }),
   ]
-  // Started sideways, turned upright on the first move, the pointer hidden.
-  const turned = await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(turned.sim, { turn: "upright", size: [480, 1040] }) })
-  failing.push(turned)
   for (const { phone, denied, saved } of failing) {
     expect(await phone.verify()).toBe(false)
     expect(await phone.verify()).toBe(false) // not remembered as passed
     expect([denied, saved]).toEqual([[], []])
   }
+  // Upright, main's check: a device that fails is turned away.
+  const upright = await simulated("upright", { deaf: true })
+  expect(await upright.phone.verify()).toBe(false)
+  expect(upright.denied).toEqual(["aa:bb:cc:dd"])
 }, 120_000)
 
 test("review: after the check, a portrait tap with a late first look clicks where main did, with no correction", async () => {

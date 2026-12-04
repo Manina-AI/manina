@@ -131,17 +131,15 @@ export class Pointer {
       const [dx = 0, dy = 0, speed = 10] = command === "flick" ? numbers(arg, 2, 3) : []
       clearTimeout(this.timer)
       this.held = 1
-      // The button is let go unless it is meant to stay down (press; press_for until its timer): also when the
-      // report that puts it down, or any after it, is refused. A button left down would drag on the next move.
-      let stays = false
-      try {
-        await this.mouse()
-        if (command === "press_for") this.timer = setTimeout(() => void this.release().catch(() => {}), delay)
-        else if (command === "click") await Bun.sleep(60)
-        else if (command === "flick") await this.move(dx, dy, speed)
-        stays = command === "press" || command === "press_for"
-      } finally {
-        if (!stays) await this.release()
+      await this.mouse()
+      if (command === "press_for") this.timer = setTimeout(() => void this.release().catch(() => {}), delay)
+      else if (command === "click" || command === "flick") {
+        try {
+          if (command === "click") await Bun.sleep(60)
+          else await this.move(dx, dy, speed)
+        } finally {
+          await this.release()
+        }
       }
     } else if (command === "release") await this.release()
     else if (command === "reset") {

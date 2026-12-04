@@ -29,14 +29,12 @@ whether AssistiveTouch is on, whatever `doctor` says.
 ## Ways around
 
 - **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
-- **Sideways** (a video full screen, a game): `tap`, `swipe` and `back` follow the picture as it shows. The first
-  action after the phone turns takes a few seconds more: the Bluetooth pointer connects again to reach all of the
-  screen. An animated screen or a playing video can hide the pointer (`pointer_unseen`): pause a video with
-  `manina iphone input key space`, or try again. `home` may need two flicks there, and fails when the screen still
-  shows sideways: look, then `home` again. A tap, press or drag after the screen turned is refused (`text_moving`):
-  look again first.
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
+- **Sideways** (a video full screen, a game): `tap`, `swipe` and `back` follow the picture as it shows. The first
+  action after the phone turns takes a few seconds more: the Bluetooth pointer connects again to reach all of the
+  screen. A playing video or an animated screen can hide the pointer (`pointer_unseen`): pause a video with
+  `manina iphone input key space`, or try again. `home` may need two flicks there.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
   the App Library. Only type after you see the intended field focused and the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.
