@@ -132,7 +132,7 @@ One program, `manina-helper.exe`, with the three commands in [native-programs.md
 - [ ] `video`: `packages/core/test/video.test.ts` already tests any helper through the pipe. It must pass
       unchanged on Windows.
 - [ ] `ocr`: the candidate bar of the pinyin keyboard needs one box per candidate (`OCR.swift` splits a line at
-      spaces for this; a box still read as several candidates is not taken whole, only the first word of one at the bar's left edge). Check `Windows.Media.Ocr` gives word boxes that do the same.
+      spaces for this; a box still read as several candidates is never taken whole: a candidate inside it is clicked at its part, by character widths). Check `Windows.Media.Ocr` gives word boxes that do the same.
 
 #### 2c. The receiver for Windows
 

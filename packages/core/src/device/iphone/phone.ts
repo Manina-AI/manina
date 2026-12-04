@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, check, composing, type Field, inPlace, keyboardLanguage, letters, lit, merged, norm, pick, runs, type Taken, type Verdict, words } from "./pinyin.ts"
+import { candidates, check, chosen, composing, type Field, inPlace, keyboardLanguage, letters, lit, merged, norm, pick, runs, type Taken, type Verdict, words } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -506,7 +506,9 @@ export class IPhone implements Device {
    * On a pinyin keyboard the letters of an English sentence are taken for syllables and every space picks a
    * candidate. Ctrl+Space goes to the next input source, and the space bar says which one is in use. The list
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
-   * distance is one wait.
+   * distance is one wait. After a press it waits only for the screen to change, and reads the list: the one
+   * chosen there is the keyboard (`chosen`), its space bar unread. Else it waits for the list to go, as before,
+   * and reads the keys.
    */
   private async setKeyboard(want: "english" | "pinyin"): Promise<boolean> {
     if (this.keyboardNow === want) return true
@@ -532,11 +534,51 @@ export class IPhone implements Device {
       }
       // No keyboard to read: ASCII goes in as it is, Chinese cannot.
       if (now === undefined) return want === "english"
-      await this.input("key ctrl+space")
-      await Bun.sleep(2600) // until the list is gone from over the keys
-      now = keyboardLanguage(await this.read())
+      now = await this.nextKeyboard()
     }
     return false
+  }
+
+  /** Ctrl+Space, and the keyboard it went to: on the list it shows, else on the keys once the list is gone. */
+  private async nextKeyboard(): Promise<"pinyin" | "english" | "other" | undefined> {
+    const before = await this.gray(await this.frame())
+    const pressed = Date.now()
+    await this.input("key ctrl+space")
+    for (let frame = await this.frame(); Date.now() - pressed < 2600; frame = await this.frame()) {
+      const gray = await this.gray(frame)
+      if (differs(before, gray)) {
+        await Bun.sleep(200) // the list fades in
+        frame = await this.frame()
+        const listed = chosen(await this.readOf(frame), await this.gray(frame))
+        if (listed) return listed
+        break
+      }
+      await Bun.sleep(100)
+    }
+    await Bun.sleep(Math.max(0, 2600 - (Date.now() - pressed))) // until the list is gone from over the keys
+    return keyboardLanguage(await this.read())
+  }
+
+  /**
+   * ASCII keyed (`keys`) before Ctrl+Space, held until the screen shows its last key: a Ctrl+Space sent at once
+   * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal).
+   * The keys before it are let settle on the screen first, so the change waited for is the last key's. A second
+   * at most.
+   */
+  private async keysShown(text: string): Promise<void> {
+    await this.keys(text.slice(0, -1))
+    let before = await this.gray(await this.frame())
+    for (const end = Date.now() + 600; Date.now() < end; ) {
+      await Bun.sleep(50)
+      const now = await this.gray(await this.frame())
+      if (!differs(before, now)) break
+      before = now
+    }
+    await this.keys(text.slice(-1))
+    for (const end = Date.now() + 1000; Date.now() < end; ) {
+      await Bun.sleep(50)
+      if (differs(before, await this.gray(await this.frame()))) return
+    }
   }
 
   /** A picture of the screen now, and the text read on it. */
@@ -665,10 +707,9 @@ export class IPhone implements Device {
 
   /**
    * Check a part of Chinese where it went in, on its field's own line (`check`): on `seen` when given (read with
-   * `next`, the next part's pinyin, composing after it), else on a new look. When that is not ok it is looked at
-   * again, and it is wrong only when two looks in a row see the same wrong, with the same to delete (a third
-   * look when the second is the first wrong): one misread never changes the field. Anything else is trusted,
-   * its candidates having been taken for sure. A part whose field was not found is trusted unread. What comes
+   * `next`, the next part's pinyin, composing after it), else on a new look. Unclear, it is trusted at once, its
+   * candidates having been taken for sure. Wrong, it is looked at again, and it is wrong only when that look sees
+   * the same wrong, with the same to delete: one misread never changes the field. A part whose field was not found is trusted unread. What comes
    * back with ok is the last look.
    */
   private async confirm(part: Part, seen?: Look, next = ""): Promise<{ verdict: "ok"; seen?: Look } | Wrong> {
@@ -677,17 +718,12 @@ export class IPhone implements Device {
       await Bun.sleep(600)
       seen = await this.look()
     }
-    let last = check(part.field, seen.tokens, part.taken, next)
-    if (last.verdict === "ok") return { verdict: "ok", seen }
-    for (let looks = 1; looks < 3; looks++) {
-      await Bun.sleep(300)
-      seen = await this.look()
-      const verdict = check(part.field, seen.tokens, part.taken, next)
-      if (verdict.verdict !== "wrong") break
-      if (last.verdict === "wrong" && verdict.erase === last.erase && verdict.composing === last.composing) return verdict
-      last = verdict
-    }
-    return { verdict: "ok", seen }
+    const first = check(part.field, seen.tokens, part.taken, next)
+    if (first.verdict !== "wrong") return { verdict: "ok", seen }
+    await Bun.sleep(300)
+    seen = await this.look()
+    const again = check(part.field, seen.tokens, part.taken, next)
+    return again.verdict === "wrong" && again.erase === first.erase && again.composing === first.composing ? again : { verdict: "ok", seen }
   }
 
   /**
@@ -730,20 +766,22 @@ export class IPhone implements Device {
       const verdict = await this.confirm(part)
       if (verdict.verdict === "wrong") await this.mend(part, verdict)
     }
-    for (const [kind, piece] of pieces) {
+    // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
+    const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece) : this.keys(piece))
+    for (const [i, [kind, piece]] of pieces.entries()) {
       if (kind !== "han" && pending) {
         await settle(pending)
         pending = undefined
       }
       if (kind === "plain") {
-        await this.keys(piece) // ASCII marks and digits go in as they are on either keyboard
+        await keyed(i, piece) // ASCII marks and digits go in as they are on either keyboard
         continue
       }
       if (kind === "latin") {
         // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
         // taken with the keys before it.
         if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
-        await this.keys(piece)
+        await keyed(i, piece)
         continue
       }
       if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")

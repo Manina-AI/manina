@@ -95,10 +95,13 @@ test("the bar is every box on the line above the keys, and the longest start of 
   expect(pick([token("你好", 0.12)], "你好")).toMatchObject({ index: 0, first: false })
 })
 
-test("a bar read as one text is not cut by guess: only its first candidate is taken, by keys", () => {
+test("a bar read as one text: its first candidate by keys, another whole word of it by a click on its part", () => {
   const bar = candidates([{ text: "我们命题啊\u3000我们 women", left: 0.02, top: 0.645, right: 0.96, bottom: 0.675 }, ...KEYS])
   expect(pick(bar, "我们命题啊")).toMatchObject({ text: "我们命题啊", first: true })
-  expect(pick(bar, "我们")).toBeUndefined()
+  const other = pick(bar, "我们")!
+  expect(other).toMatchObject({ text: "我们", first: false, counted: false })
+  expect(other.token.left).toBeGreaterThan(0.5)
+  expect(pick(bar, "命题")).toBeUndefined() // not a whole word of it
 })
 
 /** An iPhone with no phone behind it: what it would send, and an English keyboard on every look. */
@@ -126,15 +129,18 @@ test("type gives a tab and a new line their own keys, at any place", async () =>
   expect(sent).toEqual(["key tab", "type a", "key space", "type b", "key enter", "type c", "key tab"])
 })
 
-type Keyboard = "english" | "german" | "pinyin"
+type Keyboard = "english" | "german" | "pinyin" | "pinyin, 拼 not read"
 const LOOKS: Record<Keyboard, Token[]> = {
   english: [...KEYS, token("space", 0.45, 0.885)],
   german: [...KEYS.map((key) => (key.text === "y" ? { ...key, text: "z" } : key)), token("Leerzeichen", 0.45, 0.885)],
   pinyin: [...KEYS, token("空格", 0.46, 0.88)],
+  "pinyin, 拼 not read": KEYS,
 }
+/** The names the list Ctrl+Space shows gives the keyboards. */
+const NAMES: Record<Keyboard, string> = { english: "English (US)", german: "Deutsch", pinyin: "简体拼音", "pinyin, 拼 not read": "简体拼音" }
 
 /** Words the make-believe pinyin keyboard offers: for what is composing, those whose pinyin starts it, longest first. */
-const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频"]
+const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频", "一下"]
 const box = (text: string, left: number, right: number, top = 0.645): Token => ({ text, left, top, right, bottom: top + 0.03 })
 
 interface Sim {
@@ -161,6 +167,11 @@ interface Sim {
   moved?: number
   /** Return takes the first candidate but only this much of the pinyin, once. */
   short?: [word: string, keys: string]
+  /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
+   * Ctrl+Space sent at once, on the keyboard it went to. */
+  lag?: boolean
+  /** Each character of a box in the bar is a candidate of its own, as when OCR reads neighbours as one text. */
+  cells?: boolean
 }
 
 /**
@@ -171,7 +182,7 @@ function typist(o: Sim = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone
   const { calls, pointer } = recorder()
   const sent: string[] = []
-  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, aiming: false, reads: 0, short: o.short }
+  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, aiming: false, reads: 0, short: o.short, pending: "", version: 0, listed: -1 }
   const clicks = [...(o.clicked ?? [])]
   const now = () => state.cycle[state.at % state.cycle.length]!
   const bar = (): Token[] => {
@@ -192,7 +203,16 @@ function typist(o: Sim = {}) {
     state.composing = state.composing.slice(keys.length)
     state.lit = -1
   }
+  // The list of keyboards Ctrl+Space shows, until the next key: one row per keyboard, the one in use lit.
+  const list = () => (state.listed === state.version ? [...new Set(state.cycle.map((k) => NAMES[k]))].map((name, i) => box(name, 0.34, 0.5, 0.4 + 0.05 * i)) : [])
+  const typeText = (text: string) => (now().startsWith("pinyin") && /^[a-z]+$/.test(text) ? (state.composing += text) : (state.field += text))
+  const flush = () => {
+    const key = state.pending
+    state.pending = ""
+    if (key) typeText(key), state.version++
+  }
   const look = (): Token[] => {
+    flush()
     state.reads++
     const text = state.field + state.composing
     const shown = o.ocr ? o.ocr(text) : text
@@ -202,6 +222,7 @@ function typist(o: Sim = {}) {
       ...(o.title ? [token(o.title, 0.1, 0.1)] : []),
       ...(shown ? [{ text: shown, left: 0.1, top: (!state.composing && o.moved) || 0.2, right: 0.1 + 0.03 * shown.length, bottom: ((!state.composing && o.moved) || 0.2) + 0.03 }] : []),
       ...suggestions,
+      ...list(),
       ...(state.composing ? (state.aiming && Array.isArray(o.aimed) ? o.aimed : bar()) : []),
       ...LOOKS[now()],
     ]
@@ -210,8 +231,18 @@ function typist(o: Sim = {}) {
     sent.push(line)
     const space = line.indexOf(" ")
     await pointer.run(space < 0 ? line : line.slice(0, space), space < 0 ? "" : line.slice(space + 1))
-    if (line === "key ctrl+space") state.at++
-    else if (line.startsWith("type ")) now().startsWith("pinyin") && /^[a-z]+$/.test(line.slice(5)) ? (state.composing += line.slice(5)) : (state.field += line.slice(5))
+    state.version++
+    if (line === "key ctrl+space") {
+      state.at++
+      state.listed = state.version
+      flush()
+    } else flush()
+    if (line === "key ctrl+space") return
+    if (line.startsWith("type ")) {
+      const text = line.slice(5)
+      if (o.lag && !now().startsWith("pinyin")) typeText(text.slice(0, -1)), (state.pending = text.slice(-1))
+      else typeText(text)
+    }
     else if (line === "key right") state.lit++
     else if (line === "key enter" || line === "key space") {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
@@ -219,7 +250,9 @@ function typist(o: Sim = {}) {
       else take(bar()[Math.max(state.lit, 0)]?.text)
     } else if (line === "click") {
       const x = (state as { x?: number }).x ?? 0
-      take(clicks.length ? clicks.shift() : bar().find((t) => t.left <= x && x <= t.right)?.text)
+      const under = bar().find((t) => t.left <= x && x <= t.right)
+      const cell = under && o.cells ? [...under.text][Math.floor(((x - under.left) / (under.right - under.left)) * [...under.text].length)] : under?.text
+      take(clicks.length ? clicks.shift() : cell)
       state.aiming = false
     } else if (line === "key esc") (state.composing = ""), (state.lit = -1), (state.aiming = false)
     else if (line === "key backspace") state.composing ? (state.composing = state.composing.slice(0, -1)) : (state.field = [...state.field].slice(0, -1).join(""))
@@ -229,7 +262,15 @@ function typist(o: Sim = {}) {
     input,
     read: async () => look(),
     readOf: async () => look(),
-    frame: async () => new Uint8Array(),
+    frame: async () => (flush(), new Uint8Array()),
+    // A picture: its shade changes with every key, and the list's lit row is lighter just left of its name.
+    gray: async () => {
+      const data = new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40)
+      const lit = list()[[...new Set(state.cycle.map((k) => NAMES[k]))].indexOf(NAMES[now()])]
+      const middle = lit && Math.round(((lit.top + lit.bottom) / 2) * 200)
+      if (middle) for (let y = middle - 3; y <= middle + 3; y++) for (let x = 61; x < 68; x++) data[y * 200 + x] = 250
+      return { width: 200, height: 200, data }
+    },
     highlighted: async (_frame: Uint8Array, _bar: Token[], index: number) => !o.unlit && state.lit === index,
     point: async (x: number, y: number) => {
       const at = o.off ?? x
@@ -386,6 +427,37 @@ test("a box of its own is taken though another box of the bar was read as one te
     expect(run.sent).toEqual(["type gong", "key right", "key right", "click"])
   }))
 
+test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
+  quick(async () => {
+    const run = typist({ lag: true })
+    await run.phone.type("一下walk一下walk一下")
+    expect(run.state.field).toBe("一下walk一下walk一下")
+  }))
+
+test("pinyin whose space bar is not read is known on the list Ctrl+Space shows, without waiting for it to go", async () => {
+  const waits: number[] = []
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
+  try {
+    const run = typist({ cycle: ["english", "pinyin, 拼 not read"], bars: { gong: ["公"] } })
+    await run.phone.type("公")
+    expect(run.state.field).toBe("公")
+    expect(run.sent).toEqual(["key ctrl+space", "type gong", "key right", "key enter"])
+    expect(waits).not.toContain(2600)
+  } finally {
+    sleep.mockRestore()
+  }
+})
+
+test("a character inside a box of neighbours read as one text is clicked at its part; a row above the bar is not the bar", () =>
+  quick(async () => {
+    const bars = { yi: [box("易", 0.02, 0.07), box("已", 0.12, 0.17), box("亿以一", 0.2, 0.5), box("衣伊", 0.6, 0.75)] }
+    const run = typist({ bars, cells: true, unlit: true })
+    await run.phone.type("一")
+    expect(run.state.field).toBe("一")
+    expect(run.sent).toContain("click")
+    expect(candidates([box("风雅一区", 0.1, 0.5, 0.625), box("易", 0.02, 0.07), ...KEYS]).map((t) => t.text)).toEqual(["易"])
+  }))
+
 test("a candidate after the first is taken by Right to it and Return once its highlight is seen; else by a click", () =>
   quick(async () => {
     const bars = { gong: ["工", "公", "功", "共"] }
@@ -422,14 +494,14 @@ test("a click needs the bar in place right before it: not with the keyboard gone
     expect(swapped.sent).not.toContain("click")
   }))
 
-test("what cannot be taken is keyed again in halves; a single character read in a merged bar stops, with nothing left", () =>
+test("what cannot be taken is keyed again in halves; a single character no box holds stops, with nothing left", () =>
   quick(async () => {
-    const halves = typist({ bars: { mingtianjian: [box("明天见 名填剑", 0.12, 0.6)] } })
+    const halves = typist({ bars: { mingtianjian: ["名填剑"] } })
     await halves.phone.type("明天见")
     expect(halves.state.field).toBe("明天见")
     expect(halves.sent.slice(0, 2)).toEqual(["type mingtianjian", "key esc"])
 
-    const merged = typist({ bars: { a: [box("a　啊　阿", 0.01, 0.18)] } })
+    const merged = typist({ bars: { a: [box("a　阿", 0.01, 0.18)] } })
     expect(await failure(merged.phone.type("啊"))).toContain("the candidate bar was read as one text")
     expect(merged.sent).toEqual(["type a", "key esc"])
     expect(merged.state.field).toBe("")
@@ -452,14 +524,14 @@ test("a suggestion list under the field, a title with the word, and OCR's own fo
     expect(variants.state.reads).toBe(5) // each part seen ok at once, with no second look
   }))
 
-test("a field that cannot be read after a candidate taken for sure is trusted: typing goes on, with one look more", () =>
+test("a field that cannot be read after a candidate taken for sure is trusted at once: typing goes on, with no look more", () =>
   quick(async () => {
     const shown = typist()
     await shown.phone.type("你好")
     const hidden = typist({ ocr: (text) => (/[a-z]/.test(text) ? text : "") })
     await hidden.phone.type("你好")
     expect(hidden.state.field).toBe("你好")
-    expect(hidden.state.reads).toBe(shown.state.reads + 1)
+    expect(hidden.state.reads).toBe(shown.state.reads)
   }))
 
 test("a wrong word in the field is deleted and typed again once; wrong twice, it is deleted and reported", () =>
