@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 project(ManinaAirPlay C CXX)
 include(FetchContent)
+# UxPlay compiles for the building CPU (-march=native) on x86-64 unless told not to: a receiver built on one Intel
+# Mac could then stop with an illegal instruction on an older one. -DNO_MARCH_NATIVE=OFF builds for this CPU.
+option(NO_MARCH_NATIVE "Build UxPlay without -march=native" ON)
 FetchContent_Declare(ux URL https://codeload.github.com/FDH2/UxPlay/tar.gz/dcbeb072d537521037d9a3f99e9ce00cf0a93b71
     URL_HASH SHA256=fbcdaa2949661a2d96b0d94b84390bc691c2fe64bf9d8579b5a8c3c76ec72e38 DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR manina-no-root-cmake

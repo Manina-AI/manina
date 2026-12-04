@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test"
+import type { Connection } from "@manina/client"
 import { UsageError } from "../src/args.ts"
 import { Output } from "../src/output.ts"
-import { intents, runCommand } from "../src/tasks.ts"
+import { history, intents, runCommand } from "../src/tasks.ts"
 
 /** A server that keeps what it was sent and goes no further. */
-function server() {
+function stops() {
   const sent: { path: string; body: any }[] = []
   const api = {
     get: async () => ({ kind: "local", intents: [] }),
@@ -19,12 +20,12 @@ test("--max-steps takes digits only", async () => {
   // The review of #90: 310 digits are Infinity to Number, and with --save the intent was saved before maxSteps went
   // to the server as null.
   for (const value of ["", " ", "0x10", "1e2", "-1", "2.5", "ten", "1".repeat(310), "9007199254740993"]) {
-    const { api, sent } = server()
+    const { api, sent } = stops()
     const error = await runCommand(api, new Output(true), ["open settings", `--max-steps=${value}`, "--save", "S"]).catch((e) => e)
     expect([value, error instanceof UsageError, sent]).toEqual([value, true, []])
   }
   for (const value of ["0", "12"]) {
-    const { api, sent } = server()
+    const { api, sent } = stops()
     await runCommand(api, new Output(true), ["open settings", "--max-steps", value]).catch((e) => e)
     expect(sent[0]!.body.maxSteps).toBe(Number(value))
   }
@@ -33,21 +34,21 @@ test("--max-steps takes digits only", async () => {
 // The bug hunt of 2026-12-04: the account refused a goal over 1000 characters with a bare 400.
 test("a goal longer than a run takes is refused before it is sent, saying why", async () => {
   for (const args of [["add", "N", "g".repeat(1001)], ["add", "N", "g".repeat(600), "g".repeat(600)]]) {
-    const { api, sent } = server()
+    const { api, sent } = stops()
     const error = await intents(api, new Output(true), args).catch((e) => e)
     expect(error).toBeInstanceOf(UsageError)
     expect(error.message).toBe(`the goal is ${args.slice(2).join(" ").length} characters, more than the 1000 Manina takes`)
     expect(sent).toEqual([])
   }
-  const { api, sent } = server()
+  const { api, sent } = stops()
   expect(await runCommand(api, new Output(true), ["g".repeat(1001)]).catch((e) => e)).toBeInstanceOf(UsageError)
   expect(sent).toEqual([])
   // 1000, and spaces around it, are taken.
-  const fits = server()
+  const fits = stops()
   await intents(fits.api, new Output(true), ["add", "N", ` ${"g".repeat(1000)} `]).catch((e) => e)
   expect(fits.sent).toHaveLength(1)
   // Counted as the account counts it: 500 emoji are 1000, one character more is too many.
-  const emoji = server()
+  const emoji = stops()
   expect(await intents(emoji.api, new Output(true), ["add", "N", "x" + "😀".repeat(500)]).catch((e) => e)).toBeInstanceOf(UsageError)
   expect(emoji.sent).toEqual([])
   await intents(emoji.api, new Output(true), ["add", "N", "😀".repeat(500)]).catch((e) => e)
@@ -62,4 +63,27 @@ test("a goal too long is said before the intents are asked for", async () => {
   const error = await intents(api, new Output(true), ["add", "N", "g".repeat(1001)]).catch((e) => e)
   expect(error).toBeInstanceOf(UsageError)
   expect(asked).toEqual([])
+})
+
+/** A server with no intents and no runs, which keeps what is put. */
+function server() {
+  const put: unknown[] = []
+  const api = {
+    get: async (path: string) => (path === "/intents" ? { kind: "local", intents: [] } : { runs: [] }),
+    put: async (_path: string, body: any) => (put.push(body), { intent: { ...body, id: "i1" } }),
+  }
+  return { api: api as unknown as Connection, put }
+}
+
+// "--platform ios" was saved, and a scheduled intent then failed at each run with `unknown phone "ios"`.
+test("intents add takes only a phone the runs can use", async () => {
+  const { api, put } = server()
+  const out = new Output(true)
+  expect(intents(api, out, ["add", "n", "goal", "--platform", "ios"])).rejects.toThrow('--platform takes any, android, android:SERIAL or iphone, not "ios"')
+  for (const platform of ["any", "iphone", "android", "android:R5CT"]) await intents(api, out, ["add", "n", "goal", "--platform", platform])
+  expect(put.map((body: any) => body.platform)).toEqual(["any", "iphone", "android", "android:R5CT"])
+})
+
+test("with no runs, history show says so", async () => {
+  expect(history(server().api, new Output(true), ["show", "latest"])).rejects.toThrow("no runs yet")
 })

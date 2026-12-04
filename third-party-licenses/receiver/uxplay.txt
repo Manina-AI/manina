@@ -1,0 +1,34 @@
+UxPlay
+======
+
+The receiver is built from UxPlay's lib/ (https://github.com/FDH2/UxPlay, at the commit native/SOURCE.receiver
+names), with Manina's peer.patch. Its files compiled into the receiver carry these notices:
+
+Under the GNU Lesser General Public License, version 2.1 or (at your option) any later version (its text is in
+the libplist entry):
+
+Copyright (C) 2011-2012  Juho Vähä-Herttua
+Copyright (C) 2012  Juho Vähä-Herttua
+Copyright (C) 2012-2015  Juho Vähä-Herttua
+Copyright (C) 2018  Juho Vähä-Herttua
+Copyright (c) 2019 dsafa22, All Rights Reserved.
+Copyright (c) 2019 dsafa22 and 2014 Joakim Plate, modified by Florian Draschbacher, All Rights Reserved.
+Copyright (c) 2019 dsafa22, modified by Florian Draschbacher, All Rights Reserved.
+Copyright (C) 2020  Jaslo Ziska
+Copyright (c) 2022 fduncanh
+Copyright (c) 2024 fduncanh
+Copyright (c) 2024 fduncanh, All Rights Reserved.
+Copyright (c) 2024 F. Duncanh, All Rights Reserved.
+Copyright (C) 2026  Omar Roth
+
+Under the GNU General Public License, version 3 or (at your option) any later version (its text is
+native/LICENSE.receiver):
+
+lib/crypto.c, lib/crypto.h (from RPiPlay):
+Copyright (C) 2019 Florian Draschbacher
+Copyright (C) 2020 Jaslo Ziska
+
+lib/playfair (EstebanKubata's PlayFair, https://github.com/EstebanKubata/playfair): GNU General Public License,
+version 3 (lib/playfair/LICENSE.md).
+
+Under the MIT licence: lib/srp.c and lib/srp.h (csrp) and lib/llhttp (llhttp), whose entries follow.

@@ -314,7 +314,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still, reads it once more right before the tap, and on iPhone clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the macOS helper |
 | `doctor [--phone iphone\|android:SERIAL]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, reading the screen's text, the Manina account; each failure with the next step. Exit 1 when the phone cannot be used |
-| `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
+| `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
@@ -493,7 +493,8 @@ bun test && bun run typecheck  # check everything
 ```
 
 From source, an iPhone also needs the Mac helpers built: `native/build.sh` (Xcode Command Line Tools, and
-`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same.
+`brew install cmake pkg-config openssl libplist`). On a Mac, `bun run build` builds them too, so it needs the same,
+and packages the receiver only when the OpenSSL linked into it is 3.0 or later (Homebrew's is).
 The tests of the Mac helpers run when `native/build.sh` has built them.
 
 ```
@@ -516,13 +517,22 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 1. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
 2. Set the version in every `package.json`, and merge.
-3. Push the tag `vX.Y.Z`.
+3. Sync the receiver's source repository,
+   [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver): copy in
+   `native/airplay`'s `CMakeLists.txt`, `LICENSE`, `peer.patch` and `receiver.c` as they are at the merge, add the
+   version to its README's table, commit, and push the tag `vX.Y.Z` there. The Mac archives' `native/SOURCE.receiver`
+   points at that tag, and a tag push here stops before building when that tag is missing (a branch of the same name
+   does not count), its files differ, or its README does not say how to build them.
+4. Push the tag `vX.Y.Z`.
 
 [The release workflow](.github/workflows/release.yml) then:
 
-- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`), and runs the
-  program it built there;
-- publishes the archives and `SHA256SUMS` as a GitHub release;
+- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`, with the receiver's
+  licence, `SOURCE.receiver`, its source in `receiver-source/` and the notices of what is built into it), and runs
+  the program it built there;
+- publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source
+  (`manina-receiver-source-X.Y.Z.tar.gz`: the tag's files and the UxPlay archive they build) and, on the release's
+  page, where that source is and which libplist and OpenSSL each Mac archive links;
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
@@ -549,4 +559,9 @@ Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their [MIT licen
 
 The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
 [its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
-to over a pipe.
+to over a pipe. The Mac archives carry it as `native/receiver`, with its source in `native/receiver-source/` and
+`native/SOURCE.receiver`, which says how to build it. In a release that source is also the tag `vX.Y.Z` of
+[Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), and the release's page has it
+with UxPlay's source; a build that is not a release names no tag, only the commit it was built from. It is built from
+UxPlay's library, which includes csrp (MIT) and llhttp (MIT), and links libplist (LGPL-2.1-or-later) and OpenSSL
+(Apache-2.0) statically; their notices are in the archive's `THIRD_PARTY_LICENSES.txt`.
