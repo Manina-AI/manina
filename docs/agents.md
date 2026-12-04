@@ -31,6 +31,7 @@ involved. This document is about the second way, which two things make up:
   screen was is noted only by the connect callback, from the picture then. Nothing is clicked, pressed or dragged
   while that way is known to differ from the screen's, checked on the final picture too: when it cannot connect
   again (a phone may pair, or it turned again during two reconnects), the action is refused (`bluetooth_turned`).
+  This guards the pointer only: typing and keys never wait on it and never make it connect again.
   With the screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`,
   `home`, press or drag, which way the phone is turned is seen in that picture by the pointer following moves in
   three directions (`follows` in `pointing.ts`, 25 degrees at most off each). It is found by its motion: a

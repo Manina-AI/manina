@@ -500,6 +500,22 @@ test("review: while a phone may pair, nothing is clicked through a pointer conne
   expect([upright.clicks, side.clicks, upright.sim.relinks, side.sim.relinks]).toEqual([[], [], 0, 0])
 }, 30_000)
 
+test("review: typing does not wait on which way the pointer connected, nor connect it again", async () => {
+  // Checked upright, turned sideways while a phone may pair: `type hello` went out on main, and was refused here.
+  const { phone, sim, sent } = await simulated("upright")
+  Object.assign(phone, { read: async () => [], hops: new Map() })
+  expect(await phone.verify()).toBe(true)
+  phone["pairingUntil"] = Date.now() + 180_000
+  ;[sim.turn, sim.size] = ["topLeft", [1040, 480]]
+  expect(await phone.verify()).toBe(true) // what holding the phone for a command does first
+  await phone.type("hello")
+  expect([sent.at(-1), sim.relinks]).toEqual(["type hello", 0])
+  // Without the pairing window too: no connecting again for keys alone.
+  phone["pairingUntil"] = 0
+  await phone.input("key space")
+  expect(sim.relinks).toBe(0)
+}, 30_000)
+
 test("review: a turn while the pointer connects again is what is noted, and the next tap connects it again", async () => {
   // Connected sideways, turned upright: the tap starts the helper again, and the phone turns back sideways before
   // it connects. That tap is refused (the screen turned); upright again, `tap 240 800` clicked (240, 480).

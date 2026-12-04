@@ -657,8 +657,9 @@ export class IPhone implements Device {
     if (!device || !this.radio.status.ready) throw coded(new InputError(NOT_CONNECTED), "bluetooth_not_connected", "iphone.radio")
     if (!this.mirroring) throw coded(new InputError(NO_PICTURE), "not_mirroring", "iphone.frame")
     const [width, height] = await this.sizeNow()
+    // Not `reach`: the check moves the pointer only where it reaches whichever way it connected (the top part), and
+    // typing never depends on which way that was. Pointer actions connect again first, in `turnOf`.
     const way = wayOf({ width, height })
-    await this.reach(way)
     const key = this.keyOf(way)
     this.everChecked = true
     if (this.checked !== key) {
