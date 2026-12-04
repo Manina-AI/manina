@@ -2,7 +2,7 @@ import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
-  type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
+  type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { NotReadyError } from "./phones.ts"
 
@@ -44,6 +44,8 @@ interface Live {
 export interface RunDeps {
   pickDevice: (spec?: string) => Promise<Device>
   resolveBrain: () => Brain | Promise<Brain>
+  /** A run's pauses, for tests; else the run's own. */
+  pauses?: RunOptions["pauses"]
 }
 
 /** Another run is driving this phone. Two at once fight over it. */
@@ -165,6 +167,7 @@ export class Runs {
       onShot: (shot) => (live.shot = shot.base64),
       // The end is announced below, once the run is kept: a client that sees it can read the history.
       onEvent: (event) => event.type !== "end" && push(event),
+      pauses: this.deps.pauses,
     })
       .then(async (result) => {
         live.result = result
