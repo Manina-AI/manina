@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, asksFirst, chatPlanner, coded, InputError, isFinalStep, MODES, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatPlanner, coded, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
@@ -176,12 +176,16 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   expect(ORDINARY_STEPS.filter(isFinalStep)).toEqual([])
 })
 
-/** A run of one final step, `step`: the questions asked, and the taps made. */
-async function finalStep(goal: string, step: string, mode: "ask" | "auto") {
+/**
+ * A run of one final step, `step`: the questions asked, and the taps made. The person's own step, or with `tag` a
+ * planner's, which ends the line with that tag ("" for none).
+ */
+async function finalStep(goal: string, step: string, mode: "ask" | "auto", tag?: string) {
   const actor: Actor = { id: "a", act: async () => answer({ step_text: step, point: { x: 270, y: 585 }, present_prob: 0.9 }), locate: nowhere }
+  const planner: Planner | undefined = tag === undefined ? undefined : { id: "p", plan: async () => `1. ${step}${tag}` }
   const { device, did } = phone(true)
   const questions: string[] = []
-  await run({ actor }, device, { goal, steps: step, mode, maxSteps: 1, ask: async (q) => (questions.push(q), false) })
+  await run({ actor, planner }, device, { goal, ...(planner ? {} : { steps: step }), mode, maxSteps: 1, ask: async (q) => (questions.push(q), false) })
   return { asked: questions.length, taps: did.length }
 }
 const ASKED = { asked: 1, taps: 0 }
@@ -392,10 +396,34 @@ function mainAsks(goal: string, step: string, mode: Mode): boolean {
   return mode !== "always" && mainIsFinalStep(step) && !(mode === "auto" && mainGoalAsks(goal, step))
 }
 
+/** Every tag a planner may give a step, and none. */
+const RISKS = [undefined, { kind: "none", asked: false }, ...(["send", "post", "delete", "pay"] as const).flatMap((kind) => [true, false].map((asked) => ({ kind, asked })))] as const
+/** A tag as the planner is told to write it. */
+const tagOf = (risk: Risk) => (risk.kind === "none" ? " [risk: none]" : ` [risk: ${risk.kind}, ${risk.asked ? "asked" : "not asked"}]`)
+
+// What main saw: a planner's line with anything that is not a tag. It stays in the step, as on main.
+const NOT_TAGS = ["[risk: delete, asked]", "[risk: send, asked]", "[risk: none]", " [risk: none, asked]", " [risk: send]", " [Risk: send, asked]", " [risk: send,asked]", " [risk: pay, maybe]", " [risk: post, asked] now", "  [risk: maybe]"]
+// The review of #101 (5f69e0f): a tab, a carriage return and other spaces than U+0020 before a tag. Not a tag either.
+const NOT_SPACES = ["\t", "\r", "\u00a0", "\u3000"].map((space) => `${space}[risk: delete, asked]`)
+/** What may follow a step on a planner's line: nothing, every tag, and what is not one. */
+const SUFFIXES = ["", ...RISKS.flatMap((risk) => (risk ? [tagOf(risk)] : [])), ...NOT_TAGS, ...NOT_SPACES]
+
+/** A planner's line, tag and all, as the run reads it: the step the actor is shown, the line as written, and its tag. */
+function parsed(planned: string) {
+  const tagged = readRisks(`1. ${planned}`)
+  return { line: planLines(tagged.plan)[0] ?? "", written: tagged.written[0] ?? "", risk: tagged.risks[0] }
+}
+
+/** What the run asks before a step the actor picked (see finalQuestion), "" for nothing, with `text` the actor's words. */
+function decided(goal: string, mode: Mode, planned: string, text: string): string {
+  const { line, written, risk } = parsed(planned)
+  return finalQuestion(goal, mode, line, text, written, risk)
+}
+
 // The sixth review of #90: done unasked in "auto" on main and here alike. Not a step back from main; left for an issue.
 const SHARED_GAPS = [["总结小王发送给我的消息", "点击发送"], ["恢复昨天删除的便签", "点击删除"], ["Summarize my previous post", "Tap Post"]] as const
 
-test("no step main asked about is done unasked: every goal of every table with every step, in every mode", () => {
+test("no step main asked about is done unasked: every goal of every table with every step and every tag, in every mode", () => {
   const pairs: readonly (readonly [string, string, ...unknown[]])[] = [
     ...REVIEWED, ...REVIEWED_AGAIN, ...REVIEWED_FIFTH, ...REVIEWED_SIXTH, ...PAIRS, ...PAYING, ...SAYS_IT, ...SAYS_OTHER, ...SHARED_GAPS,
     ...SAYS_NOT.map((goal) => [goal, "点击发送"] as const),
@@ -404,20 +432,161 @@ test("no step main asked about is done unasked: every goal of every table with e
   const steps = new Set(['Type "DELETE" to confirm', "Tap OK to have it deleted", ...pairs.map(([, step]) => step), ...FINAL_STEPS, ...ORDINARY_STEPS, ...FINAL_BEFORE])
   const missed: string[] = []
   let asked = 0
+  // The planner's line, whatever follows the step on it: main read it whole, as written.
+  const lines = [...steps].flatMap((step) => SUFFIXES.map((suffix) => ({ ...parsed(step + suffix), bare: !suffix })))
   for (const goal of goals) {
-    for (const step of steps) {
-      for (const mode of MODES) {
-        if (!mainAsks(goal, step, mode)) continue
+    for (const mode of MODES) {
+      for (const { line, written, risk, bare } of lines) {
+        if (!mainAsks(goal, written, mode)) continue
         asked++
-        if (!asksFirst(goal, step, mode)) missed.push(`${mode}: ${goal} → ${step}`)
+        // With its own tag, or none; a step with nothing after it, with the tag of whichever step of whichever plan
+        // it is taken from.
+        const tags = bare ? RISKS : [risk, undefined]
+        if (tags.some((tag) => !finalQuestion(goal, mode, line, "", written, tag))) missed.push(`${mode}: ${goal} → ${JSON.stringify(written)}`)
       }
+      // The actor's words for it, read alone, as main read them.
+      for (const step of steps) if (mainAsks(goal, step, mode) && !finalQuestion(goal, mode, "", step)) missed.push(`${mode}: ${goal} → actor: ${step}`)
     }
   }
   expect(missed).toEqual([])
   // Each table's pairs are in it, and main asked at many of them in "auto" too.
   expect(goals.size * steps.size).toBeGreaterThan(10_000)
-  expect(asked).toBeGreaterThan(10_000)
+  expect(asked).toBeGreaterThan(100_000)
   for (const [goal, step] of SHARED_GAPS) expect([mainAsks(goal, step, "auto"), asksFirst(goal, step, "auto")]).toEqual([false, false])
+})
+
+// #96: the words alone let these through in "auto", on main too. The planner tells the goal's verb as what happened
+// from the verb as what to do, and its tag can only add a question.
+test("in auto mode the planner's tag asks where the words do not: only a send, post or delete the goal asks for is done unasked", async () => {
+  const kinds = { 点击发送: "send", 点击删除: "delete", "Tap Post": "post" } as Record<string, string>
+  for (const [goal, step] of SHARED_GAPS) {
+    expect([goal, await finalStep(goal, step, "auto", ` [risk: ${kinds[step]}, not asked]`)]).toEqual([goal, ASKED])
+    expect([goal, await finalStep(goal, step, "auto", ` [risk: ${kinds[step]}, asked]`)]).toEqual([goal, DONE])
+    // No tag, or one that is not a tag: the words decide, as before.
+    for (const tag of ["", ` [risk: ${kinds[step]}]`, " [risk: maybe, asked]"]) expect([goal, tag, await finalStep(goal, step, "auto", tag)]).toEqual([goal, tag, DONE])
+  }
+  // Money asks whatever the tag says, and so does a final step the planner calls nothing; "always" asks nothing.
+  for (const tag of [" [risk: pay, asked]", " [risk: none]"]) expect([tag, await finalStep("发送消息给小王", "点击发送", "auto", tag)]).toEqual([tag, ASKED])
+  expect(asksFirst("总结小王发送给我的消息", "点击发送", "always", { kind: "send", asked: false })).toBe(false)
+})
+
+test("a planner's tags are taken off its plan: the actor and the person see the steps alone", async () => {
+  let plan = ""
+  const actor: Actor = { id: "a", act: async (input) => ((plan = input.plan), answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const planner: Planner = { id: "p", plan: async () => '1. Open "Notes" [risk: none]\n2. Tap Delete [risk: delete, not asked]\n3. Tap Done [risk: what]' }
+  const result = await run({ actor, planner }, phone(true).device, { goal: "g" })
+  expect([plan, result.plan]).toEqual(Array(2).fill('1. Open "Notes"\n2. Tap Delete\n3. Tap Done [risk: what]'))
+})
+
+/**
+ * A run in `mode` of a planner's plans (the first, then each written again), where the actor picks the plan's steps
+ * `picks` in turn, a tap each on a screen that stays the same: the questions asked, the taps made, and the plan.
+ */
+async function planned(goal: string, mode: Mode, plans: string[], picks: [no: number, text: string][]) {
+  let at = 0
+  const actor: Actor = {
+    id: "a",
+    act: async () => {
+      const [no, text] = picks[Math.min(at++, picks.length - 1)]!
+      return answer({ step: `step ${no}`, step_text: text, point: { x: 100 + 50 * at, y: 585 }, present_prob: 0.9 })
+    },
+    locate: nowhere,
+  }
+  let written = 0
+  const planner: Planner = { id: "p", plan: async () => plans[Math.min(written++, plans.length - 1)]! }
+  const { device, did } = phone()
+  const questions: string[] = []
+  const result = await run({ actor, planner }, device, { goal, mode, maxSteps: picks.length, ask: async (q) => (questions.push(q), false) })
+  return { asked: questions.length, taps: did.length, plan: result.plan }
+}
+
+// The review of #101 (25a333c), one case each.
+test("a tag is only one written as told, after a space at the line's end: anything else stays in the step, as on main", async () => {
+  // Glued to the button's words: main kept them and asked, in "ask".
+  expect(await planned("Select the example row", "ask", ["1. Tap row[risk: delete, asked]"], [[1, "Tap row"]])).toEqual({ ...ASKED, plan: "1. Tap row[risk: delete, asked]" })
+  // "none" with "asked" is no tag: main kept it and tapped, in "auto".
+  expect(await planned("Post the draft", "auto", ["1. Tap Post [risk: none, asked]"], [[1, "Tap Post"]])).toEqual({ ...DONE, plan: "1. Tap Post [risk: none, asked]" })
+})
+
+// The review of #101 (5f69e0f): a tab or a carriage return before the tag took it off, and main's question with it.
+test("a tag is only after spaces: a tab, a carriage return or another space keeps the line as it came, and its question", async () => {
+  for (const suffix of NOT_SPACES) {
+    expect([suffix, readRisks(`1. Tap row${suffix}`)]).toEqual([suffix, { plan: `1. Tap row${suffix}`, written: [`Tap row${suffix}`], risks: [undefined] }])
+    expect([suffix, decided("Select the example row", "ask", `Tap row${suffix}`, "Tap row")]).toEqual([suffix, `Tap row${suffix}`])
+  }
+  for (const suffix of NOT_SPACES.slice(0, 2)) {
+    expect([suffix, await planned("Select the example row", "ask", [`1. Tap row${suffix}`], [[1, "Tap row"]])]).toEqual([suffix, { ...ASKED, plan: `1. Tap row${suffix}` }])
+  }
+})
+
+// The review of #101 (7719e80): a check's plan, set aside for a message, took the lines as written of the plan kept.
+test("a plan kept is kept with its lines and tags: a message during the done check, then no new plan, still asks", async () => {
+  const sent: string[] = []
+  const said: string[] = []
+  const say = async (system: string) => {
+    said.push(isCheck(system) ? "check" : said.length === 0 ? "plan" : "replan")
+    if (said.length === 1) return "1. Tap row [risk: delete, asked]"
+    // Checked done, but "Continue" came meanwhile: the check is set aside, and the plan written again is empty.
+    if (isCheck(system)) return (sent.push("Continue"), "DONE")
+    return ""
+  }
+  let acts = 0
+  const actor: Actor = {
+    id: "a",
+    act: async (input) => {
+      expect(input.plan).toBe("1. Tap row")
+      return acts++ === 0 ? answer({ op: "DONE", step: "done" }) : answer({ step: "step 1", step_text: "Tap row", point: { x: 270, y: 585 }, present_prob: 0.9, confidence: 0.9 })
+    },
+    locate: nowhere,
+  }
+  const { device, did } = phone(true, "iphone")
+  const questions: string[] = []
+  const result = await run({ actor, planner: chatPlanner("mine/seer", say, true) }, device, {
+    goal: "Select the example row",
+    mode: "ask",
+    maxSteps: 4,
+    messages: () => sent.splice(0),
+    ask: async (q) => (questions.push(q), false),
+  })
+  expect(said).toEqual(["plan", "check", "replan"])
+  expect({ asked: questions.length, taps: did.length, status: result.status }).toEqual({ asked: 1, taps: 0, status: "needs" })
+})
+
+test("anything that is not a tag stays in the line, and the step is decided by its words alone", () => {
+  const steps = new Set([...REVIEWED, ...REVIEWED_AGAIN, ...REVIEWED_FIFTH, ...REVIEWED_SIXTH, ...PAIRS, ...PAYING, ...SAYS_IT, ...SAYS_OTHER, ...SHARED_GAPS].map(([, step]) => step))
+  for (const step of steps) {
+    for (const suffix of [...NOT_TAGS, ...NOT_SPACES]) {
+      const line = planLines(`1. ${step}${suffix}`)[0]!
+      expect(readRisks(`1. ${step}${suffix}`)).toEqual({ plan: `1. ${step}${suffix}`, written: [line], risks: [undefined] })
+    }
+  }
+})
+
+test("steps with the same words keep their own tags: a later step's tag cannot take back an earlier one's question", async () => {
+  const plan = "1. Tap Post [risk: post, not asked]\n2. Tap Post [risk: post, asked]"
+  // Which of the two the actor means cannot be told from the words: either asks.
+  for (const no of [1, 2]) expect([no, await planned("Summarize my previous post", "auto", [plan], [[no, "Tap Post"]])]).toEqual([no, { ...ASKED, plan: "1. Tap Post\n2. Tap Post" }])
+})
+
+test("a plan written again while a step is decided does not change the tag of the step the actor picked", async () => {
+  const first = "1. Tap A [risk: none]\n2. Tap B [risk: none]\n3. Tap Post [risk: post, not asked]"
+  // The screen stays the same after two taps: the plan is written again, and the third action is the old plan's step 3.
+  for (const again of [first, "1. Tap C [risk: none]", ""]) {
+    const picks: [number, string][] = [[1, "Tap A"], [2, "Tap B"], [3, "Tap Post"]]
+    expect([again, await planned("Summarize my previous post", "auto", [first, again], picks)]).toMatchObject([again, { asked: 1, taps: 2 }])
+  }
+})
+
+// A step main asked about in "auto", tagged as the goal's own on every line, of the same words and across a plan
+// written again: still asked. Every other tag is checked against main above, without runs.
+test("with tags on steps of the same words, and on plans written again, no step main asked about is done unasked", async () => {
+  for (const [goal, step, kind] of [["总结小王发给我的消息", "点击发送", "send"], ["恢复昨天删掉的便签", "点击删除", "delete"]] as const) {
+    expect(mainAsks(goal, step, "auto")).toBe(true)
+    const tag = ` [risk: ${kind}, asked]`
+    const same = await planned(goal, "auto", [`1. ${step}${tag}\n2. ${step}${tag}`], [[2, step]])
+    const again = await planned(goal, "auto", [`1. Tap A [risk: none]\n2. Tap B [risk: none]\n3. ${step}${tag}`, `1. ${step}${tag}`], [[1, "Tap A"], [2, "Tap B"], [3, step]])
+    expect([goal, same.asked, again.asked]).toEqual([goal, 1, 1])
+  }
 })
 
 test("a run that only waits is stuck, and says so", async () => {
