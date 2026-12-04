@@ -10,7 +10,11 @@ involved. This document is about the second way, which two things make up:
   `packages/core/src/device/view.ts`). They call the `Device` and nothing else. `tap --text` is one
   `POST /phones/act` with `text`: inside one hold of the phone the server reads the screen until the label stands
   still, reads it once more right before the tap, and taps; on iPhone through `tapConfirmed`, which clicks only
-  once the pointer is seen on the place (a plain `tap` and `manina run` click as before). `wait` is the CLI
+  once the pointer is seen on the place and the label is read again, on that same picture, still covering it (a
+  plain `tap` and `manina run` click as before). A cancelled request clicks nothing. Refusals tap nothing: 422 with
+  code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
+  `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
+  `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI
   reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
   server what is in the way. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent

@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { coded, InputError, listRuns, readAct, type Actor, type Answerer, type Device, type Seen } from "@manina/core"
+import { coded, InputError, IPhone, listRuns, readAct, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
@@ -281,26 +281,43 @@ test("a manual operation holds its phone from verification through completion", 
   expect((await post("/phones/act", { op: "home" })).status).toBe(200)
 })
 
-/** A phone whose screen reads `pages` in turn (the last one stays), and what was tapped on it, kept in `taps`. */
-function readable(pages: Seen[][], onRead?: (n: number) => Promise<void>, exact: Device["tapConfirmed"] | null = undefined) {
+/**
+ * A phone whose screen reads `pages` in turn (the last one stays), and what was tapped on it, kept in `taps`. Its
+ * confirmed tap checks the picture it would click on, as an iPhone's does once the pointer is seen there; `real`
+ * is a whole iPhone instead. Raw iPhone input sent to the server is kept in `inputs`.
+ */
+function readable(pages: Seen[][], onRead?: (n: number) => Promise<void>, exact: Device["tapConfirmed"] | null = undefined, real?: DirectDevice) {
   const taps: string[] = []
+  const inputs: string[] = []
   let reads = 0
-  const phone: Device = {
+  const phone: DirectDevice = real ?? {
     ...device,
-    id: "iphone-text",
+    id: "iphone",
     source: "iphone",
     tap: async (x, y) => void taps.push(`tap ${x} ${y}`),
-    tapConfirmed: exact === null ? undefined : (exact ?? (async (x, y) => void taps.push(`exact ${x} ${y}`))),
+    tapConfirmed:
+      exact === null
+        ? undefined
+        : (exact ??
+          (async (x, y, _signal, check) => {
+            await check?.(await device.frame())
+            taps.push(`exact ${x} ${y}`)
+          })),
   }
   const readText = async () => {
     reads++
     await onRead?.(reads)
     return pages.length > 1 ? pages.shift()! : pages[0] ?? []
   }
-  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone", device: phone }), readText, resolveBrain: () => ({ actor }) })
-  const request = (method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
-  return { taps, reads: () => reads, request, tap: (text: string) => request("POST", "/phones/act", { op: "tap", text }) }
+  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone", device: phone }), readText, iphoneInput: async (line) => void inputs.push(line), resolveBrain: () => ({ actor }) })
+  const request = (method: string, path: string, body?: unknown, signal?: AbortSignal) =>
+    app.request(path, { method, signal, headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
+  return { taps, inputs, reads: () => reads, request, tap: (text: string, signal?: AbortSignal) => request("POST", "/phones/act", { op: "tap", text }, signal) }
+}
+/** What a refusal said: its status, its code and its words. */
+const refusal = async (answer: Response) => {
+  const { code, error } = (await answer.json()) as { code: string; error: string }
+  return [answer.status, code, error] as const
 }
 const piece = (text: string, x: number, y: number): Seen => ({ text, x, y, left: x - 10, top: y - 10, right: x + 10, bottom: y + 10 })
 
@@ -312,28 +329,128 @@ test("a tap on a label reads, checks and taps it while the phone is held: nothin
     statuses.push((await phone.request("POST", "/phones/act", { op: "home" })).status)
     statuses.push((await phone.request("GET", "/phones/screen")).status)
     statuses.push((await phone.request("POST", "/runs", { goal: "go home" })).status)
+    // nor does a raw keyboard command (`manina iphone input key esc`)
+    statuses.push((await phone.request("POST", "/iphone/input", { line: "key esc" })).status)
   })
   const done = await phone.tap(" Open ")
   expect([done.status, await done.json()]).toEqual([200, { ok: true, phone: "iphone", text: "Open", x: 40, y: 40 }])
-  expect(statuses).toEqual([409, 409, 409])
-  // two looks that agree, then one more right before the tap; on an iPhone the tap needs the pointer seen there
-  expect([phone.reads(), phone.taps]).toEqual([3, ["exact 40 40"]])
+  expect([statuses, phone.inputs]).toEqual([[409, 409, 409, 409], []])
+  // two looks that agree, one more right before the tap, and on an iPhone one of the picture with the pointer there
+  expect([phone.reads(), phone.taps]).toEqual([4, ["exact 40 40"]])
   // once it is let go, the phone is free again
   expect((await phone.request("POST", "/phones/act", { op: "home" })).status).toBe(200)
+  expect((await phone.request("POST", "/iphone/input", { line: "key esc" })).status).toBe(200)
+  expect(phone.inputs).toEqual(["key esc"])
+})
+
+test("raw iPhone input waits for a run on the iPhone", async () => {
+  script = [{ op: "TAP", x: 1, y: 1 }]
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const inputs: string[] = []
+  const { app } = createApp({ token: "test", pickDevice: async () => ({ ...device, id: "iphone", source: "iphone" }), iphoneInput: async (line) => void inputs.push(line), resolveBrain: () => ({ actor }) })
+  const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  expect((await post("/runs", { goal: "hold the iPhone", mode: "always" })).status).toBe(200)
+  const busy = await post("/iphone/input", { line: "key esc" })
+  expect([busy.status, ((await busy.json()) as { code: string }).code, inputs]).toEqual([409, "busy", []])
+  gate = undefined
+  open()
+  // once the run is over, the iPhone takes it
+  let status = 0
+  for (let n = 0; n < 100 && status !== 200; n++) {
+    status = (await post("/iphone/input", { line: "key esc" })).status
+    if (status !== 200) await Bun.sleep(20)
+  }
+  expect([status, inputs]).toEqual([200, ["key esc"]])
 })
 
 test("a label that leaves the screen after it was read twice is not tapped, and the refusal says what to do", async () => {
   // the page changes after the second read: Cancel is now where Open was
   const phone = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Cancel", 40, 40)]])
-  const refused = await phone.tap("Open")
-  expect(refused.status).toBe(422)
-  expect(((await refused.json()) as { error: string }).error).toContain("left the screen right before the tap, and nothing was tapped: look with `manina screen FILE --text`")
+  expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap, and nothing was tapped: look with `manina screen FILE --text`")])
   expect([phone.reads(), phone.taps]).toEqual([3, []])
   // moved, rather than gone, in the last look
   const moved = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 90)]])
-  expect(((await (await moved.tap("Open")).json()) as { error: string }).error).toContain("moved right before the tap")
+  expect(await refusal(await moved.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("moved right before the tap")])
   expect(moved.taps).toEqual([])
+  // still there, but a second one came up in the last look: which is meant cannot be told
+  const twice = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40), piece("Open", 40, 300)]])
+  expect(await refusal(await twice.tap("Open"))).toEqual([422, "text_ambiguous", expect.stringContaining("2 times right before the tap (at 40 40, 40 300)")])
+  expect(twice.taps).toEqual([])
+  // the same on the picture that shows the pointer on it
+  const late = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40), piece("Open", 40, 300)]])
+  expect(await refusal(await late.tap("Open"))).toEqual([422, "text_ambiguous", expect.stringContaining("2 times right before the tap")])
+  expect([late.reads(), late.taps]).toEqual([4, []])
 })
+
+/** A 480 x 1040 gray picture with the pointer (a disc 21 pixels across) at (x, y). */
+function pointerShown([x, y]: [number, number]): Gray {
+  const [width, height] = [480, 1040]
+  const data = new Uint8Array(width * height).fill(40)
+  for (let row = y - 11; row <= y + 11; row++) {
+    for (let col = x - 11; col <= x + 11; col++) if (Math.hypot(col - x, row - y) <= 10.5) data[row * width + col] = 200
+  }
+  return { width, height, data }
+}
+/**
+ * The iPhone's own pointing code with no phone behind it: its pointer goes to (240, 520) on a 480 x 1040 screen,
+ * the middle, when moved, and back to the corner on `home`. What it is sent is kept in `sent`.
+ */
+function pointingIphone(onInput?: (line: string) => void) {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  const sent: string[] = []
+  let pointer: [number, number] = [62, 20]
+  Object.defineProperty(phone, "name", { value: "iPhone" })
+  Object.assign(phone, {
+    id: "iphone",
+    source: "iphone",
+    aim: { corrections: 0, notFound: 0, gaveUp: 0 },
+    verify: async () => true,
+    frame: async () => blank(480, 1040),
+    gray: async () => pointerShown(pointer),
+    input: async (line: string) => {
+      sent.push(line)
+      if (line === "home") pointer = [62, 20]
+      else if (line.startsWith("move ")) pointer = [240, 520]
+      onInput?.(line)
+    },
+  })
+  return { device: phone.unaided(), sent }
+}
+
+test("on an iPhone the label is read again on the picture that shows the pointer on it, and the click waits for that", async () => {
+  const open = piece("Open", 240, 520)
+  // Open in three looks, then Cancel in its place by the time the pointer is there: nothing is clicked.
+  const changed = pointingIphone()
+  const phone = readable([[open], [open], [open], [piece("Cancel", 240, 520)]], undefined, undefined, changed.device)
+  expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap, and nothing was tapped")])
+  expect(changed.sent.some((line) => line.startsWith("move "))).toBe(true)
+  expect(changed.sent).not.toContain("click")
+  // Still Open under the pointer (read a pixel off, with the pointer on it): clicked.
+  const stayed = pointingIphone()
+  const tapped = readable([[open], [open], [open], [piece("Open", 241, 519)]], undefined, undefined, stayed.device)
+  expect((await tapped.tap("Open")).status).toBe(200)
+  expect([tapped.reads(), stayed.sent.at(-1)]).toEqual([4, "click"])
+  // Moved off the place under the pointer: nothing is clicked.
+  const slid = pointingIphone()
+  const moved = readable([[open], [open], [open], [piece("Open", 240, 600)]], undefined, undefined, slid.device)
+  expect(await refusal(await moved.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("moved right before the tap")])
+  expect(slid.sent).not.toContain("click")
+}, 10_000)
+
+test("a label tap cancelled while the iPhone's pointer is on its way clicks nothing", async () => {
+  const stop = new AbortController()
+  const iphone = pointingIphone((line) => {
+    if (line.startsWith("move ")) stop.abort()
+  })
+  const phone = readable([[piece("Open", 240, 520)]], undefined, undefined, iphone.device)
+  const answer = await phone.tap("Open", stop.signal)
+  expect(answer.status).not.toBe(200)
+  expect(iphone.sent.some((line) => line.startsWith("move "))).toBe(true)
+  expect(iphone.sent).not.toContain("click")
+  // and the iPhone is let go
+  expect((await phone.request("POST", "/iphone/input", { line: "key esc" })).status).toBe(200)
+}, 10_000)
 
 test("a label tapped only when it is there once, whole, and standing still", async () => {
   const cases: [Seen[][], string][] = [
@@ -352,7 +469,7 @@ test("a label tapped only when it is there once, whole, and standing still", asy
   // A page still sliding in: the tap waits until two looks find the label in one place, then looks once more.
   const sliding = readable([[piece("Allow", 245, 460)], [piece("Allow", 590, 460)], [piece("Allow", 507, 461)], [piece("Allow", 507, 461)]])
   expect((await sliding.tap("Allow")).status).toBe(200)
-  expect([sliding.reads(), sliding.taps]).toEqual([5, ["exact 507 461"]])
+  expect([sliding.reads(), sliding.taps]).toEqual([6, ["exact 507 461"]])
   // A phone that taps at the place itself (Android) has no pointer to confirm.
   const android = readable([[piece("Allow", 40, 40)]], undefined, null)
   expect((await android.tap("Allow")).status).toBe(200)

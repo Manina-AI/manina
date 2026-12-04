@@ -26,9 +26,14 @@ export interface AppOptions extends Partial<RunDeps> {
   shutdown?: () => void
   /** The phone to act on by hand, and its --phone value (tests give their own). */
   pickOne?: (spec?: string) => Promise<{ phone: string; device: DirectDevice }>
+  /** Where a raw keyboard or pointer command for the iPhone goes (tests give their own). */
+  iphoneInput?: (line: string) => Promise<void>
   /** What reads the text on a picture (tests give their own). */
   readText?: (view: View, signal?: AbortSignal) => Promise<Seen[]>
 }
+
+/** The id the iPhone is held by, whichever way it is used. */
+const IPHONE = "iphone"
 
 /** How many looks a label gets to stand still before a tap on it, and the time between them. */
 export const STILL = { looks: 4, gap: 250 }
@@ -212,8 +217,12 @@ export function createApp(options: AppOptions) {
     const picture = await phones.screen()
     return picture ? new Response(picture, { headers: { "Content-Type": "image/jpeg" } }) : c.json({ error: "no iPhone is mirroring" }, 404)
   })
+  // Held like any other use of the iPhone, so it waits for a run or a command on it (409). It is not verified:
+  // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
   app.post("/iphone/input", async (c) => {
-    await phones.iphone().input(inputBody.parse(await c.req.json()).line)
+    const { line } = inputBody.parse(await c.req.json())
+    using held = await runs.hold({ id: IPHONE })
+    await (options.iphoneInput ?? ((line) => phones.iphone().input(line)))(line)
     return c.json({ ok: true })
   })
 
@@ -240,21 +249,29 @@ export function createApp(options: AppOptions) {
   /**
    * Tap the one piece of text on the screen that is `label`, on a phone the caller holds. The screen may still be
    * moving (a page sliding in, a list loading): the label must be in the same place in two looks in a row, and
-   * once more right before the tap. Nothing is tapped when it is missing, there more than once, or moving; on an
-   * iPhone, nor when the pointer is not seen on it.
+   * once more right before the tap. On an iPhone that last look is the picture that shows the pointer on the
+   * place, and the label must be there under it. Nothing is tapped when it is missing, there more than once, or
+   * moving; on an iPhone, nor when the pointer is not seen on it.
    */
   async function tapText(device: DirectDevice, label: string, signal: AbortSignal): Promise<Seen> {
     const wanted = label.trim().normalize("NFC")
     const quoted = JSON.stringify(label)
     let size: [number, number] | undefined
-    const look = async () => {
-      signal.throwIfAborted()
-      const view = await makeView(await device.frame(signal))
+    const read = async (frame: Uint8Array) => {
+      const view = await makeView(frame)
       if (size && (size[0] !== view.frameWidth || size[1] !== view.frameHeight)) {
         throw coded(new InputError(`the screen turned while ${quoted} was read, and nothing was tapped: look with \`manina screen FILE --text\` and try again`), "text_moving", "server")
       }
       size = [view.frameWidth, view.frameHeight]
       return { view, hits: (await readText(view, signal)).filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
+    }
+    const look = async () => {
+      signal.throwIfAborted()
+      return read(await device.frame(signal))
+    }
+    const several = (hits: Seen[], when = "") => {
+      const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
+      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
     }
     const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
     let { view, hits } = await look()
@@ -268,24 +285,33 @@ export function createApp(options: AppOptions) {
     if (hits.length === 0) {
       throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
     }
-    if (hits.length > 1) {
-      const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
-      throw coded(new InputError(`${quoted} is on the screen ${hits.length} times (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
-    }
+    if (hits.length > 1) throw several(hits)
     if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")
-    // The last look, right before the tap: what was read may have gone since.
-    const last = await look()
-    if (!same(hits, last.hits)) {
-      const gone = last.hits.length === 0
+    const [hit] = hits as [Seen]
+    /** The label is still the one piece of text that reads it, and covers the place to be tapped. */
+    const stillThere = (last: Seen[], on: (piece: Seen) => boolean) => {
+      if (last.length > 1) throw several(last, " right before the tap")
+      if (last.length === 1 && on(last[0]!)) return
+      const gone = last.length === 0
       throw coded(
         new InputError(`${quoted} ${gone ? "left the screen" : "moved"} right before the tap, and nothing was tapped: look with \`manina screen FILE --text\` to see what the screen shows now`),
         gone ? "text_not_found" : "text_moving",
         "server",
       )
     }
-    const [hit] = hits as [Seen]
+    // The last look, right before the tap: what was read may have gone since.
+    stillThere((await look()).hits, (piece) => same([hit], [piece]))
     const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
-    await (device.tapConfirmed ? device.tapConfirmed(...at, signal) : device.tap(...at, signal))
+    if (!device.tapConfirmed) {
+      signal.throwIfAborted()
+      await device.tap(...at, signal)
+      return hit
+    }
+    // On an iPhone the pointer takes a while to get there: the picture that shows it there is read once more, and
+    // the label must still cover the place (the pointer on it may shift what is read by a pixel or two).
+    await device.tapConfirmed(...at, signal, async (frame) => {
+      stillThere((await read(frame)).hits, (piece) => piece.left <= hit.x && hit.x <= piece.right && piece.top <= hit.y && hit.y <= piece.bottom)
+    })
     return hit
   }
   app.post("/phones/act", async (c) => {
