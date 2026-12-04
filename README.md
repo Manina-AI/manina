@@ -69,13 +69,15 @@ For three minutes a phone may pair, and the first one that starts mirroring beco
 1. On the iPhone, **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair. The
    Mac's own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
 2. **Control Centre > Screen Mirroring > Manina**.
-3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows.
+3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows. Its floating button can cover
+   a control in an app; turning **Always Show Menu** off (on the same page) hides it while the pointer is connected.
 
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring.
 
 | Command | |
 |---|---|
 | `manina devices` | the phones this computer reaches |
+| `manina doctor` | checks the server, Bluetooth, mirroring, text reading and the account, with the next step for each failure |
 | `manina iphone status` | says what is missing |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget` | lets no phone in until the next `pair` |
@@ -84,6 +86,7 @@ Pairing is once. After that the phone reconnects by itself, and Manina can use i
 <summary>How the iPhone is driven</summary>
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
+  A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
   Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
   `MANINA_POINTER="x0 width height"` (in pointer units).
 - **Opening an app**, in a `manina run`, goes home with a swipe up from the home bar, brings up Spotlight with
@@ -127,7 +130,7 @@ manina screen /tmp/phone.jpg --text   # a picture of the screen, and the text on
 manina tap 211 405                    # a place on that picture
 ```
 
-The rest are `press`, `swipe`, `back`, `home` and `type`. No model of Manina's is involved, nothing is written to
+The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait "TEXT"`. No model of Manina's is involved, nothing is written to
 the history, and what the agent sees of your screen goes to the agent's own model, like anything else it reads.
 You can use these commands yourself, or from a script, the same way.
 
@@ -273,15 +276,22 @@ What the phone and the Mac must be:
 - An iPhone and a Mac on the same Wi-Fi. The iPhone path has been tested on Apple silicon. The Intel
   Mac package includes the same helpers, but control of a real iPhone on Intel is untested.
 - The iPhone mirroring to the Mac (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
-  server restarts, and `manina iphone status` says when it is not.
-- AssistiveTouch on, so the pointer shows.
+  server restarts, and `manina doctor` says when it is not.
+- AssistiveTouch on, so the pointer shows. Its floating button can sit on a control: the agent drags it aside
+  (`manina drag`), or you turn off **Always Show Menu** in the AssistiveTouch settings.
 - For Chinese text, the Simplified Pinyin keyboard among the iPhone's keyboards.
 - The phone unlocked: Manina does not get past the Lock Screen's passcode.
 
 When using the phone:
 
-- There is no command for an agent to open an app: it goes Home and taps the app's icon, or hands the task to
-  `manina run`.
+- There is no command for an agent to open an app: it goes Home and taps the app's icon (a tap on its label does
+  nothing), or hands the task to `manina run`.
+- `tap --text` and `wait` match what the Mac's text recognition reads, which can misread small or stylised text;
+  they need the macOS helper. `tap --text` taps nothing when the label is missing, there twice, still moving, gone
+  in the last look before the tap, or, on iPhone, when the screen turns or the pointer is not seen inside the
+  label on the picture that shows both. On iPhone, `drag` moves at one fixed speed.
+- On iPhone every actual newline in `type` presses Return and can send a message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters.
+- `home` on the Home Screen can open the app switcher instead; a tap on an empty place closes it.
 - Passcode, password, Face ID and verification-code screens are yours to get past: the skill tells the agent to
   stop there and ask you.
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server
@@ -302,12 +312,13 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`press X Y [--for MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text` needs the macOS helper |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still, reads it once more right before the tap, and on iPhone clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the macOS helper |
+| `doctor [--phone iphone\|android:SERIAL]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, reading the screen's text, the Manina account; each failure with the next step. Exit 1 when the phone cannot be used |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
-| `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac |
+| `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac. `iphone input` waits for no one: while a run or another command has the iPhone it is refused as busy |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](#3-give-the-phone-to-your-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
@@ -467,7 +478,7 @@ The last is then an actor like `typesafe`.
 ## Feedback
 
 Something wrong, or missing? Open an issue at [github.com/Manina-AI/manina/issues](https://github.com/Manina-AI/manina/issues).
-Say what you ran, what you expected and what happened; `manina version` and `manina iphone status` help.
+Include `manina version`, the failing check from `manina doctor`, what you expected and what happened. Remove account and device details before posting.
 
 ## Development
 

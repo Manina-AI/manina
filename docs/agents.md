@@ -5,9 +5,20 @@ on the Manina account, where Manina's own model plans and carries it out. Or it 
 the screen and decides, and `manina` shows it the screen and does what it says, with no model of Manina's
 involved. This document is about the second way, which two things make up:
 
-- **The commands** `screen`, `tap`, `press`, `swipe`, `back`, `home`, `type` (`apps/cli/src/phone.ts`,
-  `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`, `packages/core/src/device/view.ts`).
-  They call the `Device` and nothing else.
+- **The commands** `screen`, `tap`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait`
+  (`apps/cli/src/phone.ts`, `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`,
+  `packages/core/src/device/view.ts`). They call the `Device` and nothing else. `tap --text` is one
+  `POST /phones/act` with `text`: inside one hold of the phone the server reads the screen until the label stands
+  still, reads it once more right before the tap, and taps; on iPhone through `tapConfirmed`, which clicks only
+  on one picture that shows both: the label read again on it, still the only one, and the pointer measured on it
+  inside the label's box (no margin: the click lands where the pointer is, not at the place asked for). Every frame
+  from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). A plain `tap`
+  and `manina run` click as before. A cancelled request clicks nothing. Refusals tap nothing: 422 with
+  code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
+  `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
+  `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI
+  reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
+  server what is in the way. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
   and when to stop and ask the person.
@@ -79,5 +90,4 @@ On 2026-12-02, an iPhone 15 Pro Max (iOS 26.7.3, set to Chinese) from a Mac, no 
 - Codex 0.173.0, the skill in the project's `.agents/skills`, `-s workspace-write` with network access on: the
   same task, the same answer.
 
-These trials predate the current instructions for finding apps by their icons or delegating to `manina run`.
-The current navigation instructions, a passcode prompt, personal skill directories and Android still need an agent trial.
+In December 2026, ten fresh sessions ran against a real iPhone from a Mac. The last used the new skill for a Maps task, ran `doctor`, moved through the app and closed the place card. The first nine used the earlier skill. The review changes to label matching, timeouts and phone selection were checked with simulated devices.
