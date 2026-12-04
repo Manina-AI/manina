@@ -2,12 +2,8 @@
 
 ## Unreleased
 
-- iPhone Chinese typing no longer clicks a homophone next to the candidate wanted (工 for 公, 吐 for 图) when the
-  pointer is seen on it: a candidate after the first is clicked only when the pointer is not seen (as before) or
-  is seen inside that candidate's box as it is now. Seen off it, the pointer is aimed again once; still off,
-  nothing is taken and `type` says so.
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
-  `wal`): Ctrl+Space waits until the field shows that letter.
+  `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
   character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds

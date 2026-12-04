@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, keyboardLanguage, letters, lineOf, runs, under } from "./pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -259,12 +259,7 @@ export class IPhone implements Device {
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
-    return this.readOf(await this.frame())
-  }
-
-  /** The text on a picture already taken. */
-  private async readOf(picture: Uint8Array): Promise<Token[]> {
-    return ocr(this.helper, picture)
+    return ocr(this.helper, await this.frame())
   }
 
   /** A place on the frame now, in its pixels, as thousandths of the screen. */
@@ -275,17 +270,17 @@ export class IPhone implements Device {
 
   /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
-   * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the last
-   * look, with where on it the pointer is, in thousandths (`at`: undefined when it is not seen), and whether
-   * that is on the place (`on`): never without `correct`, and not after the last correction unless `confirm`
-   * adds a look for it. With `size`, every frame looked at must be that many pixels across and down: otherwise
-   * the screen turned, and it stops there. `signal` stops it between two steps.
+   * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the look that
+   * saw the pointer on the place, and where on it the pointer is, in thousandths: never without `correct`, and
+   * not after the last correction unless `confirm` adds a look for it. With `size`, every frame looked at must
+   * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
+   * between two steps.
    */
   private async point(
     x: number,
     y: number,
     { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
-  ): Promise<{ frame: Uint8Array; at?: [number, number]; on: boolean } | undefined> {
+  ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
     const [x0, width, height] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
     const look = async (frame: Uint8Array) => {
@@ -309,12 +304,12 @@ export class IPhone implements Device {
       const seen = pointerAt(before, await look(frame), x, y)
       if (!seen) {
         if (round < 2) this.aim.notFound++
-        return { frame, on: false }
+        return undefined
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen, on: true }
-      if (round === 2) return { frame, at: seen, on: false }
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen }
+      if (round === 2) return undefined
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
       this.aim.corrections++
@@ -395,9 +390,9 @@ export class IPhone implements Device {
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
   ): Promise<void> {
     const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height] })
-    if (!there?.on) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
+    if (!there) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
     // What is under the pointer is checked on the very picture that showed it there, and nothing waits after that.
-    await check?.(there.frame, [(there.at![0] * width) / 1000, (there.at![1] * height) / 1000])
+    await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
     signal?.throwIfAborted()
     await this.input("click")
   }
@@ -534,60 +529,46 @@ export class IPhone implements Device {
   }
 
   /**
-   * Click a candidate of the bar. Only a pointer seen in the wrong place stops a click: over the bar the pointer
-   * may turn into a highlight and not show, and one not seen is clicked where it was aimed, as main did (a click
-   * after the corrections landed 20 times in 20 on the real phone). One seen is read where it is, on the picture
-   * that showed it (`under`): seen on another candidate, or off the candidate's box as it is now, it is aimed
-   * again, once, and then nothing is clicked; the one next to it is another word that sounds the same (公 and
-   * 工, 图 and 吐 on the real phone). False: nothing was clicked.
-   */
-  private async clickCandidate(token: Token): Promise<boolean> {
-    const x = Math.round(500 * (token.left + token.right))
-    const y = Math.round(500 * (token.top + token.bottom))
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const there = (await this.point(x, y, { confirm: true }))!
-      if (there.at && under(await this.readOf(there.frame), token.text, [there.at[0] / 1000, there.at[1] / 1000]) === "off") continue
-      await this.input("click")
-      return true
-    }
-    return false
-  }
-
-  /**
    * ASCII keyed (`keys`) before Ctrl+Space, held until the field shows its last key: a Ctrl+Space sent at once
    * reached the phone before that key, and the pinyin keyboard took the letter into its own (walk became wal on
-   * the phone, 10 times in 25). Only the field's line and the one under it (where the text wraps) are watched:
-   * the line a part of Chinese last composed on, or else the one read holding the keys before the last; the keys
-   * before the last are let settle there first, so the change waited for is the last key's. A second at most;
-   * the whole second when the line is not known.
+   * the phone, 10 times in 25). Only the field's line and the one under it (where the text wraps) are watched,
+   * the line a part of Chinese last composed on (`field`), by comparing pictures: the keys before the last are
+   * let settle there first, so the change waited for is the last key's. A second at most. With no line known, or
+   * a picture that cannot be had, it waits the whole second. Every key is sent whatever the pictures do.
    */
   private async keysShown(text: string, field?: { top: number; bottom: number }): Promise<void> {
     await this.keys(text.slice(0, -1))
-    field ??= text.length > 1 ? lineOf(await this.read(), text.slice(0, -1)) : undefined
-    if (!field) {
-      await this.keys(text.slice(-1))
-      return Bun.sleep(1000)
-    }
-    const [top, bottom] = [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
-    const changed = (a: Gray, b: Gray) => {
+    const changed = (a: Gray, b: Gray, [top, bottom]: [number, number]) => {
       if (a.width !== b.width || a.height !== b.height) return true
       let moved = 0
       for (let y = Math.max(0, Math.floor(top * a.height)); y < Math.min(a.height, Math.ceil(bottom * a.height)); y++)
         for (let x = 0; x < a.width; x++) if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 24) moved++
       return moved > 60
     }
-    let before = await this.gray(await this.frame())
-    for (const end = Date.now() + 600; Date.now() < end; ) {
-      await Bun.sleep(50)
-      const now = await this.gray(await this.frame())
-      if (!changed(before, now)) break
-      before = now
+    const line: [number, number] | undefined = field && [field.top, field.bottom + 1.5 * (field.bottom - field.top)]
+    let before: Gray | undefined
+    try {
+      if (line) {
+        before = await this.gray(await this.frame())
+        for (const end = Date.now() + 600; Date.now() < end; ) {
+          await Bun.sleep(50)
+          const now = await this.gray(await this.frame())
+          if (!changed(before, now, line)) break
+          before = now
+        }
+      }
+    } catch {
+      before = undefined // no picture: the whole second instead
     }
     await this.keys(text.slice(-1))
-    for (const end = Date.now() + 1000; Date.now() < end; ) {
-      await Bun.sleep(50)
-      if (changed(before, await this.gray(await this.frame()))) return
-    }
+    const end = Date.now() + 1000
+    try {
+      while (before && line && Date.now() < end) {
+        await Bun.sleep(50)
+        if (changed(before, await this.gray(await this.frame()), line)) return
+      }
+    } catch {}
+    await Bun.sleep(Math.max(0, end - Date.now()))
   }
 
   /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
@@ -632,10 +613,10 @@ export class IPhone implements Device {
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
-      for (let looks = 0; wanted; looks++) {
+      while (wanted) {
         await Bun.sleep(600)
         const tokens = await this.read()
-        if (looks === 0) field = lineOf(tokens, letters(piece)) ?? field
+        if (wanted === piece) field = lineOf(tokens, letters(piece)) ?? field
         if (wanted !== piece && !mended) {
           // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
           // taken held more than was read of it (an emoji OCR does not see): that extra is deleted and the
@@ -656,13 +637,12 @@ export class IPhone implements Device {
         }
         // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
         // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
-        // read: then it is clicked, not keyed, as another is (never while the pointer is seen off it).
+        // read: then it is tapped, not keyed.
         if (found.index === 0 && found.token.left < 0.08) {
           await this.input("key right")
           await this.input("key enter")
-        } else if (!(await this.clickCandidate(found.token))) {
-          await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`nothing was taken for "${wanted}": the pointer was seen off the candidate "${found.token.text}", and the one next to it may be another word. Look at the field with \`manina screen\`, and type what is missing again`), "pointer_unseen", "iphone.type")
+        } else {
+          await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
         }
         wanted = wanted.slice(found.token.text.length)
       }

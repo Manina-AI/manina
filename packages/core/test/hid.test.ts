@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { candidates, choose, keyboardLanguage, letters, PIECES, runs, under } from "../src/device/iphone/pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -132,31 +132,25 @@ interface Sim {
   bars?: Record<string, string[] | Token[]>
   /** What OCR reads for the field's text. */
   ocr?: (text: string) => string
-  /** What each click takes, in turn, instead of the candidate under the pointer. */
-  clicked?: string[]
-  /** The bar read on the picture with the pointer on it; "gone": no keyboard there. */
-  aimed?: Token[] | "gone"
-  /** The pointer is never seen. */
-  unseen?: boolean
-  /** Where the pointer is seen after the corrections, off the place aimed at, in thousandths across. */
-  off?: number
   /** Return takes the first candidate but only this much of the pinyin, once. */
   short?: [word: string, keys: string]
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
    * Ctrl+Space sent at once, on the keyboard it went to. */
   lag?: boolean
+  /** false: no picture of the screen can be had (its text still can be read). */
+  pictures?: false
 }
 
 /**
  * An iPhone with a make-believe phone behind it: one text field under a title, the pinyin keyboard's bar, a
- * highlight Right moves along it, and a pointer. It counts the screen's reads and the HID reports sent.
+ * highlight Right moves along it, and a pointer. Its pictures change shade with every key that lands. It counts
+ * the screen's reads and the HID reports sent.
  */
 function typist(o: Sim = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone
   const { calls, pointer } = recorder()
   const sent: string[] = []
-  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, aiming: false, reads: 0, short: o.short, pending: "", version: 0 }
-  const clicks = [...(o.clicked ?? [])]
+  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0 }
   const now = () => state.cycle[state.at % state.cycle.length]!
   const bar = (): Token[] => {
     const given = o.bars?.[state.composing]
@@ -187,11 +181,10 @@ function typist(o: Sim = {}) {
     state.reads++
     const text = state.field + state.composing
     const shown = o.ocr ? o.ocr(text) : text
-    if (state.aiming && o.aimed === "gone") return [token(o.title ?? "", 0.1, 0.1)]
     return [
       ...(o.title ? [token(o.title, 0.1, 0.1)] : []),
       ...(shown ? [{ text: shown, left: 0.1, top: 0.2, right: 0.1 + 0.03 * shown.length, bottom: 0.23 }] : []),
-      ...(state.composing ? (state.aiming && Array.isArray(o.aimed) ? o.aimed : bar()) : []),
+      ...(state.composing ? bar() : []),
       ...LOOKS[now()],
     ]
   }
@@ -215,26 +208,22 @@ function typist(o: Sim = {}) {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
       else take(bar()[Math.max(state.lit, 0)]?.text)
-    } else if (line === "click") {
-      const x = (state as { x?: number }).x ?? 0
-      take(clicks.length ? clicks.shift() : bar().find((t) => t.left <= x && x <= t.right)?.text)
-      state.aiming = false
-    } else if (line === "key esc") (state.composing = ""), (state.lit = -1), (state.aiming = false)
+    } else if (line === "click") take(bar().find((t) => t.left <= state.x && state.x <= t.right)?.text)
+    else if (line === "key esc") (state.composing = ""), (state.lit = -1)
     else if (line === "key backspace") state.composing ? (state.composing = state.composing.slice(0, -1)) : (state.field = [...state.field].slice(0, -1).join(""))
   }
   Object.assign(phone, {
     hops: new Map(),
     input,
     read: async () => look(),
-    readOf: async () => look(),
-    frame: async () => (flush(), new Uint8Array()),
+    frame: async () => {
+      if (o.pictures === false) throw new Error("no picture")
+      flush()
+      return new Uint8Array()
+    },
     // A picture: its shade changes with every key that lands.
     gray: async () => ({ width: 200, height: 200, data: new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40) }),
-    point: async (x: number, y: number) => {
-      const at = o.off ?? x
-      Object.assign(state, { x: at / 1000, aiming: true })
-      return o.unseen ? { frame: new Uint8Array(), on: false } : { frame: new Uint8Array(), at: [at, y], on: o.off === undefined }
-    },
+    point: async (x: number) => void (state.x = x / 1000),
   })
   return { phone, sent, state, reports: () => calls.length }
 }
@@ -266,51 +255,24 @@ test("typing counts: a sentence of 15 characters, and one of Chinese and English
     expect(mixed.state.reads).toBeLessThanOrEqual(8)
   }))
 
-test("a pointer seen is on the candidate only inside its box as it is now, wherever that moved", () => {
-  const bar = [box("工", 0.02, 0.06), box("公", 0.1, 0.14), box("功", 0.18, 0.22)]
-  expect(under([...bar, ...KEYS], "公", [0.12, 0.66])).toBe("on")
-  // Moved down 0.011, the pointer still inside: on.
-  expect(under([bar[0]!, box("公", 0.1, 0.14, 0.656), bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBe("on")
-  expect(under([...bar, ...KEYS], "公", [0.2, 0.66])).toBe("off") // on 功
-  expect(under([bar[0]!, box("公", 0.15, 0.19), ...KEYS], "公", [0.12, 0.66])).toBe("off") // moved right off it
-  expect(under([bar[0]!, bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBeUndefined() // hidden under the pointer
-  expect(under([token("备忘录", 0.1, 0.1)], "公", [0.12, 0.66])).toBeUndefined() // no keyboard read
-})
-
-test("a candidate after the first is clicked; only a pointer seen off its box as it is now stops the click", () =>
-  quick(async () => {
-    const bars = { gong: ["工", "公", "功"] }
-    const clicked = typist({ bars })
-    await clicked.phone.type("公")
-    expect(clicked.sent).toEqual(["type gong", "click"])
-    expect(clicked.state.field).toBe("公")
-
-    // 公 read 0.011 lower on the picture with the pointer on it, still under the pointer: clicked.
-    const moved = typist({ bars, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.656), box("功", 0.2, 0.25)] })
-    await moved.phone.type("公")
-    expect(moved.sent).toEqual(["type gong", "click"])
-
-    // Not seen, or seen with no bar read: nothing tells it is off, so it clicks where it was aimed, as main.
-    for (const o of [{ unseen: true, aimed: "gone" as const }, { aimed: "gone" as const }]) {
-      const blind = typist({ bars, ...o })
-      await blind.phone.type("公")
-      expect(blind.sent).toEqual(["type gong", "click"])
-    }
-
-    // Seen on 功 after both corrections, aimed again and still there: nothing is clicked.
-    const off = typist({ bars, off: 225 })
-    expect(await failure(off.phone.type("公"))).toContain("the pointer was seen off the candidate")
-    expect(off.sent).toEqual(["type gong", "key esc"])
-
-    // 公 read 0.02 lower, the pointer above its box now: nothing is clicked.
-    const down = typist({ bars, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.665), box("功", 0.2, 0.25)] })
-    expect(await failure(down.phone.type("公"))).toContain("the pointer was seen off the candidate")
-    expect(down.sent).not.toContain("click")
-  }))
-
 test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
   quick(async () => {
     const run = typist({ lag: true })
     await run.phone.type("一下walk一下walk一下")
     expect(run.state.field).toBe("一下walk一下walk一下")
   }))
+
+test("pictures that cannot be had never keep a key from being sent: the whole second is waited instead", async () => {
+  const waits: number[] = []
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
+  try {
+    const run = typist({ pictures: false, bars: { gong: ["公"] } })
+    await run.phone.type("公walk公")
+    expect(run.state.field).toBe("公walk公")
+    expect(run.sent).toContain("type wal")
+    expect(run.sent).toContain("type k")
+    expect(waits.some((ms) => ms > 900)).toBe(true)
+  } finally {
+    sleep.mockRestore()
+  }
+})

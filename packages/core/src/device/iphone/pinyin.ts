@@ -77,21 +77,6 @@ export function choose(bar: Token[], wanted: string): { index: number; token: To
 }
 
 /**
- * Where a pointer seen at (`x`, `y`) (shares of the screen) is, on the picture that showed it, for a click on the
- * candidate `text`, by the bar only. "on": inside a box of the bar that reads as it, as that box is now. "off":
- * inside another box of the bar, or outside every box of the bar that reads as it, one being read. Undefined
- * when nothing tells: no bar read, or the candidate not read on it (hidden under the pointer).
- */
-export function under(tokens: Token[], text: string, [x, y]: [number, number]): "on" | "off" | undefined {
-  const bar = candidates(tokens)
-  const inside = (t: Token) => t.left <= x && x <= t.right && t.top <= y && y <= t.bottom
-  const read = bar.filter((t) => t.text === text)
-  if (read.some(inside)) return "on"
-  if (read.length || bar.some(inside)) return "off"
-  return undefined
-}
-
-/**
  * The line of text that holds `text` above the keyboard, as where the field typed into is: the one box there
  * whose text ends with it (spaces and case aside). Undefined when none or more than one does.
  */
