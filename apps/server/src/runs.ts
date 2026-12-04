@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
-import type { LiveRun, Progress, QuestionAnswered, RunRequest, ServerEvent, Step } from "@manina/contracts"
+import { MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, describeFailure, formatPlan, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { NotReadyError } from "./phones.ts"
@@ -29,8 +29,8 @@ interface Live {
    * gets this run's screen.
    */
   answerer?: Answerer
-  /** How many messages the run was sent in all. */
-  sent: number
+  /** What the run was sent in all, in order. */
+  said: string[]
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
@@ -63,6 +63,13 @@ const MAX_MESSAGES = 50
 export class TooManyError extends Error {
   constructor() {
     super(`too many messages for one run (${MAX_WAITING} waiting, ${MAX_MESSAGES} in all): stop it and start again with the goal as it now is`)
+  }
+}
+
+/** A message that would make the goal, with what was sent before, longer than a run takes. */
+export class TooLongError extends Error {
+  constructor(length: number) {
+    super(`with this message the goal would be ${length} characters, more than the ${MAX_GOAL} a run takes: send something shorter, or stop it and start again with a shorter goal`)
   }
 }
 
@@ -124,7 +131,7 @@ export class Runs {
     stat("phone_used", { via: origin.way, agent: origin.agent })
     const mode = request.mode ?? readConfig().mode
     let counted: RunStats | undefined
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], sent: 0, answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -249,8 +256,11 @@ export class Runs {
   message(live: Live, text: string): number {
     if (live.result || live.stop.signal.aborted) throw new EndedError()
     // Every message goes to the model with the goal at every step from then on.
-    if (live.messages.length >= MAX_WAITING || live.sent >= MAX_MESSAGES) throw new TooManyError()
-    live.sent++
+    if (live.messages.length >= MAX_WAITING || live.said.length >= MAX_MESSAGES) throw new TooManyError()
+    // The models are given it with the goal: refused here, it is not a run that every model call refuses.
+    const length = goalWith(live.goal, [...live.said, text]).trim().length
+    if (length > MAX_GOAL) throw new TooLongError(length)
+    live.said.push(text)
     corrected(live, "message")
     return live.messages.push(text)
   }
@@ -364,6 +374,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     homes: c.homes,
     waits: c.waits,
     by_person: c.by_person,
+    done_by_person: c.done_by_person,
     unsure: c.unsure,
     unchanged: c.unchanged,
     taps_unchanged: c.taps_unchanged,
@@ -390,7 +401,8 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
   return {
     id: result.id,
     at: result.at,
-    goal: result.goal,
+    // The account keeps no longer goal (a run's own goal is no longer; an intent saved before that rule may be).
+    goal: result.goal.slice(0, MAX_GOAL),
     source,
     planner: result.planner,
     plan: result.plan || null,

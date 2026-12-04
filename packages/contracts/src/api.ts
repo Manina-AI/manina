@@ -26,9 +26,17 @@ export interface Ok {
   ok: true
 }
 
+/**
+ * The longest goal a run takes, in characters (UTF-16 code units, as JavaScript counts them), once trimmed:
+ * api.manina.ai takes no more for /act, /plan, a run's record and an intent. What the person sends while a run goes
+ * on is added to its goal, so it counts too.
+ */
+export const MAX_GOAL = 1000
+const goal = z.string().trim().min(1).max(MAX_GOAL, `is longer than ${MAX_GOAL} characters`)
+
 /** POST /runs: start a task. */
 export const runBody = z.object({
-  goal: z.string().min(1),
+  goal,
   /** The person's own steps, one per line; empty: the planner writes them. */
   steps: z.string().optional(),
   phone: z.string().optional(),
@@ -232,7 +240,7 @@ export interface History {
 export const intentBody = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
-  goal: z.string().min(1),
+  goal,
   steps: z.string().nullable().default(null),
   platform: z.string().default("any"),
   schedule: z

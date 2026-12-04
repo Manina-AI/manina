@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
-import type { DeviceList, Found, History, IntentList, IntentSaved, LiveRuns, MessageQueued, Progress, QuestionAnswered, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import { MAX_GOAL, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -223,14 +223,24 @@ export function report(out: Output, result: RunResult): number {
   return result.status === "done" ? 0 : 1
 }
 
+/** A goal as typed, refused before it is sent when it is longer than a run takes. */
+function goalFrom(words: string[]): string {
+  const goal = words.join(" ")
+  const length = goal.trim().length
+  if (length > MAX_GOAL) throw new UsageError(`the goal is ${length} characters: Manina takes at most ${MAX_GOAL}`)
+  return goal
+}
+
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
   const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
   const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
-  const maxSteps = a.value("max-steps") === undefined ? undefined : Number(a.value("max-steps"))
-  if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 0)) throw new UsageError(usage)
+  // Digits only: an empty value is not 0, which would mean no limit.
+  const given = a.value("max-steps")
+  if (given !== undefined && !/^\d+$/.test(given)) throw new UsageError(usage)
+  const maxSteps = given === undefined ? undefined : Number(given)
   const mode = modeFlag(a, usage)
-  const goal = a.rest.join(" ")
+  const goal = goalFrom(a.rest)
   const steps = readSteps(a.value("steps"))
   if (a.value("save")) {
     await api.put("/intents", { title: a.value("save"), goal, steps: steps || null }).catch((error) => {
@@ -304,7 +314,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const { intent } = await api.put<IntentSaved>("/intents", {
       id: old?.id,
       title,
-      goal: a.rest.slice(1).join(" "),
+      goal: goalFrom(a.rest.slice(1)),
       steps: readSteps(a.value("steps")) || null,
       platform: a.value("platform") ?? "any",
       schedule: parseSchedule({ every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }),

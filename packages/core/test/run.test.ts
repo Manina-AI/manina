@@ -148,6 +148,24 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
   expect(past.did).toEqual([])
 })
 
+// The bug hunt of 2026-12-04: none of these was asked about first.
+test("buying, ordering, subscribing and transferring money are final steps too, and ordinary steps are not", async () => {
+  const final = ["Tap Buy", "点击购买", "点击转账", "Tap Subscribe", "Place order", "Tap \"Place your order\"", "Order now", "Transfer $20 to Sam", "Top up the card", "Donate", "点\"立即抢购\"", "点击订阅", "点击充值", "点\"下订单\"", "点\"汇款\"", "发红包给小王"]
+  expect(final.filter((step) => !isFinalStep(step))).toEqual([])
+  const ordinary = ["Open Settings", "Tap \"Order history\"", "Sort by order of date", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "点开红包"]
+  expect(ordinary.filter(isFinalStep)).toEqual([])
+})
+
+test("in auto mode 别 inside a word (别人, 特别, 分别) is not a no, and 别 before a verb still is", async () => {
+  const sendAndDone = (): Actor => {
+    let n = 0
+    return { id: "a", act: async () => (n++ ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "点击发送", point: { x: 100, y: 100 }, present_prob: 0.9 })), locate: nowhere }
+  }
+  const status = async (goal: string) => (await run({ actor: sendAndDone() }, phone(true).device, { goal, steps: "点击发送", mode: "auto" })).status
+  for (const goal of ["把这张照片发送给别人", "发送一条特别关心的消息给小王", "分别发送给小王和小李", "把识别出的文字发送给我", "发送给小王"]) expect([goal, await status(goal)]).toEqual([goal, "done"])
+  for (const goal of ["打开微信，别发送", "先写好回复，千万别发送", "写好草稿但别点发送", "不要发送"]) expect([goal, await status(goal)]).toEqual([goal, "needs"])
+}, 30_000)
+
 test("a run that only waits is stuck, and says so", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "WAIT", step_text: "Tap OK" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const { device, did } = phone()
@@ -758,10 +776,10 @@ test("a check that fails, or checks used up that each found it not done, do not 
   expect(timedOut).toMatchObject({ status: "needs", text: WHY_UNCHECKED })
   expect(stats).toMatchObject({ failure_code: "not_done", plan_failures: 1, plan_failure_code: "timeout", done_checks: 1, not_done: 0 })
   expect(asked).toEqual(["plan", "check"])
-  // Attended, the person is asked.
+  // Attended, the person is asked whether it is done, and when it is not, to do it.
   const questions: string[] = []
   await run({ actor: done, planner: late }, phone(false, "iphone").device, { goal: "g", ask: async (q) => (questions.push(q), false) })
-  expect(questions).toEqual([`Needs you: ${WHY_UNCHECKED}. Do it on the phone, then continue?`])
+  expect(questions).toEqual([`Is the goal done? Manina can't confirm it: ${WHY_UNCHECKED}.`, `Needs you: ${WHY_UNCHECKED}. Do it on the phone, then continue?`])
   // The actor says done and taps by turns; each check finds it not done. The fourth done has no check left.
   asked.length = 0
   let n = 0
@@ -780,6 +798,47 @@ test("a check that fails, or checks used up that each found it not done, do not 
   const repeated = await run({ actor: immediate, planner: left }, phone(true, "iphone").device, { goal: "g" })
   expect(repeated).toMatchObject({ status: "needs", steps: { length: 6 } })
   expect(asked).toEqual(["plan", "check", "check", "check"])
+}, 30_000)
+
+// The bug hunt of 2026-12-04: once the checks failed or were used up, each yes cost another actor round, up to --max-steps.
+test("attended, when no check can confirm it, the person says whether the goal is done", async () => {
+  const goal = "start the stopwatch"
+  // The check fails (timed out, out of credit): yes ends the run as done, after the one actor call.
+  let acts = 0
+  const done: Actor = { id: "a", act: async () => (acts++, answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const failing: Planner = { id: "p", sees: true, plan: async ({ ask }) => {
+    if (ask.kind === "check") throw new Error("planner timed out")
+    return "1. 打开时钟\n2. 点秒表"
+  } }
+  const questions: string[] = []
+  let stats: RunStats | undefined
+  const result = await run({ actor: done, planner: failing }, phone(false, "iphone").device, { goal, maxSteps: 6, ask: async (q) => (questions.push(q), true), onStats: (s) => (stats = s) })
+  expect(result).toMatchObject({ status: "done", text: "done (you said so)" })
+  expect(acts).toBe(1)
+  expect(questions).toEqual([`Is the goal done? Manina can't confirm it: ${WHY_UNCHECKED}.`])
+  expect(stats).toMatchObject({ failure_code: "none", done_by_person: true, by_person: 0 })
+  // The checks used up, each finding it not done: the next done is the person's to confirm.
+  let n = 0
+  const turns: Actor = { id: "a", act: async () => (++n % 2 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap A", point: { x: 270, y: 600 }, present_prob: 0.9 })), locate: nowhere }
+  const left: Planner = { id: "p", sees: true, plan: async () => "1. Tap A" }
+  questions.length = 0
+  const spent = await run({ actor: turns, planner: left }, phone(true, "iphone").device, { goal, ask: async (q) => (questions.push(q), true), onStats: (s) => (stats = s) })
+  expect(spent.status).toBe("done")
+  expect(questions).toEqual([`Is the goal done? Manina can't confirm it: ${WHY_NOT_DONE}.`])
+  expect(stats).toMatchObject({ done_checks: 3, not_done: 3, done_by_person: true })
+  // No: the person is asked to do it, as before; yes to that, and the next done is asked about again.
+  acts = 0
+  questions.length = 0
+  const answers = [false, true, true]
+  const second = await run({ actor: done, planner: failing }, phone(false, "iphone").device, { goal, ask: async (q) => (questions.push(q), answers.shift()!) })
+  expect(second.status).toBe("done")
+  expect(questions).toEqual([`Is the goal done? Manina can't confirm it: ${WHY_UNCHECKED}.`, `Needs you: ${WHY_UNCHECKED}. Do it on the phone, then continue?`, `Is the goal done? Manina can't confirm it: ${WHY_UNCHECKED}.`])
+  expect(acts).toBe(2)
+  // In auto mode nobody is asked: it is not done.
+  questions.length = 0
+  const auto = await run({ actor: done, planner: failing }, phone(false, "iphone").device, { goal, mode: "auto", ask: async (q) => (questions.push(q), true) })
+  expect(auto).toMatchObject({ status: "needs", text: WHY_UNCHECKED })
+  expect(questions).toEqual([])
 }, 30_000)
 
 test("going round a plan stops before the next tap if the planner is text-only or the check fails", async () => {

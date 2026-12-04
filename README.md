@@ -179,7 +179,10 @@ A message changes the task from the run's next step on; the step in flight finis
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
 plan stays, the run says so, and the model that looks at the screen still gets the message with the goal.
 `manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
-A run takes up to 50 messages, 10 waiting at a time.
+A run takes up to 50 messages, 10 waiting at a time. The models get the goal with every message sent so far, and
+the Manina account takes 1,000 characters of that at most: a goal longer than that is refused when the run starts
+(and by `manina intents add`), and a message that would take it past that is refused when it is sent (422), so
+the run goes on with what it has.
 
 A message is never an answer to a question the run asked. A question about a step Manina is unsure of takes `y`,
 `n` or Enter, typed after it appears. A question before a step that publishes, sends, pays or deletes shows a
@@ -201,7 +204,10 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 | `auto` | does it | does it when the goal itself asks for one; else asks you |
 | `always` | does it | does it |
 
-- A step that publishes, sends, pays or deletes is known by the words of the plan step.
+- A step that publishes, sends, pays or deletes is known by the words of the plan step. Paying includes buying,
+  ordering, subscribing, transferring money and topping up ("Buy", "Place order", "购买", "转账", "订阅", "充值").
+- In `auto`, a goal that says not to ("do not send", "不要发", "别发") never counts as asking for the step. 别 inside
+  a word (别人, 特别, 分别) is not taken for "don't".
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 
@@ -226,8 +232,9 @@ On an iPhone (an Android run does none of what follows):
   still see the five most recent actions across that reset. A run configured to check completion needs a
   confirmed check to finish as `done`. If the planner becomes unavailable (including a quota error before
   the first check), a check fails or times out, or the actor reports completion again after three negative
-  checks, the run asks for help or ends as `needs` with failure code `not_done`. Reporting completion again
-  without acting on a disputed result also leads to a hand-back.
+  checks, the run asks you whether the goal is done: yes ends it as `done`, no asks you to do it on the phone and
+  continue. In mode `auto` or `always`, or with nobody to ask, it ends as `needs` with failure code `not_done`.
+  Reporting completion again without acting on a disputed result leads to a hand-back.
 - A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
   steps (`--steps`) start where the phone is.
@@ -244,7 +251,7 @@ On an iPhone (an Android run does none of what follows):
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
-says so. `--max-steps 0` removes it.
+says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0.
 
 ## Limits
 
@@ -326,7 +333,7 @@ Release builds send anonymous usage stats to PostHog.
 | | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (whether it acted or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
 | | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
 | | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
-| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | counts and times for each task's steps: actions by kind, steps you did, whether you said the goal was done, how often the screen stayed the same, pointer corrections, new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
 | | when you stop a task, change it or say no to a question, and at which step |
 | | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
 | | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |

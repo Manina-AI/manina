@@ -89,6 +89,8 @@ export interface RunStats {
   homes: number
   waits: number
   by_person: number
+  /** The person said the goal is done when no check of the planner could. */
+  done_by_person: boolean
   unsure: number
   /** Actions after which the screen was the same; and of them, taps. */
   unchanged: number
@@ -126,12 +128,16 @@ type Phase = keyof typeof PHASES
 const FINAL = [
   /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
   /\b(?:sen[dt]s?|sending)\b|发送/i,
-  /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing))\b|付款|支付(?!宝)|下单/i,
+  /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|top(?:s|ped|ping)? up|place[sd]? (?:an |the |my |your )?order|order now)\b|付款|支付(?!宝)|下单|下订单|购买|抢购|买下|转账|汇款|订阅|充值|打赏|捐款|发红包/i,
   /\bdelet(?:es?|ed|ing)\b|删除/i,
 ]
 /** The button that ends any of them. */
 const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
-const NOT = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
+/**
+ * Words that say not to. 别 is "don't" unless it is part of a word: 别人, 别的, 特别, 分别, 区别, 识别 and the like
+ * (a word left out here is read as "don't", which only asks more).
+ */
+const NOT = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|勿|(?<![特分区类级告离辨识鉴性差个派组国道送惜判甄])别(?![人的处样名称墅针致扭])/i
 
 /** Whether a plan step publishes, sends, pays or deletes. */
 export function isFinalStep(text: string): boolean {
@@ -143,6 +149,15 @@ function goalAsks(goal: string, step: string): boolean {
   if (NOT.test(goal)) return false
   const kinds = FINAL.filter((kind) => kind.test(step))
   return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : isFinalStep(goal)
+}
+
+/**
+ * The goal the models are given: the one a run started with, and what the person sent since. It is what MAX_GOAL
+ * (packages/contracts) bounds, so a message that would take it past that is refused when it is sent.
+ */
+export function goalWith(goal: string, said: readonly string[]): string {
+  if (said.length === 0) return goal
+  return `${goal}\nThe person changed the task while it ran. Each line overrides the goal and the lines before it:\n${said.map((text) => "- " + text).join("\n")}`
 }
 
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
@@ -256,7 +271,7 @@ class Loop {
   private counts: RunStats = {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
-    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, unsure: 0, unchanged: 0, taps_unchanged: 0,
+    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, unchanged: 0, taps_unchanged: 0,
     taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
   }
   private planned = false
@@ -337,8 +352,7 @@ class Loop {
   }
   /** The goal as it stands: the one the run started with, and what the person sent since. */
   private get goal(): string {
-    if (this.said.length === 0) return this.o.goal
-    return `${this.o.goal}\nThe person changed the task while it ran. Each line overrides the goal and the lines before it:\n${this.said.map((text) => "- " + text).join("\n")}`
+    return goalWith(this.o.goal, this.said)
   }
   private get stopped() {
     return Boolean(this.o.signal?.aborted)
@@ -778,8 +792,18 @@ class Loop {
       }
       // Not confirmed: a failed check is no check, and checks used up that each found it not done are not done.
       // Neither leads to another plan: the planner had its say, or could not.
-      if (verdict !== "disputed") this.retried = true
-      return this.handBack(verdict === "failed" ? "unchecked" : "notdone", step, { code: "not_done", stage: "run.decide" })
+      const why = verdict === "failed" ? "unchecked" : "notdone"
+      if (verdict !== "disputed") {
+        this.retried = true
+        // No check is left to say it is done: the person, who sees the phone, can. Unattended, it is not done.
+        const ask = this.mode === "ask" ? this.o.ask : undefined
+        if (await ask?.(`Is the goal done? Manina can't confirm it: ${WHY[why]}.`)) {
+          this.counts.done_by_person = true
+          this.end("done", "done (you said so)")
+          return false
+        }
+      }
+      return this.handBack(why, step, { code: "not_done", stage: "run.decide" })
     }
     const text = answer.stepText ?? ""
     const signal = this.o.signal

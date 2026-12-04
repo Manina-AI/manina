@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- A goal is at most 1,000 characters, as the Manina account takes: a longer one is refused when the run starts and
+  by `manina intents add`, saying so. A message that would take the goal with the messages sent past that is
+  refused when it is sent (422), instead of every later step being refused and the run ending in error. A record
+  of a longer goal kept from before is cut to 1,000 characters for the account's History.
+- On an iPhone, when no check can confirm a run done (the check failed, or all three found it not done), the run
+  asks you whether the goal is done: yes ends it as `done`. Before, each yes to "do it on the phone, then
+  continue?" cost another round, up to `--max-steps`. Unattended runs still end as `needs`. The usage stats say
+  whether you said a run was done.
+- Buying, ordering, subscribing, transferring money and topping up ("Tap Buy", "Place order", "点击购买",
+  "点击转账", "Tap Subscribe") are final steps, asked about first like paying. In `auto`, 别 inside a word
+  (别人, 特别, 分别) no longer counts as "don't".
+- `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit.
+
 - On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
   instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
   its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat

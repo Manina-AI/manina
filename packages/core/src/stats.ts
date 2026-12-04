@@ -238,6 +238,8 @@ export const EVENTS = {
     waits: number,
     /** Steps the person did on the phone when asked. */
     by_person: number,
+    /** The person said the goal is done when no check of the planner could confirm it. */
+    done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
     /** Actions after which the screen was the same; and of them, taps. */
