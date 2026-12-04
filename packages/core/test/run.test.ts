@@ -401,6 +401,9 @@ function mainAsks(goal: string, step: string, mode: Mode): boolean {
   return mode !== "always" && mainIsFinalStep(step) && !(mode === "auto" && mainGoalAsks(goal, step))
 }
 
+/** Every tag a planner may give a step, and none. */
+const RISKS = [undefined, { kind: "none", asked: false }, ...(["send", "post", "delete", "pay"] as const).flatMap((kind) => [true, false].map((asked) => ({ kind, asked })))] as const
+
 // The sixth review of #90: done unasked in "auto" on main and here alike. Not a step back from main; left for an issue.
 const SHARED_GAPS = [["总结小王发送给我的消息", "点击发送"], ["恢复昨天删除的便签", "点击删除"], ["Summarize my previous post", "Tap Post"]] as const
 
@@ -418,7 +421,8 @@ test("no step main asked about is done unasked: every goal of every table with e
       for (const mode of MODES) {
         if (!mainAsks(goal, step, mode)) continue
         asked++
-        if (!asksFirst(goal, step, mode) || !asksFirst(goal, step, mode, { kind: "send", asked: true })) missed.push(`${mode}: ${goal} → ${step}`)
+        // With any tag the planner may give it, or none: so whichever step of whichever plan a tag is taken from.
+        if (RISKS.some((risk) => !asksFirst(goal, step, mode, risk))) missed.push(`${mode}: ${goal} → ${step}`)
       }
     }
   }
@@ -451,6 +455,89 @@ test("a planner's tags are taken off its plan: the actor and the person see the 
   const result = await run({ actor, planner }, phone(true).device, { goal: "g" })
   expect([plan, result.plan]).toEqual(Array(2).fill('1. Open "Notes"\n2. Tap Delete\n3. Tap Done [risk: what]'))
 })
+
+/**
+ * A run in `mode` of a planner's plans (the first, then each written again), where the actor picks the plan's steps
+ * `picks` in turn, a tap each on a screen that stays the same: the questions asked, the taps made, and the plan.
+ */
+async function planned(goal: string, mode: Mode, plans: string[], picks: [no: number, text: string][]) {
+  let at = 0
+  const actor: Actor = {
+    id: "a",
+    act: async () => {
+      const [no, text] = picks[Math.min(at++, picks.length - 1)]!
+      return answer({ step: `step ${no}`, step_text: text, point: { x: 100 + 50 * at, y: 585 }, present_prob: 0.9 })
+    },
+    locate: nowhere,
+  }
+  let written = 0
+  const planner: Planner = { id: "p", plan: async () => plans[Math.min(written++, plans.length - 1)]! }
+  const { device, did } = phone()
+  const questions: string[] = []
+  const result = await run({ actor, planner }, device, { goal, mode, maxSteps: picks.length, ask: async (q) => (questions.push(q), false) })
+  return { asked: questions.length, taps: did.length, plan: result.plan }
+}
+
+// The review of #101 (25a333c), one case each.
+test("a tag is only one written as told, after a space at the line's end: anything else stays in the step, as on main", async () => {
+  // Glued to the button's words: main kept them and asked, in "ask".
+  expect(await planned("Select the example row", "ask", ["1. Tap row[risk: delete, asked]"], [[1, "Tap row"]])).toEqual({ ...ASKED, plan: "1. Tap row[risk: delete, asked]" })
+  // "none" with "asked" is no tag: main kept it and tapped, in "auto".
+  expect(await planned("Post the draft", "auto", ["1. Tap Post [risk: none, asked]"], [[1, "Tap Post"]])).toEqual({ ...DONE, plan: "1. Tap Post [risk: none, asked]" })
+})
+
+test("steps with the same words keep their own tags: a later step's tag cannot take back an earlier one's question", async () => {
+  const plan = "1. Tap Post [risk: post, not asked]\n2. Tap Post [risk: post, asked]"
+  // Which of the two the actor means cannot be told from the words: either asks.
+  for (const no of [1, 2]) expect([no, await planned("Summarize my previous post", "auto", [plan], [[no, "Tap Post"]])]).toEqual([no, { ...ASKED, plan: "1. Tap Post\n2. Tap Post" }])
+})
+
+test("a plan written again while a step is decided does not change the tag of the step the actor picked", async () => {
+  const first = "1. Tap A [risk: none]\n2. Tap B [risk: none]\n3. Tap Post [risk: post, not asked]"
+  // The screen stays the same after two taps: the plan is written again, and the third action is the old plan's step 3.
+  for (const again of [first, "1. Tap C [risk: none]", ""]) {
+    const picks: [number, string][] = [[1, "Tap A"], [2, "Tap B"], [3, "Tap Post"]]
+    expect([again, await planned("Summarize my previous post", "auto", [first, again], picks)]).toMatchObject([again, { asked: 1, taps: 2 }])
+  }
+})
+
+// What main saw: a planner's line with anything that is not a tag. The rules for words get it whole, so whether a step
+// is asked about is what it was on main.
+const NOT_TAGS = ["[risk: delete, asked]", "[risk: send, asked]", "[risk: none]", " [risk: none, asked]", " [risk: send]", " [Risk: send, asked]", " [risk: send,asked]", " [risk: pay, maybe]", " [risk: post, asked] now", "  [risk: maybe]"]
+
+test("a line with something that is not a tag is asked about as main asked about it, in every table", async () => {
+  const pairs = [...REVIEWED, ...REVIEWED_AGAIN, ...REVIEWED_FIFTH, ...REVIEWED_SIXTH, ...PAIRS, ...PAYING, ...SAYS_IT, ...SAYS_OTHER, ...SHARED_GAPS]
+  const wrong: string[] = []
+  for (const [goal, step] of pairs) {
+    for (const tag of NOT_TAGS) {
+      for (const mode of ["ask", "auto"] as const) {
+        const seen = [`${step}${tag}`.trim(), step]
+        const { asked, plan } = await planned(goal, mode, [`1. ${step}${tag}`], [[1, step]])
+        const words = seen.filter(isFinalStep).some((text) => asksFirst(goal, text, mode))
+        const main = seen.some((text) => mainAsks(goal, text, mode))
+        if (Boolean(asked) !== words || (main && !asked) || plan !== `1. ${seen[0]}`) wrong.push(`${mode}: ${goal} → ${step}${tag}`)
+      }
+    }
+  }
+  expect(wrong).toEqual([])
+}, 120_000)
+
+// Tags with the same words, and plans written again: whichever tag is taken, a step main asked about is asked about.
+// In "auto", the one mode where a tag counts, with every two tags.
+test("with tags on steps of the same words, and on plans written again, no step main asked about is done unasked", async () => {
+  const pairs = [...REVIEWED_SIXTH, ...REVIEWED_FIFTH, ...SAYS_OTHER, ...SHARED_GAPS, ...PAYING.slice(0, 3)].filter(([goal, step]) => mainAsks(goal, step, "auto"))
+  const tags = RISKS.map((risk) => (!risk ? "" : risk.kind === "none" ? " [risk: none]" : ` [risk: ${risk.kind}, ${risk.asked ? "asked" : "not asked"}]`))
+  const wrong: string[] = []
+  for (const [goal, step] of pairs) {
+    for (const [a, b] of tags.flatMap((a) => tags.map((b) => [a, b]))) {
+      const same = await planned(goal, "auto", [`1. ${step}${a}\n2. ${step}${b}`], [[2, step]])
+      const again = await planned(goal, "auto", [`1. Tap A [risk: none]\n2. Tap B [risk: none]\n3. ${step}${a}`, `1. ${step}${b}`], [[1, "Tap A"], [2, "Tap B"], [3, step]])
+      if (!same.asked || !again.asked) wrong.push(`${goal} → ${step}${a} / ${b}`)
+    }
+  }
+  expect(pairs.length).toBeGreaterThan(5)
+  expect(wrong).toEqual([])
+}, 60_000)
 
 test("a run that only waits is stuck, and says so", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "WAIT", step_text: "Tap OK" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }

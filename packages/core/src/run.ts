@@ -259,25 +259,37 @@ export interface Risk {
   asked: boolean
 }
 
-/** A plan line's tag, at its end: "[risk: none]", "[risk: send, asked]", "[risk: delete, not asked]". */
-const RISK = /\s*\[risk:\s*(none|send|post|delete|pay)\s*(?:,\s*(asked|not asked)\s*)?\]\s*$/i
+/**
+ * A plan line's tag, at its very end after a space, exactly as the planner is told to write it: "[risk: none]",
+ * "[risk: send, asked]", "[risk: delete, not asked]". Anything else is no tag and stays in the line.
+ */
+const RISK = /^(.*\S)\s+\[risk: (?:none|(send|post|delete|pay), (asked|not asked))\]$/
 
 /**
- * A planner's plan without its tags, and each tagged line's tag. A tag that is not one of the above stays in the
- * line, and the line has none: it is asked about as if the planner had said nothing.
+ * A planner's plan without its tags, and the tag of each of its steps by place (undefined for a step with none).
+ * A plan with no tag is kept as it came, and a line with something that is not a tag keeps it: the rules for words
+ * see what they saw without tags.
  */
-export function readRisks(plan: string): { plan: string; risks: Map<string, Risk> } {
-  const risks = new Map<string, Risk>()
-  const lines = planLines(plan).map((line) => {
-    const tag = RISK.exec(line)
-    if (!tag) return line
-    const kind = tag[1]!.toLowerCase() as Risk["kind"]
-    if (kind !== "none" && !tag[2]) return line
-    const step = line.slice(0, tag.index)
-    risks.set(step, { kind, asked: tag[2]?.toLowerCase() === "asked" })
-    return step
-  }).filter(Boolean)
-  return { plan: risks.size > 0 ? formatPlan(lines) : plan, risks }
+export function readRisks(plan: string): { plan: string; risks: (Risk | undefined)[] } {
+  const lines = planLines(plan)
+  const tags = lines.map((line) => RISK.exec(line))
+  const risks = tags.map((tag): Risk | undefined => (tag ? { kind: (tag[2] ?? "none") as Risk["kind"], asked: tag[3] === "asked" } : undefined))
+  if (!tags.some(Boolean)) return { plan, risks }
+  return { plan: formatPlan(lines.map((line, i) => tags[i]?.[1] ?? line)), risks }
+}
+
+/** Whether a tag asks of itself (see asksFirst): any but a send, post or delete the goal asks for. */
+function asksByTag(risk: Risk): boolean {
+  return !(risk.asked && risk.kind !== "none" && risk.kind !== "pay")
+}
+
+/**
+ * The tag for `step`, a step of the plan `lines` with the tags `risks`. Steps with the same words may have other
+ * tags, and which of them is meant cannot be told: a tag of theirs that asks is taken, as a tag only adds questions.
+ */
+function riskOf(lines: string[], risks: (Risk | undefined)[], step: string): Risk | undefined {
+  const tags = lines.flatMap((line, i) => (step && line === step && risks[i] ? [risks[i]] : []))
+  return tags.find(asksByTag) ?? tags[0]
 }
 
 /**
@@ -295,7 +307,7 @@ export function asksFirst(goal: string, step: string, mode: Mode, risk?: Risk): 
   const auto = mode === "auto"
   const before = finalBefore(step) && !(auto && goalAskedBefore(goal, step))
   const now = finalNow(plain(step)) && !(auto && goalAsks(goal, step))
-  const tagged = auto && risk !== undefined && !(risk.asked && risk.kind !== "none" && risk.kind !== "pay")
+  const tagged = auto && risk !== undefined && asksByTag(risk)
   return before || now || tagged
 }
 
@@ -371,8 +383,8 @@ export async function run(brain: Brain, device: Device, options: RunOptions): Pr
 class Loop {
   private result: RunResult
   private plan = ""
-  /** The planner's tag for each step of its plan that has one (see asksFirst). */
-  private risks = new Map<string, Risk>()
+  /** The planner's last plan, and its steps' tags by place (see asksFirst). */
+  private tags: { plan: string; risks: (Risk | undefined)[] } = { plan: "", risks: [] }
   /** Whether the planner is still asked. */
   private auto: boolean
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -595,9 +607,8 @@ class Loop {
     const answer = await this.askPlanner(shot, ask)
     if (!answer || ask.kind === "type" || ask.kind === "open") return answer
     // A plan: its steps' tags are kept for the questions before final steps, and the plan goes on without them.
-    const { plan, risks } = readRisks(answer)
-    this.risks = risks
-    return plan
+    this.tags = readRisks(answer)
+    return this.tags.plan
   }
 
   private async askPlanner(shot: Shot, ask: Ask): Promise<string> {
@@ -692,6 +703,8 @@ class Loop {
     }
     this.phase = "model"
     let answer: ActResult
+    // The tags of the plan the actor is shown: a plan written while its action is decided does not change them.
+    const risks = this.tags.plan === this.plan ? this.tags.risks : []
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
@@ -730,6 +743,7 @@ class Loop {
     const lines = planLines(this.plan)
     const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
     const line = lines[Math.min(no, lines.length) - 1] ?? ""
+    const risk = riskOf(lines, risks, line)
     // The plan's last step done, the actor goes back to an earlier one: the plan is through, and the goal may be
     // done (on the real phone, a stopwatch started and stopped, then started and stopped again until max_steps).
     const through = Boolean(this.ios && this.finished && this.finished.plan === this.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
@@ -737,7 +751,7 @@ class Loop {
     else if (through) this.finished = undefined
     let more = false
     try {
-      if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line)
+      if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line, risk)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else if (through) more = await this.checkRepeat(shot, step, "again", "Manina did the plan's last step and goes back to an earlier one")
       else if (unsureWait) more = await this.wait()
@@ -752,7 +766,7 @@ class Loop {
             more = decision.kind === "handback"
           }
         }
-        more ||= await this.act(decision, answer, shot, step, line)
+        more ||= await this.act(decision, answer, shot, step, line, risk)
       }
     } finally {
       this.result.steps.push(step)
@@ -956,8 +970,11 @@ class Loop {
     this.counts[kind]++
   }
 
-  /** Do what the actor chose. `line` is the step in the plan's own words. False when the run ends here. */
-  private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
+  /**
+   * Do what the actor chose. `line` is the step in the plan's own words, and `risk` its tag in that plan. False when
+   * the run ends here.
+   */
+  private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string, risk?: Risk): Promise<boolean> {
     if (d.kind === "done") {
       const verdict = await this.verdict(shot)
       if (verdict === "go") return true
@@ -994,7 +1011,6 @@ class Loop {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
       const mode = this.said.length === 0 ? this.mode : "ask"
-      const risk = this.risks.get(line)
       if (finals.some((step) => asksFirst(this.o.goal, step, mode, risk))) {
         const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))
         if (yes === "changed") return true
