@@ -16,12 +16,19 @@
 - A message that comes while a run's question waits for an answer sets that answer aside: the run takes the message
   up when the question is answered and decides again for the changed goal. Before, a yes to "Is the goal done?" or
   to a final step was acted on for the goal as it was, and the message was kept only as late.
-- Buying, ordering, subscribing, transferring money and topping up ("Tap Buy", "Place this order", "Top-Up",
-  "点击购买", "点击转账", "Tap Subscribe") are final steps, asked about first like paying, however they are spaced or
-  hyphenated; a step that opens a page or a list ("打开订阅列表") is not. In `auto`, the goal must say to do it
-  (pay, buy, send, publish, delete): one that only names it ("查看购买记录", "Transfer photos to my laptop") no
-  longer has the step done unasked. 别 is "don't" except in a short list of words (别人, 特别, 分别...), and always
-  right before a verb ("别处理").
+- **Money steps always ask, in `ask` and `auto` alike**: paying, buying, ordering, subscribing, transferring,
+  topping up, donating, tipping, red packets, any amount ("Tap Buy", "Place this order", "Top-Up", "点击购买",
+  "点击转账", "Tap Subscribe"), however they are spaced or hyphenated. Before, `auto` paid unasked when the goal
+  seemed to ask for it, and read goals such as "查看购买记录" or "Transfer photos to my laptop" that way; no goal
+  lets a payment through now. `always` still asks nothing.
+- In `auto`, a step that sends, publishes or deletes is done unasked only when the goal has that verb (send/发送,
+  post/发布, delete/删除) and no word that says not to anywhere in it (not, never, without, 别, 不, 勿, 莫, 取消...).
+  This asks more often than before ("帮别人发送", "分别发送" ask): before, "备注部分别再发送" was taken as a yes.
+  A step that only confirms asks.
+- Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
+  "删除列表中的旧条目" were not), except one that only opens or views a place ("打开订阅列表", "打开我的订阅").
+- A scheduled intent saved with a goal of only spaces is refused when its time comes, before the phone is taken, as
+  `POST /runs` refuses it.
 - `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit, and so is a number
   too large to be exact (310 digits were Infinity), before an intent is saved with `--save`.
 

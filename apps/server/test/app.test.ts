@@ -602,12 +602,16 @@ test("a message the run had no step left to take up is kept as late", async () =
 
 // The review of #90: an intent saved before goals were bounded was scheduled straight into Runs.start, past the
 // HTTP check, and its 1001 characters went to the actor.
-test("a goal too long for a run is refused where the scheduler starts it, before a phone or a model is taken", async () => {
+test("a goal too long for a run, or empty, is refused where the scheduler starts it, before a phone or a model is taken", async () => {
   const taken: string[] = []
   const runs = new Runs({ pickDevice: async () => (taken.push("phone"), device), resolveBrain: () => (taken.push("model"), { actor: {} as never }) })
   const refused = await runs.start({ goal: "g".repeat(1001), intentId: "i1" }, { way: "schedule", agent: "none" }).catch((error) => error)
   expect(refused).toBeInstanceOf(TooLongError)
   expect(refused.message).toStartWith("the goal is 1001 characters, more than the 1000 Manina takes")
+  // The review of #90: an old goal of only spaces is refused there too, as POST /runs refuses it.
+  const empty = await runs.start({ goal: " \n\t ", intentId: "i1" }, { way: "schedule", agent: "none" }).catch((error) => error)
+  expect(empty).toBeInstanceOf(InputError)
+  expect(empty.message).toStartWith("the goal is empty")
   expect(taken).toEqual([])
 })
 

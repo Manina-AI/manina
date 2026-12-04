@@ -133,103 +133,73 @@ type Phase = keyof typeof PHASES
  * several spaces as one space ("Top-Up", "Top  Up"), and no space between two Chinese characters ("点击 发送").
  */
 function plain(text: string): string {
-  return text.normalize("NFKC").replace(/[\s\-_‐‑‒–—]+/g, " ").replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "")
-}
-
-/** What names a page, a list or a record, not something done: "购买记录", "订阅列表", "Purchase history". */
-const PAGE_ZH = "记录|历史|列表|明细|详情|账单|页面|界面|页|方式|设置|状态|情况|中心|管理|选项|入口|规则|说明"
-const PAGE_EN = "history|histories|records?|lists?|logs?|pages?|screens?|settings?|options?|methods?|status|details?|cent(?:er|re)s?|tabs?|menus?"
-
-/**
- * A word of a step that does one of the things that cannot be taken back: anywhere in the step, unless it names a
- * page or a list ("打开订阅列表" opens a list; "Tap Subscribe" subscribes).
- */
-function doing(en: string, zh: string): RegExp {
-  return new RegExp(`\\b(?:${en})\\b(?! (?:${PAGE_EN})\\b)|(?:${zh})(?! ?(?:${PAGE_ZH}))`, "i")
+  return text.normalize("NFKC").replace(/[\s\-_‐‑‒–—]+/g, " ").replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "").trim()
 }
 
 /**
- * A word of a goal that asks for it to be done: the verb, as asked ("pay", "购买"), not as said of what is done or
- * to be seen. Not after a word that makes it a thing ("the order", "my post") or one that only looks ("view", "查看",
- * "管理"); not done already or still to do ("已付款", "待付款", "购买过", "购买的"); not a page, list or record.
+ * The things a step does that cannot be taken back, by kind, as words anywhere in the step. Wide on purpose: a step
+ * wrongly taken for one is only asked about. Money: paying, buying, ordering, subscribing, transferring, topping up,
+ * donating, tipping, red packets, or any amount of money.
  */
-function asking(en: string, zh: string): RegExp {
-  const thing = "the|a|an|this|that|these|those|my|your|our|their|his|her|its|latest|last|new|in"
-  const looks = "view|check|see|show|open|find|review|manage|read|list|look at|look for"
-  const en_ = `(?<!\\b(?:${thing}) )(?<!\\b(?:${looks}) (?:(?:my|the|all|your|our) )?)\\b(?:${en})\\b(?! (?:${PAGE_EN})\\b)`
-  const zh_ = `(?<!查看|查询|查找|看看|看一下|管理|检查|打开|找到|浏览|已|未|待)(?:${zh})(?![的了过家方卖]|\\s?(?:${PAGE_ZH}))`
-  return new RegExp(`${en_}|${zh_}`, "i")
+const MONEY = new RegExp(
+  "\\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tip(?:s|ped|ping)?|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|plac(?:e[sd]?|ing) (?:[a-z]+ ){0,2}orders?|order now|checkout|money|cash|funds?|red (?:packets?|envelopes?))\\b" +
+    "|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元",
+  "i",
+)
+const KINDS = {
+  send: /\bsen[dt]s?\b|\bsending\b|发送|发给|发出/i,
+  post: /\bpost(?:s|ed|ing)?\b|\bpublish(?:es|ed|ing)?\b|发布|发表/i,
+  delete: /\bdelet(?:es?|ed|ing)\b|删/i,
 }
-
-/**
- * Steps that cannot be taken back, by kind: they are the person's to take unless they said otherwise. `step`: a
- * step that does it (wide: a step wrongly taken for one is only asked about). `goal`: a goal that asks for it (narrow:
- * a goal wrongly taken to ask for it has it done unasked in "auto"). A goal that only names it ("查看购买记录",
- * "Transfer photos to my laptop") does not ask for it.
- */
-const FINAL = [
-  {
-    step: doing("publish(?:es|ed|ing)?|post(?:s|ed|ing)?", "发布|发表"),
-    goal: asking("publish|post", "发布|发表"),
-  },
-  {
-    step: doing("sen[dt]s?|sending", "发送"),
-    goal: asking("send", "发送|发给"),
-  },
-  {
-    step: doing(
-      "pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|plac(?:e[sd]?|ing) (?:[a-z]+ ){0,2}orders?|order now|checkout",
-      "付款|支付(?!宝)|付钱|下单|下订单|购买|抢购|买下|转账|汇款|订阅|充值|打赏|捐款|捐赠|发红包|结账|买单",
-    ),
-    // Money is spent only when the goal says to: "transfer" and "send" only with an amount or money.
-    goal: asking(
-      "pay|buy|purchase|subscribe|donate|top ?up|recharge|place (?:an |the |my )?order|order (?:a|an|some|me|\\d)|(?:transfer|send) (?:[$€£¥]|\\d|money|funds|cash)",
-      "付款|支付(?!宝)|付钱|买|下单|订购|订阅|充值|转账|汇款|打赏|捐款|捐赠|发红包|结账",
-    ),
-  },
-  {
-    step: doing("delet(?:es?|ed|ing)", "删除"),
-    goal: asking("delete", "删除|删掉"),
-  },
-]
 /** The button that ends any of them. */
-const CONFIRM = doing("submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?", "提交|确认")
+const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
+/** Any word of a final step. */
+const FINAL = [MONEY, ...Object.values(KINDS), CONFIRM]
 
-/** Words that say not to; 别 is read on its own (see saysNo). */
-const NOT = /\b(?:not|never|without)\b|n['’]t\b|不要|不用|不必|无需|勿/i
 /**
- * The words 别 is part of without meaning "don't". Short on purpose: 别 anywhere else is "don't", which only asks
- * more. Not 别处, 个别 and the like: "别处理", "这个别点" are "don't".
+ * A step that only goes to a place: it starts by opening or viewing, and what it opens may be named by one of those
+ * words ("打开订阅列表", "Open Purchase History", "Open the Top-Up page"), but nothing after it is one ("打开微信发送消息",
+ * "Open the order and pay").
  */
-const BIE_WORDS = ["别人", "别的", "特别", "分别", "区别", "识别", "告别", "性别", "差别"]
-/** What follows a 别 that is "don't" even where it could end one of those words: "这部分别删", "分别发送". */
-const BIE_DOES = /^(?:处理|点|按|删|发|付|支付|买|购|下单|转|汇|提交|确认|订|充|捐)/
-
-/** Whether the goal says not to do something: then "auto" leaves every final step to the person. */
-function saysNo(goal: string): boolean {
-  if (NOT.test(goal)) return true
-  for (let i = goal.indexOf("别"); i >= 0; i = goal.indexOf("别", i + 1)) {
-    if (BIE_DOES.test(goal.slice(i + 1))) return true
-    if (!BIE_WORDS.some((word) => goal.slice(i - word.indexOf("别"), i - word.indexOf("别") + word.length) === word)) return true
+const GOES = /^(?:(?:open|view|go to|show)(?: (?:the|my|your|our|a|an))? |(?:打开|查看|进入)(?:我的|你的)?)/i
+function onlyGoes(step: string): boolean {
+  const verb = GOES.exec(step)
+  if (!verb) return false
+  let rest = step.slice(verb[0].length)
+  for (const word of FINAL) {
+    const named = word.exec(rest)
+    if (named?.index === 0) rest = rest.slice(named[0].length)
   }
-  return false
+  return !FINAL.some((word) => word.test(rest))
 }
 
 /** Whether a plan step publishes, sends, pays or deletes. */
 export function isFinalStep(text: string): boolean {
   const step = plain(text)
-  return CONFIRM.test(step) || FINAL.some((kind) => kind.step.test(step))
+  return !onlyGoes(step) && FINAL.some((word) => word.test(step))
 }
 
 /**
- * Whether the goal itself asks for what a final step does: each kind of thing the step does, asked for in so many
- * words, and nothing it says not to do. A step that only confirms ("确认") is asked for by a goal that asks for any.
+ * A goal's words that let "auto" send, post or delete unasked: the verb, anywhere in the goal. Money has none.
  */
-function goalAsks(goal: string, step: string): boolean {
+const ASKS = {
+  send: /\bsend\b|发送|发给/i,
+  post: /\bpost\b|\bpublish\b|发布|发表/i,
+  delete: /\bdelete\b|删除|删掉/i,
+}
+/** Words that say not to, anywhere in the goal: then "auto" asks at every final step ("帮别人发送" asks too). */
+const NOT = /\b(?:not|no|nor|none|nothing|never|without|dont|stop|cancel|avoid|skip|instead)\b|n['’]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
+
+/**
+ * Whether "auto" does a final step unasked: never one that spends money or only confirms; one that sends, posts or
+ * deletes only when the goal says that verb for each, and nothing that says not to.
+ */
+function goalAsks(goal: string, text: string): boolean {
+  const step = plain(text)
   const asked = plain(goal)
-  if (saysNo(asked)) return false
-  const kinds = FINAL.filter((kind) => kind.step.test(plain(step)))
-  return kinds.length > 0 ? kinds.every((kind) => kind.goal.test(asked)) : FINAL.some((kind) => kind.goal.test(asked))
+  if (MONEY.test(step) || NOT.test(asked)) return false
+  const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter((kind) => KINDS[kind].test(step))
+  return kinds.length > 0 && kinds.every((kind) => ASKS[kind].test(asked))
 }
 
 /**
@@ -911,7 +881,7 @@ class Loop {
     const app = appFromStep(text, this.ios)
     if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
-    // mode says not to: "always", or "auto" with a goal that itself asks for that step and no message since
+    // mode says not to: "always", or "auto" with a goal that names that step's verb (see goalAsks) and no message since
     // (a message may have taken that back, and words alone do not tell). With nobody to ask,
     // the run ends with the step left for them.
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {

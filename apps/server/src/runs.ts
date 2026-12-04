@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { NotReadyError } from "./phones.ts"
@@ -103,6 +103,7 @@ export class Runs {
   async start(request: RunRequest, origin: Origin = { way: "api", agent: "none" }): Promise<Live> {
     // POST /runs refuses it already; an intent scheduled before that rule comes here as it was saved. Refused before
     // a phone is taken or a model called: every model call would refuse it.
+    if (!request.goal.trim()) throw new InputError("the goal is empty: give it one (for a scheduled intent, save it again with a goal)")
     const long = goalTooLong(request.goal)
     if (long) throw new TooLongError(`the goal ${long}: shorten it (for a scheduled intent, save it again with a shorter goal)`)
     const refused = (code: FailureCode) => (error: unknown): never => {

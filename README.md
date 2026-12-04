@@ -207,22 +207,26 @@ changing it. Manina's own models do not answer questions in words, so with only 
 
 How much a run does without asking is its **mode**. Set it with `manina mode ask|auto|always`, or `--mode` on one run.
 
-| Mode | A step Manina is unsure of | A step that publishes, sends, pays or deletes |
-|---|---|---|
-| `ask` (default) | asks you | asks you |
-| `auto` | does it | does it when the goal itself asks for one; else asks you |
-| `always` | does it | does it |
+| Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
+|---|---|---|---|
+| `ask` (default) | asks you | asks you | asks you |
+| `auto` | does it | does it when the goal says that verb and nothing in it says not to; else asks you | asks you |
+| `always` | does it | does it | does it |
 
-- A step that publishes, sends, pays or deletes is known by the words of the plan step, however they are spaced or
-  hyphenated ("Top-Up", "TopUp", "点击 付款"). Paying includes buying, ordering, subscribing, transferring money and
-  topping up ("Buy", "Place this order", "购买", "转账", "订阅", "充值"). A step that opens a page, a list or a record
-  ("打开订阅列表", "Open Purchase History") is not one.
-- In `auto`, the goal asks for the step only when it says to do that kind of thing: to pay or buy, to send, to
-  publish, to delete. A goal that only names it does not: "查看购买记录", "查看待付款订单", "管理订阅",
-  "Transfer photos to my laptop" (transferring counts as paying only with an amount or money: "Transfer $20 to Sam").
-- In `auto`, a goal that says not to ("do not send", "不要发", "别发", "别处理") never counts as asking for the step.
-  别 is "don't" except in a few words (别人, 别的, 特别, 分别, 区别, 识别, 告别, 性别, 差别), and right before a verb
-  ("这部分别删", "分别发送") it is "don't" even there: when it could be either, the step is asked about.
+- **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
+  Only `always` pays without asking.
+- A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
+  are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering,
+  subscribing, transferring, topping up, donating, tipping, red packets and any amount ("Buy", "Place this order",
+  "Send $20", "购买", "转账", "订阅", "充值", "红包", "100元"). The one step that is not one only opens or views a
+  place: it starts with open, view, go to, show, 打开, 查看 or 进入, and only the place it opens may be named by such a
+  word ("打开订阅列表", "Open Purchase History", "打开我的订阅"). "打开微信发送消息" and "Open the order and pay" are final
+  steps.
+- In `auto`, a step that sends, publishes or deletes is done unasked only when both hold: the goal has the verb (send,
+  发送 or 发给; post, publish, 发布 or 发表; delete, 删除 or 删掉), and the goal has no word that says not to anywhere
+  in it (not, n't, no, never, without, stop, cancel, 别, 不, 没, 勿, 莫, 无需, 取消 and the like). Words that only
+  contain one ("帮别人发送", "分别发送") ask too: Manina would rather ask once too often than miss a "don't". A step
+  that only confirms ("点击确认", "Tap Submit") asks.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 

@@ -64,7 +64,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   history [list] | show ID|latest  runs on this computer
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
-                                   pays or deletes (ask, the default); those when the goal asks for them (auto); all (always)
+                                   pays or deletes (ask, the default); sends, posts and deletes the goal names, never
+                                   payments (auto); all (always)
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
