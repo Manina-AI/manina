@@ -9,13 +9,19 @@
   the pointer inside the screen as it was when the pointer connected: after the phone turns, the Bluetooth pointer
   connects again (a few seconds, mirroring stays up) and then reaches all of the screen, in both ways, also while a
   phone may pair. `screen` and `find` without `--tap` are never refused for the pointer check. Upright, aiming,
-  clicking and the pointer check are as before. Either way a tap, press or drag is refused when the screen turned after the
-  place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
+  clicking and the pointer check are as before. Either way a tap, press or drag is refused when the screen turned
+  after the place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
   A `tap --text`, or a run's tap, cancelled before its click sends no click (a coordinate `tap`, `press` or `drag`
   through `manina` is not cancelled that way, as before). The pointer check is main's, once per device and mirroring
   session, whichever way the screen is; typing is never refused for a turn. A button-down report the phone refuses
   no longer leaves the button down, which made the next move a drag.
 
+- When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
+  what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
+  then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
+  `manina serve --stop`, `manina iphone pair`). Before, it said the phone was not paired, or that the keyboard
+  reached another device. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
+  so its floating button stays hidden while Manina is connected (the pointer still works).
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a

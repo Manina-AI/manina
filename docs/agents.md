@@ -55,7 +55,10 @@ involved. This document is about the second way, which two things make up:
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI
   reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
-  server what is in the way. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
+  server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
+  away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
+  `verify`/`check` in `packages/core/src/device/iphone/phone.ts`, which no longer turns a phone away (a failed
+  check refuses that command only), so that status is not reached now. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead, what each state of the phone means,
   and when to stop and ask the person.
