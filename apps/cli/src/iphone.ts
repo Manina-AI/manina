@@ -21,7 +21,7 @@ function describe(s: IPhoneStatus): string {
 }
 
 /**
- * A plain file of this account's (not a link, a pipe or another's file) set to 0600. Only an extra once the
+ * Tries to set a plain file of this account's (not a link, a pipe or another's file) to 0600. Only an extra once the
  * picture is written: whatever stands in the way of it (the name gone, as a pipe's may be once it is read) is let be.
  */
 function privateFile(file: string): void {
@@ -60,7 +60,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     if (rest.length !== 1) throw new UsageError(USAGE)
     const picture = await api.bytes("/iphone/frame")
     // A picture of someone's phone. Written where it is told, as it always was (through a link, into a pipe): a new
-    // file is created 0600, and an existing plain file of this account's is set to 0600 after writing.
+    // file is created 0600, and it tries to set an existing plain file of this account's to 0600 after writing.
     writeFileSync(rest[0]!, picture, { mode: 0o600 })
     privateFile(rest[0]!)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
