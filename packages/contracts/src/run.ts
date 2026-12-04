@@ -1,7 +1,8 @@
 /**
  * How much a run does without asking. "ask": it asks before a step the actor is unsure of, and before one that
  * publishes, sends, pays or deletes. "auto": it does the unsure ones, and a step that sends, publishes or deletes
- * when the goal says that verb and nothing that says not to; it always asks before a step that spends money.
+ * when the goal says that verb, nothing that says not to, and nothing that reads, views or looks for something; it
+ * always asks before a step that spends money.
  * "always": it asks nothing, payments included. With nobody to ask, a step it would ask about is left for
  * the person and the run ends as "needs".
  */

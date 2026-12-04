@@ -210,7 +210,7 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 | Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
 |---|---|---|---|
 | `ask` (default) | asks you | asks you | asks you |
-| `auto` | does it | does it when the goal says that verb and nothing in it says not to; else asks you | asks you |
+| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something; else asks you | asks you |
 | `always` | does it | does it | does it |
 
 - **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
@@ -232,8 +232,11 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   发送 or 发给; post, publish, 发布 or 发表; delete, 删除 or 删掉), and the goal has no word that says not to anywhere
   in it (not, cannot, n't, no, never, without, avoid, refrain, skip, stop, cancel, forbidden, prohibited, 别, 不, 没,
   勿, 莫, 无需, 禁, 取消 and the like). Words that only
-  contain one ("帮别人发送", "分别发送") ask too: Manina would rather ask once too often than miss a "don't". A step
-  that only confirms ("点击确认", "Tap Submit") asks.
+  contain one ("帮别人发送", "分别发送") ask too: Manina would rather ask once too often than miss a "don't". A goal
+  that reads, views or looks for something (view, read, check, review, look at, see, show, open, find, search, 查看,
+  看看, 看一下, 浏览, 阅读, 读, 检查, 打开, 找, 搜索) asks as well: in "查看小王发给我的消息", "查看昨天删掉的便签" or
+  "Read my previous post" the verb names what is looked at, not what to do. So does a goal that also does it
+  ("打开微信发送消息给小王"); "发送消息给小王" does not. A step that only confirms ("点击确认", "Tap Submit") asks.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 

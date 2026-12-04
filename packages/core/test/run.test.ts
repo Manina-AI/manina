@@ -247,6 +247,22 @@ const REVIEWED_AGAIN: [goal: string, step: string, ask: typeof ASKED, auto: type
   ["Check my orders", "Open Order history", DONE, DONE],
 ]
 
+// The fifth review of #90 (54761fa): the first two asked on main and were tapped unasked in "auto"; the other three were
+// tapped unasked in "auto" on main too. A goal that reads, views or looks for something asks at every final step, even
+// one that also does it ("打开微信发送消息给小王"); one that only does it still does not.
+const REVIEWED_FIFTH: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED][] = [
+  ["查看小王发给我的消息", "点击发送", ASKED, ASKED],
+  ["查看昨天删掉的便签", "点击删除", ASKED, ASKED],
+  ["查看小王发送给我的消息", "点击发送", ASKED, ASKED],
+  ["查看昨天删除的便签", "点击删除", ASKED, ASKED],
+  ["Read my previous post", "Tap Post", ASKED, ASKED],
+  ["打开微信发送消息给小王", "点击发送", ASKED, ASKED],
+  ["Open Notes and delete the old note", "Tap Delete", ASKED, ASKED],
+  ["Check the draft and send it", "Tap Send", ASKED, ASKED],
+  ["发送消息给小王", "点击发送", ASKED, DONE],
+  ["Send the draft", "Tap Send", ASKED, DONE],
+]
+
 /** Steps and goals, English and Chinese: whether the step is asked about in "ask" and in "auto", and so tapped. */
 const PAIRS: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED][] = [
   // Money: always asked, whatever the goal; an amount next to a currency, either side, and money sent, are money.
@@ -331,7 +347,7 @@ const PAIRS: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED]
   ["Check the weather", "Open Weather", DONE, DONE],
 ]
 
-for (const [name, table] of [["the third review's", REVIEWED], ["the fourth review's", REVIEWED_AGAIN], ["these", PAIRS]] as const) {
+for (const [name, table] of [["the third review's", REVIEWED], ["the fourth review's", REVIEWED_AGAIN], ["the fifth review's", REVIEWED_FIFTH], ["these", PAIRS]] as const) {
   test(`${name} steps and goals are asked about, and tapped, as the table says`, async () => {
     for (const [goal, step, ask, auto] of table) {
       expect([goal, step, "ask", await finalStep(goal, step, "ask")]).toEqual([goal, step, "ask", ask])

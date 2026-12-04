@@ -26,6 +26,9 @@
   post/发布, delete/删除) and no word that says not to anywhere in it (not, cannot, never, without, avoid, 别, 不,
   勿, 莫, 取消, forbidden, prohibited, 禁止...).
   This asks more often than before ("帮别人发送", "分别发送" ask): before, "备注部分别再发送" was taken as a yes.
+  A goal that reads, views or looks for something (view, read, check, open, find, search, 查看, 看看, 浏览, 读, 检查,
+  打开, 找, 搜索...) asks too: "查看小王发送给我的消息" no longer sends and "Read my previous post" no longer posts
+  unasked. A goal that also does it asks as well ("打开微信发送消息给小王").
   A step that only confirms asks.
 - Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
   "删除列表中的旧条目", "给小王发消息", "给小王发一封电子邮件", "Empty Trash" were not; any word for doing away with

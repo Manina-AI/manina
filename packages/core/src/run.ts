@@ -206,13 +206,21 @@ const ASKS = {
 const NOT = /\b(?:not|cannot|no|nor|none|nothing|never|without|dont|cant|wont|shouldnt|mustnt|stop|cancel|avoid(?:s|ed|ing)?|refrain(?:s|ed|ing)?|skip(?:s|ped|ping)?|instead|forb(?:id|ids|ade|idden|idding)|prohibit(?:s|ed|ing)?|disallow(?:s|ed|ing)?)\b|n['’‘ʼ]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
 
 /**
+ * Words that read, view or look for, anywhere in the goal: then "auto" asks at every final step. Such a goal names
+ * sending or deleting only as what it looks at ("查看小王发给我的消息", "查看昨天删掉的便签", "Read my previous post").
+ * It asks too when the goal also does it ("打开微信发送消息给小王"): asking once too often is the price.
+ */
+const READS =
+  /\b(?:view(?:s|ed|ing)?|read(?:s|ing)?|check(?:s|ed|ing)?|review(?:s|ed|ing)?|look(?:s|ed|ing)? at|see(?:s|n|ing)?|saw|show(?:s|n|ed|ing)?|open(?:s|ed|ing)?|find(?:s|ing)?|found|search(?:es|ed|ing)?)\b|查看|看看|看一下|浏览|阅读|读|检查|打开|找|搜索/i
+
+/**
  * Whether "auto" does a final step unasked: never one that spends money or only confirms; one that sends, posts or
- * deletes only when the goal says that verb for each, and nothing that says not to.
+ * deletes only when the goal says that verb for each, nothing that says not to, and nothing that only reads.
  */
 function goalAsks(goal: string, text: string): boolean {
   const step = plain(text)
   const asked = plain(goal)
-  if (MONEY.test(step) || CODE.test(step) || NOT.test(asked)) return false
+  if (MONEY.test(step) || CODE.test(step) || NOT.test(asked) || READS.test(asked)) return false
   const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter((kind) => KINDS[kind].test(step))
   return kinds.length > 0 && kinds.every((kind) => ASKS[kind].test(asked))
 }
