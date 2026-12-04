@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import * as fs from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { credentials, saveCredential } from "../src/auth.ts"
@@ -42,4 +43,20 @@ test("a name as long as the filesystem allows is written", () => {
   writePrivate(file, "picture")
   expect(readFileSync(file, "utf8")).toBe("picture")
   expect(readdirSync(dir)).toEqual([`${"a".repeat(251)}.jpg`])
+})
+
+test("a failed rename closes the new file once and removes it", () => {
+  const file = join(dir, "taken")
+  mkdirSync(file)
+  const open = spyOn(fs, "openSync")
+  const close = spyOn(fs, "closeSync")
+  try {
+    expect(() => writePrivate(file, "data")).toThrow()
+    const fd = open.mock.results[0]?.value
+    expect(close.mock.calls.filter(([closed]) => closed === fd)).toHaveLength(1)
+  } finally {
+    open.mockRestore()
+    close.mockRestore()
+  }
+  expect(readdirSync(dir)).toEqual(["taken"])
 })

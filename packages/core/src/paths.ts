@@ -25,14 +25,14 @@ export function writePrivate(file: string, data: string | Uint8Array): void {
   const fresh = join(dirname(file), `.manina-${randomBytes(6).toString("hex")}.tmp`)
   const fd = openSync(fresh, "wx", 0o600)
   try {
-    fchmodSync(fd, 0o600)
-    writeFileSync(fd, data)
-    closeSync(fd)
+    try {
+      fchmodSync(fd, 0o600)
+      writeFileSync(fd, data)
+    } finally {
+      closeSync(fd)
+    }
     renameSync(fresh, file)
   } catch (error) {
-    try {
-      closeSync(fd)
-    } catch {}
     rmSync(fresh, { force: true })
     throw error
   }
