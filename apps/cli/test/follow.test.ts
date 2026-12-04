@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
+import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { Output } from "../src/output.ts"
 import { follow, report } from "../src/tasks.ts"
@@ -60,8 +60,11 @@ function scene(script: (say: (event: ServerEvent) => void, type: (line: string |
 }
 
 const settle = () => Bun.sleep(20)
-/** Longer than a line can be mistaken for one typed before the question. */
-const READ = TYPED_BEFORE_MS + 50
+/**
+ * Longer than a line can be mistaken for one typed before the question (400 ms). Times here are written out, not
+ * taken from the program, so a window that grows or shrinks fails these tests.
+ */
+const READ = 450
 const ask = (id: number, final = true): ServerEvent => ({ type: "ask", id, question: "This step sends: Tap Send. Do it?", final })
 const QUESTION = "This step sends: Tap Send. Do it? Type 4821 to do it, or n: "
 
@@ -101,9 +104,9 @@ test("a line read just as a question appears was typed before it", async () => {
     // an Enter read a moment after the question appeared, and one read just before the window ends
     await later(1)
     type("")
-    await later(TYPED_BEFORE_MS - 2)
+    await later(398)
     type("")
-    // the window is over: what is read now was typed for the question
+    // 400 ms: the window is over, what is read now was typed for the question
     await later(1)
     type("open the next one")
     await settle()
