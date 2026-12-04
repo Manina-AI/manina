@@ -249,7 +249,8 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   whether the goal asks for it. In `auto`, a step it tags as not asked for, as none or as pay asks, even where the
   words above let it through: in "总结小王发送给我的消息", "恢复昨天删除的便签" and "Summarize my previous post" the
   verb is what happened, not what to do, and only the planner can tell. A tag only adds questions, never takes one
-  away. A step with no tag (your own steps, a planner that answers without tags, the Manina account's planner
+  away: the words above are read on the step both with its tag and without, and a tag is one only at the line's end
+  after a space. A step with no tag (your own steps, a planner that answers without tags, the Manina account's planner
   for now) is decided by the words alone.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
