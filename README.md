@@ -70,9 +70,11 @@ For three minutes a phone may pair, and the first one that starts mirroring beco
    Mac's own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
 2. **Control Centre > Screen Mirroring > Manina**.
 3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows. Manina checks that the pointer
-   shows on the mirrored picture once per Bluetooth connection and mirroring session, and turns the phone away when
-   it does not; `manina doctor` then says so and names AssistiveTouch first. A check that passed is not made again
-   in the same session, so AssistiveTouch turned off after it is not noticed by it.
+   shows on the mirrored picture while pairing, and before `manina screen`, `tap` and the other direct commands,
+   `find`, a run or `manina doctor` use the phone. If the check fails and Manina turns the phone away, `manina doctor`
+   reports that and lists AssistiveTouch first. If it fails and the phone is not turned away, doctor says to run it
+   again in ten seconds. A check that passed is not made again for the same Bluetooth device and mirroring session,
+   so AssistiveTouch turned off after it is not noticed.
 4. On the same page, under **Pointer Devices**, turn **Always Show Menu** off (recommended). The floating
    AssistiveTouch button then stays hidden while Manina is connected, so it cannot cover a control in an app, and
    the pointer still works. It shows again while Manina is not connected.
@@ -82,7 +84,7 @@ Pairing is once. After that the phone reconnects by itself, and Manina can use i
 | Command | |
 |---|---|
 | `manina devices` | the phones this computer reaches |
-| `manina doctor` | checks the server, Bluetooth, mirroring, text reading and the account, and says when the phone was turned away because its pointer did not show, with the next step for each failure |
+| `manina doctor` | checks the server, Bluetooth, mirroring, text reading and the account, and says when the phone was turned away because the check that its pointer shows failed, with the next step for each failure |
 | `manina iphone status` | says what is missing |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget` | lets no phone in until the next `pair` |

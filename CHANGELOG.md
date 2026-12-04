@@ -6,7 +6,8 @@
   mirrored picture failed, with the checks to make, most likely first: AssistiveTouch on (Settings > Accessibility >
   Touch > AssistiveTouch), a still screen, and no other device on the Apple Account holding the Manina keyboard;
   then how to let the phone in again. Before, it said the phone was not paired, or that the keyboard reached another
-  device. The check is made once per Bluetooth connection and mirroring session, as before. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
+  device. A check that fails without turning the phone away keeps the ten-second retry, and, as before, a check
+  that passed is not made again for the same Bluetooth device and mirroring session. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
   so its floating button stays hidden while Manina is connected (the pointer still works).
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
