@@ -217,3 +217,62 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("wait ten seconds")])
 })
+
+test("a pointer that does not show sends the person to AssistiveTouch first, with the other checks after it", async () => {
+  const checks = async (failure: NonNullable<typeof readFailure>) => {
+    readFailure = failure
+    const report = await manina("doctor", "--json")
+    expect(report.code).toBe(1)
+    return JSON.parse(report.out).data.checks as { name: string; ok: boolean; next?: string }[]
+  }
+  iphone = { mirroring: true }
+  // Holding the iPhone checks its pointer first: today a failed check turns the device away (other_device), and
+  // a check that never turns one away says pointer_unseen.
+  const away = await checks({ code: "other_device", stage: "phones.ready", error: "the Bluetooth keyboard and pointer reach another device" })
+  const pointer = away.find((c) => c.name === "pointer")!
+  expect(pointer.ok).toBe(false)
+  expect(pointer.next).toMatch(/^the person checks, most likely first: 1\) AssistiveTouch is on \(Settings > Accessibility > Touch > AssistiveTouch\)/)
+  expect(pointer.next).toContain("2) the screen is still")
+  expect(pointer.next).toContain("3) no other device on the same Apple Account")
+  expect(pointer.next).toContain("`manina iphone forget`, `manina serve --stop` and `manina iphone pair`")
+  expect(away.some((c) => c.name === "screen")).toBe(false)
+  const unseen = (await checks({ code: "pointer_unseen", stage: "iphone.input", error: "the Bluetooth pointer was not seen" })).find((c) => c.name === "pointer")!
+  expect(unseen.next).toContain("1) AssistiveTouch is on")
+  expect(unseen.next).toContain("Then run `manina doctor` again")
+  expect(unseen.next).not.toContain("forget")
+
+  const human = await manina("doctor")
+  expect(human.out + human.err).toContain("FAIL  pointer    the Bluetooth pointer was moved and did not show on the mirrored picture")
+
+  // Anything else that keeps the screen from being read says nothing of AssistiveTouch.
+  for (const failure of [
+    { code: "busy", stage: "server", error: "another run is using this phone" },
+    { code: "mirroring_lost", stage: "iphone.frame", error: "no picture from the iPhone" },
+    { code: "not_mirroring", stage: "phones.ready", error: "the iPhone is not mirroring" },
+  ]) {
+    const said = await checks(failure)
+    expect(said.some((c) => c.name === "pointer")).toBe(false)
+    expect(JSON.stringify(said)).not.toContain("AssistiveTouch")
+  }
+  // An Android phone has no pointer to see.
+  devices = [{ id: "test", platform: "android", state: "device" }]
+  const android = await checks({ code: "other_device", stage: "phones.ready", error: "stand-in" })
+  expect(JSON.stringify(android)).not.toContain("AssistiveTouch")
+})
+
+test("doctor names AssistiveTouch only for a device turned away for its pointer, not when unpaired, unconnected or not mirroring", () => {
+  const base: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  const failing = (s: Partial<IPhoneStatus>) => iphoneChecks({ ...base, ...s }).filter((c) => !c.ok)
+  const away = "turned away Bluetooth device 1a2b3c4d: its pointer did not move the mirrored picture"
+  // The turned-away device's pairing is dropped with it: the pointer, not pairing, is the first thing to see to.
+  for (const s of [{ paired: false, keyboard: false, stage: away }, { keyboard: false, stage: away }]) {
+    const [first, ...rest] = failing(s)
+    expect(first).toMatchObject({ name: "pointer", next: expect.stringContaining("1) AssistiveTouch is on") })
+    expect(rest.some((c) => c.name === "iphone")).toBe(false)
+  }
+  // Another device turned away earlier, and the phone listens now: nothing to see to.
+  expect(failing({ stage: away })).toEqual([])
+  for (const s of [{ paired: false, keyboard: false }, { keyboard: false, stage: "connecting" }, { mirroring: false }, { bluetooth: "powered off" }]) {
+    expect(JSON.stringify(failing(s))).not.toContain("AssistiveTouch")
+  }
+})

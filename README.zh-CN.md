@@ -63,14 +63,15 @@ manina iphone pair
 
 1. iPhone **「设置 → 蓝牙」**：选择 **Manina**（可能显示为这台 Mac 的名称），点「配对」。运行命令的终端有「辅助功能」权限时，Mac 自己弹出的请求会自动确认；否则请手动点「连接」。
 2. **「控制中心 → 屏幕镜像」**：选择 **Manina**。
-3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。它的悬浮按钮可能挡住 App 里的按钮；同一页关掉「始终显示菜单」，连着指针时就不显示它。
+3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。没打开时，`manina doctor` 会说指针没有显示。
+4. 同一页的「指针设备」下，关掉 **「始终显示菜单」**（推荐）。这样连着 Manina 时辅助触控的悬浮按钮会隐藏，不会挡住 App 里的按钮，指针照常可用；没连 Manina 时按钮会重新显示。
 
 配对只需一次。之后手机会自行重连，只要它在镜像，Manina 就能用它。
 
 | 命令 | |
 |---|---|
 | `manina devices` | 这台电脑能连到的手机 |
-| `manina doctor` | 检查服务进程、蓝牙、镜像、读屏文字和账户，每项失败都给出下一步 |
+| `manina doctor` | 检查服务进程、蓝牙、镜像、指针是否显示、读屏文字和账户，每项失败都给出下一步 |
 | `manina iphone status` | 说明还缺什么 |
 | `manina iphone shot 文件` | 保存当前屏幕 |
 | `manina iphone forget` | 之后不再接受任何手机，直到下一次 `pair` |
@@ -197,7 +198,7 @@ manina run "打开设置，进入 WLAN"
 
 - iPhone 和 Mac 连接同一个 Wi-Fi。Apple 芯片 Mac 已用真机验证；Intel Mac 的发布包也包含相同的辅助程序，尚未用真 iPhone 验证。
 - iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina doctor` 会说明。
-- 打开辅助触控，这样指针才会显示。它的悬浮按钮可能挡住某个按钮：agent 会用 `manina drag` 把它拖开，或者你在辅助触控设置里关掉「始终显示菜单」。
+- 打开辅助触控，这样指针才会显示；并在辅助触控设置里关掉「始终显示菜单」，这样连着 Manina 时悬浮按钮会隐藏。这个开关开着时，悬浮按钮可能挡住某个按钮，agent 会用 `manina drag` 把它拖开。
 - 输入中文时，iPhone 的键盘列表里要有简体拼音。
 - 手机已解锁：Manina 过不了锁屏密码。
 
@@ -223,7 +224,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它（它已经结束或已在停止时退出码为 1，什么都没停）；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
-| `doctor [--phone iphone\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
+| `doctor [--phone iphone\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 指针是否显示（辅助触控）、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
