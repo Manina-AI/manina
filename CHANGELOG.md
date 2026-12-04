@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `--steps` can type: a step of your own that is only the text to type, `type "TEXT"`, `type: TEXT` or `输入：TEXT`
+  (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text when the model answers TYPE with an `op_prob` of 0.7
+  or more, for a step it names itself by its number, and that number is a line of your steps file. Before, a run
+  with your own steps handed such an answer back to you, as it still does when any of that fails. The text is always
+  the file line's, and it goes into the field that has the focus; everything else goes as before.
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a

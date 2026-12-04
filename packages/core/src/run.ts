@@ -5,8 +5,8 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
+import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
@@ -413,6 +413,8 @@ class Loop {
   private result: RunResult
   /** The plan the actor is shown, with its steps as written and their tags by place (see finalQuestion): only ever replaced whole. */
   private plan: Tagged = untagged("")
+  /** The lines of the person's own steps file, as read from it; empty without one. */
+  private ownSteps: string[] = []
   /** Whether the planner is still asked. */
   private auto: boolean
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -499,6 +501,7 @@ class Loop {
     })
     this.ios = device.source === "iphone"
     const own = Boolean(o.steps?.trim())
+    if (own) this.ownSteps = planLines(o.steps!)
     this.auto = !own && Boolean(brain.planner)
     if (own) this.plan = untagged(formatPlan(planLines(o.steps!)))
     this.result = {
@@ -1048,7 +1051,8 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that).
+      // and the next frame shows that). The same with the person's own steps: their step's text is typed only on a
+      // TYPE (see typed), and never where the run would not type without it.
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
       else if (quoted) {
@@ -1088,7 +1092,8 @@ class Loop {
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      let value = kind === "open" ? app : ""
+      // A step of the person's own that is only text to type types that: no model writes it.
+      let value = kind === "open" ? app : this.typed(answer)
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
@@ -1129,6 +1134,22 @@ class Loop {
       throw error
     }
     return true
+  }
+
+  /**
+   * On a TYPE, the text the person's own step types, only when the step is certain:
+   * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
+   * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
+   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText).
+   * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
+   * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
+   * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
+   */
+  private typed(answer: ActResult): string {
+    if (answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""
+    const lines = this.ownSteps
+    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
+    return no >= 1 && no <= lines.length ? typedText(lines[no - 1]!) : ""
   }
 
   private async wait(): Promise<boolean> {

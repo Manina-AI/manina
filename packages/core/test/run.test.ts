@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, asksFirst, chatPlanner, coded, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatActor, chatPlanner, coded, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats, typesafeActor } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
@@ -1360,4 +1360,175 @@ test("with no step limit, going round the plan with no check left ends the run a
   expect(asked).toEqual(["plan", "check again", "check again", "check again"])
   expect(did).toHaveLength(5)
   expect(steps).toBe(9)
+})
+
+/**
+ * A fake mail screen on an iPhone: Subject (y 300) has the focus, Body (y 600) gets it when tapped; typing goes into
+ * the field with the focus, and the screen shows what the fields hold.
+ */
+function mail() {
+  const fields = { subject: "", body: "" }
+  let focus: keyof typeof fields = "subject"
+  const typed: string[] = []
+  const { device } = phone(false, "iphone")
+  const shown = () => fields.subject.length * 10 + fields.body.length + (focus === "body" ? 500 : 0)
+  const screen: Device = {
+    ...device,
+    frame: async () => png(540, 1170, (x, y) => (y > 100 && y < 140 + (shown() % 1000) && x < 200 ? 255 : 0)),
+    tap: async (_, y) => {
+      if (y > 550 && y < 650) focus = "body"
+      if (y > 250 && y < 350) focus = "subject"
+    },
+    type: async (text) => {
+      typed.push(text)
+      fields[focus] += text
+    },
+  }
+  return { device: screen, fields, typed, focused: () => focus }
+}
+
+const body = { point: { x: 270, y: 600 }, present_prob: 0.9 }
+
+test("own steps: a step that is only text to type types exactly that, with no model writing it", async () => {
+  const forms: [step: string, text: string][] = [
+    ['type "tea"', "tea"],
+    ["type: green tea", "green tea"],
+    ['Type "say \\"hi\\""', 'say "hi"'],
+    ["输入：你好", "你好"],
+    ["输入: 今天", "今天"],
+    ['输入"公园"', "公园"],
+    ["输入「明天见」", "明天见"],
+    ["1. type: Tom", "Tom"],
+  ]
+  for (const [step, text] of forms) {
+    const script = [answer({ op: "TYPE", step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+    const asked: string[] = []
+    // A planner there is not asked: the person's step says what to type.
+    const planner: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind), "written by the model") }
+    const { device, fields } = mail()
+    const result = await run({ actor, planner }, device, { goal: "g", steps: step })
+    expect([step, result.status, fields.subject, result.steps[0]?.value]).toEqual([step, "done", text, text])
+    expect(asked).toEqual([])
+  }
+  // The step the actor names is the one typed, not the first.
+  const script = [answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "DONE", step: "done" })]
+  const { device, typed } = mail()
+  await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, device, { goal: "g", steps: 'type "Tom"\ntype "Paris"' })
+  expect(typed).toEqual(["Paris"])
+})
+
+test("own steps: a step that says more than what to type is handed back on a TYPE, as before", async () => {
+  for (const step of ['Type "DELETE" to confirm', 'type "tea" then tap "Search"', "Search for coffee", "点输入框", "type", 'type ""', "输入框"]) {
+    const actor: Actor = { id: "a", act: async () => answer({ op: "TYPE", step_text: step }), locate: nowhere }
+    const { device, typed } = mail()
+    const result = await run({ actor }, device, { goal: "g", steps: step, mode: "always" })
+    expect([step, result.status, typed]).toEqual([step, "needs", []])
+  }
+})
+
+// Round 8 of #103 and round 1 of #104, as their reviewers replayed them, each with main's outcome. Own steps change
+// only which text a TYPE types, never whether or when anything is typed.
+test("own steps: an unsure action types what main types, and ends as on main", async () => {
+  // Subject focused: an unsure tap on Body, said as "Tap the Body field", then as `type "tea"` once Body has the
+  // focus, until Body shows tea. Only the tap is agreed to. The earlier attempt wrote teateatea into Subject.
+  const focus = mail()
+  const asked: string[] = []
+  const tap = { op: "TAP", op_prob: 0.4, ...body }
+  const focusing = async () => answer(focus.fields.body ? { op: "DONE", step: "done" } : { ...tap, step_text: focus.focused() === "body" ? 'type "tea"' : "Tap the Body field" })
+  const result = await run({ actor: { id: "a", act: focusing, locate: nowhere } }, focus.device, { goal: "Enter tea in the Body field", steps: 'type "tea"', maxSteps: 3, ask: async (q) => (asked.push(q), q.includes("TAP")) })
+  expect([result.status, focus.fields, asked]).toEqual(["done", { subject: "", body: "tea" }, ["Manina isn't sure: TAP Tap the Body field. Do it?"]])
+  // The unsure tap said as `type "tea"` types it where the focus is, as on main; then a TYPE for step 2, which the
+  // one-line file does not have, is handed back and types nothing more. The earlier attempt wrote teatea.
+  const past = mail()
+  const script = [answer({ ...tap, step_text: 'type "tea"' }), answer({ op: "TYPE", step: "step 2", step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
+  const questions: string[] = []
+  const ended = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, past.device, { goal: "Enter tea once", steps: 'type "tea"', maxSteps: 3, ask: async (q) => (questions.push(q), q.includes("TAP")) })
+  expect([ended.status, past.fields, past.typed]).toEqual(["needs", { subject: "tea", body: "" }, ["tea"]])
+  expect(questions).toEqual(["Needs you: type the text (type into the field). Do it on the phone, then continue?"])
+})
+
+test("own steps: the chat actor's unsure tap for a typing step types it as on main", async () => {
+  // Two lines: a sure tap on Body for step 1, then an unsure tap at the same place for step 2, until Body shows tea.
+  // The chat actor gives the step's own words for it, `type "tea"`. Main types tea into Body, asked or not.
+  for (const mode of ["ask", "auto"] as const) {
+    const m = mail()
+    const actor = chatActor("chat", async () => JSON.stringify(m.focused() === "subject" ? { op: "TAP", step: "step 1", op_prob: 0.95, present_prob: 0.99, x: 500, y: 513 } : m.fields.body ? { op: "DONE", step: "done", op_prob: 0.99 } : { op: "TAP", step: "step 2", op_prob: 0.4, present_prob: 0.99, x: 500, y: 513 }))
+    const result = await run({ actor }, m.device, { goal: "Enter tea in the Body field", steps: 'Tap the Body field\ntype "tea"', mode, maxSteps: 3 })
+    expect([mode, result.status, m.fields]).toEqual([mode, "done", { subject: "", body: "tea" }])
+  }
+})
+
+test("own steps: a TYPE the TypeSafe adapter took from the step's words types nothing, as on main", async () => {
+  // Jev picks the step surely, a tap on Body unsurely, and its box surely: the adapter makes the step's own verb
+  // the op (TYPE). Main has no text for it and hands it back; the step's text must not go into Subject.
+  const real = globalThis.fetch
+  try {
+    for (const [steps, chosen] of [['type "tea"', "step 1"], ['Tap the Body field\ntype "tea"', "step 2"]] as const) {
+      globalThis.fetch = (async () =>
+        Response.json({ answers: { step: { choice: chosen, probabilities: { [chosen]: 0.98 } }, operation: { choice: "TAP", probabilities: { TAP: 0.4 } }, box_now: { box: { left: 0.4, top: 0.48, right: 0.6, bottom: 0.54 }, confidence: 0.99 } } })) as unknown as typeof fetch
+      const m = mail()
+      const result = await run({ actor: typesafeActor("", "https://offline.invalid") }, m.device, { goal: "Enter tea in the Body field", steps, maxSteps: 4 })
+      expect([steps, result.status, m.fields, m.typed]).toEqual([steps, "needs", { subject: "", body: "" }, []])
+      expect(result.steps.map((step) => step.op)).toEqual(["TYPE"])
+    }
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+// Round 2 of #104, each with main's outcome (needs, nothing tapped or typed): the step's text is typed only for a
+// TYPE the actor is sure of, on a step it named itself, from a line of the steps file.
+test("own steps: a TYPE that is unsure, on a step the actor did not name, or with no line of the file, types nothing", async () => {
+  const turns = (first: object) => {
+    let turn = 0
+    return chatActor("chat", async () => JSON.stringify(++turn === 1 ? first : { op: "DONE", step: "done", op_prob: 0.99 }))
+  }
+  const jev = (step: string) => async () => Response.json({ answers: { step: { choice: step, probabilities: { [step]: 0.99 } }, operation: { choice: "TYPE", probabilities: { TYPE: 0.99 } } } })
+  const cases: [name: string, steps: string, goal: string, actor: () => Actor, provider: (() => Promise<Response>) | undefined, typed: string[]][] = [
+    // Unsure: below the bar under which main calls an action unsure (0.7), down to 0.
+    ["op_prob 0.1", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0.1 }), undefined, []],
+    ["op_prob 0", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0 }), undefined, []],
+    ["op_prob 0.69", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0.69 }), undefined, []],
+    // Jev picks "other" surely: the adapter gives the step that is due, which Jev did not name.
+    ["Jev names other", 'type "tea"', "Fill the field", () => typesafeActor("", "https://offline.invalid"), jev("other"), []],
+    // A file with no line of its own has the goal for its plan: the goal's words are not the file's.
+    ["no line in the file", "1.\n", 'type "tea"', () => turns({ op: "TYPE", step: "step 1", op_prob: 0.98 }), undefined, []],
+    // Controls: sure, named by the actor, from the file's line.
+    ["sure chat TYPE", 'type "tea"', "Fill the field", () => turns({ op: "TYPE", step: "step 1", op_prob: 0.98 }), undefined, ["tea"]],
+    ["Jev names step 1", 'type "tea"', "Fill the field", () => typesafeActor("", "https://offline.invalid"), jev("step 1"), ["tea"]],
+  ]
+  const real = globalThis.fetch
+  try {
+    for (const [name, steps, goal, actor, provider, typed] of cases) {
+      globalThis.fetch = (provider ?? (async () => { throw new Error("no network") })) as unknown as typeof fetch
+      const m = mail()
+      const tapped: string[] = []
+      const result = await run({ actor: actor() }, { ...m.device, tap: async (x, y) => (tapped.push(`${x} ${y}`), m.device.tap(x, y)) }, { goal, steps, maxSteps: 3 })
+      expect([name, result.status, m.typed, tapped]).toEqual([name, typed.length ? "done" : "needs", typed, []])
+    }
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+test("own steps: the tap on the field, then a sure TYPE for the step that types, types into that field", async () => {
+  const script = [answer({ step_text: "Tap the Body field", ...body }), answer({ op: "TYPE", step: "step 2", op_prob: 0.96, step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
+  const m = mail()
+  const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, m.device, { goal: "Enter tea in the Body field", steps: 'Tap the Body field\ntype "tea"' })
+  expect([result.status, m.fields]).toEqual(["done", { subject: "", body: "tea" }])
+})
+
+// Round 8 of #103: a TYPE for step 2 of a one-line file took line 1's text, as the loop reads a number past the end
+// as the last step, and typed tea again (teatea).
+test("own steps: a TYPE for a step that does not exist types none of the person's texts", async () => {
+  for (const step of ["step 2", "step 0", "step 9", "step one"]) {
+    const script = [answer({ op: "TYPE", step_text: 'type "tea"' }), answer({ op: "TYPE", step, step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
+    const m = mail()
+    const questions: string[] = []
+    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, m.device, { goal: "g", steps: 'type "tea"', ask: async (q) => (questions.push(q), true) })
+    expect([step, result.status, m.fields.subject, m.typed]).toEqual([step, "done", "tea", ["tea"]])
+    // Handed back to the person, as main does with a step it has no text for.
+    expect(questions).toEqual(["Needs you: type the text (type into the field). Do it on the phone, then continue?"])
+  }
 })

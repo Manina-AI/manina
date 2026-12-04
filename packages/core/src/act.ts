@@ -23,6 +23,13 @@ export interface ActResult {
   plan: string | null
   balanceMicroUsd: number | null
   freeCreditMicroUsd: number | null
+  /**
+   * The op is the plan step's own verb, put in by the actor's adapter because the model was unsure of its own:
+   * not the model's choice (see typesafeActor).
+   */
+  fromPlan?: boolean
+  /** The step is the one the adapter took to be due, not one the model named itself (see typesafeActor). */
+  stepFromPlan?: boolean
 }
 
 export class InvalidAnswerError extends Error {
