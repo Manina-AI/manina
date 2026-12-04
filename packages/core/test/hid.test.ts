@@ -272,7 +272,6 @@ test("a pointer seen is on the candidate only inside its box as it is now, where
   // Moved down 0.011, the pointer still inside: on.
   expect(under([bar[0]!, box("公", 0.1, 0.14, 0.656), bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBe("on")
   expect(under([...bar, ...KEYS], "公", [0.2, 0.66])).toBe("off") // on 功
-  expect(under([bar[0]!, box("公", 0.1, 0.14, 0.6), bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBe("off") // moved up off it
   expect(under([bar[0]!, box("公", 0.15, 0.19), ...KEYS], "公", [0.12, 0.66])).toBe("off") // moved right off it
   expect(under([bar[0]!, bar[2]!, ...KEYS], "公", [0.12, 0.66])).toBeUndefined() // hidden under the pointer
   expect(under([token("备忘录", 0.1, 0.1)], "公", [0.12, 0.66])).toBeUndefined() // no keyboard read

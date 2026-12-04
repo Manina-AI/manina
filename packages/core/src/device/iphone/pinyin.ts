@@ -78,14 +78,14 @@ export function choose(bar: Token[], wanted: string): { index: number; token: To
 
 /**
  * Where a pointer seen at (`x`, `y`) (shares of the screen) is, on the picture that showed it, for a click on the
- * candidate `text`. "on": inside a box that reads as it, as that box is now. "off": inside another box of the bar;
- * or outside every box that reads as it, one being read on the bar or just above or below the pointer (it moved
- * off). Undefined when nothing tells: no bar read, or the candidate hidden under the pointer.
+ * candidate `text`, by the bar only. "on": inside a box of the bar that reads as it, as that box is now. "off":
+ * inside another box of the bar, or outside every box of the bar that reads as it, one being read. Undefined
+ * when nothing tells: no bar read, or the candidate not read on it (hidden under the pointer).
  */
 export function under(tokens: Token[], text: string, [x, y]: [number, number]): "on" | "off" | undefined {
   const bar = candidates(tokens)
   const inside = (t: Token) => t.left <= x && x <= t.right && t.top <= y && y <= t.bottom
-  const read = [...bar, ...tokens.filter((t) => t.left <= x && x <= t.right && Math.abs((t.top + t.bottom) / 2 - y) < 0.1)].filter((t) => t.text === text)
+  const read = bar.filter((t) => t.text === text)
   if (read.some(inside)) return "on"
   if (read.length || bar.some(inside)) return "off"
   return undefined
