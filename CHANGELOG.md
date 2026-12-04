@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `manina stop [--run ID]` stops a running task from any terminal: the only one going on, or the one `--run`
+  names. Before, a run was stopped from where it was followed (Ctrl-C in the terminal of `manina run`, Esc or
+  `/stop` in `manina`, Stop or Esc on the page of `manina web`) or with every other run by `manina serve --stop`.
+  A run that ended on its own before the stop came, or that an earlier stop is already ending, is not reported
+  as stopped: `manina stop` says so and exits 1.
+- The server API: `POST /runs/:id/stop` answers `{ "stopped": true }`, or `{ "stopped": false, "status": … }` with
+  how the run ended when it had already ended (a run is kept for ten minutes after it ends), or `"stopping"` when
+  an earlier stop is already ending it, instead of `{ "ok": true }` either way.
 - The server API: `GET /account` signed out of Manina is a 409 with code `signed_out`, not a 500; an answer to a
   run that does not exist is a 404, as for the other run routes, not a 409.
 - A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them

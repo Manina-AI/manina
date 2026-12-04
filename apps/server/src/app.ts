@@ -406,10 +406,7 @@ export function createApp(options: AppOptions) {
     if (!runs.answer(live, id, yes)) return c.json({ error: "this run is not asking that" }, 409)
     return c.json({ ok: true })
   })
-  app.post("/runs/:id/stop", (c) => {
-    runs.stop(liveRun(c.req.param("id")))
-    return c.json({ ok: true })
-  })
+  app.post("/runs/:id/stop", (c) => c.json(runs.stop(liveRun(c.req.param("id")))))
 
   // Where one thing is on the phone's screen now; with `tap`, it is tapped.
   app.post("/find", async (c) => {
