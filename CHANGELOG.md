@@ -7,8 +7,8 @@
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
   and the other dropped without a word.
 - An unknown command (`manina stauts`) is said at once, without starting the server first.
-- `manina iphone shot FILE` keeps a picture it writes to a file of this account's for this account alone, as
-  `manina screen` does; it is still written where it is told (through a link, into a pipe).
+- `manina iphone shot FILE` creates a new file 0600, and sets an existing regular file you own to 0600 after
+  writing; before, a new file was 0644. It still writes where it is told (through a link, into a pipe).
 - `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
   check.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,

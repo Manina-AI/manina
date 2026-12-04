@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
@@ -26,6 +26,8 @@ let statusUnavailable = false
 let reads: (string | null)[] = []
 let readDelay = 0
 let readFailure: { code: string; stage: string; error: string } | undefined
+/** The picture `GET /iphone/frame` answers with. */
+let frame = new Uint8Array([0xff, 0xd8, 0xff])
 let server: ReturnType<typeof Bun.serve>
 
 beforeAll(() => {
@@ -48,7 +50,7 @@ beforeAll(() => {
       return Response.json(status === 200 ? { ok: true, phone: "iphone", ...reply } : reply, { status })
     }
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
-    if (url.pathname === "/iphone/frame") return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "Content-Type": "image/jpeg" } })
+    if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
@@ -347,6 +349,19 @@ test("iphone shot keeps a picture in a file of this account's for it alone, and 
     const reader = Bun.spawn(["cat", pipe], { stdout: "pipe" })
     const [shot, read] = await Promise.all([manina("iphone", "shot", pipe), new Response(reader.stdout).arrayBuffer()])
     expect([shot.code, [...new Uint8Array(read)], lstatSync(pipe).isFIFO()]).toEqual([0, FRAME, true])
+    // A pipe for one picture, its name taken away once its reader has it open (the review of #107): the reader gets
+    // the whole picture, and the command succeeds. The picture is larger than a pipe holds, so the writing waits
+    // until the name is gone.
+    const once = join(shots, "once.pipe")
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", once]).exitCode).toBe(0)
+    frame = new Uint8Array(256 * 1024).fill(7)
+    try {
+      const taker = Bun.spawn(["sh", "-c", 'exec 3<"$1"; rm "$1"; cat <&3', "sh", once], { stdout: "pipe" })
+      const [sent, got] = await Promise.all([manina("iphone", "shot", once), new Response(taker.stdout).arrayBuffer()])
+      expect([sent.code, sent.err, got.byteLength, existsSync(once)]).toEqual([0, "", frame.length, false])
+    } finally {
+      frame = new Uint8Array(FRAME)
+    }
     // A file this account may write and not read, in a folder it may not add to.
     const blind = join(shots, "blind.jpg")
     writeFileSync(blind, "old")
