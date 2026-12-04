@@ -349,12 +349,17 @@ export function createApp(options: AppOptions) {
       const hit = await tapText(device, body.text, c.req.raw.signal)
       return c.json({ ok: true, phone, text: hit.text, x: hit.x, y: hit.y })
     }
-    if (body.op === "tap") await device.tap(...toFrame(body.x!, body.y!, ...(await size())))
-    else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
-    else if (body.op === "drag") {
+    // The size the place is taken on goes with it: a phone that turned since then refuses (iPhone, `text_moving`).
+    if (body.op === "tap") {
+      const frame = await size()
+      await device.tap(...toFrame(body.x!, body.y!, ...frame), undefined, frame)
+    } else if (body.op === "press") {
+      const frame = await size()
+      await device.press(...toFrame(body.x, body.y, ...frame), body.ms ?? 800, undefined, frame)
+    } else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
       const frame = await size()
-      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300)
+      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300, undefined, frame)
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()
@@ -417,7 +422,7 @@ export function createApp(options: AppOptions) {
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
     const [x, y] = toDevice(shot, hit.point.x, hit.point.y)
     const tapped = Boolean(body.tap && hit.on_screen)
-    if (tapped) await device.tap(x, y)
+    if (tapped) await device.tap(x, y, undefined, [shot.frameWidth, shot.frameHeight])
     return c.json({ x, y, on_screen: hit.on_screen, present_prob: hit.present_prob, tapped })
   })
 

@@ -70,6 +70,21 @@ export function differs(before: Gray, after: Gray): boolean {
 }
 
 /**
+ * Pixels that differ near (x, y), in thousandths of the screen, within the reach `pointerAt` searches: the
+ * pointer arriving there, or leaving, shows as about a disc's worth.
+ */
+export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
+  if (before.width !== after.width || before.height !== after.height) return 0
+  const w = before.width
+  const { left, top, right, bottom } = near(before, x, y)
+  let changed = 0
+  for (let py = top; py < bottom; py++)
+    for (let px = left; px < right; px++)
+      if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) > 14) changed++
+  return changed
+}
+
+/**
  * More than this share of a picture changing between two looks is the screen changing as a whole (a fade, a
  * turn, another scene, a video), not the pointer: such looks show nothing of where the pointer is.
  */
@@ -124,15 +139,18 @@ export function blobs(before: Gray, after: Gray): [number, number][] | undefined
   return found
 }
 
+/** How far a move seen may turn from the move made: 25 degrees, as its cosine. */
+const TURNED = Math.cos((25 * Math.PI) / 180)
+
 /**
  * Whether the looks show the pointer following moves: `looks` is one look before the first of `steps` and one
  * after each, and each step the way the pointer should go on the picture, in its pixels. What differs between two
  * looks in a row must be pointer-sized spots: where it was and where it went. The spot two such pairs share is
  * where it was in the look between them, so which way it went is known from the second step on, and each of
- * those must go the way its step says (within 25 degrees), as far as the others for their size (the scale may be
- * off, alike for all). The first step only shows where the pointer is: a look before it may come late. Looks of
- * other sizes, or a screen changing as a whole, show nothing. What comes back is where the pointer is in each
- * look from the second on, in pixels; undefined when it did not follow.
+ * those must go the way its step says (within 25 degrees: `TURNED`), as far as the others for their size (the
+ * scale may be off, alike for all). The first step only shows where the pointer is: a look before it may come
+ * late. Looks of other sizes, or a screen changing as a whole, show nothing. What comes back is where the pointer
+ * is in each look from the second on, in pixels; undefined when it did not follow.
  */
 export function follows(looks: readonly Gray[], steps: readonly (readonly [number, number])[]): [number, number][] | undefined {
   if (steps.length < 2 || looks.length !== steps.length + 1) return undefined
@@ -160,7 +178,7 @@ export function follows(looks: readonly Gray[], steps: readonly (readonly [numbe
     const [dx, dy] = [at[i]![0] - at[i - 1]![0], at[i]![1] - at[i - 1]![1]]
     const [ex, ey] = steps[i]!
     const [moved, meant] = [Math.hypot(dx, dy), Math.hypot(ex, ey)]
-    if (!moved || !meant || (dx * ex + dy * ey) / (moved * meant) < 0.9) return undefined
+    if (!moved || !meant || (dx * ex + dy * ey) / (moved * meant) < TURNED) return undefined
     ratios.push(moved / meant)
   }
   return ratios.every((ratio) => ratio >= 0.5 && ratio <= 2) && Math.max(...ratios) <= 1.35 * Math.min(...ratios) ? at : undefined

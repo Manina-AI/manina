@@ -17,7 +17,8 @@ export interface RadioStatus {
   phone?: string
   /**
    * How many times a device began to listen: iOS sets where the pointer may go as it connects (sideways, the
-   * top part of the screen only, kept after the phone is turned upright), so a check made before does not hold.
+   * top part of the screen only, kept after the phone is turned upright), so whether the screen was seen sideways
+   * in this connection tells where the pointer check looks upright.
    */
   connects: number
 }

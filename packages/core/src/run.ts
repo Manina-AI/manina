@@ -1021,7 +1021,7 @@ class Loop {
     try {
       if (d.kind === "tap") {
         const before = this.device.aim?.corrections ?? 0
-        await this.device.tap(...toDevice(shot, d.x, d.y), signal)
+        await this.device.tap(...toDevice(shot, d.x, d.y), signal, [shot.frameWidth, shot.frameHeight])
         const moved = (this.device.aim?.corrections ?? 0) - before
         if (moved > 0) {
           this.counts.taps_corrected++

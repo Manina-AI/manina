@@ -54,6 +54,11 @@ test("the pointer is followed only through looks that change in pointer-sized sp
   expect(follows(path, [[120, 0], [0, 150]])).toEqual([[220.5, 100.5], [220.5, 250.5]])
   // The second move went up, not down: which way is known from the spot the two pairs share.
   expect(follows(path, [[120, 0], [0, -150]])).toBeUndefined()
+  // With more moves, each from the second on is checked: any one of them reversed, and it did not follow.
+  const square = at([100, 100], [100, 250], [350, 250], [100, 430], [100, 250])
+  const steps: [number, number][] = [[0, 150], [250, 0], [-250, 180], [0, -180]]
+  expect(follows(square, steps)).toBeDefined()
+  for (const i of [1, 2, 3]) expect(follows(square, steps.map(([x, y], j) => (j === i ? [-x, -y] : [x, y])))).toBeUndefined()
   // A look one move late: it shows the first move where the second should be.
   expect(follows(at([100, 100], [100, 100], [220, 100]), [[120, 0], [0, 150]])).toBeUndefined()
   // A fade, or more than the pointer changing, shows nothing.
@@ -170,7 +175,8 @@ type Turn = "topLeft" | "topRight" | "upright"
  * nth look. `spots`: more discs on the nth look ([x, y, diameter] in pixels). `fade`: each look 18 levels
  * brighter. `lag`: "home", the first look after `home` shows the picture from before it; "all", every look shows
  * it from before the last command. `onInput` sees each line first and `onLook` each look after it is taken; both
- * may turn the phone (`sim.turn`, `sim.size`). Moves go by MANINA_POINTER when it is set.
+ * may turn the phone (`sim.turn`, `sim.size`), and tests change `sim.clamp` and `sim.lag` as they go. Moves go by
+ * MANINA_POINTER when it is set.
  */
 async function simulated(
   start: Turn,
@@ -194,7 +200,7 @@ async function simulated(
   const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
   const [x0, across, down] = custom.length === 3 ? custom : [-71, 543, 1177]
   const home = (): [number, number] => [(-x0! * 1000) / across!, exact ? 0 : 20]
-  const sim = { turn: start, size: (start === "upright" ? [480, 1040] : [1040, 480]) as [number, number] }
+  const sim = { turn: start, size: (start === "upright" ? [480, 1040] : [1040, 480]) as [number, number], clamp, lag }
   let at = home()
   let moves = 0
   let looks = 0
@@ -215,7 +221,7 @@ async function simulated(
   const go = (dx: number, dy: number) => {
     const long = moves++ === 0 && !exact ? 1.04 : 1
     if (stuck && long === 1 && moves > 1) return
-    at = [Math.max(0, Math.min(1000, at[0] + (dx * long * 1000) / across!)), Math.max(0, Math.min(clamp, at[1] + (dy * long * 1000) / down!))]
+    at = [Math.max(0, Math.min(1000, at[0] + (dx * long * 1000) / across!)), Math.max(0, Math.min(sim.clamp, at[1] + (dy * long * 1000) / down!))]
   }
   const pictures = { wide: png(1040, 480), tall: png(480, 1040) }
   const radio = { status: { phone: "aa:bb:cc:dd", ready: true, connects: 1 }, deny: (device: string) => denied.push(device) }
@@ -230,7 +236,7 @@ async function simulated(
     input: async (line: string) => {
       sent.push(line)
       onInput(line)
-      if (lag === "all" || (lag === "home" && line === "home")) late = now()
+      if (sim.lag === "all" || (sim.lag === "home" && line === "home")) late = now()
       if (deaf) return
       const [command, dx = 0, dy = 0] = line.split(" ").map((word, i) => (i ? Number(word) : word)) as [string, number, number]
       if (command === "home") [at, moves] = [home(), 0]
@@ -276,6 +282,14 @@ test("sideways, a tap lands on its place whichever way the phone is turned, afte
 }, 30_000)
 
 test("sideways, a place iOS keeps the pointer from is refused, at once when no way of the phone reaches it", async () => {
+  // Inside the 480 pixels, to the edge: it lands.
+  const edge = await sideways("topLeft")
+  await edge.phone.tap(475, 240)
+  expect([edge.clicks.length, far(edge.clicks, 475, 240, 8)]).toEqual([1, []])
+  // A drag from inside to beyond them: refused before the button goes down.
+  const beyond = await sideways("topLeft")
+  expect(await message(beyond.phone.drag(300, 150, 800, 150, 0))).toContain("iOS lets the Bluetooth pointer reach only the 480 pixels")
+  expect(beyond.presses).toEqual([])
   // The middle of the picture: neither end. Nothing is sent.
   const middle = await sideways("topLeft")
   expect(await message(middle.phone.tap(520, 240))).toContain("iOS lets the Bluetooth pointer reach only the 480 pixels")
@@ -353,7 +367,7 @@ test("the gate refuses when the screen turns or fades on the way, upright and si
   const tapped = await simulated("upright", { onLook: (look) => look === 1 && turn(tapped.sim, "topLeft") })
   expect(await message(tapped.phone.tap(240, 260))).toContain("the screen turned")
   // Sideways, turned upright once the way it was turned was seen, while the pointer is on its way.
-  const side = await sideways("topLeft", { onLook: (look) => look === 3 && turn(side.sim, "upright") })
+  const side = await sideways("topLeft", { onLook: (look) => look === 5 && turn(side.sim, "upright") })
   expect(await message(side.phone.tap(300, 150))).toContain("the screen turned")
   // The whole screen fades: upright, the screen changed; sideways, the turn cannot be seen.
   const faded = await simulated("upright", { fade: true })
@@ -374,45 +388,63 @@ test("the pointer check passes for the phone that mirrors, upright and either wa
 }, 60_000)
 
 test("a pointer check that is not borne out turns nothing away, keeps the pairing, and is tried again", async () => {
-  const failing = [
-    // Review: another device listens while the whole picture fades, upright and sideways.
-    await simulated("upright", { deaf: true, fade: true }),
-    await sideways("topLeft", { deaf: true, fade: true }),
-    // Review: a spot on the first look, gone after, and another device listening.
-    await simulated("upright", { deaf: true, spots: (look) => (look === 0 ? [[240, 468, 28]] : []) }),
-    // A spot that comes and goes where the pointer should be.
-    await simulated("upright", { deaf: true, spots: (look) => (look === 2 ? [[240, 468, 28]] : []) }),
-    // Started sideways, turned upright on the first move, the pointer hidden.
-    await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(failing[4]!.sim, { turn: "upright", size: [480, 1040] }) }),
-    // Upright, but iOS keeps the pointer in the top part (it connected sideways).
-    await simulated("upright", { clamp: 461 }),
+  const failing: [Awaited<ReturnType<typeof simulated>>, string][] = [
+    // Another device listens: upright, on a still screen and on one that fades as a whole; sideways, fading.
+    [await simulated("upright", { deaf: true }), "nothing was turned away"],
+    [await simulated("upright", { deaf: true, fade: true }), "changed as a whole"],
+    [await sideways("topLeft", { deaf: true, fade: true }), "nothing was turned away"],
+    // A spot on the first look only.
+    [await simulated("upright", { deaf: true, spots: (look) => (look === 0 ? [[240, 468, 28]] : []) }), "nothing was turned away"],
   ]
-  for (const { phone, denied, saved } of failing) {
-    expect(await message(phone.verify())).toContain("nothing was turned away")
-    expect(await message(phone.verify())).toContain("nothing was turned away") // not remembered as passed
+  // Started sideways, turned upright on the first move, the pointer hidden.
+  const turned = await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(turned.sim, { turn: "upright", size: [480, 1040] }) })
+  failing.push([turned, "nothing was turned away"])
+  for (const [{ phone, denied, saved }, why] of failing) {
+    expect(await message(phone.verify())).toContain(why)
+    expect(await message(phone.verify())).toContain(why) // not remembered as passed
     expect([denied, saved]).toEqual([[], []])
   }
 }, 120_000)
 
-test("the pointer check starts elsewhere when it is tried again, so a control under one place does not fail it for good", async () => {
-  // The pointer melts into a control at (367, 502): the first try's third place.
-  const { phone, denied } = await simulated("upright", { visible: (x, y) => Math.hypot(x - 367, y - 502) > 20 })
-  expect(await message(phone.verify())).toContain("try again")
+test("review: after the check, a portrait tap with a late first look clicks where main did, with no correction", async () => {
+  // `tap 260 490`: the first look after `home` is the picture from before it, and the pointer melts into the
+  // control at 250-330 across, 480-560 down. Main clicked at (259.9, 489.5); the check had left the pointer near
+  // (240, 468), and its disc leaving there was taken for the landing: two corrections, a click at (298.8, 531.9).
+  const { phone, sim, sent, clicks } = await simulated("upright", { exact: true, visible: (x, y) => !(x >= 250 && x <= 330 && y >= 480 && y <= 560) })
   expect(await phone.verify()).toBe(true)
-  expect(denied).toEqual([])
+  const checked = sent.length
+  sim.lag = "home"
+  await phone.tap(260, 490)
+  expect(sent.slice(checked).map((line) => line.split(" ")[0])).toEqual(["home", "move", "click"])
+  expect(far(clicks, 260, 490, 2)).toEqual([])
 }, 30_000)
 
-test("the pointer check is made again after the screen turns, and after the pointer connects again", async () => {
-  const { phone, sim, radio, sent } = await simulated("upright")
+test("review: a small blinking spot does not fail the portrait check or stop the taps after it", async () => {
+  // A 21 px disc at (30, 960) shows on every other look.
+  const { phone, clicks } = await simulated("upright", { exact: true, spots: (look) => (look % 2 ? [[30, 960, 21]] : []) })
   expect(await phone.verify()).toBe(true)
-  let moved = sent.length
-  ;[sim.turn, sim.size] = ["topLeft", [1040, 480]]
+  for (let i = 0; i < 3; i++) await phone.tap(100, 850)
+  expect([clicks.length, far(clicks, 100, 850, 8)]).toEqual([3, []])
+}, 30_000)
+
+test("the pointer check is made again before the next action once the screen turned, also in a run that holds the phone", async () => {
+  const { phone, sim, radio, sent, clicks } = await simulated("upright")
   expect(await phone.verify()).toBe(true)
-  expect(sent.length).toBeGreaterThan(moved)
-  moved = sent.length
-  radio.status.connects++
-  expect(await phone.verify()).toBe(true)
-  expect(sent.length).toBeGreaterThan(moved)
+  // Turned sideways: the next tap checks first (the moves of a check, then of a look for the turn), and lands.
+  ;[sim.turn, sim.size, sim.clamp] = ["topLeft", [1040, 480], SIDE_CLAMP]
+  const before = sent.length
+  await phone.tap(300, 150)
+  expect(sent.slice(before).filter((line) => line === "home").length).toBeGreaterThan(2)
+  expect(far(clicks, 300, 150, 8)).toEqual([])
+  // Review: upright again, with iOS still keeping the pointer in the top part (it connected sideways): `tap 240 800`
+  // clicked at (240, 480). The check now looks in the lower half first, fails, and nothing is clicked.
+  ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+  expect(await message(phone.tap(240, 800))).toContain("Bluetooth off and on")
+  expect(clicks).toHaveLength(1)
+  // Connected again upright, the pointer goes everywhere: the check passes and the tap lands.
+  ;[sim.clamp, radio.status.connects] = [1000, radio.status.connects + 1]
+  await phone.tap(240, 800)
+  expect([clicks.length, far(clicks.slice(1), 240, 800, 8)]).toEqual([2, []])
 }, 60_000)
 
 test("upright, every gesture and every click decision is what main made, with any MANINA_POINTER", async () => {

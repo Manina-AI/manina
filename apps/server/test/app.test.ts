@@ -478,13 +478,22 @@ test("on an iPhone a frame of another size while the pointer is on its way click
   // then portrait again. The place is never worked out on the landscape frame: it is refused there.
   const turned = pointingIphone(undefined, { landing: [111, 702], sizes: [[480, 1040], [480, 1040], [480, 1040], [1040, 480]] })
   const phone = readable([[open]], undefined, undefined, turned.device)
-  expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned while the pointer was on its way")])
+  expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
   expect([phone.reads(), turned.sent.some((line) => line.startsWith("move ")), turned.sent.includes("click")]).toEqual([3, false, false])
   // Landscape on the look that would show the pointer there: refused before that look is read for the label.
   const late = pointingIphone(undefined, { sizes: [[480, 1040], [480, 1040], [480, 1040], [480, 1040], [1040, 480]] })
   const lateTap = readable([[piece("Open", 240, 520)]], undefined, undefined, late.device)
   expect(await refusal(await lateTap.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
   expect([lateTap.reads(), late.sent.includes("click")]).toEqual([3, false])
+}, 10_000)
+
+test("review: an iPhone turned right after `press` took its size presses nothing", async () => {
+  // The route takes the place on a 480 x 1040 frame; the next frame, the first the phone looks at, is sideways.
+  const turned = pointingIphone(undefined, { sizes: [[480, 1040], [1040, 480]] })
+  const phone = readable([[]], undefined, undefined, turned.device)
+  const answer = await phone.request("POST", "/phones/act", { op: "press", x: 240, y: 260, ms: 100 })
+  expect(await refusal(answer)).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
+  expect(turned.sent).toEqual([])
 }, 10_000)
 
 test("a label tap cancelled while the iPhone's pointer is on its way clicks nothing", async () => {

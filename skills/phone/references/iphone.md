@@ -26,7 +26,7 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
   can hide the pointer (`pointer_unseen`): pause it with `manina iphone input key space`. iOS lets the pointer reach
   only a square at the end of the picture where the phone's top is; a place outside it is refused: turn the
   phone upright. `home` may need two flicks there, and fails when the screen still shows sideways: look, then
-  `home` again.
+  `home` again. A tap, press or drag after the screen turned is refused (`text_moving`): look again first.
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is

@@ -5,9 +5,12 @@
 - iPhone with the screen sideways (a video full screen): `tap`, `swipe`, `back`, `home`, `press` and `drag` follow
   the picture. Before, the pointer moved as if the phone were upright: a tap landed elsewhere and still said ok,
   and `home` said ok without leaving the app. Which way the phone is turned is seen each time from the pointer
-  following two moves, or nothing is done. iOS keeps the pointer to a square at the end of the picture where the
-  phone's top is: a place outside it is refused at once. Upright, taps and gestures are as before; a tap, press or
-  drag whose screen turned or changed as a whole on the way is refused.
+  following moves in three directions, or nothing is done. iOS keeps the pointer to a square at the end of the
+  picture where the phone's top is: a place outside it, or a drag ending outside it, is refused at once. Upright,
+  aiming, clicking and the pointer check are as before. Either way a tap, press or drag is refused when the screen
+  turned after the place was taken (also between `manina screen` and `tap X Y`, and right before the button goes
+  down) or changed as a whole on the way. Once the screen turns, the pointer check is made again before the next
+  action, also inside a run.
 
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
@@ -191,9 +194,9 @@
   `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
 - iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by
   itself and took the pointer while another phone mirrored; every device is now checked against the mirrored
-  picture before anything is tapped (the pointer must be seen following three moves), and nothing is done through
-  one that fails: the command says why and the check is tried again. It is never turned away and the pairing is
-  never dropped by itself, only by `manina iphone forget`. A phone on a cable to the Mac mirrors again.
+  picture before anything is tapped, and nothing is done through one that fails: the command says why and the
+  check is tried again. It is never turned away and the pairing is never dropped by itself, only by
+  `manina iphone forget`. A phone on a cable to the Mac mirrors again.
 - The npm package no longer lists the 0.2.0 platform packages: the launcher fetches the release's archive.
 - A saved intent's schedule must have what its kind needs (an interval its minutes, 5 to 10080; daily its HH:MM;
   weekly its HH:MM and at least one day). An interval with no minutes used to be saved, run on every check (30 s)

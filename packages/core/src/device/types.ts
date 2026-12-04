@@ -23,7 +23,11 @@ export interface Device {
   readonly aim?: { readonly corrections: number; readonly notFound: number; readonly gaveUp: number }
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
-  tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /**
+   * `size`: the frame size (x, y) was taken on, when the caller knows it. An iPhone refuses with `text_moving`, and
+   * nothing is clicked, when the screen is another size by the time the button would go down (it turned).
+   */
+  tap(x: number, y: number, signal?: AbortSignal, size?: readonly [width: number, height: number]): Promise<void>
   /**
    * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored
    * picture of that size shows the pointer there; otherwise an InputError and nothing is clicked, also when a
@@ -39,13 +43,13 @@ export interface Device {
     signal?: AbortSignal,
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
   ): Promise<void>
-  /** A long press there, held for `ms`. */
-  press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
+  /** A long press there, held for `ms`. `size`: as for `tap`. */
+  press(x: number, y: number, ms: number, signal?: AbortSignal, size?: readonly [width: number, height: number]): Promise<void>
   /**
    * A press at (x, y), held for `hold` ms, then moved to (toX, toY) and let go there: what moves a thing that
-   * stays under the finger (a slider, a floating button) rather than the content.
+   * stays under the finger (a slider, a floating button) rather than the content. `size`: as for `tap`.
    */
-  drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal): Promise<void>
+  drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, size?: readonly [width: number, height: number]): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
   back(signal?: AbortSignal): Promise<void>
