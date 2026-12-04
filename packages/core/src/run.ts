@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
+import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
@@ -959,8 +959,9 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that).
-      const quoted = textFromStep(text)
+      // and the next frame shows that). Not with the person's own steps: an unsure tap may be the one that focuses
+      // the field (another field still has the focus), and they type only on a TYPE for their step (see typed).
+      const quoted = this.result.planner === "own" ? "" : textFromStep(text)
       if (app) d = { kind: "open" }
       else if (quoted) {
         try {
@@ -999,7 +1000,8 @@ class Loop {
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      let value = kind === "open" ? app : ""
+      // A step of the person's own that is only text to type types that: no model writes it.
+      let value = kind === "open" ? app : this.typed(answer.step)
       if (!value) value = await this.planner(shot, { kind, plan: this.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
@@ -1040,6 +1042,18 @@ class Loop {
       throw error
     }
     return true
+  }
+
+  /**
+   * The text the person's own step types when the actor names it by its number and it is only text to type
+   * (typedText); else "". No step named, or one past their last, is none of theirs: it types none of their texts
+   * (the step loop reads a number past the end as the last step, which would type that one's text again).
+   */
+  private typed(step: string): string {
+    if (this.result.planner !== "own") return ""
+    const lines = planLines(this.plan)
+    const no = Number(/^step (\d+)$/i.exec(step)?.[1])
+    return no >= 1 && no <= lines.length ? typedText(lines[no - 1]!) : ""
   }
 
   private async wait(): Promise<boolean> {

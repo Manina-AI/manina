@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `--steps` can type: a step of your own that is only the text to type, `type "TEXT"`, `type: TEXT` or `输入：TEXT`
+  (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text, with no model writing it. Before, a run with your own
+  steps handed every typing step back to you. Only the step the run says it is doing types its text: one that is
+  not in your steps types nothing of yours. With your own steps, an unsure tap is no longer typed as the quoted
+  words of the step, which could put them into a field that still had the focus: it is a tap like any unsure tap
+  (asked about in mode `ask`).
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
   run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
   character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds
