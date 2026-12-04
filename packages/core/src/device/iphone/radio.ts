@@ -16,9 +16,8 @@ export interface RadioStatus {
   /** The Bluetooth identity of the device the reports go to, when one listens. */
   phone?: string
   /**
-   * How many times a device began to listen: iOS sets where the pointer may go as it connects (sideways, the
-   * top part of the screen only, kept after the phone is turned upright), so whether the screen was seen sideways
-   * in this connection tells where the pointer check looks upright.
+   * How many times a device began to listen: iOS keeps the pointer inside the screen as it was when it connected,
+   * so each connection is checked again.
    */
   connects: number
 }
@@ -34,6 +33,8 @@ export interface RadioOptions {
   denied?: string[]
   /** A phone finished pairing: it is the owner from now on. */
   onPaired: (id: string) => void
+  /** A device began to listen to the keyboard and pointer. */
+  onConnect?: () => void
 }
 
 /**
@@ -91,9 +92,11 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") this.status.stage = m.stage
         else if (m.event === "hid") {
-          if (m.ready && !this.status.ready) this.status.connects++
+          const connected = m.ready && !this.status.ready
+          if (connected) this.status.connects++
           this.status.ready = m.ready
           this.status.phone = m.id ?? undefined
+          if (connected) this.o.onConnect?.()
         }
         else if (m.event === "paired") {
           this.owner = m.id

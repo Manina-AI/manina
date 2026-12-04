@@ -2,12 +2,14 @@
 
 ## Unreleased
 
-- iPhone with the screen sideways (a video full screen): `tap`, `swipe`, `back`, `home`, `press` and `drag` follow
-  the picture. Before, the pointer moved as if the phone were upright: a tap landed elsewhere and still said ok,
-  and `home` said ok without leaving the app. Which way the phone is turned is seen each time from the pointer
-  following moves in three directions, or nothing is done. iOS keeps the pointer to a square at the end of the
-  picture where the phone's top is: a place outside it, or a drag ending outside it, is refused at once. Upright,
-  aiming, clicking and the pointer check are as before. Either way a tap, press or drag is refused when the screen
+- iPhone with the screen sideways (a video full screen, a game): `tap`, `swipe`, `back`, `home`, `press` and `drag`
+  follow the picture. Before, the pointer moved as if the phone were upright: a tap landed elsewhere and still said
+  ok, and `home` said ok without leaving the app. Which way the phone is turned is seen each time from the pointer
+  following moves in three directions, found by its motion on an animated screen too, or nothing is done. iOS keeps
+  the pointer inside the screen as it was when the pointer connected: after the phone turns, the Bluetooth pointer
+  connects again (a few seconds, mirroring stays up) and then reaches all of the screen, in both ways. `screen`
+  and `find` without `--tap` no longer check the pointer, as before this change. Upright, aiming, clicking and the
+  pointer check are as before. Either way a tap, press or drag is refused when the screen
   turned after the place was taken (also between `manina screen` and `tap X Y`) or changed as a whole on the way.
   A `tap --text`, or a run's tap, cancelled before its click sends no click (a coordinate `tap`, `press` or `drag`
   through `manina` is not cancelled that way, as before). After a turn or a Bluetooth reconnect, the pointer check

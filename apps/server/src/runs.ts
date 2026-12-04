@@ -83,15 +83,18 @@ export class Runs {
 
   constructor(private deps: RunDeps) {}
 
-  /** Hold the phone before verification, which can itself move the pointer. */
-  async hold(device: Pick<Device, "id" | "verify">, owner: "run" | "command" = "command"): Promise<Disposable> {
+  /**
+   * Hold the phone before verification, which can itself move the pointer. `verify` false: only to look at the
+   * screen, which never depends on the pointer (the phone is still held, so nothing moves meanwhile).
+   */
+  async hold(device: Pick<Device, "id" | "verify">, owner: "run" | "command" = "command", verify = true): Promise<Disposable> {
     const current = this.busy.get(device.id)
     if (current) throw new BusyError(current, owner === "run" ? "run.start" : "server")
     this.busy.set(device.id, owner)
     const release = () => { this.busy.delete(device.id) }
     try {
       // the keyboard may be on another device than the phone that mirrors: nothing is done before it is checked
-      if (device.verify && !(await device.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
+      if (verify && device.verify && !(await device.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
       return { [Symbol.dispose]: release }
     } catch (error) {
       release()

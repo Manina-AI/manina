@@ -98,21 +98,27 @@ export function changedShare(before: Gray, after: Gray): number {
   return changed / before.data.length
 }
 
+/** A patch that differs between two looks: its middle and its size, in pixels. */
+export interface Spot {
+  x: number
+  y: number
+  across: number
+  down: number
+}
+
 /**
- * The pointer-sized spots that differ between two looks, anywhere on them: their middles, in pixels. Bits far
- * smaller than the pointer (a digit of the clock) are left out. Undefined when the screen changed as a whole, or
- * a patch far larger than the pointer did: then nothing on them can be taken for it.
+ * The patches that differ between two looks, anywhere on them, of any size: bits far smaller than the pointer (a
+ * digit of the clock) are left out. Undefined when the screen changed as a whole: then nothing on them can be
+ * taken for the pointer.
  */
-export function blobs(before: Gray, after: Gray): [number, number][] | undefined {
+export function blobs(before: Gray, after: Gray): Spot[] | undefined {
   if (changedShare(before, after) > GLOBAL) return undefined
   const { width: w, height: h } = before
-  const side = Math.min(w, h)
-  const least = 0.4 * Math.PI * (side * 0.0225) ** 2
-  const most = side * 0.15
+  const least = 0.4 * Math.PI * (Math.min(w, h) * 0.0225) ** 2
   const differs = (i: number) => Math.abs(before.data[i]! - after.data[i]!) > 14
   const seen = new Uint8Array(w * h)
   const stack = new Int32Array(w * h)
-  const found: [number, number][] = []
+  const found: Spot[] = []
   for (let first = 0; first < w * h; first++) {
     if (seen[first] || !differs(first)) continue
     seen[first] = 1
@@ -132,9 +138,7 @@ export function blobs(before: Gray, after: Gray): [number, number][] | undefined
         }
       }
     }
-    if (count < least) continue
-    if (maxX + 1 - minX > most || maxY + 1 - minY > most) return undefined
-    found.push([(minX + maxX + 1) / 2, (minY + maxY + 1) / 2])
+    if (count >= least) found.push({ x: (minX + maxX + 1) / 2, y: (minY + maxY + 1) / 2, across: maxX + 1 - minX, down: maxY + 1 - minY })
   }
   return found
 }
@@ -143,43 +147,54 @@ export function blobs(before: Gray, after: Gray): [number, number][] | undefined
 const TURNED = Math.cos((25 * Math.PI) / 180)
 
 /**
- * Whether the looks show the pointer following moves: `looks` is one look before the first of `steps` and one
- * after each, and each step the way the pointer should go on the picture, in its pixels. What differs between two
- * looks in a row must be pointer-sized spots: where it was and where it went. The spot two such pairs share is
- * where it was in the look between them, so which way it went is known from the second step on, and each of
- * those must go the way its step says (within 25 degrees: `TURNED`), as far as the others for their size (the
- * scale may be off, alike for all). The first step only shows where the pointer is: a look before it may come
- * late. Looks of other sizes, or a screen changing as a whole, show nothing. What comes back is where the pointer
- * is in each look from the second on, in pixels; undefined when it did not follow.
+ * Whether the looks show the pointer following moves, found by its motion: `looks` is one look before the first of
+ * `steps` and one after each, and each step the way the pointer should go on the picture, in its pixels. Between
+ * two looks in a row the pointer shows as two pointer-sized patches, where it was and where it went; anything else
+ * that changes (an animated game, a video) is left aside, whatever its size. The pointer is the one chain of such
+ * patches, a patch of one pair being the start of the next and changing in no other pair (where it is in one look
+ * it is in no other), whose moves from the second step on each go the way
+ * their step says (within 25 degrees: `TURNED`) and as far as the others for their size (the scale may be off,
+ * alike for all). The first step only shows where the pointer is: a look before it may come late. More than one
+ * chain that ends elsewhere, looks of other sizes, or a screen changing as a whole: nothing is taken. What comes
+ * back is where the pointer is in each look from the second on, in pixels; undefined when it did not follow.
  */
 export function follows(looks: readonly Gray[], steps: readonly (readonly [number, number])[]): [number, number][] | undefined {
   if (steps.length < 2 || looks.length !== steps.length + 1) return undefined
   const { width, height } = looks[0]!
   if (looks.some((look) => look.width !== width || look.height !== height)) return undefined
-  const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) <= Math.min(width, height) * 0.03
-  const pairs: [number, number][][] = []
+  const side = Math.min(width, height)
+  // The pointer is a disc 4.5% of the phone's width across: a patch of it is about that, either way.
+  const disc = side * 0.045
+  const pointerSized = (spot: Spot) => [spot.across, spot.down].every((size) => size >= 0.6 * disc && size <= 1.5 * disc)
+  const spots: [number, number][][] = []
   for (let i = 0; i < steps.length; i++) {
-    const spots = blobs(looks[i]!, looks[i + 1]!)
-    if (!spots || (i > 0 && spots.length !== 2)) return undefined
-    pairs.push(spots)
+    const found = blobs(looks[i]!, looks[i + 1]!)
+    if (!found) return undefined
+    spots.push(found.filter(pointerSized).map((spot) => [spot.x, spot.y]))
   }
-  // Where the pointer is in each look from the second on.
-  const at: [number, number][] = []
-  for (let i = 1; i < pairs.length; i++) {
-    const shared = pairs[i - 1]!.filter((a) => pairs[i]!.some((b) => near(a, b)))
-    if (shared.length !== 1) return undefined
-    at.push(shared[0]!)
-  }
-  const last = pairs.at(-1)!.filter((spot) => !near(spot, at.at(-1)!))
-  if (last.length !== 1) return undefined
-  at.push(last[0]!)
-  const ratios: number[] = []
-  for (let i = 1; i < steps.length; i++) {
-    const [dx, dy] = [at[i]![0] - at[i - 1]![0], at[i]![1] - at[i - 1]![1]]
-    const [ex, ey] = steps[i]!
+  const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) <= side * 0.03
+  const along = (from: readonly number[], to: readonly number[], [ex, ey]: readonly [number, number]) => {
+    const [dx, dy] = [to[0]! - from[0]!, to[1]! - from[1]!]
     const [moved, meant] = [Math.hypot(dx, dy), Math.hypot(ex, ey)]
-    if (!moved || !meant || (dx * ex + dy * ey) / (moved * meant) < TURNED) return undefined
-    ratios.push(moved / meant)
+    return moved > 0 && meant > 0 && (dx * ex + dy * ey) / (moved * meant) >= TURNED
   }
-  return ratios.every((ratio) => ratio >= 0.5 && ratio <= 2) && Math.max(...ratios) <= 1.35 * Math.min(...ratios) ? at : undefined
+  // Where the pointer is in look `i` (from the second on) it shows arriving in pair i - 1 and leaving in pair i, and
+  // in no other pair: something there that changes in other pairs too (a sparkle, a loop) is not it.
+  const changedIn = (place: readonly number[], pair: number) => spots[pair]?.some((spot) => near(spot, place)) ?? false
+  const only = (place: readonly number[], look: number) =>
+    changedIn(place, look - 1) && (look === steps.length || changedIn(place, look)) && spots.every((_, pair) => pair === look - 1 || pair === look || !changedIn(place, pair))
+  // Each chain: where the pointer is in the looks from the second on, so far.
+  let chains: [number, number][][] = spots[0]!.filter((a) => only(a, 1)).map((a) => [a])
+  for (let i = 1; i < steps.length; i++) {
+    chains = chains.flatMap((chain) =>
+      spots[i]!.filter((to) => !near(to, chain.at(-1)!) && along(chain.at(-1)!, to, steps[i]!) && only(to, i + 1)).map((to) => [...chain, to]),
+    )
+  }
+  const steady = chains.filter((chain) => {
+    const ratios = chain.slice(1).map((to, i) => Math.hypot(to[0] - chain[i]![0], to[1] - chain[i]![1]) / Math.hypot(...steps[i + 1]!))
+    return ratios.every((ratio) => ratio >= 0.5 && ratio <= 2) && Math.max(...ratios) <= 1.35 * Math.min(...ratios)
+  })
+  const end = steady[0]?.at(-1)
+  if (!end || steady.some((chain) => !near(chain.at(-1)!, end))) return undefined
+  return steady[0]
 }

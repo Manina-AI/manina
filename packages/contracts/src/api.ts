@@ -246,7 +246,7 @@ export const actBody = z.discriminatedUnion("op", [
   // `text_not_found` (none, or gone before the tap), `text_ambiguous` (more than one), `text_moving` (still moving,
   // moved before the tap, or the screen turned, also while the pointer moved) or `pointer_unseen` (iPhone: the
   // pointer not seen inside the label's box on the picture the click would be made on; with the screen sideways,
-  // also which way the phone is turned not seen, or a place the pointer cannot reach); 409 with
+  // also which way the phone is turned not seen); 409 with
   // `busy` while a run or another command has the phone.
   z
     .object({ op: z.literal("tap"), x: z.number().int().optional(), y: z.number().int().optional(), text: z.string().trim().min(1).max(200).optional(), phone: z.string().optional() })

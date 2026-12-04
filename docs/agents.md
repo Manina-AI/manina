@@ -21,18 +21,23 @@ involved. This document is about the second way, which two things make up:
   and the label's check are decided on that last picture, and no newer one is waited for, so the button goes down
   no later than on main. The abort signal, where the caller passes one (`tap --text`, a run's taps), is checked
   right before the click report goes out (`input` in `phone.ts`); `POST /phones/act` passes none for a coordinate
-  `tap`, `press` or `drag`, so those are not cancelled that way. With the
-  screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`, `home`,
-  press or drag, which way the phone is turned is seen in that picture by the pointer following moves in three
-  directions (`follows` in `pointing.ts`, 25 degrees at most off each), or nothing is done (`pointer_unseen`); the
-  tap is then aimed from where those moves left the pointer. iOS keeps a Bluetooth pointer sideways to the part of
-  the phone's frame as long as the screen is tall (a square at the end where the phone's top is, as many pixels
-  across as the picture is tall), and a place outside it, or a drag that would end outside it, is refused at once
-  (`pointer_unseen`). `home` there flicks twice at most and fails when the screen still shows sideways. The check
-  that the pointer reaches the phone (`verify`) holds for one way of the screen, Bluetooth connection and mirroring
-  session: after a turn or a reconnect it is made again before the next action, also in a run that holds the
-  phone, and nothing is done until it passes. Upright it is main's check, in the lower half once the screen was
-  seen sideways in this Bluetooth connection, also by a check that failed (iOS may keep the pointer out of it). A cancelled request clicks nothing. Refusals tap nothing: 422 with
+  `tap`, `press` or `drag`, so those are not cancelled that way. iOS keeps a Bluetooth pointer inside the screen
+  as it was when the pointer connected, unrotated (connected upright, sideways reaches only the 46% at the phone's
+  top; connected sideways, upright only its top 46%). So before an action on a screen turned the other way, the
+  server starts the Bluetooth helper (`manina-helper radio`) again, alone: mirroring stays up, and the phone
+  connects again as it is now, in 1.6 to 2.9 s (`reach` in `phone.ts`; 10 s at most, or `bluetooth_not_connected`).
+  With the screen sideways the pointer still moves in the phone's upright frame: before each tap, swipe, `back`,
+  `home`, press or drag, which way the phone is turned is seen in that picture by the pointer following moves in
+  three directions (`follows` in `pointing.ts`, 25 degrees at most off each). It is found by its motion: a
+  pointer-sized patch that leaves where the last move put it and arrives where the next one should, and changes
+  nowhere else; whatever else changes (an animated game, a video) is left aside. Without it nothing is done
+  (`pointer_unseen`, naming an animated screen); the tap is then aimed from where those moves left the pointer.
+  `home` there flicks twice at most, a second apart, from the bottom middle, and fails when the screen still shows
+  sideways. The check that the pointer reaches the phone (`verify`) holds for one way of the screen, Bluetooth
+  connection and mirroring session: after a turn or a reconnect it is made again before the next action, also in
+  a run that holds the phone, and nothing is done until it passes; upright it is main's check. Looking never waits
+  on it: `GET /phones/screen` and `POST /find` without `tap` hold the phone but do not check the pointer, as on
+  main. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. `wait` is the CLI
