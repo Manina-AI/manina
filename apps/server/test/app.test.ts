@@ -617,17 +617,28 @@ test("a goal too long for a run, or empty, is refused where the scheduler starts
 
 test("a run takes only so many messages", async () => {
   script = [{ op: "BACK", step: "step 1", step_text: "Go back" }]
+  // The run reads no screen until all are sent: it takes up what waits right after its first screen, so with the
+  // screen held none is taken up meanwhile and the eleventh always finds ten waiting.
   let open!: () => void
-  gate = new Promise((resolve) => (open = resolve))
+  const shown = new Promise<void>((resolve) => (open = resolve))
+  const frame = device.frame
+  device.frame = async (signal) => (await shown, frame(signal))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
-  for (let n = 1; n <= 10; n++) expect(await api.post(`/runs/${id}/message`, { text: "m" + n })).toEqual({ waiting: n })
-  const refused = await api.post(`/runs/${id}/message`, { text: "one too many" }).catch((error) => error)
-  expect(refused.status).toBe(429)
-  expect(refused.message).toStartWith("too many messages for one run")
-  open()
-  gate = undefined
-  // the ten that waited are taken up, in order, at the run's first step
-  expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
+  try {
+    for (let n = 1; n <= 10; n++) expect(await api.post(`/runs/${id}/message`, { text: "m" + n })).toEqual({ waiting: n })
+    const refused = await api.post(`/runs/${id}/message`, { text: "one too many" }).catch((error) => error)
+    expect(refused.status).toBe(429)
+    expect(refused.message).toStartWith("too many messages for one run")
+    open()
+    // the ten that waited are taken up, in order, at the run's first step
+    expect((await follow(id)).at(-1)).toMatchObject({ result: { messages: Array.from({ length: 10 }, (_, n) => "m" + (n + 1)) } })
+  } finally {
+    // Ended even when a check above failed, so the phone is free for the tests after this one.
+    open()
+    device.frame = frame
+    await api.post(`/runs/${id}/stop`).catch(() => {})
+    await follow(id)
+  }
 })
 
 // The bug hunt of 2026-12-04: api.manina.ai takes a goal of 1000 characters at most, and a message is given to the

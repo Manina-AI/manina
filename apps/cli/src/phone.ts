@@ -1,9 +1,8 @@
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, ActRequest, Screen } from "@manina/contracts"
-import { codingAgent, stat } from "@manina/core"
+import { codingAgent, stat, writePrivate } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -68,15 +67,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     const { picture, ...screen } = await api.get<Screen>("/phones/screen" + (query.size ? "?" + query : ""))
     // A picture of someone's phone: theirs to read only.
     const file = a.rest[0] ?? join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
-    // Replacing the entry also resets permissions on an existing file and avoids following a link.
-    const scratch = mkdtempSync(join(dirname(file), ".manina-screen-"))
-    try {
-      const pictureFile = join(scratch, "screen.jpg")
-      writeFileSync(pictureFile, Buffer.from(picture, "base64"), { mode: 0o600 })
-      renameSync(pictureFile, file)
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
-    }
+    writePrivate(file, Buffer.from(picture, "base64"))
     const lines = [`${file}  ${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
     for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
@@ -135,8 +126,11 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
 /** How long `wait` gives the screen by default, and at most. */
 export const WAIT = { seconds: 10, most: 120 }
 
-/** Until TEXT is on the screen (or, with --gone, no longer is), looking about once a second. */
-async function wait(api: Connection, out: Output, args: string[]): Promise<void> {
+/**
+ * Until TEXT is on the screen (or, with --gone, no longer is), looking about once a second: `poll` ms between the
+ * end of one look and the next. Only tests pass another.
+ */
+export async function wait(api: Connection, out: Output, args: string[], poll = 700): Promise<void> {
   const usage = USAGE.wait
   const a = parse(args, { gone: true, timeout: "value", phone: "value" }, usage)
   const label = a.rest.join(" ")
@@ -171,6 +165,6 @@ async function wait(api: Connection, out: Output, args: string[]): Promise<void>
       )
       return
     }
-    await Bun.sleep(Math.max(0, Math.min(700, Math.ceil(deadline - performance.now()))))
+    await Bun.sleep(Math.max(0, Math.min(poll, Math.ceil(deadline - performance.now()))))
   }
 }
