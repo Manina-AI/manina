@@ -999,7 +999,8 @@ class Loop {
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      let value = kind === "open" ? app : ""
+      // The person's own steps carry their text (输入"你好", type 你好): no planner is asked with them.
+      let value = kind === "open" ? app : this.result.planner === "own" ? textFromStep(line) || textFromStep(text) : ""
       if (!value) value = await this.planner(shot, { kind, plan: this.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value

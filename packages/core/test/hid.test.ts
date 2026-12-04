@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
@@ -89,6 +89,20 @@ test("candidates are the line above the keys, and the longest start of what is w
   expect(choose(bar, "后天")).toBeUndefined()
 })
 
+test("a candidate bar read as one text is cut into its candidates, each with its part of the box", () => {
+  const line = { text: "我们命题啊\u3000我们 women", left: 0.02, top: 0.645, right: 0.96, bottom: 0.675 }
+  const bar = candidates([line, ...KEYS])
+  expect(bar.map((c) => c.text)).toEqual(["我们命题啊", "我们"])
+  expect(bar[0]!.left).toBe(0.02)
+  expect(bar[1]!.left).toBeGreaterThan(bar[0]!.right)
+  expect(bar[1]!.right).toBeLessThan(0.96)
+  expect(choose(bar, "我们")).toMatchObject({ index: 1, token: { text: "我们" } })
+})
+
+test("the keyboard's language needs its letter keys: Emoji, which has none, is no keyboard to read", () => {
+  expect(keyboardLanguage([token("拼", 0.06, 0.9), token("常用", 0.06, 0.66)])).toBeUndefined()
+})
+
 /** An iPhone with no phone behind it: what it would send, and an English keyboard on every look. */
 function fakeIPhone() {
   const phone = Object.create(IPhone.prototype) as IPhone
@@ -112,4 +126,52 @@ test("type gives a tab and a new line their own keys, at any place", async () =>
   const { phone, sent } = fakeIPhone()
   await phone.type("\ta b\r\nc\t")
   expect(sent).toEqual(["key tab", "type a", "key space", "type b", "key enter", "type c", "key tab"])
+})
+
+/** The screen with the pinyin keyboard up, and these candidates in its bar. */
+const pinyinScreen = (...bar: Token[]) => [...bar, ...KEYS, token("空格", 0.46, 0.88)]
+
+test("setKeyboard goes on past Emoji and Japanese to pinyin, and stops when it comes round to where it began", async () => {
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
+  try {
+    const japanese = [...KEYS, token("空白", 0.45, 0.885)]
+    const emoji = [token("常用", 0.06, 0.66)]
+    const { phone, sent } = fakeIPhone()
+    const screens = [[...KEYS, token("Space", 0.45, 0.885)], emoji, japanese, pinyinScreen()]
+    Object.assign(phone, { read: async () => screens.shift() })
+    await (phone as unknown as { setKeyboard(want: string): Promise<void> }).setKeyboard("pinyin")
+    expect(sent).toEqual(["key ctrl+space", "key ctrl+space", "key ctrl+space"])
+
+    // No Simplified Pinyin on the phone: English, Emoji, Japanese and English again.
+    const without = fakeIPhone()
+    const round = [[...KEYS], emoji, japanese, [...KEYS]]
+    Object.assign(without.phone, { read: async () => round.shift() })
+    const error = await (without.phone as unknown as { setKeyboard(want: string): Promise<void> }).setKeyboard("pinyin").catch((e: unknown) => e)
+    expect(String(error)).toContain("Ctrl+Space went through: english, none to read (Emoji, or no keyboard), another language")
+    expect(without.sent.length).toBe(3)
+  } finally {
+    sleep.mockRestore()
+  }
+})
+
+test("a homophone first in the bar is passed over: the candidate wanted is tapped, only with the pointer seen on it", async () => {
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
+  try {
+    const bar = [token("工", 0.02), token("公", 0.12), token("共", 0.22)]
+    for (const [seenAt, clicked] of [[[145, 660], true], [[45, 660], false]] as const) {
+      const { phone, sent } = fakeIPhone()
+      Object.assign(phone, { read: async () => pinyinScreen(...bar), point: async () => ({ frame: new Uint8Array(), at: seenAt }) })
+      const typing = phone.type("公").catch((e: unknown) => e)
+      if (clicked) {
+        expect(await typing).toBeUndefined()
+        expect(sent).toEqual(["type gong", "click"])
+      } else {
+        // The pointer sat on 工 both times: nothing is taken, and the pinyin is let go.
+        expect(String(await typing)).toContain('the pointer could not be seen on the candidate "公"')
+        expect(sent).toEqual(["type gong", "key esc"])
+      }
+    }
+  } finally {
+    sleep.mockRestore()
+  }
 })

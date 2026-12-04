@@ -92,6 +92,15 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(did).toEqual([])
 })
 
+test("a step of the person's own carries the text it types: no planner is asked for it", async () => {
+  const script = [answer({ op: "TYPE", step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true)
+  const result = await run({ actor }, device, { goal: "g", steps: "type 你好" })
+  expect(result).toMatchObject({ status: "done", planner: "own" })
+  expect(did).toEqual(["type 你好"])
+})
+
 test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const stop = new AbortController()

@@ -45,6 +45,8 @@ const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 4
 const POINTER_UNSEEN =
   "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
+/** Ctrl+Space presses before the keyboard wanted is given up on: four keyboards are three presses apart at most. */
+const KEYBOARD_PRESSES = 6
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
 const NOT_ENGLISH =
   "the keyboard could not be brought to English: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
@@ -490,15 +492,16 @@ export class IPhone implements Device {
   }
 
   /**
-   * Bring the on-screen keyboard to English or pinyin with Ctrl+Space; false when it cannot be had.
+   * Bring the on-screen keyboard to English or pinyin with Ctrl+Space, or throw.
    *
    * On a pinyin keyboard the letters of an English sentence are taken for syllables and every space picks a
    * candidate. Ctrl+Space goes to the next input source, and the space bar says which one is in use. The list
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
-   * distance is one wait.
+   * distance is one wait. Otherwise each press is read: on the real phone (Pinyin, English, Emoji, Japanese) it
+   * stopped on Emoji, which has nothing to read, and on Japanese, and went on from there.
    */
-  private async setKeyboard(want: "english" | "pinyin"): Promise<boolean> {
-    if (this.keyboardNow === want) return true
+  private async setKeyboard(want: "english" | "pinyin"): Promise<void> {
+    if (this.keyboardNow === want) return
     const known = this.hops.get(`${this.keyboardNow}>${want}`)
     if (known) {
       // Within one text the keyboard is where this left it, and the way to the other is known: no reading,
@@ -509,21 +512,49 @@ export class IPhone implements Device {
       }
       await Bun.sleep(500)
       this.keyboardNow = want
-      return true
+      return
     }
     const start = keyboardLanguage(await this.read())
-    let now = start
-    for (let pressed = 0; pressed < 7; pressed++) {
-      if (now === want) {
-        if (pressed) this.hops.set(`${start}>${want}`, pressed)
-        this.keyboardNow = want
-        return true
-      }
-      // No keyboard to read: ASCII goes in as it is, Chinese cannot.
-      if (now === undefined) return want === "english"
+    if (start === want) {
+      this.keyboardNow = want
+      return
+    }
+    // No keyboard to read: ASCII goes in as it is.
+    if (start === undefined && want === "english") return
+    const seen: (string | undefined)[] = [start]
+    for (let pressed = 1; pressed <= KEYBOARD_PRESSES; pressed++) {
       await this.input("key ctrl+space")
       await Bun.sleep(2600) // until the list is gone from over the keys
-      now = keyboardLanguage(await this.read())
+      const now = keyboardLanguage(await this.read())
+      seen.push(now)
+      if (now === want) {
+        // Kept from a keyboard this can leave it on only: each text starts from a keyboard not yet known.
+        if (start === "english" || start === "pinyin") this.hops.set(`${start}>${want}`, pressed)
+        this.keyboardNow = want
+        return
+      }
+      // Round to the keyboard it started on, or twice in a row none to read (no keyboard is up): not there.
+      if ((start && start !== "other" && now === start) || (now === undefined && seen.at(-2) === undefined)) break
+    }
+    const names = [...new Set(seen.map((now) => (now === undefined ? "none to read (Emoji, or no keyboard)" : now === "other" ? "another language" : now)))]
+    const message = `${want === "english" ? NOT_ENGLISH : NOT_PINYIN} (Ctrl+Space went through: ${names.join(", ")})`
+    throw coded(new InputError(message), want === "english" ? "keyboard_not_english" : "keyboard_not_pinyin", "iphone.keyboard")
+  }
+
+  /**
+   * Tap a candidate of the bar only once the pointer is seen inside its box: the one next to it is another word
+   * that sounds the same (公 and 工, 图 and 吐 on the real phone), and taking it would be worse than stopping.
+   */
+  private async tapCandidate(token: Token): Promise<boolean> {
+    const x = Math.round(500 * (token.left + token.right))
+    const y = Math.round(500 * (token.top + token.bottom))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const there = await this.point(x, y, { confirm: true })
+      if (!there) continue
+      const [px, py] = there.at
+      if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
+      await this.input("click")
+      return true
     }
     return false
   }
@@ -548,7 +579,7 @@ export class IPhone implements Device {
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
-      if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+      await this.setKeyboard("english")
       return this.keys(text)
     }
     for (const [kind, piece] of pieces) {
@@ -559,11 +590,11 @@ export class IPhone implements Device {
       if (kind === "latin") {
         // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
         // taken with the keys before it.
-        if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+        await this.setKeyboard("english")
         await this.keys(piece)
         continue
       }
-      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
+      await this.setKeyboard("pinyin")
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
@@ -594,8 +625,9 @@ export class IPhone implements Device {
         if (found.index === 0 && found.token.left < 0.08) {
           await this.input("key right")
           await this.input("key enter")
-        } else {
-          await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
+        } else if (!(await this.tapCandidate(found.token))) {
+          await this.input("key esc")
+          throw coded(new InputError(`nothing was taken for "${wanted}": the pointer could not be seen on the candidate "${found.token.text}", and the one next to it may be another word. Look at the field with \`manina screen\`, and type what is missing again`), "pointer_unseen", "iphone.type")
         }
         wanted = wanted.slice(found.token.text.length)
       }

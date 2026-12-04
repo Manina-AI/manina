@@ -47,24 +47,55 @@ export function letters(text: string): string {
   return pinyin(text, { toneType: "none", type: "array", v: true }).join("")
 }
 
-/** The on-screen keyboard's language from what is written on it; undefined when no keyboard is read. */
+/**
+ * The on-screen keyboard's language from what is written on it; undefined when no keyboard of letters is read:
+ * none is up, or one with nothing to read on it, such as Emoji.
+ */
 export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
   const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
-  if (["空格", "拼", "换行", "拼音"].some((word) => words.has(word))) return "pinyin"
   if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
+  // Pinyin and English both have the letter keys. Without them it is neither, whatever else is written there.
+  if ([..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5) return undefined
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
   // language's marks are English.
-  return [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length >= 5 ? "english" : undefined
+  return ["空格", "拼", "换行", "拼音"].some((word) => words.has(word)) ? "pinyin" : "english"
 }
 
-/** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
+/**
+ * The candidate bar, left to right: the line of text just above the keyboard's top row of letters, one token per
+ * candidate.
+ */
 export function candidates(tokens: Token[]): Token[] {
   const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
   if (topRow.length < 4) return []
   const keys = topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
   return tokens
-    .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085 && han.test(t.text))
+    .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085)
+    .flatMap(split)
+    .filter((t) => han.test(t.text))
     .sort((a, b) => a.left - b.left)
+}
+
+/**
+ * A token as the candidates in it. The helper gives each run between ASCII spaces its own box, but on the real
+ * phone the whole bar once came as one text, 「我们命题啊 我们 women」: then it is cut at any space, and each part
+ * gets the share of the box its characters take, a Latin letter half as wide as a Chinese character and the gap
+ * between two candidates as wide as one.
+ */
+function split(token: Token): Token[] {
+  const parts = token.text.split(/(\s+)/u).filter(Boolean)
+  if (parts.length === 1) return [token]
+  const width = (part: string) => (/^\s/u.test(part) ? 1 : [...part].reduce((sum, char) => sum + (char < "\x80" ? 0.55 : 1), 0))
+  const total = parts.reduce((sum, part) => sum + width(part), 0)
+  const span = token.right - token.left
+  const out: Token[] = []
+  let at = 0
+  for (const part of parts) {
+    const w = width(part)
+    if (!/^\s/u.test(part)) out.push({ ...token, text: part, left: token.left + (span * at) / total, right: token.left + (span * (at + w)) / total })
+    at += w
+  }
+  return out
 }
 
 /** The candidate to take for the characters still wanted: the longest that starts them, with its place in the bar. */

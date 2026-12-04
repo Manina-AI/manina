@@ -170,7 +170,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 |---|---|
 | Do one task | `manina run "Open Settings and go to Wi-Fi"` |
 | Start, follow and answer tasks in a browser, with the phone's screen beside them | `manina web` |
-| Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
+| Do it with your own steps, one per line (a step `type 你好` or `输入"你好"` types that text) | `manina run "Wi-Fi check" --steps steps.txt` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask` |
 | Stop a running task | `manina stop` from any terminal; Ctrl-C in the terminal of `manina run`; Esc or `/stop` in `manina`; Stop or Esc on the page of `manina web` |
