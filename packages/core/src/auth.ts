@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { configDir } from "./paths.ts"
+import { configDir, writePrivate } from "./paths.ts"
 
 /**
  * A saved way into one provider, in the shapes pi's and opencode's auth.json have: an API key, or for the
@@ -70,10 +70,7 @@ export function removeCredential(provider: string): boolean {
 }
 
 function write(all: Record<string, Credential>): void {
-  const tmp = file() + ".tmp"
-  writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 })
-  chmodSync(tmp, 0o600)
-  renameSync(tmp, file())
+  writePrivate(file(), JSON.stringify(all, null, 2))
 }
 
 /** The account 0.1 kept in session.json: read once so an upgrade stays signed in. */
