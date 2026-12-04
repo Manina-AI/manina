@@ -3,22 +3,10 @@ import { openSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
-import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
-import { readServerInfo, type ServerInfo } from "./serve.ts"
+import { alive, endpoint, readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
-
-const endpoint = (info: ServerInfo) => ({ url: `http://127.0.0.1:${info.port}`, token: info.token })
-
-async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefined> {
-  if (!info) return undefined
-  try {
-    const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000))
-    return { ...info, version: health.version, schedules: health.schedules }
-  } catch {
-    return undefined
-  }
-}
+import { compiled } from "./web.ts"
 
 /**
  * Said to a server that a program started (a command that needed one, or the login service), not a person: it is
@@ -28,7 +16,6 @@ export const BACKGROUND = "--background"
 
 /** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
 export function serveCommand(schedules = false): string[] {
-  const compiled = !/^bun(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "")
   return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", BACKGROUND, ...(schedules ? ["--schedules"] : [])]
 }
 
