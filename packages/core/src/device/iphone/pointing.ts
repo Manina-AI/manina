@@ -1,5 +1,13 @@
 import type { Gray } from "../../pixels.ts"
 
+/** The square searched near (x, y), in thousandths of the screen: a quarter of the width across, cut at the edges. */
+function near({ width: w, height: h }: Gray, x: number, y: number) {
+  const reach = Math.floor(w / 8)
+  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
+  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
+  return { left, top, right: Math.min(w, left + 2 * reach), bottom: Math.min(h, top + 2 * reach) }
+}
+
 /**
  * Where the pointer shows near (x, y), in thousandths of the screen: what differs there between a picture
  * taken with the pointer in the top left corner and one taken after it moved. Undefined when what differs
@@ -8,11 +16,7 @@ import type { Gray } from "../../pixels.ts"
 export function pointerAt(before: Gray, after: Gray, x: number, y: number): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   const { width: w, height: h } = before
-  const reach = Math.floor(w / 8)
-  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
-  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
-  const right = Math.min(w, left + 2 * reach)
-  const bottom = Math.min(h, top + 2 * reach)
+  const { left, top, right, bottom } = near(before, x, y)
   // `before` has the pointer where `home` leaves it, at the top a little in from the left: not the one sought.
   const corner = { left: Math.floor((w * 80) / 1000), right: Math.floor((w * 180) / 1000), bottom: Math.floor((h * 40) / 1000) }
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1]
@@ -50,13 +54,11 @@ export function differs(before: Gray, after: Gray): boolean {
  */
 export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
   if (before.width !== after.width || before.height !== after.height) return 0
-  const { width: w, height: h } = before
-  const reach = Math.floor(w / 8)
-  const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
-  const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
+  const w = before.width
+  const { left, top, right, bottom } = near(before, x, y)
   let changed = 0
-  for (let py = top; py < Math.min(h, top + 2 * reach); py++)
-    for (let px = left; px < Math.min(w, left + 2 * reach); px++)
+  for (let py = top; py < bottom; py++)
+    for (let px = left; px < right; px++)
       if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) > 14) changed++
   return changed
 }

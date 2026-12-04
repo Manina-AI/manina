@@ -1,16 +1,16 @@
 import { randomBytes } from "node:crypto"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
 import type { Device, DirectDevice } from "../types.ts"
+import { ocr, type Token } from "../view.ts"
 import { configDir } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer } from "./hid.ts"
-import { candidates, choose, keyboardLanguage, letters, runs, type Token } from "./pinyin.ts"
+import { candidates, choose, keyboardLanguage, letters, runs } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -252,15 +252,13 @@ export class IPhone implements Device {
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
-    const path = join(tmpdir(), `manina-${process.pid}-${Date.now()}.jpg`)
-    writeFileSync(path, await this.frame(), { mode: 0o600 })
-    try {
-      const done = Bun.spawnSync([this.helper, "ocr", path], { timeout: 30_000 })
-      if (done.exitCode !== 0) throw coded(new Error("reading the screen failed: " + done.stderr.toString().trim()), "ocr_failed", "iphone.ocr")
-      return JSON.parse(done.stdout.toString())
-    } finally {
-      rmSync(path, { force: true })
-    }
+    return ocr(this.helper, await this.frame())
+  }
+
+  /** A place on the frame now, in its pixels, as thousandths of the screen. */
+  private async thousandths(x: number, y: number): Promise<[number, number]> {
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    return [Math.round((x * 1000) / width), Math.round((y * 1000) / height)]
   }
 
   /**
@@ -367,8 +365,7 @@ export class IPhone implements Device {
   }
 
   async tap(x: number, y: number): Promise<void> {
-    const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    await this.tapAt(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    await this.tapAt(...(await this.thousandths(x, y)))
   }
 
   /**
@@ -413,8 +410,7 @@ export class IPhone implements Device {
   }
 
   async press(x: number, y: number, ms: number): Promise<void> {
-    const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    await this.point(...(await this.thousandths(x, y)))
     await this.input(`press_for ${ms}`)
     await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
   }
@@ -525,10 +521,10 @@ export class IPhone implements Device {
     return false
   }
 
-  /** ASCII through the keyboard as it is, a space and a new line as their keys. */
+  /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
   private async keys(text: string): Promise<void> {
-    for (const part of text.match(/ |\n|[^ \n]{1,40}/g) ?? []) {
-      await this.input(part === " " ? "key space" : part === "\n" ? "key enter" : "type " + part)
+    for (const part of text.match(/[ \t\n]|[^ \t\n]{1,40}/g) ?? []) {
+      await this.input(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part)
     }
   }
 
@@ -536,15 +532,18 @@ export class IPhone implements Device {
    * Type text in English and Chinese. Latin words go through the English keyboard and Chinese through the
    * pinyin one: a run of characters is keyed as pinyin at once, then the bar is read and the candidate that
    * is the next characters wanted is taken, Right and Return for the first, a tap for another, until the run
-   * is in.
+   * is in. Nothing is typed unless all of it can be: what no key makes would otherwise be left out of a text
+   * that reads as done.
    */
   async type(text: string): Promise<void> {
+    text = text.replace(/\r\n?/g, "\n").normalize("NFC")
+    const { pieces, dropped } = runs(text)
+    if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
       if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       return this.keys(text)
     }
-    const { pieces } = runs(text)
     for (const [kind, piece] of pieces) {
       if (kind === "plain") {
         await this.keys(piece) // ASCII marks and digits go in as they are on either keyboard
@@ -600,4 +599,16 @@ export class IPhone implements Device {
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
   }
+}
+
+/**
+ * What `type` says of characters no key here makes. Option-key accents on a US layout were not taken up: they
+ * depend on the layout chosen for each keyboard on the phone, and the read-back could not check them.
+ */
+function untypeable(chars: string[]): string {
+  const list = [...new Set(chars)].map((char) => JSON.stringify(char)).join(" ")
+  return (
+    `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
+    "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
+  )
 }

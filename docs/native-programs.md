@@ -87,7 +87,8 @@ Binary. Runs as long as `radio`.
 ### `manina-helper ocr PICTURE`
 
 The text on one picture (a JPEG file), for reading the keyboard's language and the pinyin candidate bar, and for
-`manina screen --text`. Runs once and exits; the server allows 30 seconds.
+`manina screen --text`. Runs once and exits; the server waits for it without holding up anything else, and stops
+it after 30 seconds or when the request is cancelled (`ocr` in `view.ts`).
 
 **Out:** one JSON array on stdout, exit 0:
 

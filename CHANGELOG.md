@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
+  run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
+  character with no known pinyin). A tab is typed as Tab anywhere in the text, and Windows line ends as one Return.
+  Reading the iPhone's screen while typing Chinese no longer holds up the server: other requests and the live
+  picture go on while the text is read, and the read stops after 30 seconds.
 - New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
   or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
   text on the screen that reads LABEL, read and tapped by the server while it holds the phone, and refuses (tapping
