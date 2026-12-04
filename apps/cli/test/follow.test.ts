@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test"
-import { ServerError, type Connection } from "@manina/client"
+import { ServerError, TYPED_BEFORE_MS, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { Output } from "../src/output.ts"
 import { follow, report } from "../src/tasks.ts"
 
 const result: RunResult = { id: "run", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "done", seconds: 1, steps: [] }
 const step: ServerEvent = { type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } }
+
+/** The clock lines are judged on: it moves only when a test says the person took their time. */
+let clock = 0
 
 /** A server and a terminal, both scripted: what the run says and when, and what is typed and when. */
 function scene(script: (say: (event: ServerEvent) => void, type: (line: string | undefined) => void, posted: [string, any][]) => Promise<void>, refuse?: (path: string, body: any) => ServerError | undefined, slow?: (path: string, body: any) => number) {
@@ -40,6 +43,9 @@ function scene(script: (say: (event: ServerEvent) => void, type: (line: string |
   const typing = {
     attended: true,
     code: () => "4821",
+    now: () => clock,
+    // an answer that did not arrive is sent again at once, not after the half second a person gets
+    retryMs: 10,
     prompt: (text: string) => void prompts.push(text),
     async readLine() {
       while (lines.length === 0) await new Promise<void>((resolve) => (wakeLines = resolve))
@@ -53,8 +59,8 @@ function scene(script: (say: (event: ServerEvent) => void, type: (line: string |
 }
 
 const settle = () => Bun.sleep(20)
-/** Longer than a line can be mistaken for one typed before the question. */
-const read = () => Bun.sleep(450)
+/** Longer than a line can be mistaken for one typed before the question: once what was said is taken in. */
+const read = () => settle().then(() => void (clock += TYPED_BEFORE_MS + 50))
 const ask = (id: number, final = true): ServerEvent => ({ type: "ask", id, question: "This step sends: Tap Send. Do it?", final })
 const QUESTION = "This step sends: Tap Send. Do it? Type 4821 to do it, or n: "
 
@@ -116,10 +122,10 @@ test("an answer typed while the one before it is still on its way is not taken f
       say({ type: "answered", id: 7, yes: false })
       say(step)
       say(ask(9, false))
-      await Bun.sleep(700)
+      await Bun.sleep(350)
     },
     undefined,
-    (path) => (path.endsWith("/answer") ? 300 : 0),
+    (path) => (path.endsWith("/answer") ? 150 : 0),
   )
   expect(posted).toEqual([["/runs/run/answer", { id: 7, yes: false }]])
 })
@@ -173,7 +179,8 @@ test("the end of input while an answer is on its way: when that answer does not 
       await read()
       type("y")
       type(undefined)
-      await Bun.sleep(900)
+      // the answer is on its way, fails, and is sent again, all while the run goes on
+      await Bun.sleep(300)
     },
     (path) => (path.endsWith("/answer") && !failed ? ((failed = true), new ServerError("the server answered 500", 500)) : undefined),
     (path) => (path.endsWith("/answer") ? 100 : 0),
@@ -206,7 +213,8 @@ test("the end of input is a no to the question that waits and to every later one
       say(ask(7, false))
       await settle()
       type(undefined)
-      await Bun.sleep(700)
+      // the no fails and is sent again before the run moves on
+      await Bun.sleep(100)
       say(step)
       say(ask(9))
       await settle()
@@ -233,7 +241,7 @@ test("? and a question is asked beside the run at any time, also while the run a
   try {
     const { posted, prompts } = await scene(async (say, type) => {
       say(ask(7))
-      await Bun.sleep(450)
+      await read()
       type("？ is this the right item")
       await Bun.sleep(100)
       type("n")

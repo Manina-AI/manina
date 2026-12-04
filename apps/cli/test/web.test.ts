@@ -45,7 +45,7 @@ test("an opener that is not there, or that fails, is said: no browser was opened
 test("an opener that has not said how it went is not taken for one that opened a browser", async () => {
   const file = join(dir, "web.html")
   // it fails, but later than it is waited for
-  const slow = [process.execPath, "-e", "setTimeout(() => process.exit(9), 600)", file]
+  const slow = [process.execPath, "-e", "setTimeout(() => process.exit(9), 300)", file]
   expect(await openPage(info, file, () => slow, 100)).toBe("unknown")
   expect(await openPage(info, file, () => slow, 5000)).toBe("no")
 })
