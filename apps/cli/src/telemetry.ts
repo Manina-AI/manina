@@ -7,16 +7,22 @@
 // Off with `manina telemetry off`, DO_NOT_TRACK=1 or MANINA_TELEMETRY=0, and in CI. The server is this same
 // program: what it notes goes out the same way, and a client whose stats are off holds them off in it.
 //
-// Turning them off stops everything, at each step: what is noted and not sent yet is dropped, and the sender, a
-// process of its own, checks all of it once more just before it sends (the key, the environment, the setting, the
-// notice, and every event and its envelope), so a batch made before stats were turned off is not sent after.
-// That holds when they are on again by then too: the file keeps an epoch that every off changes, each event noted
-// carries the epoch it was noted in, and only those of the epoch the file says now are sent.
+// Events wait in a queue on disk (in telemetry.lock, beside telemetry.json) and go out in batches: a command looks
+// when it ends whether a batch is due, the server every minute, and a sender of its own posts it. Delivery is at
+// least once: an event leaves the queue only once PostHog said it got it, and one sent twice carries the same
+// random `uuid`, by which PostHog keeps one. A send that failed is tried again later, waiting longer each time; the
+// queue keeps 1000 events at most, none older than a week.
+//
+// Turning them off stops everything, at each step: what is waiting is dropped from the queue, and the sender
+// checks all of it once more just before it sends (the key, the environment, the setting, the notice, and every
+// event and its envelope). That holds when they are on again by then too: the file keeps an epoch that every off
+// changes, each event in the queue carries the epoch it was noted in, and only those of the epoch the file says
+// now are sent.
 
 import { Database } from "bun:sqlite"
 import { spawn, type ChildProcess } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { base, configDir, FUNNEL, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, type EventName, type Value } from "@manina/core"
 
@@ -29,7 +35,7 @@ const NOTICE =
   "Turn them off with `manina telemetry off` or DO_NOT_TRACK=1.\n"
 /** The notice as it was last changed: one seen before that is shown again, since more is sent now. */
 const NOTICE_VERSION = 3
-/** The most events one batch may hold: the sender refuses a bigger one. */
+/** The most events one batch holds. */
 const MOST = 200
 
 /** The id is a random UUID (version 4) made here, nothing else: anything else in the file is replaced by a new one. */
@@ -122,31 +128,107 @@ function write(state: State): void {
 
 /**
  * Read, decide and write as one step across every manina process on this computer (the server and each command
- * share the file): a write transaction on a database beside it, which ends with the process that holds it. What
- * one process saved (the setting above all) is never written over by another that read the file before.
+ * share the file and the queue): a write transaction on telemetry.lock, a SQLite database beside the file, which
+ * ends with the process that holds it. What one process saved (the setting above all) is never written over by
+ * another that read the file before. The same database keeps the queue: each event noted and not sent yet.
  *
- * `work` only reads and writes the small file: nothing that waits (no output, network or other process) is
- * done while it is held, so another process waits for it a few milliseconds. Waiting is synchronous, so it is
- * given up after a second: an event is then not noted, and a setting is an error to try again.
+ * `work` only reads and writes the small file and the queue: nothing that waits (no output, network or other
+ * process) is done while it is held, so another process waits for it a few milliseconds. Waiting is synchronous,
+ * so it is given up after a second: an event is then not noted, and a setting is an error to try again. When
+ * `work` throws, nothing it did to the queue is kept.
  */
-function locked<T>(work: () => T): T {
-  const db = new Database(join(configDir(), "telemetry.lock"))
+function locked<T>(work: (db: Database) => T): T {
+  const path = join(configDir(), "telemetry.lock")
+  const made = !existsSync(path)
+  const db = new Database(path)
   try {
+    // Readable by this account only, as telemetry.json is: it holds the events waiting.
+    if (made) chmodSync(path, 0o600)
     db.run("PRAGMA busy_timeout = 1000")
     db.run("BEGIN IMMEDIATE")
+    let result: T
     try {
-      return work()
-    } finally {
-      db.run("COMMIT")
+      db.run("CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY, epoch TEXT NOT NULL, origin TEXT NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL)")
+      db.run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+      result = work(db)
+    } catch (error) {
+      db.run("ROLLBACK")
+      throw error
     }
+    db.run("COMMIT")
+    return result
   } finally {
     db.close()
   }
 }
 
-/** One computer's stats: `key` empty sends nothing, `deliver` takes what is to be sent, `recall` stops what is being sent. */
-export function makeStats(options: { key: string; deliver: (body: string) => void; recall?: () => void; now?: () => number; env?: Record<string, string | undefined> }) {
+const getMeta = (db: Database, key: string) => db.query<{ value: number }, [string]>("SELECT value FROM meta WHERE key = ?").get(key)?.value ?? 0
+const setMeta = (db: Database, key: string, value: number) => db.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [key, value])
+
+/** The most events the queue keeps: past that, the oldest are dropped. */
+const QUEUE_MOST = 1000
+/** How long an event may wait to be sent: one older is dropped. */
+const MAX_AGE = 7 * 86_400_000
+/** When a batch is due: this many events are waiting, or the oldest has waited this long. */
+const DUE = { count: 50, wait: 15 * 60_000 }
+/** How long a sender has the queue to itself before another may start: it posts at most ROUNDS batches of 10 s each. */
+const LEASE = 2 * 60_000
+const ROUNDS = 5
+/** After a send that failed, the next waits a minute, then twice as long each time, an hour at most. */
+const backoff = (failures: number) => Math.min(3_600_000, 60_000 * 2 ** Math.max(0, failures - 1))
+
+/** How a send went: posted; refused for good (a 4xx that trying again cannot change); or to be tried again later. */
+export type Outcome = "sent" | "refused" | "failed"
+const outcomeOf = (status: number): Outcome => (status >= 200 && status < 300 ? "sent" : status >= 400 && status < 500 && status !== 408 && status !== 429 ? "refused" : "failed")
+
+/** Drop what is not to be sent any more: noted in another epoch (before an off), or too long ago. */
+const prune = (db: Database, epoch: string, at: number) => db.run("DELETE FROM queue WHERE epoch != ? OR at < ?", [epoch, at - MAX_AGE])
+
+/**
+ * One event from the queue as it may be sent, made again from what it says, or undefined when it is not what
+ * this program makes: another id, a time finer than the hour, an id of its own that is not a random UUID, an
+ * undeclared event, property or word, PostHog's settings otherwise, a key of the envelope that is not one of ours.
+ */
+export function checkEvent(text: string, id: string): object | undefined {
+  let item: unknown
+  try {
+    item = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (!item || typeof item !== "object" || Array.isArray(item)) return undefined
+  if (Object.keys(item).sort().join() !== "distinct_id,event,properties,timestamp,uuid") return undefined
+  const { event, distinct_id, timestamp, uuid, properties } = item as Record<string, unknown>
+  if (distinct_id !== id || typeof timestamp !== "string" || !HOUR.test(timestamp) || typeof event !== "string") return undefined
+  if (typeof uuid !== "string" || !UUID.test(uuid)) return undefined
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return undefined
+  const props = properties as Record<string, unknown>
+  if (invalid(event, props)) return undefined
+  for (const [name, value] of Object.entries(base())) if (props[name] !== value) return undefined
+  return { event, distinct_id: id, timestamp, uuid, properties: props }
+}
+
+/**
+ * One computer's stats. `key` empty sends nothing; `start` starts a sender in the background when a batch is due
+ * (this program's hidden command, which calls `send`); `recall` stops the senders this process started.
+ *
+ * Events wait in the queue, on disk, until a batch is due: a command looks when it ends, and the server every
+ * minute. A sender takes up to MOST events of the current epoch, posts them, and takes them out of the queue only
+ * once PostHog said it got them: at least once, and an event sent twice (a reply lost on the way) has the same
+ * `uuid`, by which PostHog keeps one.
+ */
+export function makeStats(options: {
+  key: string
+  start: () => void
+  recall?: () => void
+  now?: () => number
+  env?: Record<string, string | undefined>
+  due?: { count: number; wait: number }
+}) {
   const now = options.now ?? Date.now
+  const due = options.due ?? DUE
+  /** What this process noted, told apart in the queue, so a hold drops it. */
+  const origin = randomBytes(6).toString("hex")
 
   /** Why stats are not sent, or undefined when they are. */
   const offBecause = (): string | undefined => {
@@ -160,50 +242,121 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
     return undefined
   }
 
-  /** Each event noted and not sent yet, with the epoch it was noted in. */
-  const queue: { epoch: string; event: object }[] = []
-  let timer: ReturnType<typeof setTimeout> | undefined
-
-  /** Drop what was noted and not sent, and stop what is being sent. */
-  const drop = () => {
-    queue.length = 0
-    clearTimeout(timer)
-    timer = undefined
-    options.recall?.()
+  /** The state when stats may be sent from it now: read in the lock, with the notice shown. */
+  const sendable = (at: number) => {
+    const file = read(at)
+    return "state" in file && !file.state.off && seen(file.state) >= NOTICE_VERSION ? file.state : undefined
   }
 
   /**
-   * Send what was noted, from a process of its own: nothing waits for the network. Off by then, nothing is; and
-   * of what was noted, only what was noted since stats were last turned off (in its epoch).
+   * Start a sender when a batch is due and none is going: enough waiting, or waiting long enough, and not
+   * soon after a send that failed. Only a look at the queue: the sending is done by another process.
    */
   const flush = () => {
-    clearTimeout(timer)
-    timer = undefined
-    if (!queue.length) return
-    if (offBecause()) return drop()
-    const file = read(now())
-    if (!("state" in file)) return drop()
-    const epoch = epochOf(file.state)
-    const batch = queue.splice(0).filter((noted) => noted.epoch === epoch).map((noted) => noted.event)
-    if (!batch.length) return
-    const body = JSON.stringify({ api_key: options.key, epoch, batch })
+    if (offBecause()) return
+    const at = now()
+    let go = false
     try {
-      options.deliver(body)
-    } catch {}
+      go = locked((db) => {
+        const state = sendable(at)
+        if (!state) return false
+        prune(db, epochOf(state), at)
+        if (at < getMeta(db, "retry_at") || at < getMeta(db, "lease_until")) return false
+        const { count, oldest } = db.query<{ count: number; oldest: number | null }, []>("SELECT count(*) AS count, min(at) AS oldest FROM queue").get()!
+        if (!count || (count < due.count && at - (oldest ?? at) < due.wait)) return false
+        setMeta(db, "lease_until", at + LEASE)
+        return true
+      })
+    } catch {
+      return
+    }
+    if (go)
+      try {
+        options.start()
+      } catch {}
+  }
+
+  /**
+   * The next batch to post, checked all of it once more as it is about to go (stats may have been turned off since
+   * it was noted, in this process's environment or the setting, or the server that noted it held off), or undefined.
+   * Only events of the epoch the file says now: none from before stats were last turned off.
+   */
+  const claim = (): { body: string; ids: number[] } | undefined => {
+    if (offBecause()) return undefined
+    const at = now()
+    return locked((db) => {
+      const state = sendable(at)
+      if (!state) return undefined
+      prune(db, epochOf(state), at)
+      const rows = db.query<{ id: number; event: string }, [number]>("SELECT id, event FROM queue ORDER BY id LIMIT ?").all(MOST)
+      const ids: number[] = []
+      const batch: object[] = []
+      for (const row of rows) {
+        const event = checkEvent(row.event, state.id)
+        if (event) {
+          ids.push(row.id)
+          batch.push(event)
+        } else db.run("DELETE FROM queue WHERE id = ?", [row.id])
+      }
+      if (!batch.length) return undefined
+      setMeta(db, "lease_until", at + LEASE)
+      return { body: JSON.stringify({ api_key: options.key, batch }), ids }
+    })
+  }
+
+  /** What became of a batch: posted or refused for good, out of the queue; else tried again after a wait. */
+  const settle = (ids: number[], outcome: Outcome) => {
+    const at = now()
+    locked((db) => {
+      if (outcome === "failed") {
+        const failures = getMeta(db, "failures") + 1
+        setMeta(db, "failures", failures)
+        setMeta(db, "retry_at", at + backoff(failures))
+      } else {
+        for (const id of ids) db.run("DELETE FROM queue WHERE id = ?", [id])
+        setMeta(db, "failures", 0)
+        setMeta(db, "retry_at", 0)
+      }
+      setMeta(db, "lease_until", 0)
+    })
+  }
+
+  /** Drop what this process noted and not sent yet, and stop the senders it started. */
+  const hold = () => {
+    options.recall?.()
+    const drop = () => {
+      try {
+        locked((db) => db.run("DELETE FROM queue WHERE origin = ?", [origin]))
+        return true
+      } catch {
+        return false
+      }
+    }
+    // The queue held by another process for longer than the lock waits: tried again until it is dropped.
+    if (!drop()) {
+      const again = setInterval(() => drop() && clearInterval(again), 1000)
+      again.unref?.()
+    }
   }
 
   return {
     offBecause,
     /** Turn them on or off. Off drops what is waiting; a setting that could not be saved is an error, never ignored. */
     setOff(off: boolean) {
-      if (off) drop()
+      if (off) {
+        options.recall?.()
+        try {
+          locked((db) => db.run("DELETE FROM queue"))
+        } catch {}
+      }
       // The time is taken first: nothing is called out to while the file is held.
       const at = now()
-      locked(() => {
+      locked((db) => {
         const file = read(at)
         const state = "state" in file ? file.state : { ...fresh(at), ...("broken" in file ? { upgraded: true } : {}) }
         // Off begins a new epoch: whatever was noted before, here or in another process, is never sent.
         write({ ...state, off, ...(off ? { epoch: newEpoch() } : {}) })
+        if (off) db.run("DELETE FROM queue")
       })
     },
     /**
@@ -227,7 +380,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
     },
     /**
      * Note one event that `stat` checked, with the steps of the way in it marks the first time, and the first
-     * event of the day: each of those is claimed in the file, once across every process, before it is noted.
+     * event of the day: each of those is claimed in the file, once across every process, as it goes in the queue.
      * Nothing is noted before the notice was shown in a terminal, nor when the file cannot be read or written.
      */
     track(event: EventName, properties: Record<string, Value>) {
@@ -235,81 +388,65 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       // The time is taken first: nothing is called out to while the file is held.
       const at = now()
       if (offBecause()) return
-      let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[] } | undefined
       try {
-        noted = locked(() => {
+        locked((db) => {
           const file = read(at)
-          if (!("state" in file)) return undefined
+          if (!("state" in file)) return
           const state = file.state
-          if (state.off || seen(state) < NOTICE_VERSION) return undefined
+          if (state.off || seen(state) < NOTICE_VERSION) return
           const done = new Set(state.funnel ?? [])
           const steps = funnelSteps(event, properties).filter((step) => !done.has(step))
           const today = new Date(at).toLocaleDateString("sv")
           const day = state.day !== today
+          const since = Math.max(0, at - Date.parse(state.first!))
+          const insert = db.prepare("INSERT INTO queue (epoch, origin, at, event) VALUES (?, ?, ?, ?)")
+          const push = (name: EventName, props: Record<string, Value>) => {
+            const all = { ...props, ...base() }
+            // Checked once more as it is noted: nothing undeclared goes in, whoever made it.
+            if (invalid(name, all)) return
+            // `uuid`: random, for PostHog to keep one of an event sent twice; never one with a time in it.
+            insert.run(epochOf(state), origin, at, JSON.stringify({ event: name, distinct_id: state.id, timestamp: hour(at), uuid: randomUUID(), properties: all }))
+          }
+          if (day) push("active_day", { days_since_first: Math.floor(since / DAY_MS), new_install: !state.upgraded })
+          for (const step of steps) push("funnel", { step, since_first: span(since), new_install: !state.upgraded })
+          push(event, properties)
+          db.run("DELETE FROM queue WHERE id <= (SELECT id FROM queue ORDER BY id DESC LIMIT 1 OFFSET ?)", [QUEUE_MOST])
           if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], day: today })
-          return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps }
         })
-      } catch {
-        return
-      }
-      if (!noted) return
-      const push = (name: EventName, props: Record<string, Value>) => {
-        const all = { ...props, ...base() }
-        // Checked once more as it is sent: nothing undeclared goes out, whoever made it.
-        if (invalid(name, all)) return
-        queue.push({ epoch: noted.epoch, event: { event: name, distinct_id: noted.id, timestamp: hour(at), properties: all } })
-      }
-      if (noted.day) push("active_day", { days_since_first: Math.floor(noted.since / DAY_MS), new_install: noted.fresh })
-      for (const step of noted.steps) push("funnel", { step, since_first: span(noted.since), new_install: noted.fresh })
-      push(event, properties)
-      if (queue.length > MOST) queue.splice(0, queue.length - MOST)
-      // The server lives on: what it noted goes out a little later. A command sends at its end.
-      timer ??= setTimeout(flush, 10_000)
-      timer.unref?.()
+      } catch {}
     },
     flush,
-    /** A client whose stats are off used this server: what is waiting and being sent is dropped. */
-    hold: drop,
-    /** What is noted and not sent yet. */
-    pending: () => queue.length,
+    claim,
+    settle,
+    /**
+     * The sender's work: post what is waiting to `host`, a batch at a time, while PostHog takes them. Says how many
+     * events were posted.
+     */
+    async send(host: string): Promise<number> {
+      let posted = 0
+      for (let round = 0; round < ROUNDS; round++) {
+        const batch = claim()
+        if (!batch) break
+        let outcome: Outcome
+        try {
+          const response = await fetch(`${host}/batch/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: batch.body, signal: AbortSignal.timeout(10_000) })
+          outcome = outcomeOf(response.status)
+        } catch {
+          outcome = "failed"
+        }
+        try {
+          settle(batch.ids, outcome)
+        } catch {}
+        if (outcome !== "sent") break
+        posted += batch.ids.length
+      }
+      return posted
+    },
+    /** A client whose stats are off used this server: what it noted and is waiting is dropped, and its senders stopped. */
+    hold,
+    /** What is noted and not sent yet, by every process. */
+    pending: () => locked((db) => db.query<{ n: number }, []>("SELECT count(*) AS n FROM queue").get()!.n),
   }
-}
-
-/**
- * The batch as it may be sent, made again from what it says, or undefined when anything stops it: no key, stats
- * off by the environment or the setting, the notice not shown, the file unreadable, the batch noted before stats
- * were last turned off (another epoch), or anything in the batch that is not what this program makes (another id, a time finer than the hour, an undeclared event, property or word,
- * PostHog's settings otherwise, a key of the envelope that is not one of ours).
- */
-export function checkBatch(body: string, o: { key: string; env?: Record<string, string | undefined>; now?: number }): string | undefined {
-  if (!o.key || statsOffByEnv(o.env)) return undefined
-  const file = read(o.now ?? Date.now())
-  if (!("state" in file) || file.state.off || seen(file.state) < NOTICE_VERSION) return undefined
-  const id = file.state.id
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(body)
-  } catch {
-    return undefined
-  }
-  const same = (value: object, keys: string[]) => Object.keys(value).sort().join() === [...keys].sort().join()
-  if (!parsed || typeof parsed !== "object" || !same(parsed, ["api_key", "epoch", "batch"])) return undefined
-  const { api_key, epoch, batch } = parsed as { api_key: unknown; epoch: unknown; batch: unknown }
-  if (epoch !== epochOf(file.state)) return undefined
-  if (api_key !== o.key || !Array.isArray(batch) || batch.length === 0 || batch.length > MOST) return undefined
-  const fixed = base()
-  const events: object[] = []
-  for (const item of batch) {
-    if (!item || typeof item !== "object" || !same(item, ["event", "distinct_id", "timestamp", "properties"])) return undefined
-    const { event, distinct_id, timestamp, properties } = item as Record<string, unknown>
-    if (distinct_id !== id || typeof timestamp !== "string" || !HOUR.test(timestamp) || typeof event !== "string") return undefined
-    if (!properties || typeof properties !== "object" || Array.isArray(properties)) return undefined
-    const props = properties as Record<string, unknown>
-    if (invalid(event, props)) return undefined
-    for (const [name, value] of Object.entries(fixed)) if (props[name] !== value) return undefined
-    events.push({ event, distinct_id: id, timestamp, properties: props })
-  }
-  return JSON.stringify({ api_key: o.key, batch: events })
 }
 
 /** The hidden command the sender runs. */
@@ -318,11 +455,12 @@ export const SEND = "__send-stats"
 const senders = new Set<ChildProcess>()
 
 /**
- * The sender: this same program, in a process that outlives the one that noted the stats (a send from China took
- * 1.5 s and more). Only release builds have the key, so it is always the manina program.
+ * The sender: this same program, in a process that outlives the one that started it (a send from China took
+ * 1.5 s and more). Only release builds have the key, so it is always the manina program. It takes its batches
+ * from the queue itself.
  */
-function spawnSender(body: string): void {
-  const child = spawn(process.execPath, [SEND], { env: { ...process.env, MANINA_STATS: body }, stdio: "ignore", detached: true })
+function spawnSender(): void {
+  const child = spawn(process.execPath, [SEND], { env: process.env, stdio: "ignore", detached: true })
   senders.add(child)
   child.once("exit", () => senders.delete(child))
   child.once("error", () => senders.delete(child))
@@ -335,30 +473,19 @@ function recallSenders(): void {
   senders.clear()
 }
 
-const stats = makeStats({ key: KEY, deliver: spawnSender, recall: recallSenders })
+const stats = makeStats({ key: KEY, start: spawnSender, recall: recallSenders })
 export const { offBecause, setOff, notice, flush } = stats
 
 /**
  * This process sends its stats, the server's among them when it is the server. Its requests to a server say
  * when its own stats are off for any reason (a build from source, its environment, the setting), so a server of
- * another build sends none from then on either.
+ * another build sends none from then on either. The server looks every minute whether a batch is due.
  */
-export function sendStats(): void {
+export function sendStats(serving = false): void {
   setStatsSink(stats.track, stats.hold)
   setStatsOffHere(offBecause)
+  if (serving) setInterval(flush, 60_000).unref()
 }
 
-/**
- * The sender's work: the batch is checked once more as it is about to go (stats may have been turned off since it
- * was made, in this process's environment or the setting), and what goes is the batch made again from what was
- * checked. Says whether it was posted.
- */
-export async function send(o: { body?: string; key?: string; env?: Record<string, string | undefined>; host?: string } = {}): Promise<boolean> {
-  const env = o.env ?? process.env
-  const body = o.body ?? env.MANINA_STATS
-  if (!body) return false
-  const checked = checkBatch(body, { key: o.key ?? KEY, env })
-  if (!checked) return false
-  await fetch(`${o.host ?? HOST}/batch/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: checked, signal: AbortSignal.timeout(10_000) }).catch(() => {})
-  return true
-}
+/** The sender's work, from the hidden command: what is waiting goes to PostHog. */
+export const send = () => stats.send(HOST)

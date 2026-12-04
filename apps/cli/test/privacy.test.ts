@@ -86,8 +86,19 @@ const { app, runs } = createApp({
 let server: ReturnType<typeof Bun.serve>
 /** A terminal's connection, from a run that Claude Code started. */
 let api: Connection
-const stats = makeStats({ key: "test-key", deliver: (body) => bodies.push(body), env: {} })
 const bodies: string[] = []
+/** A batch is due at once, and the sender started then takes everything waiting, as if PostHog took it. */
+const stats: ReturnType<typeof makeStats> = makeStats({
+  key: "test-key",
+  start: () => {
+    for (let batch = stats.claim(); batch; batch = stats.claim()) {
+      bodies.push(batch.body)
+      stats.settle(batch.ids, "sent")
+    }
+  },
+  env: {},
+  due: { count: 1, wait: 0 },
+})
 
 beforeAll(() => {
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })

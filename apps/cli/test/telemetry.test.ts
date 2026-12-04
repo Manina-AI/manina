@@ -1,9 +1,10 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { holdStatsOff, invalid, setStatsSink } from "@manina/core"
-import { checkBatch, makeStats, send } from "../src/telemetry.ts"
+import { Database } from "bun:sqlite"
+import { checkEvent, makeStats } from "../src/telemetry.ts"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -13,23 +14,37 @@ beforeEach(() => {
 const stateFile = () => join(process.env.MANINA_CONFIG_DIR!, "telemetry.json")
 const state = () => JSON.parse(readFileSync(stateFile(), "utf8"))
 
-type Sent = { event: string; distinct_id: string; timestamp: string; properties: Record<string, unknown> }
+type Sent = { event: string; distinct_id: string; timestamp: string; uuid: string; properties: Record<string, unknown> }
 
-/** Stats as a release build keeps them, with what would be sent kept here. */
-function stats(options: { key?: string; env?: Record<string, string | undefined>; now?: () => number } = {}) {
+/**
+ * Stats as a release build keeps them, with what would be sent kept here: a batch is due at once (unless `due`
+ * says otherwise), and the sender started then takes everything waiting, as if PostHog took it.
+ */
+function stats(options: { key?: string; env?: Record<string, string | undefined>; now?: () => number; due?: { count: number; wait: number }; start?: () => void } = {}) {
   const bodies: string[] = []
   let recalled = 0
-  const s = makeStats({ key: options.key ?? "test-key", deliver: (body) => bodies.push(body), recall: () => recalled++, env: options.env ?? {}, now: options.now })
+  let started = 0
+  const drain = () => {
+    started++
+    for (let batch = s.claim(); batch; batch = s.claim()) {
+      bodies.push(batch.body)
+      s.settle(batch.ids, "sent")
+    }
+  }
+  const s: ReturnType<typeof makeStats> = makeStats({
+    key: options.key ?? "test-key",
+    start: options.start ?? drain,
+    recall: () => recalled++,
+    env: options.env ?? {},
+    now: options.now,
+    due: options.due ?? { count: 1, wait: 0 },
+  })
   const sent = () => bodies.flatMap((body) => JSON.parse(body).batch as Sent[])
-  return { ...s, bodies, sent, recalled: () => recalled }
+  return { ...s, bodies, sent, recalled: () => recalled, started: () => started }
 }
 const command = { command: "run", subcommand: "", ok: true, agent: "none" } as const
-/** A batch as the sender posts it: without the epoch it was noted in, which is for the sender alone. */
-const posted = (body: string) => {
-  const { epoch, ...rest } = JSON.parse(body)
-  expect(epoch).toBe(state().epoch ?? "")
-  return JSON.stringify(rest)
-}
+/** The queue on disk, as another process sees it. */
+const queue = () => new Database(join(process.env.MANINA_CONFIG_DIR!, "telemetry.lock"))
 
 test("a build from source sends nothing, and says why", () => {
   const s = stats({ key: "" })
@@ -106,7 +121,7 @@ test("a repaired id is saved before sending even when today and the first run we
   expect(s.sent()).toHaveLength(1)
   expect(state().id).toMatch(UUID)
   expect(s.sent()[0]!.distinct_id).toBe(state().id)
-  expect(checkBatch(s.bodies[0]!, { key: "test-key", env: {} })).toBe(posted(s.bodies[0]!))
+  expect(checkEvent(JSON.stringify(s.sent()[0]), state().id)).toEqual(s.sent()[0]!)
 })
 
 test("each step of the way in is sent once, the first event of a day says how long since the first run, and all of it is declared", () => {
@@ -135,11 +150,15 @@ test("each step of the way in is sent once, the first event of a day says how lo
   ])
   expect(sent.find((e) => e.properties.step === "pairing_started")!.properties).toMatchObject({ since_first: "1_5m", new_install: true })
   for (const e of sent) expect(invalid(e.event, e.properties)).toBeUndefined()
+  // All of it in one batch, though noted over two days: the epoch stays here, and each event has a random id of its own.
+  expect(s.bodies).toHaveLength(1)
   const body = JSON.parse(s.bodies[0]!)
-  expect(Object.keys(body)).toEqual(["api_key", "epoch", "batch"])
-  expect(body.epoch).toBe(state().epoch)
-  expect(Object.keys(body.batch[0]).sort()).toEqual(["distinct_id", "event", "properties", "timestamp"])
+  expect(Object.keys(body)).toEqual(["api_key", "batch"])
+  expect(s.bodies[0]).not.toContain(state().epoch)
+  expect(Object.keys(body.batch[0]).sort()).toEqual(["distinct_id", "event", "properties", "timestamp", "uuid"])
   expect(body.batch[0].distinct_id).toBe(state().id)
+  for (const e of sent) expect(e.uuid).toMatch(UUID)
+  expect(new Set(sent.map((e) => e.uuid)).size).toBe(sent.length)
   // The time to the hour, never the minute or the millisecond; and PostHog makes no profile and looks up no place.
   expect(sent.map((e) => e.timestamp)).toEqual([...Array(6).fill("2026-12-01T10:00:00.000Z"), ...Array(4).fill("2026-12-03T10:00:00.000Z")])
   for (const e of sent) expect(e.properties).toMatchObject({ $process_person_profile: false, $geoip_disable: true })
@@ -249,14 +268,18 @@ test("the CLI retries the notice after stderr could not be written", () => {
   expect(state().noticed).toBe(3)
 })
 
-test("held off by a client whose stats are off, the server drops what is waiting and stops the senders going", () => {
+test("held off by a client whose stats are off, the server drops what it noted and is waiting, and stops the senders going", () => {
   const s = stats()
+  const other = stats()
   setStatsSink(s.track, s.hold)
   try {
     s.notice(() => {})
     s.track("phone_used", { via: "web", agent: "none" })
+    other.track("cli_command", command)
+    expect(s.pending()).toBe(4)
     holdStatsOff()
-    expect(s.pending()).toBe(0)
+    // Only what another process (a command whose stats are on) noted is left.
+    expect(s.pending()).toBe(1)
     expect(s.recalled()).toBe(1)
     expect(s.offBecause()).toContain("a client whose stats are off")
     s.track("phone_used", { via: "web", agent: "none" })
@@ -345,89 +368,237 @@ async function workers(runs: string[][]): Promise<string[]> {
   return outs.flatMap((out) => out.split("\n")).filter(Boolean)
 }
 
-test("processes at once on one file: the first event of the day and each step of the way in are sent once in all", async () => {
+test("processes at once on one file: what each notes waits in one queue, and the first event of the day and each step of the way in are sent once in all", async () => {
   writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 3, first: new Date().toISOString() }))
   const lines = await workers(Array.from({ length: 6 }, () => ["track", "15"]))
   expect(lines).not.toContain("FAILED")
-  const sent = lines.flatMap((line) => JSON.parse(line).batch as Sent[])
+  // None of them sent anything (a batch is not due yet): the next command takes it all.
+  const s = stats()
+  expect(s.pending()).toBe(92)
+  s.flush()
+  const sent = s.sent()
   expect(sent.filter((e) => e.event === "cli_command")).toHaveLength(90)
   expect(sent.filter((e) => e.event === "active_day")).toHaveLength(1)
   expect(sent.filter((e) => e.event === "funnel")).toHaveLength(1)
+  expect(s.pending()).toBe(0)
 }, 30_000)
 
-test("processes at once on one file: the off setting saved by one is never written back by another", async () => {
+test("processes at once on one file: the off setting saved by one is never written back by another, and the queue is empty after it", async () => {
   for (let round = 0; round < 3; round++) {
     writeFileSync(stateFile(), JSON.stringify({ id: crypto.randomUUID(), noticed: 3, first: new Date().toISOString() }))
     const lines = await workers([["track", "40"], ["track", "40"], ["off"], ["track", "40"]])
     expect(lines).not.toContain("FAILED")
     expect(state().off).toBe(true)
+    expect(stats().pending()).toBe(0)
   }
 }, 60_000)
 
-// The sender: a process of its own that is handed a batch, and checks it all once more before it posts.
+// When a batch is due, and what the queue keeps.
 
+test("a batch is due when enough are waiting or the oldest has waited long enough; a command that ends before only looks", () => {
+  let now = Date.parse("2026-12-01T10:17:23.456Z")
+  const s = stats({ now: () => now, due: { count: 5, wait: 15 * 60_000 } })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.started()).toBe(0)
+  expect(s.pending()).toBe(3)
+  now += 14 * 60_000
+  s.flush()
+  expect(s.started()).toBe(0)
+  now += 60_000
+  s.flush()
+  expect(s.started()).toBe(1)
+  expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "cli_command"])
+  expect(statSync(join(process.env.MANINA_CONFIG_DIR!, "telemetry.lock")).mode & 0o777).toBe(0o600)
+  // Five waiting: due at once.
+  for (let i = 0; i < 5; i++) s.track("cli_command", command)
+  s.flush()
+  expect(s.started()).toBe(2)
+  expect(s.pending()).toBe(0)
+})
+
+test("one sender at a time: while one has the queue no other is started, until its time is up", () => {
+  let now = Date.parse("2026-12-01T10:17:23.456Z")
+  let started = 0
+  const s = stats({ now: () => now, start: () => started++ })
+  s.notice(() => {})
+  s.track("cli_command", command)
+  s.flush()
+  s.flush()
+  stats({ now: () => now, start: () => started++ }).flush()
+  expect(started).toBe(1)
+  now += 2 * 60_000
+  s.flush()
+  expect(started).toBe(2)
+})
+
+test("the queue keeps 1000 events at most and none older than a week", () => {
+  let now = Date.parse("2026-12-01T10:17:23.456Z")
+  const s = stats({ now: () => now, due: { count: 10_000, wait: 86_400_000 * 30 } })
+  s.notice(() => {})
+  for (let i = 0; i < 1001; i++) s.track("cli_command", command)
+  expect(s.pending()).toBe(1000)
+  // The oldest were dropped: the first event of the day and the first run went first.
+  const db = queue()
+  expect(db.query<{ event: string }, []>("SELECT event FROM queue ORDER BY id LIMIT 1").get()!.event).toContain('"cli_command"')
+  db.close()
+  now += 7 * 86_400_000 + 1
+  s.track("cli_command", command)
+  s.flush()
+  // The week-old ones go when the queue is looked at; today's are kept.
+  expect(s.pending()).toBe(2)
+})
+
+// The sender: a process of its own that takes what is waiting from the queue and checks it all once more before
+// it posts.
+
+let reply = 200
 const received: string[] = []
 const standIn = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   async fetch(req) {
     received.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`)
-    return Response.json({ status: 1 })
+    return Response.json({ status: 1 }, { status: reply })
   },
 })
 afterAll(() => standIn.stop(true))
 const host = () => `http://127.0.0.1:${standIn.port}`
+const bodyOf = (line: string) => JSON.parse(line.slice("POST /batch/ ".length))
 
-/** A batch as this program makes it, and the stats that made it. */
-function batch() {
-  const s = stats()
+/** Stats with an event waiting and no batch due on its own. */
+function waiting(o: { now?: () => number } = {}) {
+  received.length = 0
+  reply = 200
+  const s = stats({ now: o.now, due: { count: 10_000, wait: 86_400_000 * 30 } })
   s.notice(() => {})
   s.track("cli_command", command)
-  s.flush()
-  return { s, body: s.bodies[0]! }
+  return s
 }
 
-test("the sender posts a batch it has checked, made again from what it checked, to a local stand-in here", async () => {
-  received.length = 0
-  const { body } = batch()
-  expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(true)
-  expect(received).toEqual([`POST /batch/ ${checkBatch(body, { key: "test-key", env: {} })}`])
-  expect(received[0]!.slice("POST /batch/ ".length)).toBe(posted(body))
+test("the sender posts what is waiting, as it checked it, to a local stand-in here, and it leaves the queue once taken", async () => {
+  const s = waiting()
+  expect(await s.send(host())).toBe(3)
+  expect(received).toHaveLength(1)
+  const body = bodyOf(received[0]!)
+  expect(Object.keys(body)).toEqual(["api_key", "batch"])
+  expect(body.api_key).toBe("test-key")
+  expect(body.batch.map((e: Sent) => e.event)).toEqual(["active_day", "funnel", "cli_command"])
+  for (const e of body.batch) expect(checkEvent(JSON.stringify(e), state().id)).toEqual(e)
+  expect(s.pending()).toBe(0)
+  expect(await s.send(host())).toBe(0)
+  expect(received).toHaveLength(1)
 })
 
-test("the sender posts nothing when stats were turned off after the batch was made, or anything is not as this program makes it", async () => {
-  received.length = 0
-  const { s, body } = batch()
-  const parsed = JSON.parse(body)
-  const changed = (change: (b: any) => void) => {
-    const copy = structuredClone(parsed)
-    change(copy)
-    return JSON.stringify(copy)
-  }
-  const refused: [string, { body?: string; key?: string; env?: Record<string, string> }][] = [
+test("a send that failed is tried again later, waiting longer each time, with the same events: at least once, and PostHog keeps one by its uuid", async () => {
+  let now = Date.parse("2026-12-01T10:17:23.456Z")
+  const s = waiting({ now: () => now })
+  let started = 0
+  const look = stats({ now: () => now, start: () => started++ })
+  reply = 503
+  expect(await s.send(host())).toBe(0)
+  expect(s.pending()).toBe(3)
+  // Not again for a minute, then for two after the second failure.
+  look.flush()
+  expect(started).toBe(0)
+  now += 60_000
+  look.flush()
+  expect(started).toBe(1)
+  expect(await s.send(host())).toBe(0)
+  now += 60_000
+  look.flush()
+  expect(started).toBe(1)
+  now += 60_000
+  look.flush()
+  expect(started).toBe(2)
+  reply = 200
+  expect(await s.send(host())).toBe(3)
+  expect(s.pending()).toBe(0)
+  expect(received).toHaveLength(3)
+  const [first, second, third] = received.map(bodyOf)
+  expect(second).toEqual(first)
+  expect(third).toEqual(first)
+  // A success starts the waits over.
+  s.track("cli_command", command)
+  reply = 503
+  await s.send(host())
+  now += 60_000
+  look.flush()
+  expect(started).toBe(3)
+})
+
+test("a batch PostHog refuses for good (a 4xx other than 408 and 429) leaves the queue", async () => {
+  const s = waiting()
+  reply = 400
+  expect(await s.send(host())).toBe(0)
+  expect(s.pending()).toBe(0)
+  s.track("cli_command", command)
+  reply = 429
+  expect(await s.send(host())).toBe(0)
+  expect(s.pending()).toBe(1)
+})
+
+test("the sender posts nothing when stats are off where it runs or were turned off after the events were noted", async () => {
+  waiting()
+  for (const [why, o] of [
     ["no key in this build", { key: "" }],
     ["off by its environment", { env: { DO_NOT_TRACK: "1" } }],
     ["in CI", { env: { CI: "1" } }],
-    ["another project's key", { key: "other-key" }],
-    ["another id", { body: changed((b) => (b.batch[0].distinct_id = crypto.randomUUID())) }],
-    ["a time to the millisecond", { body: changed((b) => (b.batch[0].timestamp = "2026-12-01T10:17:23.456Z")) }],
-    ["an undeclared property", { body: changed((b) => (b.batch[0].properties.goal = "SECRET")) }],
-    ["an undeclared word", { body: changed((b) => (b.batch[0].properties.command = "buy milk")) }],
-    ["a place looked up", { body: changed((b) => (b.batch[0].properties.$geoip_disable = false)) }],
-    ["a person profile", { body: changed((b) => (b.batch[0].properties.$process_person_profile = true)) }],
-    ["more in the envelope", { body: changed((b) => (b.batch[0].$set = { name: "Alice" })) }],
-    ["more beside the batch", { body: changed((b) => (b.sent_at = "x")) }],
-    ["no batch", { body: "{}" }],
-    ["not JSON", { body: "SECRET" }],
-  ]
-  for (const [why, o] of refused) expect([why, await send({ body, key: "test-key", env: {}, host: host(), ...o })]).toEqual([why, false])
-  // Turned off after the batch was made: by the setting, also when it is on again by the time it is sent, and the file unreadable.
+  ] as const) {
+    const other = stats(o)
+    expect([why, await other.send(host())]).toEqual([why, 0])
+  }
+  expect(stats().pending()).toBe(3)
+  // Turned off: what is waiting is gone, and it does not come back when they are on again.
+  const s = stats()
   s.setOff(true)
-  expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(false)
+  expect(s.pending()).toBe(0)
   s.setOff(false)
-  expect(s.offBecause()).toBeUndefined()
-  expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(false)
+  expect(await s.send(host())).toBe(0)
+  // Noted in an epoch that is not the file's: dropped, never sent.
+  s.track("cli_command", command)
+  const db = queue()
+  db.run("UPDATE queue SET epoch = '000000000000'")
+  db.close()
+  expect(await s.send(host())).toBe(0)
+  expect(s.pending()).toBe(0)
+  // The file unreadable.
+  s.track("cli_command", command)
   writeFileSync(stateFile(), "{")
-  expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(false)
+  expect(await s.send(host())).toBe(0)
   expect(received).toEqual([])
+})
+
+test("the sender drops anything in the queue that is not as this program makes it, and posts the rest", async () => {
+  const s = waiting()
+  const db = queue()
+  const good = db.query<{ event: string }, []>("SELECT event FROM queue WHERE event LIKE '%cli_command%'").get()!.event
+  db.run("DELETE FROM queue")
+  const changed = (change: (e: any) => void) => {
+    const copy = JSON.parse(good)
+    change(copy)
+    return JSON.stringify(copy)
+  }
+  const wrong = [
+    changed((e) => (e.distinct_id = crypto.randomUUID())),
+    changed((e) => (e.timestamp = "2026-12-01T10:17:23.456Z")),
+    changed((e) => (e.uuid = "0190b2a0-7c3e-7f00-8000-000000000000")),
+    changed((e) => delete e.uuid),
+    changed((e) => (e.properties.goal = "SECRET")),
+    changed((e) => (e.properties.command = "buy milk")),
+    changed((e) => (e.properties.$geoip_disable = false)),
+    changed((e) => (e.properties.$process_person_profile = true)),
+    changed((e) => (e.$set = { name: "Alice" })),
+    "SECRET",
+  ]
+  const epoch = state().epoch
+  for (const event of [...wrong, good]) db.run("INSERT INTO queue (epoch, origin, at, event) VALUES (?, 'x', ?, ?)", [epoch, Date.now(), event])
+  db.close()
+  expect(await s.send(host())).toBe(1)
+  expect(received).toHaveLength(1)
+  expect(received[0]).not.toContain("SECRET")
+  expect(received[0]).not.toContain("Alice")
+  expect(bodyOf(received[0]!).batch).toEqual([JSON.parse(good)])
+  expect(s.pending()).toBe(0)
 })

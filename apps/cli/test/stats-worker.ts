@@ -1,10 +1,10 @@
 // One manina process noting usage stats, for telemetry.test.ts: several of these run at once on one config dir.
-// `track N`: notes N commands and prints each batch it would send, one per line. `off`: turns stats off.
+// `track N`: notes N commands, which wait in the queue (no batch is due). `off`: turns stats off.
 
 import { makeStats } from "../src/telemetry.ts"
 
 const [what, count = "0"] = process.argv.slice(2)
-const stats = makeStats({ key: "test-key", deliver: (body) => void process.stdout.write(body + "\n"), env: {} })
+const stats = makeStats({ key: "test-key", start: () => {}, env: {}, due: { count: 10_000, wait: 86_400_000 } })
 if (what === "off") stats.setOff(true)
 else
   for (let i = 0; i < Number(count); i++) {

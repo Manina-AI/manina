@@ -331,17 +331,18 @@ Release builds send anonymous usage stats to PostHog.
 | | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
 | | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |
 | | the version, the OS, the processor (arm64, x64) and the fixed library name (`$lib` is `manina-cli`) |
-| | with each event: the random id, and the time to the hour |
+| | with each event: the random id, the time to the hour, and a random id of the event itself (a UUID, version 4, with no time in it), by which PostHog keeps one copy of an event sent twice |
 | Never sent | goals, steps, screens, apps, accounts, keys, devices or error messages |
 | How | every value is yes or no, a number, or a word from a fixed list in `packages/core/src/stats.ts`; a test fails if anything else would be sent, and the sender checks each batch once more before it sends it |
 | PostHog | told to make no person profile (`$process_person_profile`) and to look up no place from the address the stats come from (`$geoip_disable`); it still sees that address, as any server does, and notes when it got them |
 | The id | a random one made on this computer, in `telemetry.json` in the config dir |
+| When | events wait in a queue in the config dir (`telemetry.lock`) and go in batches, from a process of their own: once 50 are waiting or the oldest has waited 15 minutes, as the server looks every minute and each command as it ends, so no command waits for the network. An event leaves the queue once PostHog has it; a send that failed is tried again after 1, 2, 4… minutes (an hour at most). The queue keeps 1000 events at most, none older than a week |
 | Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0`; they are off in CI |
 
 The CLI writes a notice to stderr before stats can be sent and repeats it when what is sent changes.
 `manina telemetry` says whether they are on. Builds from source have no key and send nothing.
 
-Off means nothing more goes out: what was waiting to be sent is dropped, and a batch on its way is checked again
+Off means nothing more goes out: what was waiting in the queue is dropped, and a batch on its way is checked again
 and not sent. Nothing noted before stats were turned off is sent, even when they are on again by then. A command whose stats are off (by any switch, or a build from source) tells the server it talks to,
 which sends nothing more until it is started again; `manina schedule install` keeps the environment's switches
 for the background server. An unreadable `telemetry.json` counts as off until `manina telemetry on`.
