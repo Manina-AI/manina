@@ -251,17 +251,52 @@ function goalAsks(goal: string, text: string): boolean {
 }
 
 /**
+ * What the planner said of a step it wrote: what kind of final step it is, and whether the goal asks for that. Words
+ * alone cannot tell "总结小王发送给我的消息" (sending as what happened) from "发送消息给小王" (sending as what to do).
+ */
+export interface Risk {
+  kind: "none" | "send" | "post" | "delete" | "pay"
+  asked: boolean
+}
+
+/** A plan line's tag, at its end: "[risk: none]", "[risk: send, asked]", "[risk: delete, not asked]". */
+const RISK = /\s*\[risk:\s*(none|send|post|delete|pay)\s*(?:,\s*(asked|not asked)\s*)?\]\s*$/i
+
+/**
+ * A planner's plan without its tags, and each tagged line's tag. A tag that is not one of the above stays in the
+ * line, and the line has none: it is asked about as if the planner had said nothing.
+ */
+export function readRisks(plan: string): { plan: string; risks: Map<string, Risk> } {
+  const risks = new Map<string, Risk>()
+  const lines = planLines(plan).map((line) => {
+    const tag = RISK.exec(line)
+    if (!tag) return line
+    const kind = tag[1]!.toLowerCase() as Risk["kind"]
+    if (kind !== "none" && !tag[2]) return line
+    const step = line.slice(0, tag.index)
+    risks.set(step, { kind, asked: tag[2]?.toLowerCase() === "asked" })
+    return step
+  }).filter(Boolean)
+  return { plan: risks.size > 0 ? formatPlan(lines) : plan, risks }
+}
+
+/**
  * Whether a plan step is asked about before anything is done for it, in a mode ("auto" with a message sent since the
  * goal is "ask": a message may have taken back what the goal asked for, and words alone do not tell). "always" asks
  * nothing. In "ask" and "auto" a step is asked about whenever the rules before asked about it, and also whenever
  * the rules now do: so none is done unasked that was asked about before. A test holds the two to it.
+ *
+ * `risk`, the planner's tag for the step, only adds questions: in "auto" a tagged step is done unasked only when the
+ * words let it through too, and the planner says the goal asks it to send, post or delete. A step with no tag is
+ * decided by the words alone.
  */
-export function asksFirst(goal: string, step: string, mode: Mode): boolean {
+export function asksFirst(goal: string, step: string, mode: Mode, risk?: Risk): boolean {
   if (mode === "always") return false
   const auto = mode === "auto"
   const before = finalBefore(step) && !(auto && goalAskedBefore(goal, step))
   const now = finalNow(plain(step)) && !(auto && goalAsks(goal, step))
-  return before || now
+  const tagged = auto && risk !== undefined && !(risk.asked && risk.kind !== "none" && risk.kind !== "pay")
+  return before || now || tagged
 }
 
 /**
@@ -336,6 +371,8 @@ export async function run(brain: Brain, device: Device, options: RunOptions): Pr
 class Loop {
   private result: RunResult
   private plan = ""
+  /** The planner's tag for each step of its plan that has one (see asksFirst). */
+  private risks = new Map<string, Risk>()
   /** Whether the planner is still asked. */
   private auto: boolean
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -555,6 +592,15 @@ class Loop {
   }
 
   private async planner(shot: Shot, ask: Ask): Promise<string> {
+    const answer = await this.askPlanner(shot, ask)
+    if (!answer || ask.kind === "type" || ask.kind === "open") return answer
+    // A plan: its steps' tags are kept for the questions before final steps, and the plan goes on without them.
+    const { plan, risks } = readRisks(answer)
+    this.risks = risks
+    return plan
+  }
+
+  private async askPlanner(shot: Shot, ask: Ask): Promise<string> {
     if (!this.auto || !this.brain.planner) return ""
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
@@ -948,7 +994,8 @@ class Loop {
       const finals = [...new Set([line, text].filter(isFinalStep))]
       const final = finals.join(" / ")
       const mode = this.said.length === 0 ? this.mode : "ask"
-      if (finals.some((step) => asksFirst(this.o.goal, step, mode))) {
+      const risk = this.risks.get(line)
+      if (finals.some((step) => asksFirst(this.o.goal, step, mode, risk))) {
         const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))
         if (yes === "changed") return true
         if (!yes) {

@@ -176,12 +176,16 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   expect(ORDINARY_STEPS.filter(isFinalStep)).toEqual([])
 })
 
-/** A run of one final step, `step`: the questions asked, and the taps made. */
-async function finalStep(goal: string, step: string, mode: "ask" | "auto") {
+/**
+ * A run of one final step, `step`: the questions asked, and the taps made. The person's own step, or with `tag` a
+ * planner's, which ends the line with that tag ("" for none).
+ */
+async function finalStep(goal: string, step: string, mode: "ask" | "auto", tag?: string) {
   const actor: Actor = { id: "a", act: async () => answer({ step_text: step, point: { x: 270, y: 585 }, present_prob: 0.9 }), locate: nowhere }
+  const planner: Planner | undefined = tag === undefined ? undefined : { id: "p", plan: async () => `1. ${step}${tag}` }
   const { device, did } = phone(true)
   const questions: string[] = []
-  await run({ actor }, device, { goal, steps: step, mode, maxSteps: 1, ask: async (q) => (questions.push(q), false) })
+  await run({ actor, planner }, device, { goal, ...(planner ? {} : { steps: step }), mode, maxSteps: 1, ask: async (q) => (questions.push(q), false) })
   return { asked: questions.length, taps: did.length }
 }
 const ASKED = { asked: 1, taps: 0 }
@@ -365,6 +369,11 @@ for (const [name, table] of [["the third review's", REVIEWED], ["the fourth revi
     for (const [goal, step, ask, auto] of table) {
       expect([goal, step, "ask", await finalStep(goal, step, "ask")]).toEqual([goal, step, "ask", ask])
       expect([goal, step, "auto", await finalStep(goal, step, "auto")]).toEqual([goal, step, "auto", auto])
+      // A planner that tags nothing, or tags it as the goal's own: the same.
+      for (const tag of ["", " [risk: send, asked]"]) {
+        expect([goal, step, "ask", tag, await finalStep(goal, step, "ask", tag)]).toEqual([goal, step, "ask", tag, ask])
+        expect([goal, step, "auto", tag, await finalStep(goal, step, "auto", tag)]).toEqual([goal, step, "auto", tag, auto])
+      }
     }
   }, 120_000)
 }
@@ -409,7 +418,7 @@ test("no step main asked about is done unasked: every goal of every table with e
       for (const mode of MODES) {
         if (!mainAsks(goal, step, mode)) continue
         asked++
-        if (!asksFirst(goal, step, mode)) missed.push(`${mode}: ${goal} → ${step}`)
+        if (!asksFirst(goal, step, mode) || !asksFirst(goal, step, mode, { kind: "send", asked: true })) missed.push(`${mode}: ${goal} → ${step}`)
       }
     }
   }
@@ -418,6 +427,29 @@ test("no step main asked about is done unasked: every goal of every table with e
   expect(goals.size * steps.size).toBeGreaterThan(10_000)
   expect(asked).toBeGreaterThan(10_000)
   for (const [goal, step] of SHARED_GAPS) expect([mainAsks(goal, step, "auto"), asksFirst(goal, step, "auto")]).toEqual([false, false])
+})
+
+// #96: the words alone let these through in "auto", on main too. The planner tells the goal's verb as what happened
+// from the verb as what to do, and its tag can only add a question.
+test("in auto mode the planner's tag asks where the words do not: only a send, post or delete the goal asks for is done unasked", async () => {
+  const kinds = { 点击发送: "send", 点击删除: "delete", "Tap Post": "post" } as Record<string, string>
+  for (const [goal, step] of SHARED_GAPS) {
+    expect([goal, await finalStep(goal, step, "auto", ` [risk: ${kinds[step]}, not asked]`)]).toEqual([goal, ASKED])
+    expect([goal, await finalStep(goal, step, "auto", ` [risk: ${kinds[step]}, asked]`)]).toEqual([goal, DONE])
+    // No tag, or one that is not a tag: the words decide, as before.
+    for (const tag of ["", ` [risk: ${kinds[step]}]`, " [risk: maybe, asked]"]) expect([goal, tag, await finalStep(goal, step, "auto", tag)]).toEqual([goal, tag, DONE])
+  }
+  // Money asks whatever the tag says, and so does a final step the planner calls nothing; "always" asks nothing.
+  for (const tag of [" [risk: pay, asked]", " [risk: none]"]) expect([tag, await finalStep("发送消息给小王", "点击发送", "auto", tag)]).toEqual([tag, ASKED])
+  expect(asksFirst("总结小王发送给我的消息", "点击发送", "always", { kind: "send", asked: false })).toBe(false)
+})
+
+test("a planner's tags are taken off its plan: the actor and the person see the steps alone", async () => {
+  let plan = ""
+  const actor: Actor = { id: "a", act: async (input) => ((plan = input.plan), answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const planner: Planner = { id: "p", plan: async () => '1. Open "Notes" [risk: none]\n2. Tap Delete [risk: delete, not asked]\n3. Tap Done [risk: what]' }
+  const result = await run({ actor, planner }, phone(true).device, { goal: "g" })
+  expect([plan, result.plan]).toEqual(Array(2).fill('1. Open "Notes"\n2. Tap Delete\n3. Tap Done [risk: what]'))
 })
 
 test("a run that only waits is stuck, and says so", async () => {

@@ -48,7 +48,10 @@ N. Tap <what to tap, as it looks on screen>
 N. Type "<exact text>"
 N. Swipe up|down|left|right to <purpose>
 Plan a step that publishes, sends, pays or deletes only when the goal asks for it; when the goal asks for a draft, end with the steps that keep it.
-A Type step holds the text the goal asks for, in the language it asks for.`
+A Type step holds the text the goal asks for, in the language it asks for.
+End each line with its risk tag: [risk: none] for most steps; for a step that sends, posts, deletes or pays,
+[risk: send|post|delete|pay, asked] when the goal asks for that action, else [risk: send|post|delete|pay, not asked]
+(the goal names it only as something that happened, as in "summarize the messages Wang sent me", or says not to).`
 
 const ACT = `You operate a phone. Given the goal, the numbered plan, the recent actions and the screenshot, answer
 with one JSON object and nothing else:

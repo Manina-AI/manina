@@ -211,7 +211,7 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 | Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
 |---|---|---|---|
 | `ask` (default) | asks you | asks you | asks you |
-| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something, and earlier versions did it too; else asks you | asks you |
+| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something, earlier versions did it too, and a planner that tags its steps says the goal asks for it; else asks you | asks you |
 | `always` | does it | does it | does it |
 
 - **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
@@ -245,6 +245,12 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   only if the goal has the same kind of word and none of not, never, without, n't, 不要, 不用, 不必, 无需, 别 or 勿. So no
   step is done unasked that an earlier version asked about; a test checks it for every goal and step in the tests,
   against a copy of the earlier rules.
+- A planner of your own model also tags each step it writes with its kind (none, send, post, delete or pay) and
+  whether the goal asks for it. In `auto`, a step it tags as not asked for, as none or as pay asks, even where the
+  words above let it through: in "总结小王发送给我的消息", "恢复昨天删除的便签" and "Summarize my previous post" the
+  verb is what happened, not what to do, and only the planner can tell. A tag only adds questions, never takes one
+  away. A step with no tag (your own steps, a planner that answers without tags, the Manina account's planner
+  for now) is decided by the words alone.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 
