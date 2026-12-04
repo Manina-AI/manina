@@ -16,7 +16,7 @@ const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", err
 /** What each mode does without asking: in the few words there is room for under the input, and in full. */
 const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
   ask: ["asks if unsure or about to send, pay, publish or delete", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
-  auto: ["can send without asking", "Proceeds when unsure. Asks before sending, paying, publishing or deleting unless the original goal requests that action. After the task receives a message, asks before each such step."],
+  auto: ["can send without asking; asks before paying", "Proceeds when unsure. Always asks before a step that spends money. Asks before sending, publishing or deleting unless the original goal says that verb (send, post, delete) and nothing in it says not to or reads, views or looks for something (view, read, check, open, find, search). After the task receives a message, asks before each such step."],
   always: ["never asks", "Never asks: not before a step it is unsure of, and not before one that sends, pays, publishes or deletes."],
 }
 

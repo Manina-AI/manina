@@ -3,10 +3,11 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { coded, InputError, IPhone, listRuns, readAct, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { Client, coded, goalWith, InputError, IPhone, listRuns, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
+import { Runs, TooLongError } from "../src/runs.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
@@ -573,11 +574,45 @@ test("a run that waits on a question says so in the list, and a message is not a
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
   gate = undefined
-  expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: yes" })
+  // Sent while the question waited, it changed the task the "no" was about: the no is set aside, the message taken
+  // up, and the run goes on (here to done) instead of ending on the answer.
+  expect(events).toContainEqual({ type: "message", text: "yes" })
+  expect(events.at(-1)).toMatchObject({ result: { status: "done", messages: ["yes"] } })
+  expect((await api.get("/history")).runs[0]).toMatchObject({ id, messages: ["yes"] })
+  expect((await api.get("/history")).runs[0].late).toBeUndefined()
+})
+
+test("a message the run had no step left to take up is kept as late", async () => {
+  // Sent while the actor's last call is out: it answers done (on Android, with no check), and the run ends.
+  script = []
+  let open!: () => void
+  gate = new Promise((resolve) => (open = resolve))
+  const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
+  await Bun.sleep(50)
+  expect(await api.post(`/runs/${id}/message`, { text: "and then home" })).toEqual({ waiting: 1 })
+  open()
+  gate = undefined
+  const events = await follow(id)
+  expect(events.at(-2)).toEqual({ type: "note", text: "the run ended before it took up your message: and then home" })
   // it was acknowledged, so it is kept with the run, as one the run did nothing with
-  expect(events.at(-1)).toMatchObject({ result: { status: "needs", late: ["yes"] } })
-  expect((await api.get("/history")).runs[0]).toMatchObject({ id, late: ["yes"] })
+  expect(events.at(-1)).toMatchObject({ result: { status: "done", late: ["and then home"] } })
+  expect((await api.get("/history")).runs[0]).toMatchObject({ id, late: ["and then home"] })
   expect((await api.get("/history")).runs[0].messages).toBeUndefined()
+})
+
+// The review of #90: an intent saved before goals were bounded was scheduled straight into Runs.start, past the
+// HTTP check, and its 1001 characters went to the actor.
+test("a goal too long for a run, or empty, is refused where the scheduler starts it, before a phone or a model is taken", async () => {
+  const taken: string[] = []
+  const runs = new Runs({ pickDevice: async () => (taken.push("phone"), device), resolveBrain: () => (taken.push("model"), { actor: {} as never }) })
+  const refused = await runs.start({ goal: "g".repeat(1001), intentId: "i1" }, { way: "schedule", agent: "none" }).catch((error) => error)
+  expect(refused).toBeInstanceOf(TooLongError)
+  expect(refused.message).toStartWith("the goal is 1001 characters, more than the 1000 Manina takes")
+  // The review of #90: an old goal of only spaces is refused there too, as POST /runs refuses it.
+  const empty = await runs.start({ goal: " \n\t ", intentId: "i1" }, { way: "schedule", agent: "none" }).catch((error) => error)
+  expect(empty).toBeInstanceOf(InputError)
+  expect(empty.message).toStartWith("the goal is empty")
+  expect(taken).toEqual([])
 })
 
 test("a run takes only so many messages", async () => {
@@ -605,6 +640,60 @@ test("a run takes only so many messages", async () => {
     await follow(id)
   }
 })
+
+// The bug hunt of 2026-12-04: api.manina.ai takes a goal of 1000 characters at most, and a message is given to the
+// models with the goal; one that took it past that had every later step refused, and the run ended in error.
+test("a goal, or a message that would take the goal, past 1000 characters is refused when it is sent, and the run goes on", async () => {
+  // The account's API, with its rule.
+  const lengths: number[] = []
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  let acts = 0
+  const account = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+    const body = (await req.json()) as { goal: string }
+    lengths.push(body.goal.trim().length)
+    if (body.goal.trim().length > 1000) return new Response("{}", { status: 400 })
+    if (new URL(req.url).pathname.endsWith("/plan")) return Response.json({ plan: ["点设置"] })
+    await gate
+    return Response.json(acts++ ? { op: "DONE", op_prob: 0.95, step: "done" } : { op: "TAP", op_prob: 0.95, step: "step 1", point: { x: 10, y: 10 }, present_prob: 0.9 })
+  } })
+  const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${account.port}`)))
+  const phone: Device = { ...device, tap: async () => {} }
+  const { app: own } = createApp({ token: "t", pickDevice: async () => phone, resolveBrain: () => ({ actor: brain, planner: brain }) })
+  const local = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: own.fetch })
+  const client = new Connection({ url: `http://127.0.0.1:${local.port}`, token: "t" })
+  try {
+    // Counted as the account counts it for /act and /plan: trimmed, in UTF-16 code units. 500 emoji are 1000 (the
+    // review of #90: one ASCII character more, 1001, was taken here and refused by the account).
+    for (const [goal, length] of [["g".repeat(1001), 1001], ["x" + "😀".repeat(500), 1001]] as const) {
+      for (const path of ["/runs", "/intents"]) {
+        const refused = await client[path === "/runs" ? "post" : "put"](path, { title: "t", goal }).catch((error) => error)
+        expect(refused).toMatchObject({ status: 400, message: `bad request: goal is ${length} characters, more than the 1000 Manina takes` })
+      }
+    }
+    expect(await client.put("/intents", { title: "emoji", goal: ` ${"😀".repeat(500)} ` })).toMatchObject({ intent: { goal: "😀".repeat(500) } })
+    const { id } = await client.post("/runs", { goal: "打开设置" })
+    // Every message too long is refused the same way, 422, however long (a body limit of its own once made 2001 a 400).
+    for (const text of ["z".repeat(1200), "z".repeat(2001)]) {
+      const refused = await client.post(`/runs/${id}/message`, { text }).catch((error) => error)
+      expect(refused).toMatchObject({ status: 422, message: expect.stringContaining("the goal would be") })
+    }
+    // One that takes it to 1000 exactly is taken; after it, not one character more.
+    const fits = "y".repeat(1000 - goalWith("打开设置", ["x"]).length + 1)
+    expect(goalWith("打开设置", [fits])).toHaveLength(1000)
+    expect(await client.post(`/runs/${id}/message`, { text: fits })).toEqual({ waiting: 1 })
+    expect(await client.post(`/runs/${id}/message`, { text: "y" }).catch((error) => error.status)).toBe(422)
+    open()
+    const events: ServerEvent[] = []
+    for await (const event of client.events(id)) events.push(event)
+    expect(events.at(-1)).toMatchObject({ result: { status: "done", messages: [fits] } })
+    expect(Math.max(...lengths)).toBe(1000)
+  } finally {
+    open()
+    local.stop(true)
+    account.stop(true)
+  }
+}, 20_000)
 
 /** A model that answers questions in these tests, and what it was asked. */
 function talker(id: string, vision: boolean) {
@@ -790,6 +879,13 @@ test("a Manina sign-in that waits is not cancelled by a second one that is refus
 test("a run's record for the account maps the statuses it knows", () => {
   const record = runRecord({ id: "1", at: "t", goal: "g", phone: "p", planner: "own", plan: "", status: "max_steps", text: "x", seconds: 2, steps: [{ n: 1, op: "TAP", capture_ms: 10, act_ms: 20 }] }, "adb", "i1")
   expect(record).toMatchObject({ status: "error", plan: null, runner: "cli", source: "adb", intentId: "i1", steps: [{ op: "TAP", text: "", confidence: null, ms: 30 }] })
+  // The account keeps a goal of 1000 characters at most: one longer (an intent kept before that rule) is cut, not
+  // refused, and never in the middle of an emoji (the review of #90: it ended in a lone 0xD83D).
+  const goal = (text: string) => runRecord({ id: "1", at: "t", goal: text, phone: "p", planner: "auto", plan: "", status: "done", text: "", seconds: 1, steps: [] }, "iphone").goal
+  expect(goal("g".repeat(1001))).toBe("g".repeat(1000))
+  expect(goal("x".repeat(999) + "😀")).toBe("x".repeat(999))
+  expect(goal("😀".repeat(600))).toBe("😀".repeat(500))
+  expect(goal(`  ${"g".repeat(1000)}  `)).toBe("g".repeat(1000))
 })
 
 test("the iPhone's screen for a client that only shows it: with no iPhone held, there is none", async () => {

@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them
+  (JavaScript's length: an emoji such as 😀 is two), checked the same way everywhere: `POST /runs` and
+  `PUT /intents` (400), `manina run` and `manina intents add` before anything is sent or saved, and a scheduled
+  intent saved before this rule, refused when its time comes before the phone is taken. A message that would take
+  the goal with the messages sent past that is refused when it is sent (422, however long the message: it has no
+  limit of its own any more), instead of every later step being refused and the run ending in error. A record of a
+  longer goal kept from before is cut to 1,000 characters for the account's History, never in the middle of an emoji.
+- On an iPhone, in mode `ask` with someone following the run, when no check can confirm a run done (the check
+  failed, or all three found it not done), the run asks you whether the goal is done: yes ends it as `done`.
+  Before, each yes to "do it on the phone, then continue?" cost another round, up to `--max-steps`. In `auto` and
+  `always`, and unattended, it still ends as `needs`. The usage stats say whether you said a run was done.
+- A message that comes while a run's question waits for an answer sets that answer aside: the run takes the message
+  up when the question is answered and decides again for the changed goal. Before, a yes to "Is the goal done?" or
+  to a final step was acted on for the goal as it was, and the message was kept only as late.
+- **Money steps always ask, in `ask` and `auto` alike**: paying, buying, any "order", subscribing, transferring,
+  topping up, donating, tipping, red packets, any amount, by sign, currency word or three capital letters ("Tap Buy",
+  "Tap Order", "Top-Up", "Send 20 USD to Sam", "Send 20 CAD to Sam", "Send 20 euros", "点击购买", "点击转账",
+  "Tap Subscribe"), however they are spaced or hyphenated. Before, `auto` paid unasked when the goal
+  seemed to ask for it, and read goals such as "查看购买记录" or "Transfer photos to my laptop" that way; no goal
+  lets a payment through now. `always` still asks nothing.
+- In `auto`, a step that sends, publishes or deletes is done unasked only when the goal has that verb (send/发送,
+  post/发布/发表, delete/删除: the same words as before, so "发给" and "删掉" are not one and "总结小王发给我的消息" or
+  "恢复昨天删掉的便签" asks) and no word that says not to anywhere in it (not, cannot, never, without, avoid, 别, 不,
+  勿, 莫, 取消, forbidden, prohibited, 禁止...).
+  This asks more often than before ("帮别人发送", "分别发送" ask): before, "备注部分别再发送" was taken as a yes.
+  A goal that reads, views or looks for something (view, read, check, open, find, search, 查看, 看看, 浏览, 读, 检查,
+  打开, 找, 搜索...) asks too: "查看小王发送给我的消息" no longer sends and "Read my previous post" no longer posts
+  unasked. A goal that also does it asks as well ("打开微信发送消息给小王").
+  A step that only confirms asks.
+  And `auto` asks wherever it asked before: a step is done unasked only when the rules before this release would
+  have done it too, so none is done unasked that was asked about before. A test checks it for every goal and step
+  in the tests, in every mode, against a copy of the rules before.
+- Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
+  "删除列表中的旧条目", "给小王发消息", "给小王发一封电子邮件", "Empty Trash" were not; any word for doing away with
+  something, "clear", "remove", "清空" and the like, now deletes), except one that only opens or views a place and taps nothing and does
+  nothing more ("打开订阅列表", "打开我的订阅"; "Go to the Pay button and tap it" was taken for one). The words that made a
+  final step before still make one wherever they are ("Open Purchase History" and "查看发送记录" ask in `ask`, as before).
+- A scheduled intent saved with a goal of only spaces is refused when its time comes, before the phone is taken, as
+  `POST /runs` refuses it.
+- `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit, and so is a number
+  too large to be exact (310 digits were Infinity), before an intent is saved with `--save`.
+
 - New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
   or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
   text on the screen that reads LABEL, read and tapped by the server while it holds the phone, and refuses (tapping

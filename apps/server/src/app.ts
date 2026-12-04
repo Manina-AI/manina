@@ -9,7 +9,7 @@ import {
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { Phones } from "./phones.ts"
-import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooManyError, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
 
@@ -100,7 +100,7 @@ export function createApp(options: AppOptions) {
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready) is not the server's fault: never 500.
-    const status = error instanceof BusyError || error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
+    const status = error instanceof BusyError || error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof TooLongError ? 422 : /^no provider "/.test(error.message) ? 404 : / takes no key: /.test(error.message) ? 422 : 500
     return c.json({ error: error.message, code, stage }, status)
   })
 

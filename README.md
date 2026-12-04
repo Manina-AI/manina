@@ -182,9 +182,18 @@ A message changes the task from the run's next step on; the step in flight finis
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
 plan stays, the run says so, and the model that looks at the screen still gets the message with the goal.
 `manina send "MESSAGE" --run ID` names one run when several are going on (`manina runs` lists them with their ids).
-A run takes up to 50 messages, 10 waiting at a time.
+A run takes up to 50 messages, 10 waiting at a time. The models get the goal with every message sent so far, and
+the Manina account takes 1,000 characters of that at most, trimmed and counted as JavaScript counts them (an emoji
+such as 😀 is two). A goal longer than that is refused when the run starts (400 from `POST /runs` and
+`PUT /intents`, and by `manina run` and `manina intents add` before anything is sent); a scheduled intent saved
+before this rule is refused when its time comes, before the phone is taken. A message that would take it past that,
+however long, is refused when it is sent (422), so the run goes on with what it has.
 
-A message is never an answer to a question the run asked. A question about a step Manina is unsure of takes `y`,
+A message is never an answer to a question the run asked, but it changes what the question was about: when one
+comes while a question waits, the run takes it up as soon as the question is answered, sets the answer aside (yes
+or no), and decides again from the next screen for the goal with the message. So a yes to "Is the goal done?" or
+to a step that pays, given after a message came, ends nothing and does nothing.
+A question about a step Manina is unsure of takes `y`,
 `n` or Enter, typed after it appears. A question before a step that publishes, sends, pays or deletes shows a
 four-digit code and is a yes only for that code: nothing typed ahead of it can be one. And once a run was sent a
 message, mode `auto` asks before every such step: the message may have taken back what the goal asked for, and
@@ -198,13 +207,43 @@ changing it. Manina's own models do not answer questions in words, so with only 
 
 How much a run does without asking is its **mode**. Set it with `manina mode ask|auto|always`, or `--mode` on one run.
 
-| Mode | A step Manina is unsure of | A step that publishes, sends, pays or deletes |
-|---|---|---|
-| `ask` (default) | asks you | asks you |
-| `auto` | does it | does it when the goal itself asks for one; else asks you |
-| `always` | does it | does it |
+| Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
+|---|---|---|---|
+| `ask` (default) | asks you | asks you | asks you |
+| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something, and earlier versions did it too; else asks you | asks you |
+| `always` | does it | does it | does it |
 
-- A step that publishes, sends, pays or deletes is known by the words of the plan step.
+- **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
+  Only `always` pays without asking.
+- A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
+  are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering
+  (any "order": "Tap Order"), subscribing, transferring, topping up, donating, tipping, red packets and any amount, a
+  number next to a currency either side: a sign, a currency word, singular or plural, or any three capital letters
+  ("Buy", "Send $20", "Send 20 USD", "Send 20 CAD", "20 euros", "5 bucks", "购买", "转账", "订阅", "充值", "红包",
+  "100元", "50英镑", "20块"). A step that sends money is a money step. "发" followed within four characters by what is
+  sent ("给小王发消息", "发一封电子邮件") sends. Deleting includes any word for doing away with something ("Empty Trash",
+  "Clear history", "Remove", "清空", "清除", "移除"), so "Clear search" asks too.
+  The one step that is not one only opens or views a place: it starts with open, view, go to, show, 打开, 查看 or
+  进入, taps nothing (no tap, click, press, hit, select, choose, button, 点, 按, 选), adds no other action (no and,
+  then, 然后, 并, 再, 接着), and only the place it opens may be named by such a word ("打开订阅列表", "Open Order
+  history", "打开我的订阅"). "打开微信发送消息", "Open the order and pay" and "Go to the Pay button and tap it" are final
+  steps. The words that made a final step in earlier versions still make one wherever they are, a place's name too:
+  publish, post, send, pay, purchase, delete, submit, confirm (in any form), 发布, 发表, 发送, 付款, 支付 (not 支付宝),
+  下单, 删除, 提交 and 确认 ("Open Purchase History" and "查看发送记录" are asked about in `ask`, as before).
+- In `auto`, a step that sends, publishes or deletes is done unasked only when both hold: the goal has the verb (send,
+  sent, sending or 发送; post, publish, 发布 or 发表; delete, deleted or 删除; but not 发给 or 删掉, so "总结小王发给我的消息"
+  and "恢复昨天删掉的便签" ask), and the goal has no word that says not to anywhere
+  in it (not, cannot, n't, no, never, without, avoid, refrain, skip, stop, cancel, forbidden, prohibited, 别, 不, 没,
+  勿, 莫, 无需, 禁, 取消 and the like). Words that only
+  contain one ("帮别人发送", "分别发送") ask too: Manina would rather ask once too often than miss a "don't". A goal
+  that reads, views or looks for something (view, read, check, review, look at, see, show, open, find, search, 查看,
+  看看, 看一下, 浏览, 阅读, 读, 检查, 打开, 找, 搜索) asks as well: in "查看小王发给我的消息", "查看昨天删掉的便签" or
+  "Read my previous post" the verb names what is looked at, not what to do. So does a goal that also does it
+  ("打开微信发送消息给小王"); "发送消息给小王" does not. A step that only confirms ("点击确认", "Tap Submit") asks.
+- On top of that, `auto` asks wherever earlier versions asked: a step with one of their words above is done unasked
+  only if the goal has the same kind of word and none of not, never, without, n't, 不要, 不用, 不必, 无需, 别 or 勿. So no
+  step is done unasked that an earlier version asked about; a test checks it for every goal and step in the tests,
+  against a copy of the earlier rules.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run
   ends as `needs`.
 
@@ -226,11 +265,13 @@ On an iPhone (an Android run does none of what follows):
   screenshot. A chat planner receives the screenshot for a check only when it is the actor's own model and takes
   pictures. With your own steps, no planner, or a different or text-only chat planner, the actor's `done` stands.
   When the planner returns remaining steps, the actor starts those steps with fresh history. The planner can
-  still see the five most recent actions across that reset. A run configured to check completion needs a
-  confirmed check to finish as `done`. If the planner becomes unavailable (including a quota error before
-  the first check), a check fails or times out, or the actor reports completion again after three negative
-  checks, the run asks for help or ends as `needs` with failure code `not_done`. Reporting completion again
-  without acting on a disputed result also leads to a hand-back.
+  still see the five most recent actions across that reset. A run configured to check completion ends as `done`
+  in one of two ways: the planner's check confirms it, or, when no check can (the planner becomes unavailable,
+  including a quota error before the first check; a check fails or times out; or the actor reports completion
+  again after three negative checks), you say so. Only in mode `ask` with someone following the run: it asks you
+  whether the goal is done; yes ends it as `done`, no asks you to do it on the phone and continue. In mode `auto`
+  or `always`, or with nobody to ask, it ends as `needs` with failure code `not_done`.
+  Reporting completion again without acting on a disputed result leads to a hand-back.
 - A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
   steps (`--steps`) start where the phone is.
@@ -247,7 +288,7 @@ On an iPhone (an Android run does none of what follows):
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
-says so. `--max-steps 0` removes it.
+says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0, and so is a number too large to be exact.
 
 ## Limits
 
@@ -337,7 +378,7 @@ Release builds send anonymous usage stats to PostHog.
 | | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (whether it acted or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
 | | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
 | | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
-| | counts and times for each task's steps: actions by kind, steps you did, how often the screen stayed the same, pointer corrections, new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | counts and times for each task's steps: actions by kind, steps you did, whether you said the goal was done, how often the screen stayed the same, pointer corrections, new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
 | | when you stop a task, change it or say no to a question, and at which step |
 | | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
 | | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |
