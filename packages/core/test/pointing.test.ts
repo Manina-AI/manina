@@ -516,18 +516,37 @@ test("review: typing does not wait on which way the pointer connected, nor conne
   expect(sim.relinks).toBe(0)
 }, 30_000)
 
-test("review: back upright after connecting sideways, the check connects again first, for a tap and for typing", async () => {
-  // Connected sideways (a tap there), then upright with the pointer melting at the check's first place (240, 468):
-  // its second place, (300, 700) down, is past where the sideways connection lets it go, and the check failed, so
-  // `tap 100 300` and `type hello` were refused.
+test("review: back upright after connecting sideways, the check probes where the pointer reaches; only the tap connects again", async () => {
+  // Connected sideways, then upright with the pointer melting at the check's first place (240, 468): its second
+  // place, (300, 700) down, is past where the sideways connection lets it go, and `tap 100 300` and `type hello`
+  // were refused. The check now probes inside that part, with no reconnect; typing goes out; the tap connects again.
   const { phone, sim, sent, clicks } = await sideways("topLeft", { exact: true, visible: (x, y) => Math.hypot(x - 240, y - 468) > 20 })
   Object.assign(phone, { read: async () => [], hops: new Map() })
   expect(await phone.verify()).toBe(true)
   ;[sim.turn, sim.size] = ["upright", [480, 1040]]
   expect(await phone.verify()).toBe(true) // what holding the phone for a command does first
-  await phone.tap(100, 300)
   await phone.type("hello")
-  expect([sim.relinks, far(clicks, 100, 300, 8), clicks.length, sent.at(-1)]).toEqual([1, [], 1, "type hello"])
+  expect([sim.relinks, sent.at(-1)]).toEqual([0, "type hello"])
+  await phone.tap(100, 300)
+  expect([sim.relinks, far(clicks, 100, 300, 8), clicks.length]).toEqual([1, [], 1])
+}, 30_000)
+
+test("review: a check that passed holds for typing when the pairing window ends: keys never connect the pointer again", async () => {
+  // Connected upright, turned sideways while a phone may pair: checked, typed. Then the pointer cannot be seen any
+  // more, and the window ends: `type` connected again, dropped the check, could not check again, and typed nothing.
+  let shown = true
+  const { phone, sim, sent } = await simulated("upright", { visible: () => shown })
+  Object.assign(phone, { read: async () => [], hops: new Map() })
+  expect(await phone.verify()).toBe(true)
+  phone["pairingUntil"] = Date.now() + 180_000
+  ;[sim.turn, sim.size] = ["topLeft", [1040, 480]]
+  expect(await phone.verify()).toBe(true)
+  await phone.type("one")
+  shown = false
+  phone["pairingUntil"] = 0
+  expect(await phone.verify()).toBe(true)
+  await phone.type("two")
+  expect([sent.filter((line) => line.startsWith("type ")), sim.relinks]).toEqual([["type one", "type two"], 0])
 }, 30_000)
 
 test("review: a turn while the pointer connects again is what is noted, and the next tap connects it again", async () => {

@@ -47,6 +47,12 @@ const POINTER = [-71, 543, 1177] as const
  */
 const UPRIGHT_PLACES = [[500, 450], [300, 700]] as const
 /**
+ * The same check upright on a pointer known to have connected sideways: iOS keeps it in the phone's top part then,
+ * no further down than the screen's width for its height (46% on an iPhone 15 Pro Max), so both places are in it.
+ * Sideways, the check's moves stay in that part whichever way it connected (SIDE_STARTS).
+ */
+const CLAMPED_PLACES = [[500, 300], [300, 400]] as const
+/**
  * iOS keeps a Bluetooth pointer inside the screen as it was when the pointer connected, unrotated (tried on an
  * iPhone 15 Pro Max, iOS 26.7: connected upright, sideways reaches only the 46% at the phone's top; connected
  * sideways, upright reaches only its top 46%). So when the screen is the other way, the Bluetooth helper alone is
@@ -657,17 +663,15 @@ export class IPhone implements Device {
     if (!device || !this.radio.status.ready) throw coded(new InputError(NOT_CONNECTED), "bluetooth_not_connected", "iphone.radio")
     if (!this.mirroring) throw coded(new InputError(NO_PICTURE), "not_mirroring", "iphone.frame")
     const [width, height] = await this.sizeNow()
-    // The check probes where the pointer should reach now: known to have connected the other way, it connects again
-    // first (whatever the command, as main checks before typing too). Not while a phone may pair: then typing goes on
-    // without, and pointer actions are refused in `turnOf`. Unknown counts as upright, as everywhere.
+    // It never connects the pointer again (only pointer actions do, in `turnOf`): it probes where the pointer reaches
+    // on the connection it has, so a check that passed holds, and typing never waits on a reconnect.
     const way = wayOf({ width, height })
-    if (!this.pairingUntil) await this.reach(way)
     const key = this.keyOf(way)
     this.everChecked = true
     if (this.checked !== key) {
       this.checked = undefined // another way, connection or session: what passed before holds no more
       let found: "passed" | "changed" | "unseen"
-      if (way === "upright") found = await this.reaches(UPRIGHT_PLACES)
+      if (way === "upright") found = await this.reaches(this.connectedWay() === "upright" ? UPRIGHT_PLACES : CLAMPED_PLACES)
       else {
         found = (await this.sideTurn({ width, height }, 500)) ? "passed" : "unseen"
         await this.input("home") // the pointer is left where `home` leaves it, as upright
