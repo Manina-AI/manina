@@ -63,6 +63,10 @@
   And `auto` asks wherever it asked before: a step is done unasked only when the rules before this release would
   have done it too, so none is done unasked that was asked about before. A test checks it for every goal and step
   in the tests, in every mode, against a copy of the rules before.
+- In `auto`, a planner of your own model tags each step it writes with its kind (none, send, post, delete, pay) and
+  whether the goal asks for it, and a step it tags as not asked for asks even where the words let it through:
+  "总结小王发送给我的消息", "恢复昨天删除的便签" and "Summarize my previous post" no longer send, delete or post unasked.
+  A tag only adds questions; a step with no tag (the Manina account's planner tags none yet) is decided as before.
 - Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
   "删除列表中的旧条目", "给小王发消息", "给小王发一封电子邮件", "Empty Trash" were not; any word for doing away with
   something, "clear", "remove", "清空" and the like, now deletes), except one that only opens or views a place and taps nothing and does
