@@ -266,10 +266,11 @@ export class Runs {
     return live.messages.push(text)
   }
 
-  /** Stop a run; its end still comes through. A run that has already ended is left as it ended. */
+  /** Stop a run; its end still comes through. A run that has already ended, or is already stopping, is left so. */
   stop(live: Live): RunStopped {
     if (live.result) return { stopped: false, status: live.result.status }
-    if (!live.stop.signal.aborted) corrected(live, "stop")
+    if (live.stop.signal.aborted) return { stopped: false, status: "stopping" }
+    corrected(live, "stop")
     live.stop.abort()
     return { stopped: true }
   }

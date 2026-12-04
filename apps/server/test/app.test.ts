@@ -186,6 +186,8 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
   expect(api.post("/runs", { goal: "another" })).rejects.toThrow("another manina run is using this phone")
   expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: true })
+  // A second stop while it ends (in the pause after Back) does not claim it.
+  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "stopping" })
   expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
   script = []
 })

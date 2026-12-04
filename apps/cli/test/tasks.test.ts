@@ -89,13 +89,14 @@ test("with no runs, history show says so", async () => {
 })
 
 test("stop stops the run --run names, or the only one going on, and says when it has ended", async () => {
-  const going = (ids: string[], ended?: "gone" | "done") => {
+  const going = (ids: string[], ended?: "gone" | "done" | "stopping" | "old server") => {
     const stopped: string[] = []
     const api = {
       get: async () => ({ runs: ids.map((id) => ({ id, goal: "goal " + id, phone: "iphone", steps: 1 })) }),
       post: async (path: string) => {
         if (ended === "gone") throw new ServerError("no such run", 404)
-        if (ended === "done") return { stopped: false, status: "done" }
+        if (ended === "done" || ended === "stopping") return { stopped: false, status: ended }
+        if (ended === "old server") return { ok: true }
         stopped.push(path)
         return { stopped: true }
       },
@@ -112,4 +113,8 @@ test("stop stops the run --run names, or the only one going on, and says when it
   await expect(stopCommand(going(["aaaa1111"], "gone").api, new Output(true), [])).rejects.toThrow("aaaa1111 is no longer going on")
   // It finished on its own between the list and the stop: not "Stopped".
   await expect(stopCommand(going(["aaaa1111"], "done").api, new Output(true), [])).rejects.toThrow("aaaa1111 had already ended (done): nothing was stopped")
+  // An earlier stop is still ending it: this one stopped nothing.
+  await expect(stopCommand(going(["aaaa1111"], "stopping").api, new Output(true), [])).rejects.toThrow("aaaa1111 is already stopping: nothing more to do")
+  // A server from before { stopped } answers { ok: true } and did stop it.
+  await stopCommand(going(["aaaa1111"], "old server").api, new Output(true), [])
 })

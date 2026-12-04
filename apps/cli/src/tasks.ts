@@ -218,13 +218,15 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
   if (a.rest.length) throw new UsageError(usage)
   const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
   const short = run.id.slice(0, 8)
-  const stopped = await api.post<RunStopped>(`/runs/${run.id}/stop`).catch((error) => {
+  // A server from before this answer says only { ok: true }, and it did stop the run.
+  const said = await api.post<Partial<RunStopped>>(`/runs/${run.id}/stop`).catch((error) => {
     // It ended between the list and the stop, and is no longer kept.
     if (error instanceof ServerError && error.status === 404) throw new Error(`${short} is no longer going on (manina runs)`)
     throw error
   })
+  if (said.stopped === false && said.status === "stopping") throw new Error(`${short} is already stopping: nothing more to do`)
   // It ended on its own between the list and the stop: nothing was stopped.
-  if (!stopped.stopped) throw new Error(`${short} had already ended (${stopped.status}): nothing was stopped`)
+  if (said.stopped === false && said.status) throw new Error(`${short} had already ended (${said.status}): nothing was stopped`)
   out.print({ run: run.id, goal: run.goal }, `Stopped ${short} (${run.goal}).`)
 }
 
