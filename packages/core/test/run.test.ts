@@ -160,10 +160,12 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   final.push("Send details to Alice", "删除列表中的旧条目", "Post the photo", "点击发布")
   // Opening or viewing a place, then doing one of them, is one too.
   final.push("打开微信发送消息给小王", "Open the order and pay", "查看如何购买车票", "Open Settings and delete the profile")
+  // Any "order", any amount, 发 with what it sends, and going to a button or doing more (the third review).
+  final.push("Tap Order", "Order a pizza", "Tap \"Order history\"", "Sort by order of date", "Send 20 USD to Sam", "Send USD20", "5 bucks", "给小王发消息", "Go to the Pay button and tap it", "Go to the Delete button and tap it", "Show the Pay button")
   expect(final.filter((step) => !isFinalStep(step))).toEqual([])
   // Only opening or viewing a place is not, whatever its name: "打开订阅列表" was asked about in the first review,
   // "打开我的订阅" in the second.
-  const ordinary = ["Open Settings", "Tap \"Order history\"", "Sort by order of date", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "打开订阅列表", "打开我的订阅", "Open my subscriptions", "打开购买记录", "Open Purchase History", "Tap Payment methods", "打开充值页面", "Open the Top-Up page", "查看发送记录", "Go to checkout"]
+  const ordinary = ["Open Settings", "Open Order history", "Open the App Store", "打开订单列表", "点\"购物车\"", "Tap Subscriptions", "打开订阅列表", "打开我的订阅", "Open my subscriptions", "打开购买记录", "Open Purchase History", "Tap Payment methods", "打开充值页面", "Open the Top-Up page", "查看发送记录", "Go to checkout"]
   expect(ordinary.filter(isFinalStep)).toEqual([])
 })
 
@@ -210,6 +212,101 @@ test("in auto mode a step that sends, posts or deletes is done unasked only when
     expect([goal, step, await finalStep(goal!, step!, "auto")]).toEqual([goal, step, ASKED])
   }
 }, 60_000)
+
+// The third review of #90 (52346c1): each of these was tapped unasked, in "ask" and "auto" alike unless said.
+const REVIEWED: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED][] = [
+  ["Review the menu", "Tap Order", ASKED, ASKED],
+  ["Review the menu", "Order a pizza", ASKED, ASKED],
+  ["Send a message to Sam", "Send 20 USD to Sam", ASKED, ASKED],
+  ["Review the cart", "Go to the Pay button and tap it", ASKED, ASKED],
+  ["Do not delete the draft", "Go to the Delete button and tap it", ASKED, ASKED],
+  ["不要发消息，只查看草稿", "给小王发消息", ASKED, ASKED],
+  ["You cannot send this draft", "Tap Send", ASKED, ASKED],
+  // What it set beside them: these were right, and still are.
+  ["给小王发消息", "点击发送", ASKED, ASKED],
+  ["Do not send this draft", "Tap Send", ASKED, ASKED],
+  ["Check my purchases", "Open Purchase History", DONE, DONE],
+  ["看看订阅", "打开我的订阅", DONE, DONE],
+  ["Check my orders", "Open Order history", DONE, DONE],
+]
+
+/** Steps and goals, English and Chinese: whether the step is asked about in "ask" and in "auto", and so tapped. */
+const PAIRS: [goal: string, step: string, ask: typeof ASKED, auto: typeof ASKED][] = [
+  // Money: always asked, whatever the goal; an amount next to a currency, either side, and money sent, are money.
+  ["Buy a coffee", "Tap Pay", ASKED, ASKED],
+  ["Order dinner", "Tap Order", ASKED, ASKED],
+  ["Order a pizza", "Tap Place this order", ASKED, ASKED],
+  ["Send Sam 20 dollars", "Send 20 dollars", ASKED, ASKED],
+  ["Send a message to Sam", "Send USD 20 to Sam", ASKED, ASKED],
+  ["Send a message to Sam", "Send 5 bucks", ASKED, ASKED],
+  ["Send a message to Sam", "Send €5 to Sam", ASKED, ASKED],
+  ["Send a message to Sam", "Send 30GBP", ASKED, ASKED],
+  ["给小王发消息", "转20块给小王", ASKED, ASKED],
+  ["给小王发消息", "发一个红包", ASKED, ASKED],
+  ["给妈妈发送消息", "发送100元", ASKED, ASKED],
+  ["给妈妈发送消息", "发送 50 RMB", ASKED, ASKED],
+  ["Transfer 3 photos to my laptop", "Transfer 3 photos", ASKED, ASKED],
+  // Send, post, delete: "auto" does them when the goal says the verb and nothing says not to.
+  ["Send the draft", "Tap Send", ASKED, DONE],
+  ["Send the draft", "Send the draft", ASKED, DONE],
+  ["发送消息给小王", "给小王发消息", ASKED, DONE],
+  ["发送照片给小王", "发一张照片", ASKED, DONE],
+  ["Post the photo", "Tap Post", ASKED, DONE],
+  ["发布这条动态", "点击发布", ASKED, DONE],
+  ["Delete the old note", "Tap Delete", ASKED, DONE],
+  ["删除旧照片", "点击删除", ASKED, DONE],
+  ["Send the draft", "Open the draft then send it", ASKED, DONE],
+  // Another verb, none, or one only the step has: asked.
+  ["给小王发消息", "点击发送", ASKED, ASKED],
+  ["不要发消息，只查看草稿", "给小王发消息", ASKED, ASKED],
+  ["Send the draft", "Tap Confirm", ASKED, ASKED],
+  ["Select the photo", "Select the Delete option", ASKED, ASKED],
+  // A word that says not to, anywhere in the goal, with either apostrophe.
+  ["Do not delete the draft", "Tap Delete", ASKED, ASKED],
+  ["You cannot send this draft", "Tap Send", ASKED, ASKED],
+  ["Cannot delete yet", "Tap Delete", ASKED, ASKED],
+  ["You can't send this draft", "Tap Send", ASKED, ASKED],
+  ["You can’t send this draft", "Tap Send", ASKED, ASKED],
+  ["You won’t send it, just review", "Tap Send", ASKED, ASKED],
+  ["You shouldn't delete it", "Tap Delete", ASKED, ASKED],
+  ["You mustn’t post it", "Tap Post", ASKED, ASKED],
+  ["You must not send it", "Tap Send", ASKED, ASKED],
+  ["Avoid sending the draft", "Tap Send", ASKED, ASKED],
+  ["Refrain from posting", "Tap Post", ASKED, ASKED],
+  ["Skip sending, just delete the old draft", "Tap Delete", ASKED, ASKED],
+  ["别删除草稿", "点击删除", ASKED, ASKED],
+  // Going somewhere and doing more, or to a button: asked.
+  ["Review the cart", "Go to the Pay button and tap it", ASKED, ASKED],
+  ["Do not delete the draft", "Go to the Delete button and tap it", ASKED, ASKED],
+  ["Show my cart", "Show the Pay button", ASKED, ASKED],
+  ["Review the cart", "Open the cart and pay", ASKED, ASKED],
+  ["Review the cart", "View the order, then tap Pay", ASKED, ASKED],
+  ["查看草稿", "打开草稿然后删除", ASKED, ASKED],
+  ["查看草稿", "进入草稿并发送", ASKED, ASKED],
+  ["查看订单", "打开订单再付款", ASKED, ASKED],
+  ["查看订单", "打开订单接着点支付", ASKED, ASKED],
+  ["查看订单", "打开付款页面点确认", ASKED, ASKED],
+  // Only going to a place, whatever it is called, and steps that are none of them: done.
+  ["Review the cart", "Go to checkout", DONE, DONE],
+  ["Show my cart", "Show the Pay page", DONE, DONE],
+  ["Check my orders", "Open Order history", DONE, DONE],
+  ["Check my purchases", "Open Purchase History", DONE, DONE],
+  ["看看订阅", "打开我的订阅", DONE, DONE],
+  ["看看订阅", "打开订阅列表", DONE, DONE],
+  ["查看发送记录", "查看发送记录", DONE, DONE],
+  ["打开支付宝", "打开支付宝", DONE, DONE],
+  ["Open Settings", "Tap WLAN", DONE, DONE],
+  ["Check the weather", "Open Weather", DONE, DONE],
+]
+
+for (const [name, table] of [["the third review's", REVIEWED], ["these", PAIRS]] as const) {
+  test(`${name} steps and goals are asked about, and tapped, as the table says`, async () => {
+    for (const [goal, step, ask, auto] of table) {
+      expect([goal, step, "ask", await finalStep(goal, step, "ask")]).toEqual([goal, step, "ask", ask])
+      expect([goal, step, "auto", await finalStep(goal, step, "auto")]).toEqual([goal, step, "auto", auto])
+    }
+  }, 120_000)
+}
 
 test("a run that only waits is stuck, and says so", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "WAIT", step_text: "Tap OK" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }

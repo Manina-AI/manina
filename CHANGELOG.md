@@ -16,17 +16,19 @@
 - A message that comes while a run's question waits for an answer sets that answer aside: the run takes the message
   up when the question is answered and decides again for the changed goal. Before, a yes to "Is the goal done?" or
   to a final step was acted on for the goal as it was, and the message was kept only as late.
-- **Money steps always ask, in `ask` and `auto` alike**: paying, buying, ordering, subscribing, transferring,
-  topping up, donating, tipping, red packets, any amount ("Tap Buy", "Place this order", "Top-Up", "点击购买",
-  "点击转账", "Tap Subscribe"), however they are spaced or hyphenated. Before, `auto` paid unasked when the goal
+- **Money steps always ask, in `ask` and `auto` alike**: paying, buying, any "order", subscribing, transferring,
+  topping up, donating, tipping, red packets, any amount ("Tap Buy", "Tap Order", "Top-Up", "Send 20 USD to Sam",
+  "点击购买", "点击转账", "Tap Subscribe"), however they are spaced or hyphenated. Before, `auto` paid unasked when the goal
   seemed to ask for it, and read goals such as "查看购买记录" or "Transfer photos to my laptop" that way; no goal
   lets a payment through now. `always` still asks nothing.
 - In `auto`, a step that sends, publishes or deletes is done unasked only when the goal has that verb (send/发送,
-  post/发布, delete/删除) and no word that says not to anywhere in it (not, never, without, 别, 不, 勿, 莫, 取消...).
+  post/发布, delete/删除) and no word that says not to anywhere in it (not, cannot, never, without, avoid, 别, 不,
+  勿, 莫, 取消...).
   This asks more often than before ("帮别人发送", "分别发送" ask): before, "备注部分别再发送" was taken as a yes.
   A step that only confirms asks.
 - Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
-  "删除列表中的旧条目" were not), except one that only opens or views a place ("打开订阅列表", "打开我的订阅").
+  "删除列表中的旧条目", "给小王发消息" were not), except one that only opens or views a place and taps nothing and does
+  nothing more ("打开订阅列表", "打开我的订阅"; "Go to the Pay button and tap it" was taken for one).
 - A scheduled intent saved with a goal of only spaces is refused when its time comes, before the phone is taken, as
   `POST /runs` refuses it.
 - `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit, and so is a number

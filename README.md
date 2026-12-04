@@ -216,15 +216,19 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 - **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
   Only `always` pays without asking.
 - A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
-  are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering,
-  subscribing, transferring, topping up, donating, tipping, red packets and any amount ("Buy", "Place this order",
-  "Send $20", "购买", "转账", "订阅", "充值", "红包", "100元"). The one step that is not one only opens or views a
-  place: it starts with open, view, go to, show, 打开, 查看 or 进入, and only the place it opens may be named by such a
-  word ("打开订阅列表", "Open Purchase History", "打开我的订阅"). "打开微信发送消息" and "Open the order and pay" are final
-  steps.
+  are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering
+  (any "order": "Tap Order"), subscribing, transferring, topping up, donating, tipping, red packets and any amount, a
+  number next to a currency either side ("Buy", "Send $20", "Send 20 USD", "5 bucks", "购买", "转账", "订阅", "充值",
+  "红包", "100元", "20块"). A step that sends money is a money step. "发" followed by what is sent ("给小王发消息") sends.
+  The one step that is not one only opens or views a place: it starts with open, view, go to, show, 打开, 查看 or
+  进入, taps nothing (no tap, click, press, hit, select, choose, button, 点, 按, 选), adds no other action (no and,
+  then, 然后, 并, 再, 接着), and only the place it opens may be named by such a word ("打开订阅列表", "Open Purchase
+  History", "Open Order history", "打开我的订阅"). "打开微信发送消息", "Open the order and pay" and "Go to the Pay button
+  and tap it" are final steps.
 - In `auto`, a step that sends, publishes or deletes is done unasked only when both hold: the goal has the verb (send,
   发送 or 发给; post, publish, 发布 or 发表; delete, 删除 or 删掉), and the goal has no word that says not to anywhere
-  in it (not, n't, no, never, without, stop, cancel, 别, 不, 没, 勿, 莫, 无需, 取消 and the like). Words that only
+  in it (not, cannot, n't, no, never, without, avoid, refrain, skip, stop, cancel, 别, 不, 没, 勿, 莫, 无需, 取消 and
+  the like). Words that only
   contain one ("帮别人发送", "分别发送") ask too: Manina would rather ask once too often than miss a "don't". A step
   that only confirms ("点击确认", "Tap Submit") asks.
 - With nobody to ask (a schedule, a pipe, `--json`), a step that would be asked about is left for you, and the run

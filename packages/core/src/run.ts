@@ -138,16 +138,20 @@ function plain(text: string): string {
 
 /**
  * The things a step does that cannot be taken back, by kind, as words anywhere in the step. Wide on purpose: a step
- * wrongly taken for one is only asked about. Money: paying, buying, ordering, subscribing, transferring, topping up,
- * donating, tipping, red packets, or any amount of money.
+ * wrongly taken for one is only asked about. Money: paying, buying, ordering ("Tap Order", "Open the order"),
+ * subscribing, transferring, topping up, donating, tipping, red packets, or any amount of money: a number next to a
+ * currency, either side ("Send 20 USD", "$5", "5 bucks", "100元", "二十块").
  */
+const AMOUNT = "[\\d零一二两三四五六七八九十百千万]"
 const MONEY = new RegExp(
-  "\\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tip(?:s|ped|ping)?|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|plac(?:e[sd]?|ing) (?:[a-z]+ ){0,2}orders?|order now|checkout|money|cash|funds?|red (?:packets?|envelopes?))\\b" +
-    "|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元",
+  "\\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tip(?:s|ped|ping)?|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|order(?:s|ed|ing)?|checkout|money|cash|funds?|red (?:packets?|envelopes?))\\b" +
+    "|\\d ?(?:usd|eur|gbp|cny|rmb|jpy|dollars?|bucks?)\\b|\\b(?:usd|eur|gbp|cny|rmb|jpy) ?\\d" +
+    `|${AMOUNT} ?(?:元|块|刀)|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
   "i",
 )
 const KINDS = {
-  send: /\bsen[dt]s?\b|\bsending\b|发送|发给|发出/i,
+  // 发 followed, within two characters, by what is sent ("给小王发消息", "发一张照片"): 发送 on the goal's side.
+  send: /\bsen[dt]s?\b|\bsending\b|发送|发给|发出|发.{0,2}(?:消息|信息|短信|邮件|微信|图片|照片|文件|语音|视频|红包|朋友圈)/i,
   post: /\bpost(?:s|ed|ing)?\b|\bpublish(?:es|ed|ing)?\b|发布|发表/i,
   delete: /\bdelet(?:es?|ed|ing)\b|删/i,
 }
@@ -157,14 +161,16 @@ const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确�
 const FINAL = [MONEY, ...Object.values(KINDS), CONFIRM]
 
 /**
- * A step that only goes to a place: it starts by opening or viewing, and what it opens may be named by one of those
- * words ("打开订阅列表", "Open Purchase History", "Open the Top-Up page"), but nothing after it is one ("打开微信发送消息",
- * "Open the order and pay").
+ * A step that only goes to a place: it starts by opening or viewing, taps nothing and adds no other action, and what it
+ * opens may be named by one of those words ("打开订阅列表", "Open Purchase History", "Open Order history"), but nothing
+ * after it is one ("打开微信发送消息"). "Go to the Pay button and tap it" and "Open the order and pay" are not.
  */
 const GOES = /^(?:(?:open|view|go to|show)(?: (?:the|my|your|our|a|an))? |(?:打开|查看|进入)(?:我的|你的)?)/i
+/** Tapping, a button, or a second action: a step with any of them does more than go to a place. */
+const DOES = /\b(?:tap(?:s|ped|ping)?|click(?:s|ed|ing)?|press(?:es|ed|ing)?|hit(?:s|ting)?|select(?:s|ed|ing)?|choos(?:es?|ing)|chose|buttons?|and|then)\b|[&点按选]|然后|并|再|接着/i
 function onlyGoes(step: string): boolean {
   const verb = GOES.exec(step)
-  if (!verb) return false
+  if (!verb || DOES.test(step)) return false
   let rest = step.slice(verb[0].length)
   for (const word of FINAL) {
     const named = word.exec(rest)
@@ -188,7 +194,7 @@ const ASKS = {
   delete: /\bdelete\b|删除|删掉/i,
 }
 /** Words that say not to, anywhere in the goal: then "auto" asks at every final step ("帮别人发送" asks too). */
-const NOT = /\b(?:not|no|nor|none|nothing|never|without|dont|stop|cancel|avoid|skip|instead)\b|n['’]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
+const NOT = /\b(?:not|cannot|no|nor|none|nothing|never|without|dont|cant|wont|shouldnt|mustnt|stop|cancel|avoid(?:s|ed|ing)?|refrain(?:s|ed|ing)?|skip(?:s|ped|ping)?|instead)\b|n['’‘ʼ]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
 
 /**
  * Whether "auto" does a final step unasked: never one that spends money or only confirms; one that sends, posts or
