@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { candidates, check, composing, inPlace, keyboardLanguage, letters, lit, norm, pick, PIECES, runs } from "../src/device/iphone/pinyin.ts"
+import { blank, candidates, check, composing, type Field, inPlace, keyboardLanguage, letters, lit, norm, pick, PIECES, runs, unread } from "../src/device/iphone/pinyin.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -79,9 +79,7 @@ test("the keyboard's language is read from its keys", () => {
   expect(keyboardLanguage([...KEYS, token("Space", 0.45, 0.885)])).toBe("english")
   expect(keyboardLanguage([...KEYS, token("空白", 0.45, 0.885)])).toBe("other")
   expect(keyboardLanguage([token("备忘录", 0.1, 0.1)])).toBeUndefined()
-  // Some keyboard, not read for sure: never taken for English or pinyin. Pinyin read with four letter keys,
-  // handwriting, Emoji.
-  expect(keyboardLanguage([...KEYS.slice(0, 4), token("空格", 0.46, 0.88)])).toBe("unknown")
+  // Some keyboard, not read for sure: never taken for English or pinyin. Handwriting, Emoji.
   expect(keyboardLanguage([token("手写", 0.06, 0.9), token("空格", 0.46, 0.88)])).toBe("unknown")
   expect(keyboardLanguage([token("拼", 0.06, 0.9), token("常用", 0.06, 0.66)])).toBe("unknown")
 })
@@ -131,9 +129,10 @@ test("type gives a tab and a new line their own keys, at any place", async () =>
   expect(sent).toEqual(["key tab", "type a", "key space", "type b", "key enter", "type c", "key tab"])
 })
 
-type Keyboard = "english" | "english read with four keys" | "pinyin" | "pinyin read with four keys" | "emoji" | "handwriting" | "japanese"
+type Keyboard = "english" | "german" | "english read with four keys" | "pinyin" | "pinyin read with four keys" | "emoji" | "handwriting" | "japanese"
 const LOOKS: Record<Keyboard, Token[]> = {
   english: [...KEYS, token("space", 0.45, 0.885)],
+  german: [...KEYS.map((key) => (key.text === "y" ? { ...key, text: "z" } : key)), token("Leerzeichen", 0.45, 0.885)],
   "english read with four keys": [...KEYS.slice(0, 4), token("space", 0.45, 0.885)],
   pinyin: [...KEYS, token("空格", 0.46, 0.88)],
   "pinyin read with four keys": [...KEYS.slice(0, 4), token("空格", 0.46, 0.88)],
@@ -156,7 +155,7 @@ interface Sim {
   suggest?: (field: string) => string[]
   /** What OCR reads for the field's text. */
   ocr?: (text: string) => string
-  /** What each click takes, in turn, instead of the candidate under the pointer. */
+  /** What each click takes, in turn, instead of the candidate under the pointer ("": it lets the pinyin go). */
   clicked?: string[]
   /** The bar read on the picture with the pointer on it; "gone": no keyboard there. */
   aimed?: Token[] | "gone"
@@ -226,7 +225,9 @@ function typist(o: Sim = {}) {
       else take(bar()[Math.max(state.lit, 0)]?.text)
     } else if (line === "click") {
       const x = (state as { x?: number }).x ?? 0
-      take(clicks.length ? clicks.shift() : bar().find((t) => t.left <= x && x <= t.right)?.text)
+      const word = clicks.length ? clicks.shift() : bar().find((t) => t.left <= x && x <= t.right)?.text
+      if (word === "") state.composing = ""
+      else take(word)
       state.aiming = false
     } else if (line === "key esc") (state.composing = ""), (state.lit = -1), (state.aiming = false)
     else if (line === "key backspace") state.composing ? (state.composing = state.composing.slice(0, -1)) : (state.field = [...state.field].slice(0, -1).join(""))
@@ -237,6 +238,7 @@ function typist(o: Sim = {}) {
     readOf: async () => look(),
     frame: async () => new Uint8Array(),
     highlighted: async (_frame: Uint8Array, _bar: Token[], index: number) => !o.unlit && state.lit === index,
+    blank: async (tokens: Token[], _frame: Uint8Array, field: Field) => unread(tokens, field) && !state.field,
     point: async (x: number, y: number) => {
       const at = o.off ?? x
       Object.assign(state, { x: at / 1000, aiming: true })
@@ -301,11 +303,11 @@ test("pure checks: the field is found by its pinyin, compared on its own line, a
   expect(lit(gray([[2, 6]]), gray([[10, 14]]), bar, 1)).toBe(true) // the first one let go of it
   expect(lit(gray(), gray([[10, 14], [18, 22]]), bar, 1)).toBe(false) // the bar changed
 
-  expect(inPlace(bar, [...bar, ...KEYS], bar[1]!, 0.12)).toBe(true)
-  expect(inPlace(bar, [bar[0]!, bar[2]!, ...KEYS], bar[1]!, 0.12)).toBe(true) // the pointer hides it
-  expect(inPlace(bar, [bar[0]!, box("工", 0.1, 0.14), bar[2]!, ...KEYS], bar[1]!, 0.12)).toBe(false)
-  expect(inPlace(bar, [bar[0]!, box("公", 0.1, 0.14, 0.6), bar[2]!, ...KEYS], bar[1]!, 0.12)).toBe(false) // moved up, off the pointer
-  expect(inPlace([box("公", 0.1, 0.14)], [token("备忘录", 0.1, 0.1)], box("公", 0.1, 0.14), 0.12)).toBe(false) // no keyboard
+  expect(inPlace(bar, [...bar, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(true)
+  expect(inPlace(bar, [bar[0]!, bar[2]!, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(true) // the pointer hides it
+  expect(inPlace(bar, [bar[0]!, box("工", 0.1, 0.14), bar[2]!, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(false)
+  expect(inPlace(bar, [bar[0]!, box("公", 0.1, 0.14, 0.6), bar[2]!, ...KEYS], bar[1]!, [0.12, 0.66])).toBe(false) // moved up, off the pointer
+  expect(inPlace([box("公", 0.1, 0.14)], [token("备忘录", 0.1, 0.1)], box("公", 0.1, 0.14), [0.12, 0.66])).toBe(false) // no keyboard
 })
 
 test("Return needs one box lit at its place: not two dimmed together, nor a screen that turned", () => {
@@ -322,7 +324,7 @@ test("no click with the pointer seen on another candidate, nor at a place the ca
     expect(off.sent).not.toContain("click")
     // 公 moved right, still over the place aimed at: what is under the click is no box, and 公 is read elsewhere.
     const bar = [box("工", 0.02, 0.1), box("公", 0.14, 0.22)]
-    expect(inPlace(bar, [bar[0]!, box("公", 0.2, 0.28), ...KEYS], bar[1]!, 0.18)).toBe(false)
+    expect(inPlace(bar, [bar[0]!, box("公", 0.2, 0.28), ...KEYS], bar[1]!, [0.18, 0.66])).toBe(false)
   }))
 
 test("one misread never changes the field, and a retype that left text behind is wrong, not ok", () =>
@@ -356,6 +358,40 @@ test("a longer word of the bar where the candidate should be is wrong, and is pu
     await run.phone.type("公")
     expect(run.state.field).toBe("公")
     expect(run.sent.filter((line) => line === "key backspace")).toHaveLength(2)
+  }))
+
+test("no click with the candidate's box moved off the pointer down; a click that let the pinyin go is typed again", () =>
+  quick(async () => {
+    const bars = { gong: ["工", "公", "功"] }
+    // 公 read 0.02 lower, still across from the pointer: the pointer is above its box.
+    const down = typist({ bars, unlit: true, aimed: [box("工", 0.02, 0.07), box("公", 0.11, 0.16, 0.665), box("功", 0.2, 0.25)] })
+    expect(await failure(down.phone.type("公"))).toContain("nothing was taken")
+    expect(down.sent).not.toContain("click")
+
+    // The click let the pinyin go and the empty field is seen blank: not ok, typed again.
+    const gone = typist({ bars, unlit: true, clicked: [""] })
+    await gone.phone.type("公")
+    expect(gone.state.field).toBe("公")
+    expect(gone.sent.filter((line) => line === "click")).toHaveLength(2)
+    const field = { top: 0.63, bottom: 0.69, left: 0, right: 0.3, before: "", after: "" }
+    expect(blank(gray([[2, 3]]), field)).toBe(true) // a caret
+    expect(blank(gray([[5, 20]]), field)).toBe(false) // characters OCR did not read
+  }))
+
+test("two Latin keyboards told apart: English, then German, then pinyin", () =>
+  quick(async () => {
+    const run = typist({ cycle: ["english", "german", "pinyin"], bars: { gong: ["公"] } })
+    await run.phone.type("公")
+    expect(run.sent).toEqual(["key ctrl+space", "key ctrl+space", "type gong", "key right", "key enter"])
+    expect(run.state.field).toBe("公")
+  }))
+
+test("pinyin read with four letter keys and its space bar is pinyin: Chinese goes in with no switch", () =>
+  quick(async () => {
+    const run = typist({ cycle: ["pinyin read with four keys"], bars: { gong: ["公"] } })
+    await run.phone.type("公")
+    expect(run.sent).toEqual(["type gong", "key right", "key enter"])
+    expect(run.state.field).toBe("公")
   }))
 
 test("a candidate after the first is taken by Right to it and Return once its highlight is seen; else by a click", () =>
@@ -510,8 +546,10 @@ test("with no pinyin on the phone, setKeyboard goes round once, back to the keyb
     expect(emoji.state.at % 4).toBe(0) // on Emoji again
     expect(emoji.state.field).toBe("")
 
-    // No English to come round to: back on Emoji after three presses.
+    // Emoji cannot be told from another keyboard: handwriting read again tells it came round. Back on Emoji
+    // after six presses, within the seven of main.
     const none = typist({ cycle: ["emoji", "handwriting", "japanese"] })
     expect(await failure(none.phone.type("公"))).toContain("Simplified Pinyin")
-    expect(none.sent).toEqual(["key ctrl+space", "key ctrl+space", "key ctrl+space"])
+    expect(none.sent).toEqual(Array(6).fill("key ctrl+space"))
+    expect(none.state.at % 3).toBe(0)
   }))

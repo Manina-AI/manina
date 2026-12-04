@@ -10,7 +10,7 @@ import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, check, composing, type Field, FIRST, inPlace, keyboardLanguage, letters, lit, merged, norm, pick, runs, type Taken, type Verdict, words } from "./pinyin.ts"
+import { blank, candidates, check, composing, type Field, FIRST, inPlace, keyboardLanguage, keyboardMark, letters, lit, merged, norm, pick, round, runs, type Taken, unread, type Verdict, words } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
 import { Radio } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -46,10 +46,10 @@ const POINTER_UNSEEN =
   "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
 /**
- * Ctrl+Space presses before the keyboard wanted is given up on: coming round to a keyboard read before ends it
- * sooner (four keyboards take four).
+ * Ctrl+Space presses before the keyboard wanted is given up on, as before: coming round to a keyboard told
+ * apart ends it sooner (four keyboards read apart take four).
  */
-const KEYBOARD_PRESSES = 8
+const KEYBOARD_PRESSES = 7
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
 const NOT_ENGLISH =
   "the keyboard could not be brought to English: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
@@ -513,18 +513,17 @@ export class IPhone implements Device {
    * reads the keyboard anew, and each press is read: on the real phone (Pinyin, English, Emoji, Japanese) it
    * stopped on Emoji, which has nothing to read, and on Japanese, and went on from there. A keyboard not read for
    * sure is never taken for the one wanted, and after a press the one wanted is read twice before anything is
-   * typed. A keyboard read again means it came round: the one wanted is not in the list, and it goes on to the
-   * keyboard it started on before it throws. English and pinyin are known by their language; any other keyboard
-   * by its language and the words read on its keys (Emoji, handwriting and Japanese read apart).
+   * typed. A keyboard read again, told apart by its language and the words on its keys (`round`: English and
+   * German are two), means it came round: the one wanted is not in the list, and it goes on to the keyboard it
+   * started on before it throws. When that cannot be told (Emoji has nothing to read), it stops at the most
+   * presses.
    */
   private async setKeyboard(want: "english" | "pinyin", bare = false, screen?: Token[]): Promise<Token[]> {
     screen ??= await this.read()
     const start = keyboardLanguage(screen)
     if (start === want || (start === undefined && bare)) return screen
-    const mark = (language: string | undefined, tokens: Token[]) =>
-      language === "english" || language === "pinyin" ? language : `${language}: ${tokens.filter((t) => t.top > 0.6).map((t) => t.text).sort().join(" ")}`
     const seen: (string | undefined)[] = [start]
-    const marks = [mark(start, screen)]
+    const marks = [keyboardMark(screen)]
     for (let pressed = 1; pressed <= KEYBOARD_PRESSES; pressed++) {
       await this.input("key ctrl+space")
       await Bun.sleep(2600) // until the list is gone from over the keys
@@ -536,11 +535,10 @@ export class IPhone implements Device {
         if (now === want) return tokens
       }
       seen.push(now)
-      const first = marks.indexOf(mark(now, tokens))
-      marks.push(mark(now, tokens))
-      if (first >= 0) {
-        const round = pressed - first
-        for (let back = (round - (pressed % round)) % round; back > 0; back--) {
+      marks.push(keyboardMark(tokens))
+      const presses = round(marks)
+      if (presses) {
+        for (let back = (presses - (pressed % presses)) % presses; back > 0; back--) {
           await this.input("key ctrl+space")
           await Bun.sleep(300)
         }
@@ -573,6 +571,11 @@ export class IPhone implements Device {
     return true
   }
 
+  /** An empty field seen empty: nothing read on its line, and nothing drawn there (`unread`, `blank`). */
+  private async blank(tokens: Token[], frame: Uint8Array, field: Field): Promise<boolean> {
+    return unread(tokens, field) && blank(await this.gray(frame), field)
+  }
+
   private async highlighted(frame: Uint8Array, bar: Token[], index: number): Promise<boolean> {
     return lit(await this.gray(frame), await this.gray(await this.frame()), bar, index)
   }
@@ -592,7 +595,7 @@ export class IPhone implements Device {
       const there = (await this.point(x, y, { confirm: true }))!
       const [px, py] = there.at ?? [x, y]
       if (px < token.left * 1000 || px > token.right * 1000 || py < token.top * 1000 || py > token.bottom * 1000) continue
-      if (!inPlace(bar, await this.readOf(there.frame), token, px / 1000)) return false
+      if (!inPlace(bar, await this.readOf(there.frame), token, [px / 1000, py / 1000])) return false
       await this.input("click")
       return true
     }
@@ -691,12 +694,18 @@ export class IPhone implements Device {
       await Bun.sleep(600)
       seen = await this.look()
     }
-    let last = check(part.field, seen.tokens, part.taken, next)
+    const field = part.field
+    // Unclear on an empty field seen blank: nothing went in (a click that let the pinyin go).
+    const judge = async ({ tokens, frame }: Look): Promise<Verdict> => {
+      const verdict = check(field, tokens, part.taken, next)
+      return verdict.verdict === "unclear" && (await this.blank(tokens, frame, field)) ? { verdict: "wrong", erase: 0, composing: false } : verdict
+    }
+    let last = await judge(seen)
     if (last.verdict === "ok") return { verdict: "ok", seen }
     for (let looks = 1; looks < 3; looks++) {
       await Bun.sleep(300)
       seen = await this.look()
-      const verdict = check(part.field, seen.tokens, part.taken, next)
+      const verdict = await judge(seen)
       if (verdict.verdict !== "wrong") break
       if (last.verdict === "wrong" && verdict.erase === last.erase && verdict.composing === last.composing) return verdict
       last = verdict

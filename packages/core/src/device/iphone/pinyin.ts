@@ -56,8 +56,8 @@ const LETTERS = 5
 export const FIRST = 0.08
 
 /**
- * The on-screen keyboard's language from what is written on it. "unknown": some keyboard, but not one read for
- * sure (handwriting and Emoji have no letter keys; a pinyin keyboard read with four letters is not English);
+ * The on-screen keyboard's language from what is written on it. Pinyin: a Chinese mark on its keys (空格 on the
+ * space bar), with any number of letter keys read. "unknown": handwriting or Emoji, read by their own marks;
  * undefined: nothing of a keyboard is read for sure, as when none is up (ASCII alone then goes in as it is, as
  * it always did).
  */
@@ -66,13 +66,39 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   const letters = [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length
   const marked = (marks: string[]) => marks.some((word) => words.has(word))
   if (marked(["空白", "改行", "かな"])) return "other" // Japanese
-  const chinese = marked(["空格", "拼", "换行", "拼音"])
+  if (marked(["手写", "常用"])) return "unknown"
+  if (marked(["空格", "拼", "换行", "拼音"])) return "pinyin"
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
-  // language's marks are English.
-  if (letters >= LETTERS) return chinese ? "pinyin" : "english"
-  if (chinese || marked(["手写", "常用"])) return "unknown"
-  // Fewer letter keys read, but the English space bar's own word.
-  return letters >= 3 && words.has("space") ? "english" : undefined
+  // language's marks are English. Fewer letter keys read, but the English space bar's own word.
+  return letters >= LETTERS || (letters >= 3 && words.has("space")) ? "english" : undefined
+}
+
+/**
+ * What tells one keyboard from another: its language and every word read on its keys, the space bar's label
+ * with them (English "space", German "Leerzeichen"). Undefined when nothing is read there (Emoji): such a
+ * keyboard cannot be told from another.
+ */
+export function keyboardMark(tokens: Token[]): string | undefined {
+  const words = [...new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text))].sort()
+  return words.length ? `${keyboardLanguage(tokens)}: ${words.join(" ")}` : undefined
+}
+
+/**
+ * How many Ctrl+Space presses go round the keyboards, from the marks read after each (the first: before any).
+ * Known only when the last keyboard is told apart (`keyboardMark`) and was read before, and every keyboard read
+ * since then repeats the one read that many presses before it. Undefined: not known to have come round.
+ */
+export function round(marks: (string | undefined)[]): number | undefined {
+  const n = marks.length - 1
+  if (marks[n] === undefined) return undefined
+  for (let p = 1; p <= n; p++) {
+    if (marks[n - p] !== marks[n]) continue
+    let repeats = true
+    for (let i = p; i <= n && repeats; i++) repeats = marks[i] === marks[i - p]
+    // The same keyboard right after a press may be a press that was lost: believed once it repeats again.
+    if (repeats && (p > 1 || n >= 2)) return p
+  }
+  return undefined
 }
 
 /** How far down the screen the keyboard's top row of letters is; undefined when it is not read. */
@@ -153,17 +179,18 @@ export function lit(before: Gray, after: Gray, bar: Token[], index: number): boo
 }
 
 /**
- * Whether a click at `x` (a share of the screen's width) lands on `target`, on the picture taken right before
- * it: the box of the bar under `x` reads as the target, on its line. When no box is under `x` (the pointer or a
- * highlight hides it), the target must be read nowhere else and the rest of the bar be just as it was, in the
- * same places. A picture with no keyboard or bar on it has nothing to click.
+ * Whether a click at (`x`, `y`) (shares of the screen) lands on `target`, on the picture taken right before it:
+ * the box of the bar across from `x` reads as the target, on its line, and holds the click point, across and
+ * down. When no box is across from `x` (the pointer or a highlight hides it), the target must be read nowhere
+ * else and the rest of the bar be just as it was, in the same places. A picture with no keyboard or bar on it
+ * has nothing to click.
  */
-export function inPlace(bar: Token[], seen: Token[], target: Token, x: number): boolean {
+export function inPlace(bar: Token[], seen: Token[], target: Token, [x, y]: [number, number]): boolean {
   const now = candidates(seen)
   if (!now.length) return false
   const same = (a: Token, b: Token) => a.text === b.text && Math.abs(a.top - b.top) < 0.01
   const there = now.filter((t) => t.left <= x && x <= t.right)
-  if (there.length) return there.length === 1 && same(there[0]!, target)
+  if (there.length) return there.length === 1 && same(there[0]!, target) && there[0]!.top <= y && y <= there[0]!.bottom
   // Read in another place on the bar, or above or below its own: it moved off the pointer.
   if (now.some((t) => t.text === target.text)) return false
   if (seen.some((t) => t.text === target.text && t.left < target.right && target.left < t.right && Math.abs(t.top - target.top) < 0.1)) return false
@@ -202,6 +229,8 @@ export interface Field {
   top: number
   bottom: number
   left: number
+  /** Where the box the pinyin was read in ends. */
+  right: number
   before: string
   after: string
 }
@@ -229,7 +258,35 @@ export function composing(tokens: Token[], keys: string): Field | undefined {
   const text = norm(row.map((t) => t.text).join(""))
   const start = text.indexOf(keys)
   if (text.indexOf(keys, start + 1) >= 0) return undefined
-  return { top: box.top, bottom: box.bottom, left: row[0]!.left, before: text.slice(0, start), after: text.slice(start + keys.length) }
+  return { top: box.top, bottom: box.bottom, left: row[0]!.left, right: box.right, before: text.slice(0, start), after: text.slice(start + keys.length) }
+}
+
+/** Whether a field that was empty but for the pinyin has nothing read on its line, with the keyboard still up. */
+export function unread(tokens: Token[], field: Field): boolean {
+  return !field.before && !field.after && !line(tokens, field.top, field.bottom).length && keysTop(tokens) !== undefined
+}
+
+/**
+ * Whether nothing is drawn where the pinyin was but a caret: no more than 0.6% of the screen's width of columns
+ * with ink. Text OCR did not read is drawn there, so it is not blank.
+ */
+export function blank(gray: Gray, field: Field): boolean {
+  const { width: w, height: h, data } = gray
+  const [left, right] = [Math.max(0, Math.floor(field.left * w)), Math.min(w, Math.ceil(field.right * w))]
+  const [top, bottom] = [Math.max(0, Math.floor(field.top * h)), Math.min(h, Math.ceil(field.bottom * h))]
+  if (right <= left || bottom <= top) return false
+  const shades: number[] = []
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) shades.push(data[y * w + x]!)
+  const ground = shades.sort((a, b) => a - b)[shades.length >> 1]!
+  let inked = 0
+  for (let x = left; x < right; x++) {
+    for (let y = top; y < bottom; y++)
+      if (Math.abs(data[y * w + x]! - ground) > 40) {
+        inked++
+        break
+      }
+  }
+  return inked <= Math.max(2, Math.round(0.006 * w))
 }
 
 /** A candidate taken: its text, and the other words of the bar it was taken from. */
@@ -254,8 +311,8 @@ function once(text: string, part: string, from: number): number {
  * - "ok": exactly the characters wanted (`next`: the letters of the next part, which may compose after them).
  * - "wrong": made only of what the keys could have put there, the characters of the bar's words and of the
  *   ones wanted, and pinyin of this part still composing, but not the characters wanted: another word of the
- *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it. `erase`: all the
- *   characters that went in, deleted before it is typed again.
+ *   bar, a longer one, what was wanted twice, a candidate with its pinyin left after it; or nothing at all, the
+ *   text before and after the pinyin read side by side (for an empty field, see `blank`). `erase`: all the characters that went in, deleted before it is typed again.
  * - "unclear": anything else, as a field not found, a line that moved or wrapped, a character no key here gave
  *   (OCR read it otherwise), fewer characters than wanted (OCR may have missed one).
  */
@@ -275,6 +332,7 @@ export function check(field: Field, tokens: Token[], taken: Taken[], next = ""):
   const committed = inserted.replace(/[a-z]+$/u, "")
   const left = inserted.slice(committed.length) // letters still composing
   if (committed === wanted && next.startsWith(left)) return { verdict: "ok" }
+  if (!committed && next.startsWith(left)) return { verdict: "wrong", erase: 0, composing: false } // nothing went in
   const typed = new Set([...wanted, ...taken.flatMap((t) => t.others.flatMap((word) => [...norm(word)]))])
   if (![...committed].every((c) => typed.has(c))) return unclear
   const erase = [...committed].length
