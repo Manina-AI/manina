@@ -165,8 +165,8 @@ manina run "打开设置，进入 WLAN"
 | `always` | 直接做 | 直接做 | 直接做 |
 
 - **在 `ask` 和 `auto` 模式下，花钱的步骤一律先问你。** 目标怎么写都不能让付款不经询问就执行，只有 `always` 会直接付款。
-- 会花钱、发送、发布或删除的步骤，按步骤里任何位置的用词识别，不论空格和连字符怎么写（"Top-Up"、"TopUp"、"点击 付款"）。花钱包括付款、购买、下单（任何 "order"，如 "Tap Order"）、订阅、转账、充值、捐款、打赏、红包和任何金额，即数字前后紧挨着货币（"Buy"、"Send $20"、"Send 20 USD"、"5 bucks"、"购买"、"转账"、"订阅"、"充值"、"红包"、"100元"、"20块"）。转钱的发送步骤算花钱。"发"后面跟着发的东西（"给小王发消息"）算发送。唯一不算的是只打开或查看某处的步骤：以打开、查看、进入、open、view、go to、show 开头，不点任何东西（没有 tap、click、press、hit、select、choose、button、点、按、选），不接别的动作（没有 and、then、然后、并、再、接着），并且这类词只能出现在它打开的地方的名字里（"打开订阅列表"、"Open Purchase History"、"Open Order history"、"打开我的订阅"）。"打开微信发送消息"、"Open the order and pay"、"Go to the Pay button and tap it" 仍算。
-- `auto` 模式下，发送、发布或删除的步骤只有同时满足两点才不问你直接做：目标里有对应的动词（send、发送、发给；post、publish、发布、发表；delete、删除、删掉），并且目标里任何位置都没有否定词（not、cannot、n't、no、never、without、avoid、refrain、skip、stop、cancel、别、不、没、勿、莫、无需、取消等）。只是包含这些字的词（"帮别人发送"、"分别发送"）也会问你：宁可多问一次，也不漏掉一个“不要”。只是确认的步骤（"点击确认"、"Tap Submit"）也会问你。
+- 会花钱、发送、发布或删除的步骤，按步骤里任何位置的用词识别，不论空格和连字符怎么写（"Top-Up"、"TopUp"、"点击 付款"）。花钱包括付款、购买、下单（任何 "order"，如 "Tap Order"）、订阅、转账、充值、捐款、打赏、红包和任何金额，即数字前后紧挨着货币：货币符号、货币名称（单复数都算），或任意三个大写字母（"Buy"、"Send $20"、"Send 20 USD"、"Send 20 CAD"、"20 euros"、"5 bucks"、"购买"、"转账"、"订阅"、"充值"、"红包"、"100元"、"50英镑"、"20块"）。转钱的发送步骤算花钱。"发"后面四个字以内跟着发的东西（"给小王发消息"、"发一封电子邮件"）算发送。删除包括任何清掉东西的说法（"Empty Trash"、"Clear history"、"Remove"、"清空"、"清除"、"移除"），所以 "Clear search" 也会问。唯一不算的是只打开或查看某处的步骤：以打开、查看、进入、open、view、go to、show 开头，不点任何东西（没有 tap、click、press、hit、select、choose、button、点、按、选），不接别的动作（没有 and、then、然后、并、再、接着），并且这类词只能出现在它打开的地方的名字里（"打开订阅列表"、"Open Purchase History"、"Open Order history"、"打开我的订阅"）。"打开微信发送消息"、"Open the order and pay"、"Go to the Pay button and tap it" 仍算。
+- `auto` 模式下，发送、发布或删除的步骤只有同时满足两点才不问你直接做：目标里有对应的动词（send、发送、发给；post、publish、发布、发表；delete、删除、删掉），并且目标里任何位置都没有否定词（not、cannot、n't、no、never、without、avoid、refrain、skip、stop、cancel、forbidden、prohibited、别、不、没、勿、莫、无需、禁、取消等）。只是包含这些字的词（"帮别人发送"、"分别发送"）也会问你：宁可多问一次，也不漏掉一个“不要”。只是确认的步骤（"点击确认"、"Tap Submit"）也会问你。
 - 没有人可问时（定时任务、管道、`--json`），本该问你的步骤会留给你，运行以 `needs` 结束。
 
 一次运行有这几种结束状态：

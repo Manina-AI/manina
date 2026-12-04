@@ -140,25 +140,31 @@ function plain(text: string): string {
  * The things a step does that cannot be taken back, by kind, as words anywhere in the step. Wide on purpose: a step
  * wrongly taken for one is only asked about. Money: paying, buying, ordering ("Tap Order", "Open the order"),
  * subscribing, transferring, topping up, donating, tipping, red packets, or any amount of money: a number next to a
- * currency, either side ("Send 20 USD", "$5", "5 bucks", "100元", "二十块").
+ * currency, either side ("Send 20 USD", "$5", "5 bucks", "100元", "二十块"). A currency is a sign, a currency word,
+ * singular or plural ("20 euros", "50 英镑"), or any three capital letters ("20 CAD", "CHF20": CODE, which is read
+ * with its case, so "20 apps" is not one).
  */
 const AMOUNT = "[\\d零一二两三四五六七八九十百千万]"
 const MONEY = new RegExp(
   "\\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tip(?:s|ped|ping)?|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|order(?:s|ed|ing)?|checkout|money|cash|funds?|red (?:packets?|envelopes?))\\b" +
-    "|\\d ?(?:usd|eur|gbp|cny|rmb|jpy|dollars?|bucks?)\\b|\\b(?:usd|eur|gbp|cny|rmb|jpy) ?\\d" +
-    `|${AMOUNT} ?(?:元|块|刀)|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
+    "|\\d ?(?:usd|eur|gbp|cny|rmb|jpy|dollars?|bucks?|euros?|pounds?|yen|yuan|rupees?|francs?|pesos?|won)\\b|\\b(?:usd|eur|gbp|cny|rmb|jpy) ?\\d" +
+    `|${AMOUNT} ?(?:美元|欧元|英镑|日元|人民币|港币|块钱|元|块|刀)|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
   "i",
 )
+const CODE = /\d ?[A-Z]{3}(?![A-Za-z])|(?<![A-Za-z])[A-Z]{3} ?\d/
 const KINDS = {
-  // 发 followed, within two characters, by what is sent ("给小王发消息", "发一张照片"): 发送 on the goal's side.
-  send: /\bsen[dt]s?\b|\bsending\b|发送|发给|发出|发.{0,2}(?:消息|信息|短信|邮件|微信|图片|照片|文件|语音|视频|红包|朋友圈)/i,
+  // 发 followed, within four characters, by what is sent ("给小王发消息", "发一张照片", "发一封电子邮件"): 发送 on the
+  // goal's side.
+  send: /\bsen[dt]s?\b|\bsending\b|发送|发给|发出|发.{0,4}(?:消息|信息|短信|邮件|e ?mail|微信|图片|照片|文件|语音|视频|红包|朋友圈|帖子)/i,
   post: /\bpost(?:s|ed|ing)?\b|\bpublish(?:es|ed|ing)?\b|发布|发表/i,
-  delete: /\bdelet(?:es?|ed|ing)\b|删/i,
+  // Any word for doing away with something: "Empty Trash", "Clear history", "清空回收站". "Clear search" is asked about too.
+  delete:
+    /\b(?:delet(?:es?|ed|ing)|empt(?:y|ies|ied|ying)|clear(?:s|ed|ing)?|eras(?:es?|ed|ing)|wip(?:es?|ed|ing)|remov(?:es?|ed|ing)|trash(?:es|ed|ing)?|discard(?:s|ed|ing)?|purg(?:es?|ed|ing))\b|删|清空|清除|移除|抹掉|丢弃/i,
 }
 /** The button that ends any of them. */
 const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
 /** Any word of a final step. */
-const FINAL = [MONEY, ...Object.values(KINDS), CONFIRM]
+const FINAL = [MONEY, CODE, ...Object.values(KINDS), CONFIRM]
 
 /**
  * A step that only goes to a place: it starts by opening or viewing, taps nothing and adds no other action, and what it
@@ -193,8 +199,11 @@ const ASKS = {
   post: /\bpost\b|\bpublish\b|发布|发表/i,
   delete: /\bdelete\b|删除|删掉/i,
 }
-/** Words that say not to, anywhere in the goal: then "auto" asks at every final step ("帮别人发送" asks too). */
-const NOT = /\b(?:not|cannot|no|nor|none|nothing|never|without|dont|cant|wont|shouldnt|mustnt|stop|cancel|avoid(?:s|ed|ing)?|refrain(?:s|ed|ing)?|skip(?:s|ped|ping)?|instead)\b|n['’‘ʼ]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
+/**
+ * Words that say not to, anywhere in the goal: then "auto" asks at every final step ("帮别人发送" asks too). "not allowed"
+ * and "no need" are read by "not" and "no", 禁止 and 严禁 by 禁, 不准, 不许 and 不得 by 不.
+ */
+const NOT = /\b(?:not|cannot|no|nor|none|nothing|never|without|dont|cant|wont|shouldnt|mustnt|stop|cancel|avoid(?:s|ed|ing)?|refrain(?:s|ed|ing)?|skip(?:s|ped|ping)?|instead|forb(?:id|ids|ade|idden|idding)|prohibit(?:s|ed|ing)?|disallow(?:s|ed|ing)?)\b|n['’‘ʼ]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
 
 /**
  * Whether "auto" does a final step unasked: never one that spends money or only confirms; one that sends, posts or
@@ -203,7 +212,7 @@ const NOT = /\b(?:not|cannot|no|nor|none|nothing|never|without|dont|cant|wont|sh
 function goalAsks(goal: string, text: string): boolean {
   const step = plain(text)
   const asked = plain(goal)
-  if (MONEY.test(step) || NOT.test(asked)) return false
+  if (MONEY.test(step) || CODE.test(step) || NOT.test(asked)) return false
   const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter((kind) => KINDS[kind].test(step))
   return kinds.length > 0 && kinds.every((kind) => ASKS[kind].test(asked))
 }
