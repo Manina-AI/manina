@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import { UsageError } from "../src/args.ts"
+import { main } from "../src/main.ts"
 import { Output } from "../src/output.ts"
 import { history, intents, runCommand, stopCommand } from "../src/tasks.ts"
 
@@ -117,4 +118,44 @@ test("stop stops the run --run names, or the only one going on, and says when it
   await expect(stopCommand(going(["aaaa1111"], "stopping").api, new Output(true), [])).rejects.toThrow("aaaa1111 is already stopping: nothing more to do")
   // A server from before { stopped } answers { ok: true } and did stop it.
   await stopCommand(going(["aaaa1111"], "old server").api, new Output(true), [])
+})
+
+// A typo reached for the server first: it started one in the background, and with none that could start, the
+// person was told the server's trouble in place of "unknown command".
+test("an unknown command is said without starting the server", async () => {
+  let connected = 0
+  const code = await main(["stauts"], async () => (connected++, {} as Connection))
+  expect([code, connected]).toEqual([1, 0])
+})
+
+// `--daily 08:30 --every 30m` saved the intent every 30 minutes, and the daily time was dropped without a word.
+test("intents add takes one kind of schedule", async () => {
+  const { api, put } = server()
+  const error = await intents(api, new Output(true), ["add", "n", "goal", "--daily", "08:30", "--every", "30m"]).catch((e) => e)
+  expect([error instanceof UsageError, error.message]).toEqual([true, "give one schedule: --every, --daily or --weekly"])
+  expect(put).toEqual([])
+  // The same one given again is the last one, as for every flag.
+  await intents(api, new Output(true), ["add", "n", "goal", "--daily", "08:30", "--daily", "09:00"])
+  expect(put).toMatchObject([{ schedule: { kind: "daily", time: "09:00" } }])
+})
+
+// `history list` showed no ids, so `history show ID` could not be used from it; and a short start of an id that
+// several runs share showed one of them as if it were the one.
+test("history list shows each run's id, and show refuses an id that several runs start with", async () => {
+  const run = (id: string, goal: string) => ({ id, at: "2026-12-04T10:00:00.000Z", goal, phone: "p", planner: "own", plan: "", status: "done", seconds: 3, steps: [] })
+  const api = { get: async () => ({ runs: [run("ab12cd34ef", "newer"), run("ab99ffff00", "older")] }) } as unknown as Connection
+  const log = spyOn(console, "log").mockImplementation(() => {})
+  try {
+    await history(api, new Output(false), [])
+    expect(log.mock.calls[0]![0]).toMatch(/^ab12cd34 .* newer\nab99ffff .* older$/)
+    await expect(history(api, new Output(false), ["show", "ab"])).rejects.toThrow('several runs have an id that starts with "ab": give more of it')
+    log.mockClear()
+    await history(api, new Output(true), ["show", "ab9"])
+    expect(JSON.parse(log.mock.calls[0]![0]).data.goal).toBe("older")
+    log.mockClear()
+    await history(api, new Output(true), ["show", "latest"])
+    expect(JSON.parse(log.mock.calls[0]![0]).data.goal).toBe("newer")
+  } finally {
+    log.mockRestore()
+  }
 })

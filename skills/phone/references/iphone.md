@@ -12,6 +12,13 @@ have to be up before anything works. `manina doctor` says which is not, and `man
 
 Do not try to choose Screen Mirroring yourself: without a picture you cannot see where the row is.
 
+When `doctor` fails on `pointer`, Manina could not see the Bluetooth pointer and turned the phone away. Ask the
+person to check, in this order: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch: an iPhone
+shows no pointer without it); a still screen (a playing video or a game can hide the pointer); no other device on
+their Apple Account holding the Manina keyboard. Then follow the rest of what `doctor` says (pairing again needs the
+person, as above) and run it again. When taps land nowhere and no pointer shows in the picture, ask the person
+whether AssistiveTouch is on, whatever `doctor` says.
+
 ## What the screen may be when you first look
 
 - **Black screen:** the phone may be asleep. Try `manina home` once and look again; if it
@@ -30,8 +37,9 @@ Do not try to choose Screen Mirroring yourself: without a picture you cannot see
 - **A sheet or a menu** you did not want: tap an empty place outside it, and look.
 - The picture shows a grey round button near an edge (AssistiveTouch) and, while a command runs, a small round
   pointer. Neither is part of the app. Do not tap the grey button; when it covers a control, `drag` it aside
-  ([pitfalls.md](pitfalls.md)). The person can hide it while the pointer is connected: Settings > Accessibility >
-  Touch > AssistiveTouch > Always Show Menu, off.
+  ([pitfalls.md](pitfalls.md)). If it shows while you drive the phone, suggest that the person hide it: Settings >
+  Accessibility > Touch > AssistiveTouch, under Pointer Devices, Always Show Menu off. The button then stays hidden
+  while Manina is connected, and the pointer still works.
 
 ## Typing
 

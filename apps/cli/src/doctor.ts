@@ -3,11 +3,11 @@ import type { Account, AuthState, DeviceList, IPhoneStatus, Screen } from "@mani
 import type { Way } from "@manina/core"
 import { configDir } from "@manina/core"
 import { join } from "node:path"
-import type { Output } from "./output.ts"
+import { printable, type Output } from "./output.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
 export interface Check {
-  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "screen" | "account"
+  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "pointer" | "screen" | "account"
   ok: boolean
   /** An unavailable feature that still allows the person to use the phone directly. */
   optional?: boolean
@@ -17,6 +17,31 @@ export interface Check {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+/**
+ * Whether this Mac turned the iPhone it was paired with away because its pointer did not show on the mirrored
+ * picture: the driver's check failed, the device went on the refusal list in iphone.json and the pairing was
+ * dropped with it (`checkNote` in the driver's phone.ts, read as `missing` in the server's phones.ts does). A
+ * check that failed without a refusal (the Bluetooth device changed while it looked) leaves neither.
+ */
+export const pointerRefused = (s: IPhoneStatus) => !s.paired && s.stage.startsWith("turned away")
+
+/**
+ * What doctor says for a phone turned away for its pointer. From the picture alone, AssistiveTouch being off
+ * cannot be told from a screen that hid the pointer or from another device having the keyboard, so these are the
+ * checks to make, most likely first; then what lets the device in again.
+ */
+export const pointerRefusedCheck = (): Check => ({
+  name: "pointer",
+  ok: false,
+  saw: "the Bluetooth pointer did not show on the mirrored picture when it was checked, so this Mac turned the phone away",
+  next:
+    "the person checks, most likely first: " +
+    "1) AssistiveTouch is on (Settings > Accessibility > Touch > AssistiveTouch): without it an iPhone shows no pointer; " +
+    "2) the screen is still: a playing video, a game or an animation can hide the pointer, so go to the Home Screen; " +
+    "3) no other device on the same Apple Account has the Manina keyboard: turn its Bluetooth off. " +
+    "Then `manina iphone forget`, `manina serve --stop` and `manina iphone pair`: the phone is let in again only after that",
+})
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
 export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<number> {
   const checks = await diagnose(connectTo, chosen)
@@ -24,9 +49,11 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   const failed = checks.some((c) => !c.ok && !c.optional)
   lines.push("", failed ? "Fix the first FAIL, then run `manina doctor` again." : "The phone is ready for `manina screen`, `tap` and the rest.")
   const data = { ready: !failed, checks }
-  if (failed) return out.fail(lines.join("\n"), data)
-  out.print(data, lines.join("\n"))
-  return 0
+  if (!failed) return out.print(data, lines.join("\n")), 0
+  // A report that found something in the way: said where a failure is, and as it is, its first check too.
+  if (out.json) return out.fail(lines.join("\n"), data)
+  console.error(printable(lines.join("\n")))
+  return 1
 }
 
 export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<Check[]> {
@@ -77,6 +104,15 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
       const screen = await api.get<Screen>(`/phones/screen?text=1&phone=${encodeURIComponent(phone)}`)
       checks.push({ name: "screen", ok: true, saw: `${phone}: ${screen.width} x ${screen.height}, ${screen.text?.length ?? 0} pieces of text read` })
     } catch (error) {
+      // Holding the iPhone first checks that its pointer shows on the picture. When that check failed here, the
+      // status says whether the phone was turned away for it.
+      if (phone === "iphone" && error instanceof ServerError && error.code === "other_device") {
+        const refused = await api.get<IPhoneStatus>("/iphone").then(pointerRefused, () => false)
+        if (refused) {
+          checks.push(pointerRefusedCheck())
+          continue
+        }
+      }
       const said = message(error)
       const readerMissing = error instanceof ServerError && error.stage === "iphone.ocr" && (error.code === "unsupported" || error.code === "helper_missing")
       checks.push({
@@ -102,7 +138,9 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   checks.push({ name: "bluetooth", ok: on, saw: s.bluetooth, ...(on ? {} : { next: "turn Bluetooth on in this Mac's Control Centre (and allow Manina to use it in System Settings > Privacy & Security > Bluetooth)" }) })
-  if (!s.paired) {
+  // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
+  if (pointerRefused(s)) checks.push(pointerRefusedCheck())
+  else if (!s.paired) {
     checks.push({ name: "iphone", ok: false, saw: "not paired with this Mac", next: "the person runs `manina iphone pair` and follows it on the phone (it lets a phone pair for three minutes: say so before starting it)" })
   } else if (!s.keyboard) {
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: "wait ten seconds and run `manina doctor` again; still not connected: ask the person to unlock the phone and keep it near the Mac" })

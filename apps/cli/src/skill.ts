@@ -10,6 +10,7 @@ import skill from "../../../skills/phone/SKILL.md" with { type: "text" }
 import android from "../../../skills/phone/references/android.md" with { type: "text" }
 import iphone from "../../../skills/phone/references/iphone.md" with { type: "text" }
 import pitfalls from "../../../skills/phone/references/pitfalls.md" with { type: "text" }
+import runs from "../../../skills/phone/references/runs.md" with { type: "text" }
 
 /** The skill's name, and its directory's: the open agent skills format wants them the same. */
 export const SKILL = "phone"
@@ -18,6 +19,7 @@ export const SKILL_FILES: Record<string, string> = {
   "references/android.md": android,
   "references/iphone.md": iphone,
   "references/pitfalls.md": pitfalls,
+  "references/runs.md": runs,
 }
 
 /**

@@ -2,11 +2,39 @@
 
 ## Unreleased
 
+- `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
+  runs share is refused instead of showing one of them.
+- `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
+  and the other dropped without a word.
+- An unknown command (`manina stauts`) is said at once, without starting the server first.
+- `manina iphone shot FILE` creates a new file 0600, and tries to set an existing regular file you own to 0600
+  after writing. It still writes where it is told (through a link, into a pipe).
+- `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
+  check.
+- On an iPhone, a run with your own steps (`--steps`) now has the actor's `done` checked against the screen by a
+  planner that sees it, as a planned run does: up to three checks, also when the run goes back and forth or goes
+  back after the last step. When the actor says done and no check can confirm it (a check fails, or the actor says
+  done again after three that found it not done), you are asked (mode `ask`) or it ends as `needs` (`not_done`);
+  going back and forth or back after the last step once the three checks are used asks you too, or ends as `needs`
+  (`stuck`), also with `--max-steps 0`. Your steps are still never replaced: no plan is written or rewritten, and
+  a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
+  fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
+  write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
 - `--steps` can type: a step of your own that is only the text to type, `type "TEXT"`, `type: TEXT` or `输入：TEXT`
-  (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text when the model answers TYPE with an `op_prob` of 0.7
-  or more, for a step it names itself by its number, and that number is a line of your steps file. Before, a run
-  with your own steps handed such an answer back to you, as it still does when any of that fails. The text is always
-  the file line's, and it goes into the field that has the focus; everything else goes as before.
+  (also `输入"TEXT"`, `输入「TEXT」`), types exactly that text when the model answers TYPE for it with an `op_prob`
+  of 0.7 or more, for a step it names itself by its number, and that number is a line of your steps file. The 0.7
+  is only for taking the text from that line. Before, a run with your own steps handed such an answer back to you,
+  as it still does when any of that fails. The text is always the file line's, and it goes into the field that has
+  the focus; everything else goes as before.
+- The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
+  what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
+  a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).
+- When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
+  what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
+  then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
+  `manina serve --stop`, `manina iphone pair`). Before, it said the phone was not paired, or that the keyboard
+  reached another device. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
+  so its floating button stays hidden while Manina is connected (the pointer still works).
 - iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
   `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
 - iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a

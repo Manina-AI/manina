@@ -62,7 +62,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   schedule [list]                  scheduled intents and when they run next from this computer
   schedule install | uninstall     run schedules in the background (launchd / systemd), from login on
   schedule run                     run schedules in this terminal
-  history [list] | show ID|latest  runs on this computer
+  history [list] | show ID|latest  runs on this computer, each with the start of its id
   history export [--output FILE]
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
@@ -91,6 +91,10 @@ const WAY_IN = new Map<string, Way>([
   ...PHONE_COMMANDS.map((name) => [name, "phone"] as const),
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
+
+const unknown = (command: string) => new UsageError(`unknown command "${command}" (manina help)`)
+/** The commands the server answers, as `main` takes them. */
+const SERVER_COMMANDS = new Set(["auth", "models", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -172,6 +176,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       }
     }
+    // Anything else is said to be unknown before a server is reached, or started.
+    if (!SERVER_COMMANDS.has(command)) throw unknown(command)
     const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
       case "auth":
@@ -226,7 +232,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       }
     }
-    throw new UsageError(`unknown command "${command}" (manina help)`)
+    throw unknown(command)
   } catch (error) {
     ran.failed = error
     return out.fail(error)

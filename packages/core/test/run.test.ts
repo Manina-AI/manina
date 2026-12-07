@@ -961,9 +961,105 @@ test("before it ends as done the planner checks the screen, and a plan for what 
   const questions: string[] = []
   await run({ actor: done, planner: insisting }, phone(true, "iphone").device, { goal: "g", ask: async (q) => (questions.push(q), false) })
   expect(questions).toEqual([`Needs you: ${WHY_NOT_DONE}. Do it on the phone, then continue?`])
-  // With the person's own steps there is no planner to ask: the actor's word stands.
+})
+
+// The coding agent writes the steps; the planner, which sees the screen, still checks the actor's done on an iPhone.
+test("with the person's own steps, the planner checks the screen but never replaces the steps", async () => {
+  const done: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+  const asked: string[] = []
+  const checker = (says: () => string): Planner => ({ id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), says()) })
+  let stats: RunStats | undefined
+  const events: RunEvent[] = []
+  // Confirmed: done, and no plan was written.
+  const confirmed = await run({ actor: done, planner: checker(() => "DONE") }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onEvent: (e) => events.push(e), onStats: (s) => (stats = s) })
+  expect(confirmed).toMatchObject({ status: "done", planner: "own", plan: "1. Tap A" })
+  expect(asked).toEqual(["check done"])
+  expect(events.some((e) => e.type === "plan" || e.type === "planning")).toBe(false)
+  expect(stats).toMatchObject({ done_checks: 1, not_done: 0, replans: 0 })
+  // Not done: the run goes on with the person's steps and the actor's history, not the planner's plan for what is left.
   asked.length = 0
-  expect((await run({ actor: done, planner: insisting }, phone(true, "iphone").device, { goal: "g", steps: "Tap A" })).status).toBe("done")
+  const shown: string[] = []
+  const histories: string[] = []
+  let n = 0
+  // A tap, done (not confirmed), a second tap, done (confirmed).
+  const going: Actor = { id: "a", act: async ({ plan, history }) => (shown.push(plan), histories.push(history), ++n % 2 ? answer({ step_text: "Tap A", point: { x: 270, y: 300 * n }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  let checks = 0
+  const { device, did } = phone(true, "iphone")
+  const carried = await run({ actor: going, planner: checker(() => (checks++ ? "DONE" : "1. Tap B")) }, device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s) })
+  expect(carried).toMatchObject({ status: "done", plan: "1. Tap A" })
+  expect(did).toEqual(["tap 270 300", "tap 270 900"])
+  expect(shown).toEqual(["1. Tap A", "1. Tap A", "1. Tap A", "1. Tap A"])
+  // The actor's next turn after the check still has the tap made before it.
+  expect(histories[1]).toContain('"action": "tap"')
+  expect(histories[2]).toBe(histories[1])
+  expect(asked).toEqual(["check done", "check done"])
+  expect(stats).toMatchObject({ done_checks: 2, not_done: 1, replans: 0 })
+  // Disputed: done again with nothing done since. Unattended, no new plan: not done.
+  asked.length = 0
+  const disputed = await run({ actor: done, planner: checker(() => "1. Tap B") }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s) })
+  expect(disputed).toMatchObject({ status: "needs", text: WHY_NOT_DONE, plan: "1. Tap A" })
+  expect(stats).toMatchObject({ failure_code: "not_done", done_checks: 1, not_done: 1, replans: 0 })
+  expect(asked).toEqual(["check done"])
+  // Checks used up, each not done: unattended, not done; attended, the person is asked.
+  asked.length = 0
+  n = 0
+  const turns: Actor = { id: "a", act: async () => (++n % 2 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap A", point: { x: 270, y: 600 }, present_prob: 0.9 })), locate: nowhere }
+  const spent = await run({ actor: turns, planner: checker(() => "1. Tap B") }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s) })
+  expect(spent).toMatchObject({ status: "needs", text: WHY_NOT_DONE, plan: "1. Tap A" })
+  expect(stats).toMatchObject({ failure_code: "not_done", done_checks: 3, not_done: 3 })
+  expect(asked).toEqual(["check done", "check done", "check done"])
+  n = 0
+  const questions: string[] = []
+  await run({ actor: turns, planner: checker(() => "1. Tap B") }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", ask: async (q) => (questions.push(q), false) })
+  expect(questions[0]).toBe(`Is the goal done? Manina can't confirm it: ${WHY_NOT_DONE}.`)
+  // The planner out for today: no check can, and the run is not broken by it.
+  asked.length = 0
+  const out: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), Promise.reject(new ApiError("limit", 429))) }
+  const notes: string[] = []
+  const unchecked = await run({ actor: done, planner: out }, phone(true, "iphone").device, { goal: "g", steps: "Tap A", onStats: (s) => (stats = s), onEvent: (e) => e.type === "note" && notes.push(e.text) })
+  expect(unchecked).toMatchObject({ status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })
+  // Told what happens without the planner, not to write the steps it already has.
+  const outNote = "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal"
+  expect(notes).toContain(outNote)
+  expect(notes.some((note) => note.includes("--steps"))).toBe(false)
+  expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 1 })
+  expect(asked).toEqual(["check"])
+  // The plan's last step done, then back to an earlier one: checked too.
+  asked.length = 0
+  let k = 0
+  const stopwatch: Actor = { id: "a", act: async () => (k++, answer({ step: `step ${((k + 1) % 2) + 1}`, step_text: k % 2 ? "Start" : "Stop", point: { x: 270, y: 600 }, present_prob: 0.9 })), locate: nowhere }
+  const watch = phone(true, "iphone")
+  expect((await run({ actor: stopwatch, planner: checker(() => "DONE") }, watch.device, { goal: "start and stop the stopwatch", steps: "Start\nStop", maxSteps: 10 })).status).toBe("done")
+  expect(watch.did).toHaveLength(2)
+  expect(asked).toEqual(["check again"])
+  // That check out for today, as in a planned run: unattended, not done right away; in mode ask with someone
+  // following, the person is asked to do the step.
+  for (const attended of [false, true]) {
+    asked.length = 0
+    notes.length = 0
+    k = 0
+    const questions: string[] = []
+    const cycled = phone(true, "iphone")
+    const ended = await run({ actor: stopwatch, planner: out }, cycled.device, {
+      goal: "start and stop the stopwatch",
+      steps: "Start\nStop",
+      maxSteps: 10,
+      onStats: (s) => (stats = s),
+      onEvent: (e) => e.type === "note" && notes.push(e.text),
+      ...(attended ? { mode: "ask" as const, ask: async (q: string) => (questions.push(q), false) } : {}),
+    })
+    expect(ended).toMatchObject({ status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })
+    expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 1 })
+    expect(cycled.did).toHaveLength(2)
+    expect(asked).toEqual(["check"])
+    expect(notes).toContain(outNote)
+    expect(questions).toEqual(attended ? ["Needs you: the planner could not check the screen against the goal, so Manina can't say it is done. Do it on the phone, then continue?"] : [])
+  }
+  // Android, and a planner that does not see the screen: the actor's word stands, and nothing is asked.
+  asked.length = 0
+  expect((await run({ actor: done, planner: checker(() => "1. Tap B") }, phone(true).device, { goal: "g", steps: "Tap A" })).status).toBe("done")
+  const blind: Planner = { id: "p", plan: async ({ ask }) => (asked.push(ask.kind), "1. Tap B") }
+  expect((await run({ actor: done, planner: blind }, phone(true, "iphone").device, { goal: "g", steps: "Tap A" })).status).toBe("done")
   expect(asked).toEqual([])
 })
 
@@ -1175,9 +1271,12 @@ test("an iPhone run that loses its visual planner before the first check still n
   } }
   const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
   let stats: RunStats | undefined
-  const result = await run({ actor, planner }, phone(false, "iphone").device, { goal: "g", onStats: (s) => (stats = s) })
+  const notes: string[] = []
+  const result = await run({ actor, planner }, phone(false, "iphone").device, { goal: "g", onStats: (s) => (stats = s), onEvent: (e) => e.type === "note" && notes.push(e.text) })
   expect(result).toMatchObject({ status: "needs", text: WHY_UNCHECKED })
   expect(stats).toMatchObject({ failure_code: "not_done", plan_failure_code: "plan_limit", done_checks: 0 })
+  // A planned run can still be given steps of its own.
+  expect(notes).toContain("the planner is out for today (2,000 plans a day); write the steps with --steps")
   expect(asked).toEqual(["plan"])
 })
 
@@ -1517,6 +1616,30 @@ test("own steps: the tap on the field, then a sure TYPE for the step that types,
   const m = mail()
   const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, m.device, { goal: "Enter tea in the Body field", steps: 'Tap the Body field\ntype "tea"' })
   expect([result.status, m.fields]).toEqual(["done", { subject: "", body: "tea" }])
+})
+
+// #109 and this together: on an iPhone, a planner that sees the screen checks the end of a run with the person's
+// own steps; it is asked for the check alone, never for the text, and the steps stay as written.
+test("own steps: a sure TYPE types the step's text, and the planner then checks the end without rewriting the steps", async () => {
+  const steps = 'Tap the Body field\ntype "tea"'
+  for (const confirms of [true, false]) {
+    const script = [answer({ step_text: "Tap the Body field", ...body }), answer({ op: "TYPE", step: "step 2", op_prob: 0.96, step_text: "type into the field" }), answer({ op: "DONE", step: "done" }), answer({ op: "DONE", step: "done" })]
+    const asked: string[] = []
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), confirms ? "DONE" : "1. Tap Send") }
+    const m = mail()
+    let stats: RunStats | undefined
+    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere }, planner }, m.device, { goal: "Enter tea in the Body field", steps, onStats: (s) => (stats = s) })
+    expect(m.fields).toEqual({ subject: "", body: "tea" })
+    expect(m.typed).toEqual(["tea"])
+    expect(result.steps.map((step) => step.value).filter(Boolean)).toEqual(["tea"])
+    expect(result.plan).toBe('1. Tap the Body field\n2. type "tea"')
+    expect(asked).toEqual(["check done"])
+    // Confirmed, it is done. Not confirmed, the run goes on with the person's steps; done again with nothing done
+    // since is disputed, and unattended it ends as not done.
+    if (confirms) expect(result.status).toBe("done")
+    else expect([result.status, result.text, stats?.failure_code]).toEqual(["needs", WHY_NOT_DONE, "not_done"])
+    expect(stats).toMatchObject({ done_checks: 1, not_done: confirms ? 0 : 1, replans: 0 })
+  }
 })
 
 // Round 8 of #103: a TYPE for step 2 of a one-line file took line 1's text, as the loop reads a number past the end

@@ -349,6 +349,14 @@ export function goalWith(goal: string, said: readonly string[]): string {
   return `${goal}\nThe person changed the task while it ran. Each line overrides the goal and the lines before it:\n${said.map((text) => "- " + text).join("\n")}`
 }
 
+/**
+ * Today's planner quota used in a run with the person's own steps. The planner is only asked for checks there, so
+ * it is a check that failed, and the run goes on as after one in a planned run. The note says only that: what comes
+ * next depends on the mode, who follows, and messages that came during the call.
+ */
+const OUT_WITH_OWN_STEPS =
+  "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal"
+
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
 const IDLE_LIMIT = 5
 
@@ -413,10 +421,12 @@ class Loop {
   private result: RunResult
   /** The plan the actor is shown, with its steps as written and their tags by place (see finalQuestion): only ever replaced whole. */
   private plan: Tagged = untagged("")
+  /** The person wrote the steps: the planner checks the screen, and writes no plan and no text or app for a step. */
+  private own: boolean
   /** The lines of the person's own steps file, as read from it; empty without one. */
   private ownSteps: string[] = []
-  /** Whether the planner is still asked. */
-  private auto: boolean
+  /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
+  private out = false
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
   private history: string[] = []
   private actorFrom = 0
@@ -501,8 +511,8 @@ class Loop {
     })
     this.ios = device.source === "iphone"
     const own = Boolean(o.steps?.trim())
+    this.own = own
     if (own) this.ownSteps = planLines(o.steps!)
-    this.auto = !own && Boolean(brain.planner)
     if (own) this.plan = untagged(formatPlan(planLines(o.steps!)))
     this.result = {
       id: o.id ?? crypto.randomUUID(),
@@ -538,6 +548,10 @@ class Loop {
     c.error_class = failure.errorClass ?? "none"
     c.http_status = failure.status ?? 0
     c.call_retries = failure.retries ?? 0
+  }
+  /** Whether the planner writes the plan, and writes it again: there is one, it is not out, and the steps are not the person's. */
+  private get auto(): boolean {
+    return !this.own && !this.out && Boolean(this.brain.planner)
   }
   private get mode(): Mode {
     // A mode the config file misspells is the careful one.
@@ -641,7 +655,8 @@ class Loop {
   }
 
   private async askPlanner(shot: Shot, ask: Ask): Promise<string> {
-    if (!this.auto || !this.brain.planner) return ""
+    // A check is asked of a planner that may not write the plan (the person's own steps); all else only of one that may.
+    if (!this.brain.planner || this.out || (ask.kind !== "check" && this.own)) return ""
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
@@ -653,8 +668,9 @@ class Loop {
     } catch (error) {
       if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
         // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
-        this.auto = false
-        this.note((error as Error).message)
+        this.out = true
+        // "Write the steps with --steps" does not help a run that has them: say what the run does without the planner.
+        this.note(this.own && error.kind === "limit" ? OUT_WITH_OWN_STEPS : (error as Error).message)
       } else this.note("planner unavailable, carrying on: " + (error as Error).message)
       this.counts.plan_failures++
       this.counts.plan_failure_code = describeFailure(error, { code: "model_error", stage: "run.plan" }).code
@@ -883,12 +899,13 @@ class Loop {
 
   /**
    * The planner checks the screen against the goal, at most MAX_CHECKS times a run: "done", or "go" when its plan
-   * for what is left is followed (or a message sent meanwhile was taken up); "failed" when it gave no answer or
-   * became unavailable; "spent" when no check is left; "off" for runs configured without a visual check.
+   * for what is left is followed, or the person's own steps go on (or a message sent meanwhile was taken up);
+   * "failed" when it gave no answer or became unavailable; "spent" when no check is left; "off" for runs configured
+   * without a visual check (Android, no planner, or one that does not see the screen).
    */
   private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | "failed" | "spent" | "off"> {
-    if (!this.ios || this.result.planner === "own" || !this.brain.planner?.sees) return "off"
-    if (!this.auto) return "failed"
+    if (!this.ios || !this.brain.planner?.sees) return "off"
+    if (this.out) return "failed"
     if (this.checks >= MAX_CHECKS) return "spent"
     this.checks++
     this.counts.done_checks++
@@ -904,6 +921,12 @@ class Loop {
     if (isDonePlan(next.plan)) return "done"
     this.checkedAt = this.acted
     this.counts.not_done++
+    // The person's own steps stay the plan, and the actor's history with them (started over, it would read the plan
+    // from its first step again): it goes on with them, and saying done again with nothing done since is disputed.
+    if (this.own) {
+      this.note("the screen does not show the goal done yet: your own steps are kept, and the run goes on with them")
+      return "go"
+    }
     this.plan = next
     this.same = 0
     // The actions that led the actor to think it done lead it there again (on the real phone, with the same screen

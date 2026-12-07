@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
@@ -19,11 +19,15 @@ let acted: unknown[] = []
 /** What the stand-in server answers a POST /phones/act with: a status other than 200 makes it a refusal. */
 let actReply: { status?: number; [key: string]: unknown } = {}
 let iphone: Partial<IPhoneStatus> = {}
+/** What the iPhone's status becomes once a screen read is refused: the check made while holding it may change it. */
+let afterRefusal: Partial<IPhoneStatus> | undefined
 let devices: DeviceInfo[] | undefined
 let statusUnavailable = false
 let reads: (string | null)[] = []
 let readDelay = 0
 let readFailure: { code: string; stage: string; error: string } | undefined
+/** The picture `GET /iphone/frame` answers with. */
+let frame = new Uint8Array([0xff, 0xd8, 0xff])
 let server: ReturnType<typeof Bun.serve>
 
 beforeAll(() => {
@@ -32,7 +36,10 @@ beforeAll(() => {
     if (url.pathname === "/health") return Response.json({ version: VERSION })
     if (url.pathname === "/phones/screen") {
       reads.push(url.searchParams.get("phone"))
-      if (readFailure) return Response.json(readFailure, { status: 409 })
+      if (readFailure) {
+        if (afterRefusal) iphone = { ...iphone, ...afterRefusal }
+        return Response.json(readFailure, { status: 409 })
+      }
       const text = looks.length > 1 ? looks.shift()! : looks[0] ?? []
       if (readDelay) await Bun.sleep(readDelay)
       return Response.json({ phone: "iphone", name: "test", width: 720, height: 1560, picture: "YWJj", text: url.searchParams.get("text") ? text : undefined })
@@ -43,6 +50,7 @@ beforeAll(() => {
       return Response.json(status === 200 ? { ok: true, phone: "iphone", ...reply } : reply, { status })
     }
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
@@ -65,6 +73,7 @@ beforeEach(() => {
   reads = []
   readDelay = 0
   readFailure = undefined
+  afterRefusal = undefined
 })
 
 async function manina(...args: string[]) {
@@ -216,4 +225,152 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("wait ten seconds")])
+})
+
+
+const AWAY = "turned away Bluetooth device 1a2b3c4d: its pointer did not move the mirrored picture"
+const OTHER_DEVICE = { code: "other_device", stage: "phones.ready", error: "the Bluetooth keyboard and pointer reach another device" }
+type Said = { name: string; ok: boolean; next?: string }
+async function doctorChecks(): Promise<[number, Said[]]> {
+  const report = await manina("doctor", "--json")
+  return [report.code, JSON.parse(report.out).data.checks]
+}
+
+test("a phone turned away for its pointer while doctor looks: AssistiveTouch first, then what lets it in again", async () => {
+  // The driver's check failed, put the device on the refusal list and dropped the pairing (main's `check`).
+  iphone = { mirroring: true }
+  readFailure = OTHER_DEVICE
+  afterRefusal = { paired: false, keyboard: false, stage: AWAY }
+  const [code, checks] = await doctorChecks()
+  expect(code).toBe(1)
+  const pointer = checks.find((c) => c.name === "pointer")!
+  expect(pointer.ok).toBe(false)
+  expect(pointer.next).toMatch(/^the person checks, most likely first: 1\) AssistiveTouch is on \(Settings > Accessibility > Touch > AssistiveTouch\)/)
+  expect(pointer.next).toContain("2) the screen is still")
+  expect(pointer.next).toContain("3) no other device on the same Apple Account")
+  expect(pointer.next).toContain("`manina iphone forget`, `manina serve --stop` and `manina iphone pair`")
+  expect(checks.some((c) => c.name === "screen")).toBe(false)
+
+  iphone = { paired: false, keyboard: false, stage: AWAY, mirroring: true }
+  afterRefusal = undefined
+  const human = await manina("doctor")
+  expect(human.out + human.err).toContain("FAIL  pointer    the Bluetooth pointer did not show on the mirrored picture when it was checked")
+  // The report is the checks as they are, the first one too: not "manina: ok    server".
+  expect([human.code, human.err.split("\n")[0]]).toEqual([1, "ok    server     running"])
+})
+
+test("a failed pointer check that turned nothing away keeps main's next step, and never says to forget the pairing", async () => {
+  // The Bluetooth device changed while the check looked: `other_device`, but no refusal and the pairing kept.
+  iphone = { mirroring: true }
+  readFailure = OTHER_DEVICE
+  const [code, checks] = await doctorChecks()
+  expect(code).toBe(1)
+  expect(checks.some((c) => c.name === "pointer")).toBe(false)
+  expect(checks.find((c) => c.name === "screen")).toMatchObject({ ok: false, next: expect.stringContaining("run `manina doctor` again in ten seconds") })
+  expect(JSON.stringify(checks)).not.toContain("forget")
+  // Anything else that keeps the screen from being read says nothing of AssistiveTouch.
+  for (const failure of [
+    { code: "busy", stage: "server", error: "another run is using this phone" },
+    { code: "mirroring_lost", stage: "iphone.frame", error: "no picture from the iPhone" },
+    { code: "pointer_unseen", stage: "iphone.input", error: "the Bluetooth pointer was not seen" },
+  ]) {
+    readFailure = failure
+    const [, said] = await doctorChecks()
+    expect(said.some((c) => c.name === "pointer")).toBe(false)
+    expect(JSON.stringify(said)).not.toContain("AssistiveTouch")
+  }
+  // An Android phone has no pointer, whatever the status of an iPhone says.
+  devices = [{ id: "test", platform: "android", state: "device" }]
+  readFailure = OTHER_DEVICE
+  afterRefusal = { paired: false, stage: AWAY }
+  const [, android] = await doctorChecks()
+  expect(JSON.stringify(android)).not.toContain("AssistiveTouch")
+})
+
+test("doctor claims only a failed check the server reports: a screen read that answers is ready", async () => {
+  // A check that passed earlier in this Bluetooth connection and mirroring session is not made again (the driver
+  // keeps it), and a screen read that does not check the pointer (#102) answers too: doctor cannot see the
+  // pointer then, and says nothing of it. What it says is what the README promises.
+  looks = [[piece("设置", 1, 1)]]
+  for (const stage of ["", "the pointer was not seen reaching the mirrored picture: try again on a still screen"]) {
+    iphone = { mirroring: true, stage }
+    const [code, checks] = await doctorChecks()
+    expect(code).toBe(0)
+    expect(checks.some((c) => c.name === "pointer")).toBe(false)
+  }
+})
+
+test("doctor names AssistiveTouch only for a phone turned away for its pointer, not when unpaired, unconnected or not mirroring", () => {
+  const base: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  const failing = (s: Partial<IPhoneStatus>) => iphoneChecks({ ...base, ...s }).filter((c) => !c.ok)
+  // The refused phone's pairing is dropped with it: the pointer, not pairing, is the first thing to see to.
+  for (const s of [{ paired: false, keyboard: false, stage: AWAY }, { paired: false, stage: AWAY }]) {
+    const [first, ...rest] = failing(s)
+    expect(first).toMatchObject({ name: "pointer", next: expect.stringContaining("1) AssistiveTouch is on") })
+    expect(rest.some((c) => c.name === "iphone")).toBe(false)
+  }
+  // Another device was turned away and the pairing kept: the paired phone listens, or main's next step if it does not.
+  expect(failing({ stage: AWAY })).toEqual([])
+  expect(failing({ keyboard: false, stage: AWAY })).toEqual([["iphone", expect.stringContaining("wait ten seconds")]].map(([name, next]) => expect.objectContaining({ name, next })))
+  for (const s of [{ paired: false, keyboard: false }, { keyboard: false, stage: "connecting" }, { keyboard: false, stage: AWAY }, { mirroring: false }, { bluetooth: "powered off" }]) {
+    expect(JSON.stringify(failing(s))).not.toContain("AssistiveTouch")
+    expect(JSON.stringify(failing(s))).not.toContain("forget")
+  }
+})
+
+const FRAME = [0xff, 0xd8, 0xff]
+const mode = (file: string) => statSync(file).mode & 0o777
+
+// `manina screen` keeps its picture of the phone for this account alone; `manina iphone shot` wrote the same kind
+// of picture readable by every account on the computer. It is still written where it is told, as before: the
+// review of #107 found a pipe and a link replaced by a file, and a file that may be written but not read refused.
+test("iphone shot keeps a picture in a file of this account's for it alone, and writes where it is told as before", async () => {
+  const shots = join(dir, "shots")
+  mkdirSync(shots)
+  try {
+    const fresh = join(shots, "fresh.jpg")
+    expect((await manina("iphone", "shot", fresh)).code).toBe(0)
+    expect([[...readFileSync(fresh)], mode(fresh)]).toEqual([FRAME, 0o600])
+    const open = join(shots, "open.jpg")
+    writeFileSync(open, "old", { mode: 0o644 })
+    chmodSync(open, 0o644)
+    expect((await manina("iphone", "shot", open)).code).toBe(0)
+    expect([[...readFileSync(open)], mode(open)]).toEqual([FRAME, 0o600])
+    // A link: the file it names is written, and the link stays.
+    const fixed = join(shots, "fixed.jpg")
+    const link = join(shots, "current.jpg")
+    writeFileSync(fixed, "old")
+    symlinkSync(fixed, link)
+    expect((await manina("iphone", "shot", link)).code).toBe(0)
+    expect([lstatSync(link).isSymbolicLink(), [...readFileSync(fixed)]]).toEqual([true, FRAME])
+    // A pipe: what reads it gets the picture, and the pipe stays.
+    const pipe = join(shots, "frame.pipe")
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", pipe]).exitCode).toBe(0)
+    const reader = Bun.spawn(["cat", pipe], { stdout: "pipe" })
+    const [shot, read] = await Promise.all([manina("iphone", "shot", pipe), new Response(reader.stdout).arrayBuffer()])
+    expect([shot.code, [...new Uint8Array(read)], lstatSync(pipe).isFIFO()]).toEqual([0, FRAME, true])
+    // A pipe for one picture, its name taken away once its reader has it open (the review of #107): the reader gets
+    // the whole picture, and the command succeeds. The picture is larger than a pipe holds, so the writing waits
+    // until the name is gone.
+    const once = join(shots, "once.pipe")
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", once]).exitCode).toBe(0)
+    frame = new Uint8Array(256 * 1024).fill(7)
+    try {
+      const taker = Bun.spawn(["sh", "-c", 'exec 3<"$1"; rm "$1"; cat <&3', "sh", once], { stdout: "pipe" })
+      const [sent, got] = await Promise.all([manina("iphone", "shot", once), new Response(taker.stdout).arrayBuffer()])
+      expect([sent.code, sent.err, got.byteLength, existsSync(once)]).toEqual([0, "", frame.length, false])
+    } finally {
+      frame = new Uint8Array(FRAME)
+    }
+    // A file this account may write and not read, in a folder it may not add to.
+    const blind = join(shots, "blind.jpg")
+    writeFileSync(blind, "old")
+    chmodSync(blind, 0o200)
+    chmodSync(shots, 0o500)
+    expect((await manina("iphone", "shot", blind)).code).toBe(0)
+    chmodSync(blind, 0o600)
+    expect([...readFileSync(blind)]).toEqual(FRAME)
+  } finally {
+    chmodSync(shots, 0o700)
+  }
 })
