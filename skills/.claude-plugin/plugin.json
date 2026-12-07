@@ -27,6 +27,6 @@
   "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://github.com/Manina-AI/manina/blob/main/docs/claude-plugin.md",
   "supportUrl": "https://github.com/Manina-AI/manina/issues",
-  "privacyPolicyUrl": "https://manina.ai/privacy",
+  "privacyPolicyUrl": "https://github.com/Manina-AI/manina/blob/main/docs/data.md",
   "termsOfServiceUrl": "https://manina.ai/account/terms"
 }
