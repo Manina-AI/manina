@@ -4,6 +4,11 @@ import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
 import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
+import { format } from "node:util"
+
+// In a terminal Bun paints everything `console.error` writes red. Most of what goes there is not an error (a page
+// to open, "Waiting for the browser…", doctor's report): it is written plain, and what is an error says so itself.
+console.error = (...parts: unknown[]) => void process.stderr.write(format(...parts) + "\n")
 
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
