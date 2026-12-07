@@ -425,6 +425,14 @@ class Loop {
   private own: boolean
   /** The lines of the person's own steps file, as read from it; empty without one. */
   private ownSteps: string[] = []
+  /**
+   * The lines of the person's steps file that are only text to type and count as typed (see wrote): this run typed
+   * for them (main's quoted-text fallback, or a TYPE that takes its line's text), or the person did them when asked.
+   * Neither path types such a line again: each is typed at most once a run.
+   */
+  private written = new Set<number>()
+  /** The line of the person's steps file this step is for (see lineOf); -1 for none. */
+  private ownAt = -1
   /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
   private out = false
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -796,6 +804,7 @@ class Loop {
     const through = Boolean(this.ios && this.finished && this.finished.plan === shown.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
     if (this.ios && lines.length > 1 && no >= lines.length) this.finished = { plan: shown.plan, acted: this.acted }
     else if (through) this.finished = undefined
+    this.ownAt = this.lineOf(answer)
     let more = false
     try {
       if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
@@ -1006,6 +1015,8 @@ class Loop {
       return false
     }
     step.by = "you"
+    // A line of theirs that is only text to type, done by them: its text is on the phone.
+    if (this.ownAt >= 0 && typedText(this.ownSteps[this.ownAt]!)) this.written.add(this.ownAt)
     this.counts.by_person++
     this.acted++
     return true
@@ -1075,13 +1086,18 @@ class Loop {
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
       // and the next frame shows that). The same with the person's own steps: their step's text is typed only on a
-      // TYPE (see typed), and never where the run would not type without it.
+      // TYPE (see typed), and never where the run would not type without it. A line of theirs already typed is not
+      // typed again: nothing is done, and nothing asked.
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
-      else if (quoted) {
+      else if (quoted && this.typedBefore(quoted)) {
+        this.note(`"${quoted}" is already typed for your steps: it is not typed again`)
+        return true
+      } else if (quoted) {
         try {
           await this.device.type(quoted, signal)
           step.value = quoted
+          this.wrote(quoted)
           this.record({ action: "type", text: quoted })
           return true
         } catch {}
@@ -1130,6 +1146,7 @@ class Loop {
         // Done by the person, it is as much a part of the run's history as when the phone did it, and is theirs.
         if (step.by !== "you") return more
       }
+      if (kind === "type" && step.by !== "you") this.wrote(value)
       this.record(kind === "type" ? { action: "type", text: value } : { action: "open", app: value }, step.by === "you")
       if (kind === "open") this.lastOpen = value
       return true
@@ -1163,7 +1180,8 @@ class Loop {
    * On a TYPE, the text the person's own step types, only when the step is certain:
    * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
    * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
-   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText).
+   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText);
+   * - that line's text is not on the phone yet (written): each line is typed at most once a run.
    * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
    * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
    * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
@@ -1172,7 +1190,35 @@ class Loop {
     if (answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""
     const lines = this.ownSteps
     const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
-    return no >= 1 && no <= lines.length ? typedText(lines[no - 1]!) : ""
+    return no >= 1 && no <= lines.length && !this.written.has(no - 1) ? typedText(lines[no - 1]!) : ""
+  }
+
+  /** The line of the person's steps file an answer is for: its `step N`, a number past the end the last line (as the step loop reads it); -1 for none. */
+  private lineOf(answer: ActResult): number {
+    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
+    return no >= 1 ? Math.min(no, this.ownSteps.length) - 1 : -1
+  }
+
+  /**
+   * Text typed for this step, as the person's lines count it: the line the step is for when that line is only text
+   * to type, and, when the text is not that line's, the first line not yet written whose text it is (two lines with
+   * the same text are each typed once). A line that says more than what to type is not counted: main types each of
+   * its texts, as before.
+   */
+  private wrote(text: string) {
+    const at = this.ownAt
+    const own = at >= 0 ? typedText(this.ownSteps[at]!) : ""
+    if (own) this.written.add(at)
+    if (own === text) return
+    const same = this.ownSteps.findIndex((line, i) => !this.written.has(i) && typedText(line) === text)
+    if (same >= 0) this.written.add(same)
+  }
+
+  /** Whether typing this text for this step would type a line of the person's again: the step's line is written (see wrote), or every line with this text is. */
+  private typedBefore(text: string): boolean {
+    if (this.ownAt >= 0 && this.written.has(this.ownAt)) return true
+    const same = this.ownSteps.flatMap((line, i) => (typedText(line) === text ? [i] : []))
+    return same.length > 0 && same.every((i) => this.written.has(i))
   }
 
   private async wait(): Promise<boolean> {

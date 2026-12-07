@@ -1642,6 +1642,95 @@ test("own steps: a sure TYPE types the step's text, and the planner then checks 
   }
 })
 
+/**
+ * The mail screen with Next (y 900), which opens a preview of the subject. The planner, which sees the screen,
+ * confirms only a preview of exactly tea.
+ */
+function previewing() {
+  const m = mail()
+  let preview = ""
+  const device: Device = { ...m.device, tap: async (x, y) => (y > 850 && y < 950 && (preview = m.fields.subject), m.device.tap(x, y)) }
+  const checks: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (checks.push(ask.kind + (ask.why ? " " + ask.why : "")), preview === "tea" ? "DONE" : "1. Tap Next") }
+  return { ...m, device, planner, checks }
+}
+const tapNext = { step: "step 2", step_text: "Tap Next", point: { x: 270, y: 900 }, present_prob: 0.9 }
+const sureType = (no: number) => answer({ op: "TYPE", step: `step ${no}`, op_prob: 0.98, step_text: "type into the field" })
+const unsureTap = (no: number, text: string) => answer({ op: "TAP", step: `step ${no}`, op_prob: 0.4, step_text: text, ...body })
+const doneAnswer = () => answer({ op: "DONE", step: "done" })
+const typeTheText = "Needs you: type the text (type into the field). Do it on the phone, then continue?"
+
+// Round 4 of #104: main's quoted-text fallback wrote tea, the check found Next not tapped, and a sure TYPE for the
+// same line typed it again (teatea). A line of the person's file is written at most once a run, by any path.
+test("own steps: a line the run already wrote is not typed again after a check finds the goal not done", async () => {
+  const steps = 'type "tea"\nTap Next'
+  for (const attended of [false, true]) {
+    const p = previewing()
+    const script = [unsureTap(1, 'type "tea"'), doneAnswer(), sureType(1), answer(tapNext), doneAnswer(), doneAnswer()]
+    const questions: string[] = []
+    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere }, planner: p.planner }, p.device, {
+      goal: "Preview the word tea",
+      steps,
+      ...(attended ? { ask: async (q: string) => (questions.push(q), q.startsWith("Needs you")) } : {}),
+    })
+    expect(p.typed).toEqual(["tea"])
+    expect(p.fields.subject).toBe("tea")
+    // As on main: the TYPE is handed back. Unattended it ends there after one check; attended, the person continues,
+    // Next opens the preview of tea, and the second check confirms it.
+    expect(questions).toEqual(attended ? [typeTheText] : [])
+    expect(result.status).toBe(attended ? "done" : "needs")
+    expect(p.checks).toEqual(attended ? ["check done", "check done"] : ["check done"])
+  }
+})
+
+test("own steps: around a check, each line of the file is typed at most once, whatever wrote it", async () => {
+  const steps = 'type "tea"\nTap Next'
+  const go = async (script: ReturnType<typeof answer>[], attended: boolean) => {
+    const p = previewing()
+    const questions: string[] = []
+    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere }, planner: p.planner }, p.device, {
+      goal: "Preview the word tea",
+      steps,
+      ...(attended ? { ask: async (q: string) => (questions.push(q), q.startsWith("Needs you")) } : {}),
+    })
+    return [result.status, p.typed, questions, p.checks.length]
+  }
+  for (const attended of [false, true]) {
+    // Typed by its own TYPE, then the same TYPE again after the check: handed back, as main hands back every such TYPE.
+    expect(await go([sureType(1), doneAnswer(), sureType(1), answer(tapNext), doneAnswer()], attended)).toEqual(attended ? ["done", ["tea"], [typeTheText], 2] : ["needs", ["tea"], [], 1])
+    // Typed by its own TYPE, then an unsure tap said as `type "tea"` for that line: not written again, and not asked.
+    expect(await go([sureType(1), doneAnswer(), unsureTap(1, 'type "tea"'), answer(tapNext), doneAnswer()], attended)).toEqual(["done", ["tea"], [], 2])
+  }
+})
+
+test("own steps: lines with the same text are each typed once; a write that failed or a step the person did counts as main counts it", async () => {
+  const go = async (steps: string, script: ReturnType<typeof answer>[], o: { fail?: number; ask?: boolean; mode?: Mode } = {}) => {
+    const m = mail()
+    let fails = o.fail ?? 0
+    const device: Device = { ...m.device, type: async (text) => (fails-- > 0 ? Promise.reject(new Error("no keyboard")) : m.device.type(text)) }
+    const questions: string[] = []
+    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, device, {
+      goal: "g",
+      steps,
+      ...(o.mode ? { mode: o.mode } : {}),
+      ...(o.ask ? { ask: async (q: string) => (questions.push(q), true) } : {}),
+    })
+    return [result.status, m.typed, questions]
+  }
+  // Two lines with the same text: each typed once, by its TYPE or by main's fallback; a third TYPE is handed back.
+  expect(await go('type "a"\ntype "a"', [sureType(1), sureType(2), sureType(1), doneAnswer()])).toEqual(["needs", ["a", "a"], []])
+  expect(await go('type "a"\ntype "a"', [unsureTap(1, 'type "a"'), sureType(2), sureType(1), doneAnswer()])).toEqual(["needs", ["a", "a"], []])
+  // Main's fallback wrote line 2's text for step 1: line 2 is written, and its TYPE is handed back as on main.
+  expect(await go('Tap the Body field\ntype "tea"', [unsureTap(1, 'type "tea"'), sureType(2), doneAnswer()])).toEqual(["needs", ["tea"], []])
+  // A line that says more than what to type is typed as on main: each text its unsure steps quote.
+  expect(await go('Tap Search, type "milk", then type "eggs"', [unsureTap(1, 'type "milk"'), unsureTap(1, 'type "eggs"'), doneAnswer()])).toEqual(["done", ["milk", "eggs"], []])
+  // A fallback write that failed wrote nothing: the line's sure TYPE then types it.
+  expect(await go('type "tea"', [unsureTap(1, 'type "tea"'), sureType(1), doneAnswer()], { fail: 1, mode: "auto" })).toEqual(["done", ["tea"], []])
+  // The person did the line when its unsure TYPE was handed back: a sure TYPE for it is handed back too, as on main.
+  const unsureType = answer({ op: "TYPE", step: "step 1", op_prob: 0.5, step_text: "type into the field" })
+  expect(await go('type "tea"', [unsureType, sureType(1), doneAnswer()], { ask: true })).toEqual(["done", [], [typeTheText, typeTheText]])
+})
+
 // Round 8 of #103: a TYPE for step 2 of a one-line file took line 1's text, as the loop reads a number past the end
 // as the last step, and typed tea again (teatea).
 test("own steps: a TYPE for a step that does not exist types none of the person's texts", async () => {
