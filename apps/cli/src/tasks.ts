@@ -313,7 +313,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 }
 
 const INTENTS_USAGE = `manina intents [list]
-manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone] [--off]
+manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]] [--off]
 manina intents run NAME|ID [--phone P] [--mode ask|auto|always]
 manina intents rm NAME|ID`
 
@@ -337,7 +337,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     // scheduled intent with a phone that is not one would fail at each of its runs, unseen.
     const goal = goalFrom(a.rest.slice(1))
     const platform = a.value("platform") ?? "any"
-    if (!/^(any|iphone|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
+    if (!/^(any|iphone(:[A-Za-z0-9_-]+)?|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL, iphone or iphone:NAME, not "${platform}"`)
     // One kind of schedule: given several, all but one would be dropped without a word.
     const when = { every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }
     if (Object.values(when).filter(Boolean).length > 1) throw new UsageError("give one schedule: --every, --daily or --weekly")

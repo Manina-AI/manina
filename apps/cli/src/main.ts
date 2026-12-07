@@ -22,12 +22,13 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   auth list | logout [PROVIDER]    what is connected on this computer
   auth use [--actor M] [--planner M|none]   which model looks at the screen and which one plans, as PROVIDER/MODEL
   models [PROVIDER]                the models of a provider, or of every connected one
-  devices                          phones this computer reaches (Android over adb; the iPhone paired with this Mac)
+  devices                          phones this computer reaches (Android over adb; the iPhones paired with this Mac)
   iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
+                                   (iphone pair NAME: another iPhone beside the first, then --phone iphone:NAME)
   iphone shot FILE                 the mirrored screen now
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)
-      --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
+      --phone android[:SERIAL]|iphone[:NAME]   which phone (default: the Android phone, else the paired iPhone)
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
@@ -162,10 +163,10 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         skillCommand(out, args)
         return 0
       case "doctor": {
-        const usage = "manina doctor [--phone iphone|android[:SERIAL]]"
+        const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]]"
         const a = parse(args, { phone: "value" }, usage)
         const chosen = a.value("phone")
-        if (a.rest.length || (chosen !== undefined && chosen !== "iphone" && !/^android(:.+)?$/.test(chosen))) throw new UsageError(usage)
+        if (a.rest.length || (chosen !== undefined && !/^(iphone(:.+)?|android(:.+)?)$/.test(chosen))) throw new UsageError(usage)
         return await doctor(out, connectTo, chosen)
       }
       case "telemetry": {

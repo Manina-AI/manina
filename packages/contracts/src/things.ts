@@ -43,6 +43,10 @@ export interface DeviceInfo {
 }
 
 export interface IPhoneStatus {
+  /** What the phone is called on this Mac (`--phone iphone:NAME`): "main" for the first one. */
+  name: string
+  /** What the phone chooses under Screen Mirroring for it: "Manina", or "Manina NAME" for another phone. */
+  receiver: string
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean

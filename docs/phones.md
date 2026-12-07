@@ -6,6 +6,7 @@ four routes:
 | Route | State | What is left |
 |---|---|---|
 | Mac → iPhone | Works. Tried on an iPhone 15 Pro Max. | — |
+| Mac → several iPhones at once | Written. **Not tried** on two phones, nor the one phone on the changed helper. | [Try it](#several-iphones-from-one-mac) |
 | Mac → Android | Written, the same code as below. **Not tried on a phone** by the current maintainers. | [Try it](#1-android-from-a-mac-and-from-windows) |
 | Windows → Android | Written, the same code. **Not tried.** | [Try it](#1-android-from-a-mac-and-from-windows) |
 | Windows → iPhone | Not written. | [Two native programs and one file](#2-iphone-from-windows) |
@@ -174,6 +175,41 @@ In order of preference:
    Bluetooth to keep alive. `iphone-control-windows` is GPL-3.0: read it for the method, do not copy from it.
 3. **WebDriverAgent.** Needs an app signed and installed on the phone, renewed every seven days without a paid
    developer account. Last resort.
+
+### Several iPhones from one Mac
+
+Written, **not tried**. One Mac holds several iPhones, each with a name (`manina iphone pair NAME`, then
+`--phone iphone:NAME`; the first is `main`, still plain `iphone` while it is the only one), each held on its own
+(`Device.id`: `iphone`, `iphone:NAME`), so runs on two phones go at once and two on one phone do not.
+
+- **Bluetooth: one helper for all.** A Mac has one Bluetooth address and one GATT database, so two `radio`
+  processes cannot both be a keyboard. The one helper serves every phone that paired (`owners`), and each report
+  names the phone it goes to (`"to"`); `hid` says which phones listen. `radio.ts` is one `Radio` for the computer
+  and a `RadioView` for each phone.
+- **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
+  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
+- **iphone.json** is `{"phones": [{name, identity, owner, phoneIp, denied}]}`. The one-phone file from before is
+  read as the phone `main`, and written in the new shape when something in it changes.
+- **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
+  NAME's window is open (one window at a time), the new Bluetooth device that pairs is NAME's, unless it is already
+  another phone's; the first new IPv4 sender on NAME's receiver is NAME's address, unless it is another phone's
+  (that one is dropped and the next waited for); and `verify` (the pointer moved on that device, looked for on
+  NAME's picture) turns the device away if they are not one phone, as with one phone. A device turned away gives
+  way to the one that paired before it in the same window.
+- **A phone on a cable** mirrors over link-local IPv6, which every receiver admits whatever its owner
+  ([native-programs.md](native-programs.md#the-receiver)): it lands on whichever receiver the person chooses. Chosen
+  wrong, `verify` fails and that receiver's own phone is turned away.
+
+To do, with two phones in hand:
+
+- [ ] One phone alone, on the changed helper: pairing, a run, `screen`/`tap`, reconnecting after the server starts
+      again, as before.
+- [ ] `manina iphone pair work` with the first phone connected and mirroring: the second pairs and mirrors to
+      **Manina work**; the first is not disturbed.
+- [ ] A run on each at once (`--phone iphone:main`, `--phone iphone:work`): each pointer moves its own phone only.
+- [ ] The first phone choosing **Manina work** by mistake while `work` pairs: it is dropped, and the second is
+      waited for.
+- [ ] Both on one Apple Account (each bonds with the Mac by itself).
 
 ### 3. Worth trying on the Mac first: touches instead of a pointer
 

@@ -12,12 +12,17 @@ import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, differs, pointerAt } from "./pointing.ts"
-import { Radio } from "./radio.ts"
+import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { coded } from "../../stats.ts"
 
-/** iphone.json in the config dir: this computer's identity towards the phone, and the phone it is paired with. */
+/**
+ * One phone in iphone.json in the config dir (`{"phones": [...]}`): its name, this computer's identity towards it,
+ * and the phone it is paired with. A file from before there could be several is one phone, MAIN_IPHONE.
+ */
 interface Saved {
+  /** What the phone is called here: `--phone iphone:NAME`. */
+  name: string
   /** A MAC-like identity for AirPlay, made once. */
   identity: string
   /** The Bluetooth identity of the phone that paired. */
@@ -34,6 +39,8 @@ export type Locator = (frame: Uint8Array, text: string) => Promise<[x: number, y
 export type { IPhoneStatus } from "@manina/contracts"
 
 const NAME = "Manina"
+/** The first phone, and the one a file from before there could be several holds: its receiver is plain NAME. */
+export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
 /**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
@@ -58,23 +65,56 @@ export const OTHER_DEVICE =
 
 const file = () => join(configDir(), "iphone.json")
 
-function load(): Saved {
+/** The phones in iphone.json, in the order they were added. */
+function loadAll(): Saved[] {
   try {
     const saved = JSON.parse(readFileSync(file(), "utf8"))
-    if (saved.identity) return saved
+    if (Array.isArray(saved?.phones)) return saved.phones.filter((p: Saved) => p?.identity && typeof p.name === "string")
+    if (saved?.identity) return [{ ...saved, name: MAIN_IPHONE }]
   } catch {}
-  const saved: Saved = { identity: [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":") }
-  writeFileSync(file(), JSON.stringify(saved), { mode: 0o600 })
+  return []
+}
+
+function saveAll(phones: Saved[]) {
+  writeFileSync(file(), JSON.stringify({ phones }), { mode: 0o600 })
+}
+
+/** The phone called `name`, made (and written) the first time. */
+function load(name: string): Saved {
+  const phones = loadAll()
+  const found = phones.find((p) => p.name === name)
+  if (found) return found
+  const saved: Saved = { name, identity: [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":") }
+  saveAll([...phones, saved])
   return saved
 }
 
 /** Whether a phone has paired with this computer. */
 export function iphonePaired(): boolean {
-  try {
-    return Boolean(JSON.parse(readFileSync(file(), "utf8")).owner)
-  } catch {
-    return false
+  return loadAll().some((p) => p.owner)
+}
+
+/** The names of this computer's iPhones, paired or not, in the order they were added. */
+export function iphoneNames(): string[] {
+  return loadAll().map((p) => p.name)
+}
+
+/** The names of the iPhones that have paired. */
+export function pairedIphones(): string[] {
+  return loadAll().filter((p) => p.owner).map((p) => p.name)
+}
+
+/** A name for an iPhone as it is kept: letters, digits, - and _, in lower case; an InputError otherwise. */
+export function iphoneName(name: string): string {
+  if (!/^[A-Za-z0-9_-]{1,24}$/.test(name)) {
+    throw coded(new InputError(`"${name}" cannot name an iPhone: use 1 to 24 letters, digits, - or _ (no spaces or colons)`), "input_invalid", "phones.pick")
   }
+  return name.toLowerCase()
+}
+
+/** The id an iPhone is held by (`Device.id`): the first phone keeps the one there was before there could be several. */
+export function iphoneId(name: string): string {
+  return name === MAIN_IPHONE ? "iphone" : `iphone:${name}`
 }
 
 /**
@@ -82,8 +122,11 @@ export function iphonePaired(): boolean {
  * and this computer is its Bluetooth keyboard and pointer. What the computer itself supplies is in host.ts.
  */
 export class IPhone implements Device {
-  readonly id = "iphone"
+  /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
+  readonly id: string
   readonly source = "iphone"
+  /** What the phone chooses under Screen Mirroring: "Manina" for the first phone, "Manina NAME" for another. */
+  readonly receiver: string
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
   locate?: Locator
   /**
@@ -93,9 +136,9 @@ export class IPhone implements Device {
    */
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
 
-  private saved = load()
+  private saved: Saved
   private helper: string
-  private radio: Radio
+  private radio: RadioView
   private air: AirPlay
   private video: Video
   private pointer: Pointer
@@ -115,35 +158,57 @@ export class IPhone implements Device {
   private hops = new Map<string, number>()
   private keyboardNow?: string
 
-  constructor() {
+  /**
+   * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
+   * all of this computer's phones share one Bluetooth radio, and each report goes to the phone it is for.
+   */
+  constructor(name = MAIN_IPHONE) {
     const host = iphoneHost()
     if (!host) throw coded(new Error("an iPhone is driven from a Mac: this computer can drive Android phones"), "no_phone", "iphone.host")
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
     const receiver = nativePath(host.receiver)
+    this.saved = load(name)
+    this.id = iphoneId(name)
+    const main = name === MAIN_IPHONE
+    this.receiver = main ? NAME : `${NAME} ${name}`
     this.video = new Video(this.helper)
     const [width = 480, height = 1040, fps = 5] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
-    this.radio = new Radio({
+    const phones = loadAll()
+    this.radio = Radio.shared({
       host,
       name: NAME,
-      owner: this.saved.owner,
-      denied: this.saved.denied,
-      onPaired: (id) => this.save({ owner: id }),
+      owners: phones.flatMap((p) => (p.owner ? [p.owner] : [])),
+      denied: phones.flatMap((p) => p.denied ?? []),
+    }).view({
+      owner: () => this.saved.owner,
+      // A device that paired while this phone's window was open is this phone's (`verify` turns it away if it
+      // is not the one that mirrors), unless the device it has was found to be that one in this mirroring session.
+      paired: (id) => {
+        if (this.saved.owner && this.checked === `${this.saved.owner}|${this.session}`) return
+        this.save({ owner: id })
+      },
     })
     this.pointer = new Pointer((report, data) => this.radio.report(report, data))
     this.air = new AirPlay({
       program: receiver,
-      name: NAME,
+      name: this.receiver,
       identity: this.saved.identity,
-      keyFile: join(configDir(), "airplay.pem"),
+      keyFile: join(configDir(), main ? "airplay.pem" : `airplay-${name}.pem`),
       width,
       height,
       fps,
       lanAddress: host.lanAddress(),
       onEvent: (event) => {
         if (event.type === "ready" && this.saved.phoneIp) this.air.admit(this.pairingUntil ? "any" : this.saved.phoneIp)
-        else if (event.type === "owner") this.save({ phoneIp: event.ip })
-        else if (event.type === "model") this.model = event.model
+        else if (event.type === "owner") {
+          // Another of this computer's iPhones chose this receiver: it is not taken for this one, and the next is waited for.
+          const other = loadAll().find((p) => p.name !== this.saved.name && p.phoneIp === event.ip)
+          if (other) {
+            this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.receiver}`
+            this.air.admit("any")
+          } else this.save({ phoneIp: event.ip })
+        } else if (event.type === "model") this.model = event.model
         else if (event.type === "mirror") {
           this.mirroring = event.on
           this.session++
@@ -158,14 +223,23 @@ export class IPhone implements Device {
     return this.model ? `iPhone (${this.model})` : "iPhone"
   }
 
-  private save(change: Partial<Saved>) {
+  /** This phone's entry in iphone.json changed; with `drop`, taken out of it. The radio learns who the owners are. */
+  private save(change: Partial<Saved>, drop = false) {
     this.saved = { ...this.saved, ...change }
-    writeFileSync(file(), JSON.stringify(this.saved), { mode: 0o600 })
+    const phones = loadAll()
+    const at = phones.findIndex((p) => p.name === this.saved.name)
+    if (drop) phones.splice(at, at < 0 ? 0 : 1)
+    else if (at < 0) phones.push(this.saved)
+    else phones[at] = this.saved
+    saveAll(phones)
+    this.radio.owners(phones.flatMap((p) => (p.owner ? [p.owner] : [])))
   }
 
   status(): IPhoneStatus {
     const radio = this.radio.status
     return {
+      name: this.saved.name,
+      receiver: this.receiver,
       bluetooth: radio.radio,
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner),
@@ -183,6 +257,8 @@ export class IPhone implements Device {
    * mirroring becomes the one that may. After that only they are let in.
    */
   pair(): void {
+    // Forgotten beside other phones, it was taken out of iphone.json: it is one of them again.
+    if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
     clearTimeout(this.pairingTimer)
     this.pairingUntil = Date.now() + PAIRING_MS
     this.radio.accept(true)
@@ -204,15 +280,17 @@ export class IPhone implements Device {
     this.pairingTimer.unref()
   }
 
-  /** Forget the phone: nobody is let in until `pair`. The pairing records in the Mac's and the phone's Bluetooth settings stay. */
+  /**
+   * Forget the phone: nobody is let in until `pair`. The pairing records in the Mac's and the phone's Bluetooth
+   * settings stay. With other phones it is taken out of iphone.json; the last one keeps its identity there.
+   */
   forget(): void {
     clearTimeout(this.pairingTimer)
     this.pairingUntil = 0
     clearInterval(this.pairingCheck)
     this.checked = undefined
     this.checkNote = ""
-    this.save({ owner: undefined, phoneIp: undefined, denied: undefined })
-    this.radio.forget()
+    this.save({ owner: undefined, phoneIp: undefined, denied: undefined }, loadAll().some((p) => p.name !== this.saved.name))
     this.radio.accept(false)
     this.air.close()
   }
@@ -240,7 +318,7 @@ export class IPhone implements Device {
 
   async frame(): Promise<Uint8Array> {
     const picture = await this.video.frame()
-    if (!picture) throw coded(new Error(NO_PICTURE), "mirroring_lost", "iphone.frame")
+    if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.receiver)), "mirroring_lost", "iphone.frame")
     return picture
   }
 

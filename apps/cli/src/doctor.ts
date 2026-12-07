@@ -1,5 +1,5 @@
 import { ServerError, type Connection } from "@manina/client"
-import type { Account, AuthState, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
+import type { Account, AuthState, DeviceInfo, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
 import { configDir } from "@manina/core"
 import { join } from "node:path"
@@ -74,18 +74,27 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     checks.push({ name: "phone", ok: false, saw: `could not list devices: ${message(error)}`, next: "check the device list with `manina devices`" })
     return checks
   }
-  const devices = list.devices.filter((d) => !chosen || chosen === d.platform || (d.platform === "android" && chosen === `android:${d.id}`))
-  if (chosen === "android" && devices.length > 1) {
-    checks.push({ name: "phone", ok: false, saw: "several Android phones", next: "choose one with --phone android:SERIAL from `manina devices`" })
+  // An iPhone is listed as --phone takes it: "iphone" for the only one, "iphone:NAME" beside others. One named that
+  // is the only one is that one, and the server says whether the name is right.
+  const named = chosen?.startsWith("iphone:") ? chosen : undefined
+  let devices = list.devices.filter((d) => !chosen || chosen === d.platform || chosen === (d.platform === "android" ? `android:${d.id}` : d.id))
+  if (named && !devices.length) devices = list.devices.filter((d) => d.id === "iphone")
+  /** What --phone takes for a phone listed. */
+  const spec = (d: DeviceInfo) => (d.platform === "android" ? `android:${d.id}` : (named ?? d.id))
+  if ((chosen === "android" || chosen === "iphone") && devices.length > 1) {
+    const kind = chosen === "android" ? "Android phones" : "iPhones"
+    checks.push({ name: "phone", ok: false, saw: `several ${kind}`, next: `choose one with --phone ${chosen === "android" ? "android:SERIAL" : "iphone:NAME"} from \`manina devices\`` })
     return checks
   }
   const ready = devices.filter((d) => d.state === "device")
-  const iphone = devices.find((d) => d.platform === "iphone")
-  if (iphone) {
+  const iphones = devices.filter((d) => d.platform === "iphone")
+  for (const iphone of iphones) {
+    // With several, each check says which iPhone it is about.
+    const which = (check: Check) => (iphones.length > 1 ? { ...check, saw: `${spec(iphone)}: ${check.saw}` } : check)
     try {
-      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone")))
+      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) }))).map(which))
     } catch (error) {
-      checks.push({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" })
+      checks.push(which({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" }))
     }
   }
   for (const d of devices.filter((d) => d.platform === "android" && d.state !== "device")) {
@@ -99,15 +108,15 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
 
   // One look at each phone that is ready, with its text read: the picture and the text reader both work.
   for (const d of ready) {
-    const phone = d.platform === "iphone" ? "iphone" : `android:${d.id}`
+    const phone = spec(d)
     try {
       const screen = await api.get<Screen>(`/phones/screen?text=1&phone=${encodeURIComponent(phone)}`)
       checks.push({ name: "screen", ok: true, saw: `${phone}: ${screen.width} x ${screen.height}, ${screen.text?.length ?? 0} pieces of text read` })
     } catch (error) {
       // Holding the iPhone first checks that its pointer shows on the picture. When that check failed here, the
       // status says whether the phone was turned away for it.
-      if (phone === "iphone" && error instanceof ServerError && error.code === "other_device") {
-        const refused = await api.get<IPhoneStatus>("/iphone").then(pointerRefused, () => false)
+      if (d.platform === "iphone" && error instanceof ServerError && error.code === "other_device") {
+        const refused = await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone })).then(pointerRefused, () => false)
         if (refused) {
           checks.push(pointerRefusedCheck())
           continue

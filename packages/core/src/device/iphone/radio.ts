@@ -20,38 +20,58 @@ export interface RadioStatus {
 export interface RadioOptions {
   /** The computer the radio is on. */
   host: Host
-  /** The name the phone shows under Bluetooth. */
+  /** The name the phones show under Bluetooth. */
   name: string
-  /** The phone that paired before. */
-  owner?: string
-  /** Devices that are not the phone: they never get the reports. */
+  /** The phones that paired before. */
+  owners: string[]
+  /** Devices that are not a phone of this computer's: they never get the reports. */
   denied?: string[]
-  /** A phone finished pairing: it is the owner from now on. */
-  onPaired: (id: string) => void
+}
+
+/** One phone, as the radio it shares with this computer's other phones asks it. */
+export interface RadioPhone {
+  /** The Bluetooth identity of the device that paired as this phone, if one has. */
+  owner(): string | undefined
+  /** A new device paired while this phone's window was open: the phone may take it as its own. */
+  paired(id: string): void
 }
 
 /**
- * This computer as a Bluetooth keyboard and pointer for one iPhone. The helper program holds the radio; this
- * sends it the reports, and the host follows the operating system's own part in pairing.
+ * This computer as a Bluetooth keyboard and pointer for its iPhones. The helper program holds the radio; this
+ * sends it the reports, each addressed to one phone, and the host follows the operating system's own part in
+ * pairing. A computer has one Bluetooth address, so its phones share one radio (`shared`), each through a
+ * `RadioView` of its own.
  */
 export class Radio {
+  private static one?: Radio
   private child: Subprocess<"pipe", "pipe", "inherit">
   private unfollow?: () => void
   private poll: ReturnType<typeof setInterval>
   private ticket = 0
   private pending = new Map<number, (ok: boolean) => void>()
-  private accepting = false
-  private owner?: string
-  readonly status: RadioStatus = { radio: "starting", advertising: false, ready: false, stage: "starting" }
+  private owners: string[]
+  private views = new Set<RadioView>()
+  /** The phone whose window for a new device is open. */
+  private accepting?: RadioView
+  /** The devices that paired while the window was open, latest last: one turned away gives way to the one before. */
+  private offered: string[] = []
+  /** The phones listening now, by their Bluetooth identities. */
+  private listening: string[] = []
+  readonly status = { radio: "starting", advertising: false, stage: "starting" }
 
-  constructor(private o: RadioOptions) {
-    this.owner = o.owner
+  /** The radio this computer's phones share, started for the first one. */
+  static shared(o: RadioOptions): Radio {
+    return (Radio.one ??= new Radio(o))
+  }
+
+  constructor(o: RadioOptions) {
+    this.owners = [...o.owners]
     this.child = Bun.spawn([nativePath(o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
-    this.send({ op: "init", name: o.name, owner: o.owner ?? null, accepting: false, denied: o.denied ?? [] })
+    this.send({ op: "init", name: o.name, owners: this.owners, accepting: false, denied: o.denied ?? [] })
     void this.read()
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
-      wanted: () => Boolean(this.owner || this.accepting),
+      wanted: () => Boolean(this.owners.length || this.accepting),
       note: (stage) => (this.status.stage = stage),
     })
     // Asking for the state also asks the phone to pair again while it is connected and not bonded.
@@ -85,54 +105,99 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") this.status.stage = m.stage
         else if (m.event === "hid") {
-          this.status.ready = m.ready
-          this.status.phone = m.id ?? undefined
+          this.listening = Array.isArray(m.ready) ? m.ready : []
+          this.offerAgain()
         }
-        else if (m.event === "paired") {
-          this.owner = m.id
-          this.o.onPaired(m.id)
-        } else if (m.event === "ack") {
+        else if (m.event === "paired") this.paired(m.id)
+        else if (m.event === "ack") {
           this.pending.get(m.ticket)?.(m.ok)
           this.pending.delete(m.ticket)
         }
       }
     }
-    this.status.ready = this.status.advertising = false
+    this.listening = []
+    this.status.advertising = false
     if (["starting", "powered on", "unknown"].includes(this.status.radio)) this.status.radio = "the Bluetooth helper stopped"
     for (const done of this.pending.values()) done(false)
     this.pending.clear()
   }
 
-  /** Let a phone that is not the owner pair, or stop letting one. */
-  accept(on: boolean): void {
-    this.accepting = on
+  /** A device paired while a window was open: the phone whose window it is may take it, unless it is another phone. */
+  private paired(id: string) {
+    if (this.owners.includes(id) || !this.accepting) return
+    if (!this.offered.includes(id)) this.offered.push(id)
+    this.accepting.phone.paired(id)
+    // Not taken: the helper made it an owner, and it is none.
+    if (this.accepting.phone.owner() !== id) this.send({ op: "owners", ids: this.owners })
+  }
+
+  /** The device the open window's phone had was turned away: the one that paired before it, still listening, is offered. */
+  private offerAgain() {
+    const view = this.accepting
+    if (!view || view.phone.owner()) return
+    const back = this.offered.findLast((id) => this.listening.includes(id) && !this.owners.includes(id))
+    if (back) view.phone.paired(back)
+  }
+
+  /** One phone's view of the radio. */
+  view(phone: RadioPhone): RadioView {
+    const view = new RadioView(this, phone)
+    this.views.add(view)
+    return view
+  }
+
+  /** What the radio is doing for the phone whose device is `owner`. */
+  statusOf(owner: string | undefined): RadioStatus {
+    const ready = Boolean(owner && this.listening.includes(owner))
+    return { ...this.status, ready, phone: ready ? owner : undefined }
+  }
+
+  /** The devices that paired as this computer's phones, from now on. */
+  setOwners(ids: string[]): void {
+    if (ids.join() === this.owners.join()) return
+    this.owners = [...ids]
+    this.send({ op: "owners", ids })
+  }
+
+  /** Let a device that is no phone of this computer's pair as `view`'s phone, or stop letting one. One window at a time. */
+  accept(view: RadioView, on: boolean): void {
+    if (on) {
+      if (this.accepting !== view) this.offered = []
+      this.accepting = view
+    } else if (this.accepting === view) this.accepting = undefined
+    else return
     this.send({ op: "accept", on })
   }
 
-  /** A device that listens to the reports but is not the phone that mirrors: it gets none from now on. */
+  /** A device that listens to the reports but is not a phone that mirrors: it gets none from now on. */
   deny(id: string): void {
-    if (this.owner === id) this.owner = undefined
+    this.owners = this.owners.filter((owner) => owner !== id)
+    this.offered = this.offered.filter((offered) => offered !== id)
     this.send({ op: "deny", id })
   }
 
-  /** Forget the owner: the next phone to pair, while one may, becomes it. */
-  forget(): void {
-    this.owner = undefined
-  }
-
-  /** Send one input report; an InputError when the phone does not take it. */
-  async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
-    if (!this.status.ready) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer: wait ten seconds and try again; if it stays so, `manina doctor` says what to do"), "bluetooth_lost", "iphone.radio")
+  /** Send one input report to the device `to`; an InputError when the phone does not take it. */
+  async report(to: string | undefined, report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
+    if (!to) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer: wait ten seconds and try again; if it stays so, `manina doctor` says what to do"), "bluetooth_lost", "iphone.radio")
     const ticket = ++this.ticket
     const accepted = new Promise<boolean | undefined>((resolve) => {
       this.pending.set(ticket, resolve)
       setTimeout(() => resolve(undefined), 4000).unref()
     })
-    this.send({ op: "hid", ticket, report, data: Buffer.from(data).toString("base64") })
+    this.send({ op: "hid", ticket, to, report, data: Buffer.from(data).toString("base64") })
     const ok = await accepted
     this.pending.delete(ticket)
     if (ok === undefined) throw coded(new InputError("Bluetooth acknowledgement timed out: look with `manina screen` (it may have been done), then try again"), "bluetooth_ack_timeout", "iphone.radio")
     if (!ok) throw coded(new InputError("Bluetooth report was not accepted"), "bluetooth_report_refused", "iphone.radio")
+  }
+
+  /** A phone is let go of: the radio stops with the last one. */
+  async drop(view: RadioView): Promise<void> {
+    this.accept(view, false)
+    this.views.delete(view)
+    if (this.views.size) return
+    if (Radio.one === this) Radio.one = undefined
+    await this.stop()
   }
 
   async stop(): Promise<void> {
@@ -141,5 +206,37 @@ export class Radio {
     this.send({ op: "stop" })
     const gone = await Promise.race([this.child.exited, Bun.sleep(2000).then(() => undefined)])
     if (gone === undefined) this.child.kill()
+  }
+}
+
+/** The radio as one phone sees it: its own readiness, and reports sent to its own device alone. */
+export class RadioView {
+  constructor(private radio: Radio, readonly phone: RadioPhone) {}
+
+  get status(): RadioStatus {
+    return this.radio.statusOf(this.phone.owner())
+  }
+
+  /** Let a new device pair as this phone, or stop letting one. */
+  accept(on: boolean): void {
+    this.radio.accept(this, on)
+  }
+
+  deny(id: string): void {
+    this.radio.deny(id)
+  }
+
+  /** The devices that paired as this computer's phones, all of them, from now on. */
+  owners(ids: string[]): void {
+    this.radio.setOwners(ids)
+  }
+
+  /** Send one input report to this phone; an InputError when it does not take it. */
+  report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
+    return this.radio.report(this.status.phone, report, data)
+  }
+
+  stop(): Promise<void> {
+    return this.radio.drop(this)
   }
 }

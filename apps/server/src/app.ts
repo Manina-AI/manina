@@ -1,14 +1,14 @@
 import { timingSafeEqual } from "node:crypto"
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
+  readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
-import { Phones } from "./phones.ts"
+import { iphoneOf, Phones } from "./phones.ts"
 import { EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
@@ -41,9 +41,6 @@ export interface AppOptions extends Partial<RunDeps> {
   /** What reads the text on a picture (tests give their own). */
   readText?: (view: View, signal?: AbortSignal) => Promise<Seen[]>
 }
-
-/** The id the iPhone is held by, whichever way it is used. */
-const IPHONE = "iphone"
 
 /** How many looks a label gets to stand still before a tap on it, and the time between them. */
 export const STILL = { looks: 4, gap: 250 }
@@ -215,22 +212,27 @@ export function createApp(options: AppOptions) {
 
   app.get("/devices", async (c) => c.json(await phones.list()))
 
-  // The iPhone this Mac holds: its screen comes over AirPlay, and this Mac is its Bluetooth keyboard and pointer.
-  app.get("/iphone", (c) => c.json(phones.iphone().status()))
-  app.post("/iphone/pair", (c) => c.json(phones.pair()))
-  app.post("/iphone/forget", (c) => c.json(phones.forget()))
-  app.get("/iphone/frame", async (c) => new Response(await phones.iphone().frame(), { headers: { "Content-Type": "image/jpeg" } }))
+  // The iPhones this Mac holds: their screens come over AirPlay, and this Mac is their Bluetooth keyboard and
+  // pointer. Each request is for the one its `phone` names ("iphone:NAME", in the query or the body), else for the
+  // only one.
+  const named = async (c: Context) => iphoneOf(c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await c.req.json().catch(() => ({}))).phone)
+  app.get("/iphone", async (c) => c.json(phones.iphone(await named(c)).status()))
+  app.get("/iphones", (c) => c.json({ phones: phones.statuses() }))
+  app.post("/iphone/pair", async (c) => c.json(phones.pair(await named(c))))
+  app.post("/iphone/forget", async (c) => c.json(phones.forget(await named(c))))
+  app.get("/iphone/frame", async (c) => new Response(await phones.iphone(await named(c)).frame(), { headers: { "Content-Type": "image/jpeg" } }))
   // The same picture for a client that only shows it (the page in a browser): it never makes this server hold an iPhone.
   app.get("/iphone/screen", async (c) => {
-    const picture = await phones.screen()
+    const picture = await phones.screen(await named(c))
     return picture ? new Response(picture, { headers: { "Content-Type": "image/jpeg" } }) : c.json({ error: "no iPhone is mirroring" }, 404)
   })
   // Held like any other use of the iPhone, so it waits for a run or a command on it (409). It is not verified:
   // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
   app.post("/iphone/input", async (c) => {
-    const { line } = inputBody.parse(await c.req.json())
-    using held = await runs.hold({ id: IPHONE })
-    await (options.iphoneInput ?? ((line) => phones.iphone().input(line)))(line)
+    const { line, phone } = inputBody.parse(await c.req.json())
+    const name = phones.named(iphoneOf(phone))
+    using held = await runs.hold({ id: iphoneId(name) })
+    await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line)
     return c.json({ ok: true })
   })
 

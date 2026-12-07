@@ -1,14 +1,20 @@
-// A Bluetooth LE keyboard and pointer for one iPhone: HID over GATT on this Mac's own radio.
+// A Bluetooth LE keyboard and pointer for this Mac's iPhones: HID over GATT on this Mac's own radio. One process
+// serves them all (a Mac has one GATT database and one Bluetooth address), and each report goes to one phone.
 // stdin, one JSON object per line:
-//   {"op":"init","name":…,"owner":ID or null,"accepting":bool,"denied":[ID]}   start; `owner` is the phone that
-//                                                                paired before, `denied` devices never get the reports
+//   {"op":"init","name":…,"owners":[ID],"accepting":bool,"denied":[ID]}   start; `owners` are the phones that
+//                                                                paired before, `denied` devices never get the reports.
+//                                                                An older `"owner":ID or null` is taken as one owner.
+//   {"op":"owners","ids":[ID]}                                    the phones that are paired from now on (one forgotten)
 //   {"op":"accept","on":bool}                                     open or close the window for a new phone
-//   {"op":"identity","id":UUID}                                   another identity of the phone (see attachPhone)
-//   {"op":"deny","id":UUID}                                       a device that is not the mirroring phone: no reports
-//   {"op":"hid","ticket":N,"report":1|2|3,"data":base64}          send one input report
-//   {"op":"state"}                                                report whether the phone is listening
+//   {"op":"identity","id":UUID}                                   another identity of a phone (see attachPhone)
+//   {"op":"deny","id":UUID}                                       a device that is not a mirroring phone: no reports
+//   {"op":"hid","ticket":N,"to":ID,"report":1|2|3,"data":base64}  send one input report to that phone alone
+//   {"op":"state"}                                                report which phones are listening
 //   {"op":"stop"}
 // stdout, one JSON object per line: radio, advertising, error, setup, hid, paired, ack.
+//   {"event":"hid","ready":[ID]}   the phones listening to the keyboard and pointer now: owners (and while the window
+//                                  is open, any device not denied) subscribed to the keyboard report, not suspended
+//   {"event":"paired","id":ID}     while the window is open, a device that is not an owner paired: an owner from now on
 import AppKit
 import CoreBluetooth
 import Foundation
@@ -54,17 +60,18 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   // that already exists. So this Mac asks for the link to its phone, and keeps asking: the request waits until
   // the phone is in range and awake, and is made again whenever the link goes.
   func reachPhone() {
-    guard let cm, cm.state == .poweredOn, let id = owner.flatMap(UUID.init(uuidString:)), held[id] == nil,
-      let p = cm.retrievePeripherals(withIdentifiers: [id]).first
-    else { return }
-    held[id] = p
-    cm.connect(p)
+    guard let cm, cm.state == .poweredOn else { return }
+    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil }
+    for p in cm.retrievePeripherals(withIdentifiers: ids) where held[p.identifier] == nil {
+      held[p.identifier] = p
+      cm.connect(p)
+    }
   }
-  /// Links to the phone that ended before it listened, one after another.
-  var lost = 0
-  var repaired = Date.distantPast
+  /// Links to each phone that ended before it listened, one after another.
+  var lost: [UUID: Int] = [:]
+  var repaired: [UUID: Date] = [:]
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-    if p.identifier.uuidString == owner { emit(["event": "setup", "stage": "reached the iPhone"]) }
+    if owners.contains(p.identifier.uuidString) { emit(["event": "setup", "stage": "reached the iPhone"]) }
   }
   func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
     linkEnded(p)
@@ -77,16 +84,19 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   // itself, so after three such links this Mac's record of the phone is removed. A phone on the Mac's Apple
   // Account is then paired again by the system at once; another phone pairs again from Settings > Bluetooth.
   func linkEnded(_ p: CBPeripheral) {
-    held[p.identifier] = nil
-    guard p.identifier.uuidString == owner else { return }
-    if ready {
-      lost = 0
+    let id = p.identifier
+    held[id] = nil
+    guard owners.contains(id.uuidString) else { return }
+    if ready(id) {
+      lost[id] = 0
     } else {
-      lost += 1
+      lost[id, default: 0] += 1
       let unpair = NSSelectorFromString("unpairPeer:")
-      if lost >= 3, Date().timeIntervalSince(repaired) > 60, let a = centralAgent ?? agent, a.responds(to: unpair) {
-        lost = 0
-        repaired = Date()
+      if lost[id, default: 0] >= 3, Date().timeIntervalSince(repaired[id] ?? .distantPast) > 60,
+        let a = centralAgent ?? agent, a.responds(to: unpair)
+      {
+        lost[id] = 0
+        repaired[id] = Date()
         a.perform(unpair, with: p)
         emit(["event": "setup", "stage": "this Mac's pairing with the iPhone was out of date: removed, pairing again"])
       }
@@ -110,36 +120,36 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
 
   var pm: CBPeripheralManager!
   var name = "Manina"
-  /// The phone that paired before: only it may pair again while the window is closed.
-  var owner: String?
-  /// The window in which a phone that is not the owner may pair.
+  /// The phones that paired before: only they may pair again while the window is closed.
+  var owners: Set<String> = []
+  /// The window in which a phone that is not an owner may pair.
   var accepting = false
-  /// Devices found not to be the phone that mirrors (one on the same Apple Account bonds with this Mac by itself).
+  /// Devices made owners while this window is open: each is made one once.
+  var offered: Set<UUID> = []
+  /// Devices found not to be a phone that mirrors (one on the same Apple Account bonds with this Mac by itself).
   var denied: Set<String> = []
-  var suspended = false
+  /// Phones whose HID host said it is suspended (the control point).
+  var suspended: Set<UUID> = []
   var reports: [Int: CBMutableCharacteristic] = [:]  // the server's report number -> input report
   var dynamic: [ObjectIdentifier: Data] = [:]  // values served by read requests
   var writable: Set<ObjectIdentifier> = []
   var subscriptions: [UUID: Set<Int>] = [:]
   var centrals: [UUID: CBCentral] = [:]
   var adding: [CBMutableService] = []
-  var pending: (CBMutableCharacteristic, Data, Int)?
-  /// The phone's HID host: it subscribes to the reports on its bonded link.
-  var phone: CBCentral?
+  /// A report waiting for room to be sent, for each phone: one phone's backlog does not refuse another's report.
+  var pending: [UUID: (CBMutableCharacteristic, Data, Int)] = [:]
   /// The last central seen at all, bonded or not: the one a pairing request goes to.
   var seen: CBCentral?
-  var ready: Bool {
-    guard !suspended, let phone else { return false }
-    return subscriptions[phone.identifier]?.contains(2) == true
+  /// A phone's HID host listens: it subscribes to the keyboard report on its bonded link.
+  func ready(_ id: UUID) -> Bool {
+    !suspended.contains(id) && allowed(id.uuidString) && subscriptions[id]?.contains(2) == true
   }
-  var lastReady: Bool?
+  var lastReady: [String]?
   func reportState(always: Bool = false) {
-    guard always || lastReady != ready else { return }
-    lastReady = ready
-    emit([
-      "event": "hid", "ready": ready, "id": phone?.identifier.uuidString ?? NSNull(),
-      "detail": ready ? "the iPhone is listening to the keyboard and pointer" : "waiting for the iPhone to connect and pair",
-    ])
+    let now = subscriptions.keys.filter(ready).map(\.uuidString).sorted()
+    guard always || lastReady != now else { return }
+    lastReady = now
+    emit(["event": "hid", "ready": now])
   }
 
   // bluetoothd denies an incoming LE pairing request unless the process that owns the peripheral has a pairing
@@ -158,16 +168,18 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     let peers = agent?.perform(NSSelectorFromString("retrievePairedPeers"))?.takeUnretainedValue() as? [CBPeer]
     return peers?.contains { $0.identifier == c.identifier } == true
   }
-  func allowed(_ id: String) -> Bool { !denied.contains(id) && (owner == nil ? accepting : owner == id || accepting) }
+  func allowed(_ id: String) -> Bool { !denied.contains(id) && (owners.contains(id) || accepting) }
   /// A phone that listens to the reports is bonded (they need an encrypted link). One that bonded with this Mac
-  /// before never pairs again, so while a new phone may pair, the one listening becomes the owner.
+  /// before never pairs again, so while a new phone may pair, a device listening that is not an owner becomes one,
+  /// once in each window. No owner is replaced by it: the server says which of its phones it is, if any.
   func adopt() {
-    guard accepting, let phone, allowed(phone.identifier.uuidString), subscriptions[phone.identifier]?.isEmpty == false
-    else { return }
-    let id = phone.identifier.uuidString
-    guard owner != id else { return }
-    owner = id
-    emit(["event": "paired", "id": id])
+    guard accepting else { return }
+    for (id, subscribed) in subscriptions where !subscribed.isEmpty && !offered.contains(id) {
+      guard allowed(id.uuidString), !owners.contains(id.uuidString) else { continue }
+      offered.insert(id)
+      owners.insert(id.uuidString)
+      emit(["event": "paired", "id": id.uuidString])
+    }
   }
   // The keyboard and pointer need a bonded link. iOS does not start pairing by itself with a Mac on its own
   // Apple Account (that link is encrypted by the account's keys), so it is asked for from this side, and again
@@ -186,7 +198,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   @objc(pairingAgent:peerDidRequestPairing:type:passkey:)
   func pairingAgent(_ a: NSObject, peerDidRequestPairing peer: CBPeer, type: Int, passkey: NSNumber?) {
-    // One phone owns the keyboard and pointer. Another is accepted only while the window is open.
+    // The owners may pair again at any time. Another phone is accepted only while the window is open.
     let accept = allowed(peer.identifier.uuidString)
     emit(["event": "setup", "stage": accept ? "accepting Bluetooth pairing" : "Bluetooth pairing denied: not the paired iPhone"])
     let sel = NSSelectorFromString("respondToPairingRequest:type:accept:data:")
@@ -196,8 +208,9 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   @objc(pairingAgent:peerDidCompletePairing:)
   func pairingAgent(_ a: NSObject, peerDidCompletePairing peer: CBPeer) {
-    owner = peer.identifier.uuidString
     emit(["event": "setup", "stage": "Bluetooth pairing complete"])
+    guard owners.insert(peer.identifier.uuidString).inserted else { return }
+    offered.insert(peer.identifier)
     emit(["event": "paired", "id": peer.identifier.uuidString])
   }
   @objc(pairingAgent:peerDidFailToCompletePairing:error:)
@@ -270,8 +283,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   func peripheralManagerDidUpdateState(_ pm: CBPeripheralManager) {
     emit(["event": "radio", "state": pm.state.rawValue])
     guard pm.state == .poweredOn else {
-      dropped()
       subscriptions.removeAll()
+      dropped()
       return
     }
     if agent == nil { agent = pairingAgent(of: pm) }
@@ -302,25 +315,25 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     guard let id = reports.first(where: { $0.value === ch })?.key else { return }
     subscriptions[c.identifier, default: []].insert(id)
     centrals[c.identifier] = c
-    // Every device bonded with this Mac may subscribe: only the owner, or a new phone while one may pair, gets the
-    // reports (2026-12-01: a phone on the Mac's Apple Account took the pointer while another phone mirrored).
-    if allowed(c.identifier.uuidString) { phone = c }
+    // Every device bonded with this Mac may subscribe: only an owner, or a new phone while one may pair, listens,
+    // and a report goes to the one phone it is addressed to (2026-12-01: a phone on the Mac's Apple Account took
+    // the pointer while another phone mirrored).
     emit(["event": "setup", "stage": "the iPhone subscribed to report \(id)"])
     adopt()
     requestPairing(c)
     reportState()
   }
-  func dropped() {
-    if let (_, _, ticket) = pending {
+  /// A report waiting for a phone that no longer listens is not sent; with `all`, none is.
+  func dropped(all: Bool = false) {
+    for (id, (_, _, ticket)) in pending where all || !ready(id) {
       ack(ticket, false)
-      pending = nil
+      pending[id] = nil
     }
     reportState()
   }
   func peripheralManager(_ pm: CBPeripheralManager, central c: CBCentral, didUnsubscribeFrom ch: CBCharacteristic) {
     guard let id = reports.first(where: { $0.value === ch })?.key else { return }
     subscriptions[c.identifier]?.remove(id)
-    if subscriptions[c.identifier]?.isEmpty == true, phone?.identifier == c.identifier { phone = nil }
     dropped()
   }
   func peripheralManager(_ pm: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
@@ -345,7 +358,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     for req in requests {
       guard let d = req.value, d.count == 1 else { continue }
       if req.characteristic.uuid == sig(0x2A4C) {
-        suspended = d[0] == 0
+        if d[0] == 0 { suspended.insert(req.central.identifier) } else { suspended.remove(req.central.identifier) }
       } else if req.characteristic.uuid == sig(0x2A4D) {
         dynamic[ObjectIdentifier(req.characteristic)] = d
       }
@@ -355,9 +368,11 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   func ack(_ ticket: Int, _ ok: Bool) { emit(["event": "ack", "ticket": ticket, "ok": ok]) }
   func peripheralManagerIsReady(toUpdateSubscribers pm: CBPeripheralManager) {
-    guard let (ch, data, ticket) = pending, let phone else { return }
-    if pm.updateValue(data, for: ch, onSubscribedCentrals: [phone]) {
-      pending = nil
+    for (id, (ch, data, ticket)) in pending {
+      guard let phone = centrals[id] else { continue }
+      // No room again: the rest wait for the next call.
+      guard pm.updateValue(data, for: ch, onSubscribedCentrals: [phone]) else { return }
+      pending[id] = nil
       ack(ticket, true)
     }
   }
@@ -365,24 +380,26 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     switch m["op"] as? String {
     case "init":
       name = m["name"] as? String ?? name
-      owner = m["owner"] as? String
+      owners = Set(m["owners"] as? [String] ?? [m["owner"] as? String].compactMap { $0 })
       denied = Set(m["denied"] as? [String] ?? [])
       accepting = m["accepting"] as? Bool == true
       pm = CBPeripheralManager(delegate: self, queue: .main)
       cm = CBCentralManager(delegate: self, queue: .main)
+    case "owners":
+      owners = Set(m["ids"] as? [String] ?? [])
+      dropped()
+      reachPhone()
     case "accept":
       accepting = m["on"] as? Bool == true
+      if accepting { offered.removeAll() }
       adopt()
+      dropped()
       if accepting, let seen { requestPairing(seen) }
     case "deny":
       guard let id = m["id"] as? String else { return }
       denied.insert(id)
-      if owner == id { owner = nil }
-      if phone?.identifier.uuidString == id {
-        // another phone already listening, and allowed, takes over
-        phone = centrals.first { subscriptions[$0.key]?.contains(2) == true && allowed($0.key.uuidString) }?.value
-        adopt()
-      }
+      owners.remove(id)
+      dropped()
       reportState(always: true)
     case "identity":
       // The id bluetoothd used for a pairing request it denied: the phone under its private address.
@@ -394,12 +411,13 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       if let seen { requestPairing(seen) }
       reportState(always: true)
     case "stop":
-      dropped()
+      dropped(all: true)
       pm?.stopAdvertising()
       exit(0)
     case "hid":
       guard let ticket = m["ticket"] as? Int else { return }
-      guard ready, pending == nil, let phone, let ch = reports[m["report"] as? Int ?? 0],
+      guard let to = (m["to"] as? String).flatMap(UUID.init(uuidString:)), ready(to), pending[to] == nil,
+        let phone = centrals[to], let ch = reports[m["report"] as? Int ?? 0],
         let d = (m["data"] as? String).flatMap({ Data(base64Encoded: $0) }),
         dynamic[ObjectIdentifier(ch)]?.count == d.count
       else {
@@ -410,7 +428,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       if pm.updateValue(d, for: ch, onSubscribedCentrals: [phone]) {
         ack(ticket, true)
       } else {
-        pending = (ch, d, ticket)
+        pending[to] = (ch, d, ticket)
       }
     default: break
     }
@@ -426,7 +444,7 @@ func runRadio() -> Never {
       DispatchQueue.main.async { radio.input(m) }
     }
     DispatchQueue.main.async {
-      radio.dropped()
+      radio.dropped(all: true)
       exit(0)
     }
   }

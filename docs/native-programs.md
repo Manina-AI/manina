@@ -22,18 +22,20 @@ One program with three commands. Each is started as its own process.
 
 ### `manina-helper radio`
 
-The computer as a Bluetooth LE keyboard and pointer (HID over GATT) for one iPhone. Runs for as long as the
-server holds the phone. One JSON object per line each way.
+The computer as a Bluetooth LE keyboard and pointer (HID over GATT) for its iPhones. One process serves them all
+(a computer has one Bluetooth address, so two could not both advertise), and each report is addressed to one
+phone. Runs for as long as the server holds an iPhone. One JSON object per line each way.
 
 **In:**
 
 | Line | Meaning |
 |---|---|
-| `{"op":"init","name":S,"owner":ID\|null,"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owner` is the phone that paired before; `denied` are devices that must never get reports. Sent once, first. |
-| `{"op":"accept","on":B}` | Open or close the window in which a phone that is not the owner may pair. |
+| `{"op":"init","name":S,"owners":[ID],"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. An older `"owner":ID\|null` is taken as one owner. |
+| `{"op":"owners","ids":[ID]}` | The phones that are paired from now on (one was forgotten, or another took its place). |
+| `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing. |
-| `{"op":"deny","id":ID}` | This device is not the phone that mirrors: no more reports to it. |
-| `{"op":"hid","ticket":N,"report":1\|2\|3,"data":BASE64}` | Send one input report. Answer with `ack` for the same ticket. |
+| `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
+| `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask a connected, unbonded phone to pair. |
 | `{"op":"stop"}` | Stop advertising and exit. |
 
@@ -60,12 +62,12 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"advertising"}` | Visible to phones now. |
 | `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
 | `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. |
-| `{"event":"hid","ready":B,"id":ID\|null}` | Whether a bonded phone is subscribed to the reports, and which device it is. On every change, and after `state`. |
-| `{"event":"paired","id":ID}` | A phone finished pairing: the server makes it the owner. |
+| `{"event":"hid","ready":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. On every change, and after `state`. |
+| `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. |
 | `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |
 
-What it must enforce itself: reports go only to a bonded device that is the owner (or any, while accepting) and
-is not denied.
+What it must enforce itself: a report goes only to the device it is addressed to, and only when that device is
+bonded, listening, an owner (or any, while accepting) and not denied.
 
 ### `manina-helper video`
 
@@ -112,8 +114,9 @@ The text on one picture (a JPEG file), for reading the keyboard's language and t
 
 `receiver NAME IDENTITY KEYFILE WIDTH HEIGHT FPS [LAN_IPV4]`
 
-The AirPlay mirroring receiver. `NAME` is shown under Screen Mirroring; `IDENTITY` is a MAC-like `02:xx:xx:xx:xx:xx`
-stable for this computer; `KEYFILE` is where it keeps its key; with `LAN_IPV4` it is announced on that interface
+The AirPlay mirroring receiver, one for each iPhone: the first is `Manina` with `airplay.pem`, another `Manina
+NAME` with `airplay-NAME.pem`, each with its own identity. `NAME` is shown under Screen Mirroring; `IDENTITY` is a
+MAC-like `02:xx:xx:xx:xx:xx` stable for that phone on this computer; `KEYFILE` is where it keeps its key; with `LAN_IPV4` it is announced on that interface
 only. Among IPv4 senders it admits one, its owner, and none from the network until told; senders with a link-local
 IPv6 address are admitted apart from that (see the end of this section). H.264 only; audio is dropped.
 
@@ -141,5 +144,7 @@ little-endian), the payload.
 The owner is an IPv4 address and is checked for IPv4 senders only. A sender whose source address is link-local
 IPv6 is admitted whatever the owner is (`manina_peer_allowed`): that is how a phone on a cable to the computer
 mirrors, but the check looks at neither the owner nor the interface, so any device on the same link that connects
-over link-local IPv6 passes it too. `packages/core/test/airplay.test.ts` tests the handshake and the admission against
+over link-local IPv6 passes it too. With several receivers, a phone on a cable is admitted by whichever one the
+person chooses under Screen Mirroring: only the name keeps it on its own. Chosen wrong, `verify` in `phone.ts`
+finds the pointer of that receiver's own phone missing from the picture, and turns that phone away. `packages/core/test/airplay.test.ts` tests the handshake and the admission against
 whatever receiver is built.

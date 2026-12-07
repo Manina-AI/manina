@@ -214,13 +214,18 @@ export interface DeviceList {
 }
 
 // GET /iphone/screen returns image/jpeg from the iPhone already mirroring here, or 404 if no picture is
-// available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers.
+// available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers. Every /iphone request
+// is for the iPhone its `phone` names ("iphone:NAME"; in the query of a GET, in the body of a POST), else for the
+// only one: with several, it is refused (409, `several_phones`). GET /iphones is the status of each.
+
+/** POST /iphone/pair and /iphone/forget: which iPhone ("iphone:NAME"); pair takes a new name too. */
+export const phoneBody = z.object({ phone: z.string().optional() })
 
 /**
  * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
  * it: while a run or a direct command has the iPhone, it is refused with 409 and code `busy`, and nothing is sent.
  */
-export const inputBody = z.object({ line: z.string().min(1) })
+export const inputBody = z.object({ line: z.string().min(1), phone: z.string().optional() })
 
 /**
  * GET /phones/screen: the phone's screen now, for whoever looks at it and decides themselves. No model sees it.

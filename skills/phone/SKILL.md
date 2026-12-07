@@ -15,7 +15,7 @@ manina doctor
 
 It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
 failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
-With several phones, pass `--phone iphone` (or `--phone android:SERIAL`) to the direct commands, `doctor` and `run`.
+With several phones, pass `--phone iphone` (or `android:SERIAL`, `iphone:NAME`) to the direct commands, `doctor` and `run`.
 
 ## Two ways to work
 

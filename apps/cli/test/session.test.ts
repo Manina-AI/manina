@@ -171,7 +171,7 @@ test("the commands: phone, mode, models, intents, history, sign-in with the term
   await session.submit("/phone iphone")
   expect(session.view.status).toStartWith("iphone · ")
   await session.submit("/phone tablet")
-  expect(texts().at(-1)).toBe("problem: /phone android[:SERIAL] | iphone | auto")
+  expect(texts().at(-1)).toBe("problem: /phone android[:SERIAL] | iphone[:NAME] | auto")
   await session.submit("/mode auto")
   expect(posts().at(-1)).toEqual(["PUT", "/config", { mode: "auto" }])
   expect(session.view.status).toEndWith("mode auto")

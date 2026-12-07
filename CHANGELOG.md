@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- One Mac can hold several iPhones, each with a name, each used on its own and at the same time as the others:
+  `manina iphone pair work` pairs a second iPhone called `work`, which mirrors to its own receiver
+  (**Screen Mirroring > Manina work**), and `--phone iphone:work` uses it (`run`, `screen`, `tap` and the rest,
+  `iphone shot`, `iphone input`, `doctor`). A run or a command on one iPhone does not wait for one on another. All
+  share this Mac's one Bluetooth keyboard and pointer, and each report goes to its own phone. With several paired,
+  `--phone iphone` is refused and names them; `manina iphone status` shows each, `manina devices` lists each as
+  `iphone:NAME`, and `manina iphone forget NAME` forgets one. One iPhone pairs at a time. With one iPhone nothing
+  changes: it is still `--phone iphone` and **Manina**, and iphone.json is read as it is (it is written as a list
+  of phones the next time something in it changes). Not yet tried with two phones.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
