@@ -1,11 +1,13 @@
 # Docs
 
-What a person or an agent working on Manina reads before changing it. Everything of that kind is here, and only
-here: the README is for people who use Manina, and [CONTRIBUTING.md](../CONTRIBUTING.md) is how to run, test and
-send a change.
+The [README](../README.md) is the quick start for people who use Manina; the rest of using it is in the first two
+documents below. The others are what a person or an agent working on Manina reads before changing it, and
+[CONTRIBUTING.md](../CONTRIBUTING.md) is how to run, test and send a change.
 
 | Read | When |
 |---|---|
+| [cli.md](cli.md) | Using Manina from the command line beyond the quick start: installing and updating, pairing, the two ways to use the phone, what a run asks before doing, the limits, every command and setting, models of your own. |
+| [data.md](data.md) | What Manina keeps and sends: a run's record, the account's History, the usage stats, and how the local server is reached. |
 | [phones.md](phones.md) | Anything about which phones are driven from which computers: how the code is laid out for it, what works today, and the plan for what does not. |
 | [native-programs.md](native-programs.md) | Writing or changing a native program (`native/`): exactly what each one reads and writes. This is what a helper for another operating system has to speak. |
 | [agents.md](agents.md) | The commands a coding agent drives the phone with, or the skill in `skills/` that tells it how. |

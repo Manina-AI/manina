@@ -1,0 +1,87 @@
+# Your data
+
+What Manina keeps on this computer, what it sends and to whom, and how its local server is reached. The commands
+themselves are in [cli.md](cli.md).
+
+- **`manina run` with the Manina account** sends the goal and pictures of the screen to Manina's service, which
+  plans and picks actions. Signed-in intents belong to the account.
+- **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
+  provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
+- **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
+  while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
+- **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
+  something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
+  For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order
+  (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
+  (`balance_micro_usd`, `free_credit_micro_usd`), in whole millionths of a dollar from 0 to 2^53 − 1; anything else is
+  left out. `calls` holds no model's or provider's name, and no cost of the planner or of a model of your own.
+  `manina history show ID` prints them. They stay on this computer: the account's History and the usage stats do not
+  get them.
+- `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
+  readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the
+  planner calls, lookups and any other use of the account in between. For what one run cost the Manina account,
+  read `data.account.balanceMicroUsd` and `data.account.freeCredit.remainingMicroUsd` from `manina auth list --json`
+  before and after it while nothing else uses the account; a provider of your own is paid apart.
+- **Signed in,** the CLI also tries to sync the run to the account's History. It sends the goal, the plan and what each
+  step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
+  written again for a message may reflect it.
+- Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
+- **A newer release:** about once a day, after a command in a terminal, a release build asks github.com which
+  release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the background, and says so
+  when one is out; `manina update` asks it too, and downloads from GitHub. The request carries nothing about you: no
+  account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
+- **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
+  `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
+  Manina's models or run history, including the text passed to `type`.
+
+## Usage stats
+
+Release builds send anonymous usage stats to PostHog.
+
+| | |
+|---|---|
+| Sent | the command and recognized subcommand (such as `run`, `tap` or `skill install`; excludes automatically started servers), whether it worked and, when it did not, a code for why (for a task, the one the server counts), where in Manina, the kind of error (one of a fixed list of class names) and the HTTP status; the coding agent it was run from (Claude Code, Codex, another, none), told by the names of the variables it sets, never their values |
+| | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (whether it acted or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
+| | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
+| | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
+| | counts and times for each task's steps: actions by kind, steps you did, whether you said the goal was done, how often the screen stayed the same, pointer corrections, new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, to 100 ms; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | when you stop a task, change it or say no to a question, and at which step |
+| | pairing an iPhone and its connection: started, done or what was missing, mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up |
+| | the first time each step of getting started happens, and the first use of each day, with the time since the first run and whether this computer started on a version that counted it (a new install) |
+| | the version, the OS, the processor (arm64, x64) and the fixed library name (`$lib` is `manina-cli`) |
+| | with each event: the random id, and the time to the hour |
+| Never sent | goals, steps, screens, apps, accounts, keys, devices or error messages |
+| How | every value is yes or no, a number, or a word from a fixed list in `packages/core/src/stats.ts`; a test fails if anything else would be sent, and the sender checks each batch once more before it sends it |
+| PostHog | told to make no person profile (`$process_person_profile`) and to look up no place from the address the stats come from (`$geoip_disable`); it still sees that address, as any server does, and notes when it got them |
+| The id | a random one made on this computer, in `telemetry.json` in the config dir |
+| Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0`; they are off in CI |
+
+The CLI writes a notice to stderr before stats can be sent and repeats it when what is sent changes.
+`manina telemetry` says whether they are on. Builds from source have no key and send nothing.
+
+Off means nothing more goes out: what was waiting to be sent is dropped, and a batch on its way is checked again
+and not sent. Nothing noted before stats were turned off is sent, even when they are on again by then. A command whose stats are off (by any switch, or a build from source) tells the server it talks to,
+which sends nothing more until it is started again; `manina schedule install` keeps the environment's switches
+for the background server. An unreadable `telemetry.json` counts as off until `manina telemetry on`.
+
+## How it works
+
+A local server holds the phones and does the runs. Commands that need it start it on demand. Commands such as
+`help`, `version` and `skill install` run locally on their own.
+
+- It listens on `127.0.0.1` only. Each API request carries the token from `server.json` (0600) in the config dir.
+- A run goes on when the terminal that started it closes.
+- A run's events (plan, steps, questions, end) are a server-sent event stream, so another client can follow and
+  answer it.
+- `manina serve --stop` ends the server.
+- The same server serves the page and its files under `/web/` without a token. The address `manina web` opens
+  carries the token after the `#`. The browser omits this part when it requests the page. The page keeps the token
+  for the tab and uses it for API requests. Whoever has that address can use the server until it restarts.
+- `manina web` does not give that address to the program that starts the browser, whose arguments other accounts
+  on the computer could read: it sends the browser to `web.html` (0600) in the config dir, which sends it on. The
+  file is removed when the server ends. Nothing the server answers is kept in a browser's cache.
+- A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
+  cannot reach the server by pointing a name of its own at this computer.
+
+`manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
+one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.

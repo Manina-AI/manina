@@ -317,7 +317,7 @@ test("a failed pointer check that turned nothing away keeps main's next step, an
 test("doctor claims only a failed check the server reports: a screen read that answers is ready", async () => {
   // A check that passed earlier in this Bluetooth connection and mirroring session is not made again (the driver
   // keeps it), and a screen read that does not check the pointer (#102) answers too: doctor cannot see the
-  // pointer then, and says nothing of it. What it says is what the README promises.
+  // pointer then, and says nothing of it. What it says is what docs/cli.md promises.
   looks = [[piece("设置", 1, 1)]]
   for (const stage of ["", "the pointer was not seen reaching the mirrored picture: try again on a still screen"]) {
     iphone = { mirroring: true, stage }
