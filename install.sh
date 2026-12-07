@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
 #
 # It fetches the newest release (MANINA_VERSION=X: release vX) for this computer from GitHub, checks it against the
-# release's SHA256SUMS, tries it, and puts it in ~/.manina (MANINA_HOME), the way pi keeps its own:
+# release's SHA256SUMS, tries it, and puts it in ~/.manina (MANINA_HOME), one folder per version:
 #
 #   bin/manina                    the command: runs the version current-version names
 #   versions/VERSION/manina-OS-ARCH/
@@ -213,7 +213,7 @@ main() {
   say "  $command login manina    sign in to the Manina account"
 }
 
-# The command: pi's launcher, with Manina's names. It finds the install through its own path (links followed),
+# The command: a small launcher. It finds the install through its own path (links followed),
 # and runs the version current-version names.
 write_launcher() {
   cat >"$1.$$" <<'LAUNCHER'

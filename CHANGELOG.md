@@ -2,297 +2,113 @@
 
 ## Unreleased
 
-- A one-line installer for macOS and Linux, needing neither Node.js nor npm: `curl -fsSL
-  https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh` fetches the newest release (or the one
-  `MANINA_VERSION` names) for the computer, checks it against the release's SHA256SUMS, tries it, and puts it in
-  `~/.manina` with the command `~/.local/bin/manina`. Run again, it updates or repairs the same install.
-- `manina update` brings an install made by the installer to the newest release, the way pi updates itself: the
-  new version is fetched, checked, tried and moved in beside the one in use, and only then made the one `manina`
-  runs; a failure on the way leaves the version in use as it was. `manina update VERSION` installs that release (a
-  prerelease, or an older one). It stops no server: one that is running is replaced by the next command that uses
-  it and finds no task going on in it. Afterwards it keeps that version and the one before, installs the new
-  version's skill for each agent Manina installed it for, and says so. `manina update --check` only says which
-  release is the newest. An install from npm, an unpacked archive or a checkout is not updated: it says how.
-- A command no longer ends a task going on in a server of another version (after an update, say): it uses that
-  server as it is, says so in one line on stderr, and the server is replaced by the first command that finds no task
-  going on in it.
-- After a command in a terminal, about once a day, a line says when a newer release is out. GitHub is asked in the
-  background, with nothing about you; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is off in CI and with `--json`.
-- With Manina's own actor, a busy model no longer ends the run as `error` at once. When Manina answers the actor's
-  request for a step with 502, 503 or 504, the run waits (the seconds of `Retry-After`, or else about 1, 2 and 4
-  seconds; no ask is started later than 20 seconds after the first busy answer), then asks the actor again about the
-  same screenshot, provided the screen still looks the same (a new screenshot is taken only to compare), up to three
-  times. Nothing else of the step is done again, and it is still one step. If the model is still busy, or the screen
-  no longer looks the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further
-  ask is made. A call that cannot connect, gets no answer in time or is refused is not asked again, and nothing else
-  is: the planner, finding an element, your account, saved tasks and history are tried once, as before. Each ask
-  again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost
-  on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges for
-  one step.
-- `manina login` with no provider signs in to the Manina account straight away, instead of asking which provider to
-  connect; `/login` in the terminal interface does the same. `manina login manina` still works. The list of
-  providers is now `manina login --other`, and comes up too when `--key`, `--api`, `--model`, `--vision`,
-  `--anthropic` or `--device` is given without a provider.
-- The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
-  the two names now say how each is connected. Its id is still `openai`.
-- A run's record on this computer (`runs.jsonl`, `manina history show ID`) now counts its model calls under `calls`:
-  act calls, the iPhone's lookups that asked a model, and planner calls by kind; and, for the Manina account's act
-  answers the run itself was given back, their valid ids and the first and last valid readings of the account's
-  balance and free credit. The planner's cost and the tokens and cost of a model of your own are not recorded yet.
-  What an answer says never changes how the run goes: the account's History and the usage stats get what they got
-  before, and older records read as they did.
-- `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
-  logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
-- `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.
-  In a terminal, `manina model` asks for the actor (the model that looks at the screen and acts) and then the
-  planner, each from Manina, when signed in, and the models of the providers you connected; `manina model actor`
-  and `manina model planner` ask for one. With a name (`manina model actor openrouter/…`, `manina model planner
-  none`) it is set without asking, and a provider that is not connected is refused instead of saved. `manina model
-  list [PROVIDER]` lists the models. In the terminal interface, `/model` takes the place of `/models` and `/use`.
-- In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
-  the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
-  red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next
-  step between words at the terminal's width. `NO_COLOR` and `TERM=dumb` turn the colors off; piped output has none,
-  as before.
-- `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
-  runs share is refused instead of showing one of them.
-- `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
-  and the other dropped without a word.
-- An unknown command (`manina stauts`) is said at once, without starting the server first.
-- `manina iphone shot FILE` creates a new file 0600, and tries to set an existing regular file you own to 0600
-  after writing. It still writes where it is told (through a link, into a pipe).
-- `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
-  check.
-- On an iPhone, a run with your own steps (`--steps`) now has the actor's `done` checked against the screen by a
-  planner that sees it, as a planned run does: up to three checks, also when the run goes back and forth or goes
-  back after the last step. When the actor says done and no check can confirm it (a check fails, or the actor says
-  done again after three that found it not done), you are asked (mode `ask`) or it ends as `needs` (`not_done`);
-  going back and forth or back after the last step once the three checks are used asks you too, or ends as `needs`
-  (`stuck`), also with `--max-steps 0`. Your steps are still never replaced: no plan is written or rewritten, and
-  a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
-  fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
-  write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
-- `--steps` can type: the run can type a line of your own steps that is `type` (in any case) or `输入`, then a colon
-  (`:` or `：`) and the text, or the text in quotes (`type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」`), with
-  nothing else on the line. When it types for
-  such a line, it takes the text from the line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar
-  for this alone) and names the line's number itself; and if, so far in the run, Manina has not tried to type the
-  text of a step it was unsure of, no typing from your lines has failed, no line with the same text was typed this
-  way, and you have not been asked anything. The text goes into the field that has the focus, as any text
-  Manina types: the field's contents are not checked, a few characters do not come out as written (on an iPhone a
-  Tab moves to the next field and some full-width marks become their ASCII ones), and a text can be left partly
-  typed when typing fails. Other forms, such as `Type TEXT` or the text alone, and everything else are as before.
-- The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
-  what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
-  a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).
-- When Manina cannot see the iPhone's Bluetooth pointer and turns the phone away, `manina doctor` says so and lists
-  what to check: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch) first, then a still screen,
-  then another device on the same Apple Account; then how to let the phone in again (`manina iphone forget`,
-  `manina serve --stop`, `manina iphone pair`). Before, it said the phone was not paired, or that the keyboard
-  reached another device. Pairing now recommends turning AssistiveTouch's **Always Show Menu** off,
-  so its floating button stays hidden while Manina is connected (the pointer still works).
-- iPhone mixed Chinese and English: the last English letter before Chinese is no longer lost (`walk一下` typed
-  `wal`): Ctrl+Space waits until the field shows that letter, a second at most.
-- iPhone typing no longer leaves out characters it cannot type and reports success: `manina type "café 😀"` and a
-  run's typing now type nothing and name those characters (accented letters, emoji, control characters, a Chinese
-  character with no known pinyin); one that cannot be seen is named by its code point (`U+200B`). The same holds
-  for `manina iphone input type`, which no longer drops a no-break space, vertical tab or form feed at the end of its
-  text and types the rest. A tab is typed as Tab anywhere in the text, and Windows line ends as one Return.
-  Reading the iPhone's screen while typing Chinese no longer holds up the server: other requests and the live
-  picture go on while the text is read, and the read stops after 30 seconds.
-- `manina stop [--run ID]` stops a running task from any terminal: the only one going on, or the one `--run`
-  names. Before, a run was stopped from where it was followed (Ctrl-C in the terminal of `manina run`, Esc or
-  `/stop` in `manina`, Stop or Esc on the page of `manina web`) or with every other run by `manina serve --stop`.
-  A run that ended on its own before the stop came, or that an earlier stop is already ending, is not reported
-  as stopped: `manina stop` says so and exits 1.
-- The server API: `POST /runs/:id/stop` answers `{ "stopped": true }`, or `{ "stopped": false, "status": … }` with
-  how the run ended when it had already ended (a run is kept for ten minutes after it ends), or `"stopping"` when
-  an earlier stop is already ending it, instead of `{ "ok": true }` either way.
-- The server API: `GET /account` signed out of Manina is a 409 with code `signed_out`, not a 500; an answer to a
-  run that does not exist is a 404, as for the other run routes, not a 409.
-- A goal is at most 1,000 characters, trimmed and counted as the Manina account's /act and /plan count them
-  (JavaScript's length: an emoji such as 😀 is two), checked the same way everywhere: `POST /runs` and
-  `PUT /intents` (400), `manina run` and `manina intents add` before anything is sent or saved, and a scheduled
-  intent saved before this rule, refused when its time comes before the phone is taken. A message that would take
-  the goal with the messages sent past that is refused when it is sent (422, however long the message: it has no
-  limit of its own any more), instead of every later step being refused and the run ending in error. A record of a
-  longer goal kept from before is cut to 1,000 characters for the account's History, never in the middle of an emoji.
-- On an iPhone, in mode `ask` with someone following the run, when no check can confirm a run done (the check
-  failed, or all three found it not done), the run asks you whether the goal is done: yes ends it as `done`.
-  Before, each yes to "do it on the phone, then continue?" cost another round, up to `--max-steps`. In `auto` and
-  `always`, and unattended, it still ends as `needs`. The usage stats say whether you said a run was done.
-- A message that comes while a run's question waits for an answer sets that answer aside: the run takes the message
-  up when the question is answered and decides again for the changed goal. Before, a yes to "Is the goal done?" or
-  to a final step was acted on for the goal as it was, and the message was kept only as late.
-- **Money steps always ask, in `ask` and `auto` alike**: paying, buying, any "order", subscribing, transferring,
-  topping up, donating, tipping, red packets, any amount, by sign, currency word or three capital letters ("Tap Buy",
-  "Tap Order", "Top-Up", "Send 20 USD to Sam", "Send 20 CAD to Sam", "Send 20 euros", "点击购买", "点击转账",
-  "Tap Subscribe"), however they are spaced or hyphenated. Before, `auto` paid unasked when the goal
-  seemed to ask for it, and read goals such as "查看购买记录" or "Transfer photos to my laptop" that way; no goal
-  lets a payment through now. `always` still asks nothing.
-- In `auto`, a step that sends, publishes or deletes is done unasked only when the goal has that verb (send/发送,
-  post/发布/发表, delete/删除: the same words as before, so "发给" and "删掉" are not one and "总结小王发给我的消息" or
-  "恢复昨天删掉的便签" asks) and no word that says not to anywhere in it (not, cannot, never, without, avoid, 别, 不,
-  勿, 莫, 取消, forbidden, prohibited, 禁止...).
-  This asks more often than before ("帮别人发送", "分别发送" ask): before, "备注部分别再发送" was taken as a yes.
-  A goal that reads, views or looks for something (view, read, check, open, find, search, 查看, 看看, 浏览, 读, 检查,
-  打开, 找, 搜索...) asks too: "查看小王发送给我的消息" no longer sends and "Read my previous post" no longer posts
-  unasked. A goal that also does it asks as well ("打开微信发送消息给小王").
-  A step that only confirms asks.
-  And `auto` asks wherever it asked before: a step is done unasked only when the rules before this release would
-  have done it too, so none is done unasked that was asked about before. A test checks it for every goal and step
-  in the tests, in every mode, against a copy of the rules before.
-- In `auto`, a planner of your own model tags each step it writes with its kind (none, send, post, delete, pay) and
-  whether the goal asks for it, and a step it tags as not asked for asks even where the words let it through:
-  "总结小王发送给我的消息", "恢复昨天删除的便签" and "Summarize my previous post" no longer send, delete or post unasked.
-  A tag only adds questions; a step with no tag (the Manina account's planner tags none yet) is decided as before.
-- Any step that spends money, sends, publishes or deletes is a final step ("Send details to Alice",
-  "删除列表中的旧条目", "给小王发消息", "给小王发一封电子邮件", "Empty Trash" were not; any word for doing away with
-  something, "clear", "remove", "清空" and the like, now deletes), except one that only opens or views a place and taps nothing and does
-  nothing more ("打开订阅列表", "打开我的订阅"; "Go to the Pay button and tap it" was taken for one). The words that made a
-  final step before still make one wherever they are ("Open Purchase History" and "查看发送记录" ask in `ask`, as before).
-- A scheduled intent saved with a goal of only spaces is refused when its time comes, before the phone is taken, as
-  `POST /runs` refuses it.
-- `--max-steps` takes digits only: an empty `--max-steps=` is refused instead of meaning no limit, and so is a number
-  too large to be exact (310 digits were Infinity), before an intent is saved with `--save`.
+## 0.2.1 · 2026-12-07
 
-- New direct commands for coding agents: `manina drag X Y TO_X TO_Y` on iPhone presses, holds, moves and lets go (a slider,
-  or the floating AssistiveTouch button when it covers a control); `manina tap --text "LABEL"` taps the one piece of
-  text on the screen that reads LABEL, read and tapped by the server while it holds the phone, and refuses (tapping
-  nothing) when the label goes or moves before the tap or, on iPhone, the screen turns, or the pointer is not seen
-  inside the label on the picture that shows both; `manina wait "TEXT"` waits until TEXT is on the screen (`--gone`: until it
-  is not); `manina doctor` checks the server, Bluetooth, mirroring, reading the screen's text and the account, with
-  the next step for each failure. Errors from typing, a busy phone and a lost Bluetooth link say what to do next.
-  `manina iphone input` is refused as busy while a run or another command has the iPhone.
-  The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch
-  covering a control, `home` opening the app switcher), and asks the agent to suggest an issue on GitHub when the
-  person says something went wrong.
-- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, with a `README.md` that says how
-  to build it, and `native/SOURCE.receiver` says how to build it too, with the SHA-256 of the files it was built from
-  and the libplist and OpenSSL versions read from the libraries linked in. In a release it also names the receiver's
-  source in this repository, `native/airplay/` at the release's tag, and the release's page has that source with
-  UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
-  csrp (MIT), llhttp (MIT), libplist (LGPL-2.1-or-later) and OpenSSL (Apache-2.0). The
-  receiver is no longer compiled for the building CPU (`-march=native`), so the Intel Mac one runs on older Intel Macs
-  too.
-- On an iPhone (Android runs are unchanged): a run takes up a message that comes while its last step is decided,
-  instead of ending without it, and one that comes while the first plan is written goes into that plan. The run asks
-  its planner to check completion against the screen. The Manina account planner receives the screenshot; a chat
-  planner receives it for the check only when it is the actor's own model and takes pictures, and any other chat
-  planner is not asked to check. Remaining steps become the plan (at most three checks a run), and the actor's record
-  of its steps starts over from that screen. Runs configured for a visual check require confirmation even if the
-  planner runs out of quota before its first check. An unconfirmed completion leads to help or `needs/not_done`.
-  Other runs accept the actor's completion. Going round the plan without a visual check available leads to help or
-  `needs/stuck`, including with `--max-steps 0`. A goal that begins by opening a recognized app
-  starts from the Home Screen. Two taps at the same place that
-  change nothing, or the actor guessing twice on an unchanged screen, lead to the phone's own Back (when the step
-  goes back), then a new plan, then a question to you, instead of more of the same. Alternating between two pages
-  (A → B → A → B → A), or going back to an earlier step after the plan's last one, has the planner check
-  the screen against the goal, and done is done. An unsure wait waits instead of asking you. On an iPhone, a step
-  or goal that opens one of iOS's own apps by its English name ("打开 Safari", "Open App Store") goes through
-  Spotlight, and an app name ends at the first clause ("打开时钟，用秒表…" opens 时钟). The usage stats count the
-  checks, the checks that found it not done, and the times a task stopped repeating. The CLI shows the updated
-  stats notice before sending these counts.
-- The README starts from what Manina is now: a plugin that lets Claude Code and Codex use an iPhone from a Mac,
-  either step by step themselves or by handing the whole task to `manina run` on the Manina account. It says
-  what the phone must be and what does not work (Limits), and where to report problems. Model providers of your
-  own for `manina run` moved to an advanced section: they still work, but are kept for development and get no new
-  providers.
-- `manina skill install` lets Claude Code and Codex use the phone themselves: it puts a skill where each reads
-  skills, which tells the agent how to look at the screen and act on it with `screen`, `tap`, `type` and the
-  rest, and to stop and ask before it sends, pays or deletes, and at a passcode. It follows `CLAUDE_CONFIG_DIR` and
-  `CODEX_HOME`, does not write over a `phone` skill it did not write or one changed since (`--force` does), never
-  writes through a symbolic link, checks every place before writing any and puts back the very files that were
-  there (their mode and owner too) when a write fails. `manina skill uninstall` takes out only what it wrote, from
-  every place or from none. Agents set to keep their skills in the same folder share one install. The usage stats
-  count `skill` as a command, by its subcommand.
-- `manina screen`, `tap`, `press`, `swipe`, `back`, `home` and `type` act on the phone for whoever looks at its
-  screen and decides themselves: a script, a coding agent, you. `screen` writes a picture (and with `--text` lists
-  the text on it with where each piece is); the others take places on that picture. No model is asked and nothing
-  is written to the history. With several phones, `--phone` has to be said (409, `several_phones`, otherwise).
-  The usage stats count them as commands, and as the phone used from a direct command, acting or (`screen`) only
-  looking: never a place, a picture or what was typed.
-- Usage stats say more, still as numbers, yes or no, and words from a fixed list (`packages/core/src/stats.ts`), never
-  goals, screens, apps or error messages: the way in to the phone (a task, the terminal interface, the page, a
-  schedule, a direct phone command) and the coding agent a command came from; how each task ends, with a code for
-  what failed and where, the step and its kind of action, and counts and times for its steps; the kind of model;
-  when a task is stopped or changed; pairing and the iPhone's connection; the first time each step of getting
-  started happens, and the first use of each day. Runs started from the page and from schedules are counted too.
-  The notice is shown once more, and nothing is sent before it. Each event's time is sent to the hour, and PostHog
-  is told to look up no place from the address. `cli_run_ended` is now `run_ended`, sent by the server for every
-  task. Off stops everything: what is waiting is dropped, the sender checks each batch again before it sends, and
-  nothing noted before an off is sent even if stats are on again by then; a
-  command whose stats are off (any switch, or a build from source) turns off the stats of a server already running,
-  and `manina schedule install` keeps the switches (CI too) for the background server.
-- The server answers a request it refuses for something the person can see to (another task has the phone, no
-  model connected, no phone or one not ready) with 409 and a code for why, no longer 500.
-- **Licence**: Business Source License 1.1 (production use allowed, except as a competing paid offering), turning into
-  Apache-2.0 four years after each version is first published under BUSL. The AirPlay receiver stays GPL-3.0.
-  Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their MIT licence.
-- `manina web` opens Manina in a browser: phones, saved intents and the last tasks on the left; the goal, the plan,
-  one line per action and how it ended in the middle; one strip along the bottom for the goal, a message, an
-  answer, the code and Stop; and on the right the iPhone's screen while a task runs there. It has the look of the
-  terminal interface, in the system's own fonts, light or dark with the system, and the mode switch explains what
-  the next task may do without asking. The page is part of `manina` and nothing more is installed for it. This
-  takes the place of the desktop app, which ran from source only and is gone. If you used `MANINA_BIN` to select
-  its executable, run that executable with the `web` command.
-- The server refuses a request that names this computer anything but `127.0.0.1` or `localhost`, and tells a
-  browser to keep nothing it answers.
-- The terminal interface has a new look: the plan as numbered rows, one line per action with its verb, target and
-  time, each ending with a mark of its own (`■ DONE`, `◆ NEEDS`, `✕ ERROR`, `□ STOPPED`, `▲ MAX_STEPS`), the input as
-  a slot between two rules, and under it the mode, the phone, the models and the keys that work now. Orange means
-  Manina is acting, yellow that it is your turn.
-- `manina` with no command, in a terminal, opens an interface to stay in: type a goal, follow the task, change it,
-  ask about it, answer its questions, and reach phones, models, intents and history with `/` commands. In a pipe it
-  prints the commands as before.
-- `manina ask` says how far a running task is; `manina ask "QUESTION"` (or `? QUESTION` in the terminal of
-  `manina run`) gets an answer in words from a connected chat model, beside the run, which is not changed.
-- A task can be changed while it runs: type a message in the terminal of `manina run`, or `manina send "MESSAGE"` from
-  another one. The run takes it up before its next step, and a plan that a planner wrote is written again.
-  `manina runs` lists the runs going on. After a message, mode `auto` asks before every step that publishes, sends,
-  pays or deletes.
+Manina becomes a plugin that lets Claude Code and Codex use an iPhone from a Mac, with a one-line installer and
+`manina update`.
+
+### Install and update
+
+- A one-line installer for macOS and Linux, with no Node.js or npm: `curl -fsSL
+  https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh` puts the newest release (or
+  `MANINA_VERSION`) in `~/.manina`, checked against the release's `SHA256SUMS`, and links `~/.local/bin/manina`.
+- `manina update [VERSION]` brings an installer's install to the newest release (or VERSION): fetched, checked and
+  tried beside the version in use before it replaces it, so a failure leaves that version as it was; it keeps the
+  one before, and updates the phone skill it installed. `--check` only says which release is the newest.
+- About once a day, after a command in a terminal, a line says when a newer release is out; GitHub is asked with
+  nothing about you. Off with `MANINA_NO_UPDATE_CHECK=1`, in CI and with `--json`.
+- A command no longer ends a task going on in a server of another version: it uses that server, says so on stderr,
+  and the first command that finds no task in it replaces it. A server from before 0.2.1 cannot say it is busy, so
+  update from 0.2.0 or a 0.2.1 prerelease when no task is running.
+- The npm package is a launcher that fetches its version's archive from the GitHub release and checks it against
+  `SHA256SUMS`; it no longer lists the 0.2.0 platform packages.
+
+### Coding agents use the phone
+
+- `manina skill install [claude] [codex]` puts the phone skill where Claude Code and Codex read skills (following
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, or `--to DIR`); `manina skill uninstall` removes only what it wrote.
+- Direct commands for whoever decides each step (a coding agent, a script, you): `screen [--text]`, `tap X Y`,
+  `tap --text "LABEL"`, `press`, `drag` (iPhone), `swipe`, `back`, `home`, `type` and `wait "TEXT" [--gone]`. No
+  model is asked and nothing goes into the history.
+- `manina doctor` checks the server, Bluetooth, mirroring, reading the screen's text and the account, and gives the
+  next step for each failure, including an iPhone turned away because its pointer could not be seen.
+- The skill has the agent plan one specific goal per `manina run`, split bigger tasks, and look at the screen
+  instead of repeating a goal that did not end `done`.
+
+### Commands
+
+- `manina login` signs in to the Manina account straight away; `manina login --other` lists the other providers.
+  `manina login` and `manina logout` replace `manina auth login` and `manina auth logout`; `manina auth` still says
+  what is connected.
+- `manina model` chooses the actor and the planner (asking in a terminal, or `manina model actor NAME`), and
+  `manina model list` lists the models; it replaces `manina auth use` and `manina models`.
+- `manina` with no command, in a terminal, opens an interface to stay in: type a goal, follow and change the task,
+  answer its questions, and reach phones, models, intents and history with `/` commands.
+- `manina web` opens the same in a browser, with the iPhone's screen beside the task. It replaces the desktop app.
+- `manina send "MESSAGE"` changes a running task, `manina ask ["QUESTION"]` says how far it is or answers about it,
+  `manina stop [--run ID]` stops it from any terminal, and `manina runs` lists the tasks going on.
+- `manina mode ask|auto|always` (or `--mode`) sets how much a run does without asking; `--yes` is `--mode always`.
+- `manina login openai-codex` signs in with a ChatGPT account and uses that plan's Codex allowance.
+- The provider `openai` is listed as "OpenAI API key", beside "OpenAI Codex" (the ChatGPT plan).
+- The providers offered for models of your own are a list Manina chooses, and a model that looks at a screen can be
+  added in `manina.json` as the actor.
+- `manina history` starts each run with the start of its id, which `manina history show` takes.
+- An unknown command is refused at once, without starting the server first.
+- In a terminal, only errors are red; `manina doctor` colors each check's mark. `NO_COLOR` and `TERM=dumb` turn
+  colors off.
+- `--phone android:IP:PORT` picks an Android phone reached over Wi-Fi.
+
+### Runs
+
+- Steps that pay or buy always ask, in `ask` and `auto` alike. In `auto`, a step that sends, publishes or deletes is
+  done unasked only when the goal asks for it in so many words; a goal that only reads or looks asks.
 - A question before a step that publishes, sends, pays or deletes shows a four-digit code, and the step is done only
-  when that code is typed: a `y` typed ahead can no longer approve it. Other questions take only `y`, `n` or Enter,
-  typed after they appear; they used to take any line that did not start with `n` as a yes.
-- `manina auth login openai-codex` signs in with a ChatGPT account and runs its models on that plan's Codex allowance,
-  as planner and as actor. `--device` signs in with a code typed on any device.
-- `--phone android:IP:PORT` picks an Android phone reached over Wi-Fi: the port was cut off the serial before.
-- `manina mode ask|auto|always` (or `--mode` on one run) says how much a run does without asking. `ask`, the default,
-  asks before a step Manina is unsure of and before one that publishes, sends, pays or deletes; `auto` asks only before
-  such a step that the goal did not ask for; `always` asks nothing (`--yes` is `--mode always`). With nobody to ask,
-  the step is left for you.
-- A run that does nothing on the phone for five steps in a row, on a screen that stays the same, ends as `needs`,
-  saying it is stuck.
-- The providers offered are chosen by Manina (twenty that one API key reaches, and TypeSafe), instead of everything
-  pi-ai lists. A model that looks at a screen the way Jev does can be added in `manina.json` and used as the actor.
-- After an upgrade, the server that ran schedules in the background is started again with schedules on. It was
-  started without them, so scheduled intents stopped until the next login.
-- iPhone: the keyboard and pointer come back by themselves when the server starts, also while the phone is locked.
-  The Mac asks for the link to its phone instead of waiting for the phone, which does not come back to a Mac that
-  advertises a keyboard. Keys that have gone out of date (every link then ended on an encryption timeout, and the
-  phone had to be paired again by hand) are removed here, and a phone on the Mac's Apple Account is paired again at
-  once. A phone that has forgotten the Mac can pair again from Settings > Bluetooth: it used to fail with
-  "Unknown error".
-- iPhone: with the phone on a cable to the Mac, Manina is listed under Screen Mirroring on a network that filters
-  Bonjour between its devices (a university's, for one). The picture still comes over the network.
-- Anonymous usage stats from release builds (PostHog): commands and how runs end, never goals, screens or apps.
-  `manina telemetry [on | off]`, `DO_NOT_TRACK=1`. Sent from a background process: no command waits for it.
-- iPhone: the keyboard and pointer go only to the phone that mirrors. A phone on the Mac's Apple Account bonded by
-  itself and took the pointer while another phone mirrored; every device is now checked against the mirrored
-  picture before anything is tapped, and one that fails is turned away. A phone on a cable to the Mac mirrors again.
-- The npm package no longer lists the 0.2.0 platform packages: the launcher fetches the release's archive.
-- A saved intent's schedule must have what its kind needs (an interval its minutes, 5 to 10080; daily its HH:MM;
-  weekly its HH:MM and at least one day). An interval with no minutes used to be saved, run on every check (30 s)
-  and show as "Every undefined min". One saved by an older version or from the account that misses them, or has a
-  value out of range (an interval of 10^12 minutes ran every 30 s and broke `manina schedule list`), stays listed
-  as "Incomplete schedule", with "never runs" for its next run, and does not run.
-- A Manina account request that has to refresh the sign-in first counts that refresh in its own time limit (15 s for
-  an action, 30 s otherwise): a sign-in service that did not answer used to hold the run until you stopped it. A
-  request that runs out of time, before its answer or while the answer is still coming, says "Manina did not answer
-  in time" instead of "Manina is unavailable right now (0)" or "The operation timed out".
-- `manina intents add --platform` takes only `any`, `android`, `android:SERIAL` or `iphone`: `--platform ios` was
-  saved, and a scheduled intent then failed at every run. `manina history show latest` with no runs says there are
-  none instead of printing the usage.
+  when that code is typed. Other questions take only `y`, `n` or Enter.
+- On an iPhone, when the actor says the goal is done, a planner that sees the screen checks it, also with your own
+  `--steps`; when no check confirms it, `ask` asks you whether the goal is done. Going back and forth has the
+  planner check the screen, and two taps that change nothing lead to Back, a new plan, then a question.
+- A run that does nothing on the phone for five steps on a screen that stays the same ends as `needs` (stuck).
+- A message sent while a run's question waits is taken up once the question is answered; on an iPhone, one sent
+  while the last step or the first plan is decided is no longer lost.
+- With the Manina account, a busy model (502, 503 or 504) is asked again up to three times while the screen stays
+  the same, instead of ending the run as `error`; each try can be charged as an actor call.
+- `--steps` can type: a line such as `type: TEXT` or `输入：TEXT` gives the text to type.
+- A goal is at most 1,000 characters, checked everywhere it is given.
+- A run's record counts its model calls under `calls`.
+- `--max-steps` takes digits only, and `manina intents add` refuses two schedules at once and `--platform` values
+  other than `any`, `android[:SERIAL]` and `iphone`.
+- A saved intent's schedule must be complete; one that is not is listed as "Incomplete schedule" and never runs.
+- A Manina account request that refreshes the sign-in counts that in its time limit, and one that runs out of time
+  says "Manina did not answer in time".
+
+### iPhone
+
+- Typing no longer drops characters it cannot type and reports success: it types nothing and names them. The last
+  English letter before Chinese is no longer lost.
+- The keyboard and pointer reconnect by themselves when the server starts, go only to the phone that mirrors, and
+  out-of-date pairing keys are removed; a phone that forgot the Mac can pair again.
+- Pairing recommends turning AssistiveTouch's **Always Show Menu** off, so its button cannot cover a control.
+- With the phone on a cable, Manina is listed under Screen Mirroring on a network that filters Bonjour.
+- After an upgrade, the background server that ran schedules starts again with schedules on.
+- `manina iphone shot FILE` creates the file readable only by you.
+
+### Server and privacy
+
+- The server refuses requests that name this computer other than `127.0.0.1` or `localhost`, and answers what the
+  person can fix (phone busy, no model, no phone) with 409 and a code.
+- `POST /runs/:id/stop` says whether the run was stopped, and `GET /account` signed out is a 409 `signed_out`.
+- Anonymous usage stats (PostHog) from release builds: numbers and words from a fixed list, never goals, screens,
+  apps or what was typed. The notice is shown before anything is sent; `manina telemetry off` or `DO_NOT_TRACK=1`
+  stops them.
+
+### Licence and source
+
+- **Licence**: Business Source License 1.1, which becomes Apache-2.0 four years after each version is first
+  published under it. The AirPlay receiver stays GPL-3.0. Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags
+  keep their MIT licence.
+- The Mac archives carry the AirPlay receiver's source and how to build it (`native/receiver-source/`,
+  `native/SOURCE.receiver`), and the release's page has that source with UxPlay's. The receiver is no longer built
+  for the building CPU only, so the Intel Mac one runs on older Intel Macs.
 
 ## 0.2.0 · 2026-12-01
 
@@ -303,7 +119,7 @@ with no extra hardware.
   `manina iphone pair`, `status`, `shot`, `input`, `forget`, and `--phone iphone`. Taps correct their aim from the
   mirrored picture; apps open through Spotlight; text is typed in English and, through the pinyin keyboard, in Chinese.
   It replaces the iPhone support of 0.1 and its `manina iphone` commands.
-- **Providers**, the way opencode has them. `manina auth login` connects Manina (the browser sign-in), TypeSafe (Jev), or
+- **Providers.** `manina auth login` connects Manina (the browser sign-in), TypeSafe (Jev), or
   any provider pi-ai knows with an API key, or an API of your own; a model is named `provider/model`
   (`manina models`, `manina auth use --actor ... --planner ...`). `auth list`, `auth logout` and `auth use` replace
   `login`, `logout` and `whoami`. Without a Manina account, runs and intents stay on this computer.

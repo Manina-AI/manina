@@ -1,4 +1,4 @@
-// `manina update`: an install made by install.sh brought to the newest release, the way pi updates itself. The
+// `manina update`: an install made by install.sh brought to the newest release, beside the version in use. The
 // new version is fetched from its release, checked against the release's SHA256SUMS, unpacked into staging, run
 // (it has to say it is that version), moved into versions/VERSION, and only then named in current-version; the
 // versions other than it and the one that ran the update are removed. A failure before current-version changes
