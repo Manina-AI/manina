@@ -36,7 +36,6 @@ test("schedule flags are read and described", () => {
 })
 
 test("with no account, intents are kept on this computer", async () => {
-  const configBefore = process.env.MANINA_CONFIG_DIR
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   const store = intentStore()
   expect(store.kind).toBe("local")
@@ -49,6 +48,5 @@ test("with no account, intents are kept on this computer", async () => {
   expect(() => findIntent(list, "nope")).toThrow("no intent")
   await store.remove(saved.id!)
   expect(await store.list()).toEqual([])
-  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
-  else process.env.MANINA_CONFIG_DIR = configBefore
+  delete process.env.MANINA_CONFIG_DIR
 })

@@ -305,6 +305,8 @@ test("OpenAI Codex is signed in to, not given a key: its models see, they are ca
   expect(chatgptToken("acct", "old").split(".")[1]).toMatch(/[-_]/)
   const listed = async () => (await listProviders()).find((p) => p.id === "openai-codex")!
   expect(await listed()).toMatchObject({ name: "OpenAI Codex", connected: false, signIn: true })
+  // the one a key connects is named for that, under the id it had
+  expect((await listProviders()).find((p) => p.id === "openai")).toMatchObject({ name: "OpenAI API key" })
   // the other providers pi-ai could sign in to stay key providers here
   for (const id of ["openai", "anthropic", "openrouter", "xai"]) expect((await listProviders()).find((p) => p.id === id)!.signIn).toBeUndefined()
   // what a sign-in leaves in auth.json, with an access token that ran out a minute ago

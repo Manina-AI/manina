@@ -228,59 +228,6 @@ test("each way the iPhone can be not ready has its own next step", () => {
 })
 
 
-// What doctor says with mirroring off: main's next step, then what to do when the iPhone says it could not connect
-// (it has moved to another network, where only `manina iphone pair` lets it in again). That one string, and the
-// report that holds it, are all that change; with mirroring on, doctor prints what main printed.
-const MIRRORING_NEXT_ON_MAIN = "ask the person to open Control Centre on the iPhone and choose Screen Mirroring > Manina (needed again after every server restart)"
-const COULD_NOT_CONNECT = "; if the iPhone says it could not connect, the person puts it and this Mac on the same Wi-Fi, runs `manina iphone pair` and chooses Screen Mirroring > Manina again"
-const offReport = (next: string) =>
-  "ok    server     running\n" +
-  "ok    bluetooth  powered on\n" +
-  "ok    iphone     paired, listening to the keyboard and pointer\n" +
-  "FAIL  mirroring  off: there is no picture\n" +
-  `                 → ${next}\n` +
-  "ok    account    signed in to Manina, $0.76 left\n" +
-  "\n" +
-  "Fix the first FAIL, then run `manina doctor` again."
-const offChecks = (next: string) => [
-  { name: "server", ok: true, saw: "running" },
-  { name: "bluetooth", ok: true, saw: "powered on" },
-  { name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" },
-  { name: "mirroring", ok: false, saw: "off: there is no picture", next },
-  { name: "account", ok: true, saw: "signed in to Manina, $0.76 left" },
-]
-
-test("mirroring off: doctor adds what to do when the iPhone says it could not connect, and changes nothing else", async () => {
-  iphone = { mirroring: false, phoneIp: "192.0.2.7" }
-  const next = MIRRORING_NEXT_ON_MAIN + COULD_NOT_CONNECT
-  const text = await manina("doctor")
-  expect(text).toEqual({ code: 1, out: "", err: offReport(next) + "\n" })
-  const json = await manina("doctor", "--json")
-  expect(json).toEqual({ code: 1, out: JSON.stringify({ status: "error", error: offReport(next), data: { ready: false, checks: offChecks(next) } }) + "\n", err: "" })
-  // Without the added sentence, both are main's bytes: the mirroring check's `next`, and the `error` report holding it.
-  const asOnMain = (said: { out: string; err: string }) => (said.out + said.err).replaceAll(COULD_NOT_CONNECT, "")
-  expect(asOnMain(text)).toBe(offReport(MIRRORING_NEXT_ON_MAIN) + "\n")
-  expect(asOnMain(json)).toBe(JSON.stringify({ status: "error", error: offReport(MIRRORING_NEXT_ON_MAIN), data: { ready: false, checks: offChecks(MIRRORING_NEXT_ON_MAIN) } }) + "\n")
-  // The saved address is not doctor's to print.
-  expect(text.err + json.out).not.toContain("192.0.2.7")
-})
-
-test("mirroring on: doctor prints what main printed", async () => {
-  iphone = { mirroring: true, phoneIp: "192.0.2.7" }
-  const checks = [
-    { name: "server", ok: true, saw: "running" },
-    { name: "bluetooth", ok: true, saw: "powered on" },
-    { name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" },
-    { name: "mirroring", ok: true, saw: "on (iPhone16,2)" },
-    { name: "screen", ok: true, saw: "iphone: 720 x 1560, 0 pieces of text read" },
-    { name: "account", ok: true, saw: "signed in to Manina, $0.76 left" },
-  ]
-  expect(await manina("doctor")).toEqual({ code: 0, err: "", out:
-    "ok    server     running\nok    bluetooth  powered on\nok    iphone     paired, listening to the keyboard and pointer\nok    mirroring  on (iPhone16,2)\n" +
-    "ok    screen     iphone: 720 x 1560, 0 pieces of text read\nok    account    signed in to Manina, $0.76 left\n\nThe phone is ready for `manina screen`, `tap` and the rest.\n" })
-  expect(await manina("doctor", "--json")).toEqual({ code: 0, err: "", out: JSON.stringify({ status: "ok", data: { ready: true, checks } }) + "\n" })
-})
-
 const AWAY = "turned away Bluetooth device 1a2b3c4d: its pointer did not move the mirrored picture"
 const OTHER_DEVICE = { code: "other_device", stage: "phones.ready", error: "the Bluetooth keyboard and pointer reach another device" }
 type Said = { name: string; ok: boolean; next?: string }

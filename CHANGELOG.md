@@ -2,14 +2,8 @@
 
 ## Unreleased
 
-- When the iPhone is not mirroring, `manina doctor`'s next step adds what to do if the iPhone says it could not
-  connect: put it and the Mac on the same Wi-Fi, run `manina iphone pair`, and choose Screen Mirroring > Manina
-  again. Before, it said only to choose Screen Mirroring > Manina, which fails again after the phone has moved to
-  another network. The README and the phone skill say the same.
-- Tests no longer leave the settings folder unset: four test files deleted `MANINA_CONFIG_DIR` when done, so the
-  files after them used the real one, and the skill test ran its examples there; a draft skill line with
-  `manina serve --stop` stopped the real server. The skill test now runs only commands the stand-in server takes,
-  each in a home of its own, and every test is followed by a check that the settings folder is still set.
+- The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
+  the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
   logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
 - `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.

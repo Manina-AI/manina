@@ -197,7 +197,7 @@ manina run "打开设置，进入 WLAN"
 手机和 Mac 需要满足：
 
 - iPhone 和 Mac 连接同一个 Wi-Fi。Apple 芯片 Mac 已用真机验证；Intel Mac 的发布包也包含相同的辅助程序，尚未用真 iPhone 验证。
-- iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina doctor` 会说明。如果 iPhone 提示无法连接，把它和 Mac 连到同一个 Wi-Fi，运行 `manina iphone pair`，再选一次「屏幕镜像 → Manina」。
+- iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina doctor` 会说明。
 - 打开辅助触控，这样指针才会显示；并在辅助触控设置里关掉「始终显示菜单」，这样连着 Manina 时悬浮按钮会隐藏。这个开关开着时，悬浮按钮可能挡住某个按钮，agent 会用 `manina drag` 把它拖开。
 - 输入中文时，iPhone 的键盘列表里要有简体拼音。
 - 手机已解锁：Manina 过不了锁屏密码。
