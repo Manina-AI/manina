@@ -243,7 +243,7 @@ export type SignInStep = { url: string; code?: string }
 export async function signIn(provider: string, show: (step: SignInStep) => void, options: { device?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   const all = models()
   if (!all.getProvider(provider)) throw new NoProviderError(`no provider "${provider}"`)
-  if (!signedInTo.has(provider)) throw new Error(`"${provider}" is connected with a key: manina auth login ${provider} --key KEY`)
+  if (!signedInTo.has(provider)) throw new Error(`"${provider}" is connected with a key: manina login ${provider} --key KEY`)
   const port = CALLBACK_PORT[provider]
   // When the port is taken the flow would show its page all the same and then wait for an address typed by
   // hand, which nobody is asked for here: said now instead.
@@ -318,7 +318,7 @@ export async function saveKey(provider: string, key: string): Promise<void> {
   const found = models().getProvider(provider)
   if (!found) throw new NoProviderError(`no provider "${provider}"`)
   // A key saved for it would replace the sign-in and connect nothing.
-  if (!found.auth.apiKey) throw new InputError(`"${provider}" takes no key: sign in with \`manina auth login ${provider}\``)
+  if (!found.auth.apiKey) throw new InputError(`"${provider}" takes no key: sign in with \`manina login ${provider}\``)
   await alone(provider, () => saveCredential(provider, { type: "api_key", key } satisfies Credential))
 }
 
