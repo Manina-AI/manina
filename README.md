@@ -23,7 +23,7 @@ English · [简体中文](README.zh-CN.md)
 ```sh
 manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
 manina skill install           # installs the skill for Claude Code and Codex
-manina login manina            # optional: delegate whole tasks to Manina's model
+manina login                   # optional: delegate whole tasks to Manina's model
 ```
 
 Start a new Claude Code or Codex session from that shell and ask, “Open Settings on my iPhone and tell me the iOS version.”
@@ -132,7 +132,7 @@ stop and ask you before it sends, posts, pays or deletes anything you did not as
 ### 4. Sign in to Manina
 
 ```sh
-manina login manina       # opens the sign-in page in your browser
+manina login              # opens the sign-in page in your browser
 ```
 
 On a fresh setup, `manina run` now uses Manina's own model, billed to your account. `manina auth` shows
@@ -199,6 +199,24 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | See what was run | `manina history` |
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
+
+With your own steps, the run can type a line that is `type` (in any case) or `输入`, then either a colon (`:` or
+`：`) and the text, or the text in quotes: `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`. Spaces before
+the colon or the quote are allowed, the colon form takes the rest of the line, trimmed, and nothing else may be on
+the line. Other forms, such as `Type TEXT` or the text alone, go as before. When the run types for such a line, it
+takes the text from the line if all of these hold:
+
+- the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
+  from your line);
+- it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due),
+  and that number is the line's;
+- so far in the run, Manina has not tried to type the text of a step it was unsure of, no typing from your lines has
+  failed, no line with the same text was typed this way, and you have not been asked anything.
+
+The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
+few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks
+become their ASCII ones), and a text can be left partly typed when typing fails. Put the tap on the field in a step
+of its own before it. Everything else is as without this feature.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
@@ -361,7 +379,7 @@ iPhones).
 
 | Command | |
 |---|---|
-| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
+| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`) |
@@ -451,7 +469,7 @@ A local server holds the phones and does the runs. Commands that need it start i
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
 
-`manina login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
+`manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
 ## Advanced: models of your own
@@ -459,7 +477,7 @@ one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the 
 `manina run` is built for the Manina account. It can also run on a model provider of your own, with an API key.
 Existing providers are kept for development. No new providers will be added.
 
-`manina login` lists what can be connected, and `manina login NAME` goes straight to one.
+`manina login NAME` connects one, and `manina login --other` lists what can be connected.
 
 | Provider | Does | Connect with |
 |---|---|---|
@@ -574,13 +592,8 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 1. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
 2. Set the version in every `package.json`, and merge.
-3. Sync the receiver's source repository,
-   [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver): copy in
-   `native/airplay`'s `CMakeLists.txt`, `LICENSE`, `peer.patch` and `receiver.c` as they are at the merge, add the
-   version to its README's table, commit, and push the tag `vX.Y.Z` there. The Mac archives' `native/SOURCE.receiver`
-   points at that tag, and a tag push here stops before building when that tag is missing (a branch of the same name
-   does not count), its files differ, or its README does not say how to build them.
-4. Push the tag `vX.Y.Z`.
+3. Push the tag `vX.Y.Z`. The Mac archives' `native/SOURCE.receiver` names `native/airplay/` at that tag as the
+   receiver's source.
 
 [The release workflow](.github/workflows/release.yml) then:
 
@@ -588,7 +601,7 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
   licence, `SOURCE.receiver`, its source in `receiver-source/` and the notices of what is built into it), and runs
   the program it built there;
 - publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source
-  (`manina-receiver-source-X.Y.Z.tar.gz`: the tag's files and the UxPlay archive they build) and, on the release's
+  (`manina-receiver-source-X.Y.Z.tar.gz`: `native/airplay/` at the tag and the UxPlay archive it builds) and, on the release's
   page, where that source is and which libplist and OpenSSL each Mac archive links;
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
@@ -617,8 +630,8 @@ Version 0.2.0 and the 0.2.1-rc.1 through 0.2.1-rc.4 tags retain their [MIT licen
 The AirPlay receiver in `native/airplay` links [UxPlay](https://github.com/FDH2/UxPlay) and is under GPL-3.0, see
 [its licence](native/airplay/LICENSE): it is built and shipped as its own program, which the server starts and talks
 to over a pipe. The Mac archives carry it as `native/receiver`, with its source in `native/receiver-source/` and
-`native/SOURCE.receiver`, which says how to build it. In a release that source is also the tag `vX.Y.Z` of
-[Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), and the release's page has it
-with UxPlay's source; a build that is not a release names no tag, only the commit it was built from. It is built from
+`native/SOURCE.receiver`, which says how to build it. In a release that source is also `native/airplay/` of this
+repository at the tag `vX.Y.Z` (its [README](native/airplay/README.md) says how to build it), and the release's page
+has it with UxPlay's source; a build that is not a release names no tag, only the commit it was built from. It is built from
 UxPlay's library, which includes csrp (MIT) and llhttp (MIT), and links libplist (LGPL-2.1-or-later) and OpenSSL
 (Apache-2.0) statically; their notices are in the archive's `THIRD_PARTY_LICENSES.txt`.

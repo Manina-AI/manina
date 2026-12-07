@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { findOrigin, linked, receiverNotices, SOURCE_FILES, SOURCE_REPO, sourceNotice } from "./receiver.ts"
+import { findOrigin, linked, receiverNotices, REPO, SOURCE_FILES, sourceNotice } from "./receiver.ts"
 
 const airplay = resolve(import.meta.dir, "..", "native", "airplay")
 const versions = { libplist: "2.8.1", OpenSSL: "4.1.0" }
@@ -20,10 +20,17 @@ describe("the receiver's notices in a package", () => {
     expect(linked("libplist 2.8.1 2.8.1\nOpenSSL 3.0.0 3.0.0\n").OpenSSL).toBe("3.0.0")
   })
 
-  test("a release's SOURCE.receiver names its tag, the files and how to build them", () => {
+  test("SOURCE_FILES is every file of native/airplay", () => {
+    // a build directory made there by its README's commands, or a .DS_Store, is not source
+    const files = readdirSync(airplay, { withFileTypes: true }).filter((entry) => entry.isFile() && !entry.name.startsWith("."))
+    expect(files.map((entry) => entry.name).sort()).toEqual([...SOURCE_FILES].sort())
+  })
+
+  test("a release's SOURCE.receiver names native/airplay at its tag, the files and how to build them", () => {
     const text = sourceNotice("0.2.1", versions, { release: true })
-    expect(text).toContain(`${SOURCE_REPO}/tree/v0.2.1`)
-    expect(text).toContain(`${SOURCE_REPO}/archive/refs/tags/v0.2.1.tar.gz`)
+    expect(REPO).toBe("https://github.com/Manina-AI/manina")
+    expect(text).toContain(`${REPO}/tree/v0.2.1/native/airplay`)
+    expect(text).toContain(`${REPO}/archive/refs/tags/v0.2.1.tar.gz`)
     expect(text).toContain("manina-receiver-source-0.2.1.tar.gz")
     expect(text).toContain("native/receiver-source/")
     for (const file of SOURCE_FILES) {
@@ -43,6 +50,7 @@ describe("the receiver's notices in a package", () => {
     expect(text).not.toContain("refs/tags")
     expect(text).toContain("not from a release")
     expect(text).toContain("native/airplay of Manina commit abc123 with changes not committed")
+    expect(text).toContain(`Manina is ${REPO}.`)
     expect(text).toContain("native/receiver-source/")
   })
 

@@ -98,7 +98,7 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
 /phone [android[:SERIAL]|iphone[:NAME]|auto]   the phones, or which one the next task uses
 /mode [ask|auto|always]                 how much a task does without asking
 /model [actor|planner MODEL]  /model list [PROVIDER]   which model looks at the screen or plans; the models
-/auth  /login [PROVIDER]                what is connected; connect Manina or a provider
+/auth  /login [PROVIDER]                what is connected; sign in to Manina, or connect a provider
 /intents  /run NAME  /schedule          saved intents; run one; when the scheduled ones run next
 /runs  /follow ID                       the tasks going on now; follow another one
 /history                                the last tasks

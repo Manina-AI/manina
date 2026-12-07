@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep } from "../src/index.ts"
+import { appFromStep, appPackages, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -38,4 +38,20 @@ test("steps name apps and text", () => {
   expect(textFromStep(`输入"你好"`)).toBe("你好")
   expect(textFromStep("Type hello world")).toBe("hello world")
   expect(textFromStep("点输入框")).toBe("")
+})
+
+test("the text a step of the person's own types: only a step that is just that", () => {
+  expect(typedText('type "tea"')).toBe("tea")
+  expect(typedText('  Type "  two spaces "  ')).toBe("  two spaces ")
+  expect(typedText('type "a \\"quote\\" and \\\\"')).toBe('a "quote" and \\')
+  expect(typedText("type: green tea ")).toBe("green tea")
+  expect(typedText("type：茶")).toBe("茶")
+  expect(typedText("输入：你好")).toBe("你好")
+  expect(typedText("输入:你好")).toBe("你好")
+  expect(typedText('输入"你好"')).toBe("你好")
+  expect(typedText("输入“你好”")).toBe("你好")
+  expect(typedText("输入「你好」")).toBe("你好")
+  for (const step of ['Type "DELETE" to confirm', 'type "tea" then tap "Search"', 'type "unclosed', 'type "ends \\"', "Type hello", "点输入框", "输入框", "在输入框输入：你好", "type:", 'type ""', "输入「」", "typed: x"]) {
+    expect([step, typedText(step)]).toEqual([step, ""])
+  }
 })

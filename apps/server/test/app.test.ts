@@ -66,6 +66,7 @@ const pickOne = async (spec = "") => {
 const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
+const configBefore = process.env.MANINA_CONFIG_DIR
 beforeAll(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   delete process.env.TYPESAFE_API_KEY
@@ -73,7 +74,11 @@ beforeAll(() => {
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
   api = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" })
 })
-afterAll(() => server.stop(true))
+afterAll(() => {
+  server.stop(true)
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
+})
 
 async function follow(id: string, onAsk?: (ask: ServerEvent & { type: "ask" }) => Promise<void>): Promise<ServerEvent[]> {
   const events: ServerEvent[] = []

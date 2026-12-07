@@ -35,6 +35,10 @@
 - The phone skill says how to test with two phones (a message, an invitation or a call from one to the other): one
   command per phone, `wait` on the second for what should arrive, a place on one phone's picture never used on the
   other, and a banner caught as it shows or found afterwards.
+- `manina login` with no provider signs in to the Manina account straight away, instead of asking which provider to
+  connect; `/login` in the terminal interface does the same. `manina login manina` still works. The list of
+  providers is now `manina login --other`, and comes up too when `--key`, `--api`, `--model`, `--vision`,
+  `--anthropic` or `--device` is given without a provider.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
@@ -68,6 +72,16 @@
   a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
   fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
   write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
+- `--steps` can type: the run can type a line of your own steps that is `type` (in any case) or `输入`, then a colon
+  (`:` or `：`) and the text, or the text in quotes (`type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」`), with
+  nothing else on the line. When it types for
+  such a line, it takes the text from the line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar
+  for this alone) and names the line's number itself; and if, so far in the run, Manina has not tried to type the
+  text of a step it was unsure of, no typing from your lines has failed, no line with the same text was typed this
+  way, and you have not been asked anything. The text goes into the field that has the focus, as any text
+  Manina types: the field's contents are not checked, a few characters do not come out as written (on an iPhone a
+  Tab moves to the next field and some full-width marks become their ASCII ones), and a text can be left partly
+  typed when typing fails. Other forms, such as `Type TEXT` or the text alone, and everything else are as before.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
   what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
   a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).
@@ -153,11 +167,11 @@
   The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch
   covering a control, `home` opening the app switcher), and asks the agent to suggest an issue on GitHub when the
   person says something went wrong.
-- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, and `native/SOURCE.receiver`
-  says how to build it, with the SHA-256 of the files it was built from and the libplist and OpenSSL versions read
-  from the libraries linked in. In a release it also names the tag of the release in
-  [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), and the release's page
-  has that source with UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
+- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, with a `README.md` that says how
+  to build it, and `native/SOURCE.receiver` says how to build it too, with the SHA-256 of the files it was built from
+  and the libplist and OpenSSL versions read from the libraries linked in. In a release it also names the receiver's
+  source in this repository, `native/airplay/` at the release's tag, and the release's page has that source with
+  UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
   csrp (MIT), llhttp (MIT), libplist (LGPL-2.1-or-later) and OpenSSL (Apache-2.0). The
   receiver is no longer compiled for the building CPU (`-march=native`), so the Intel Mac one runs on older Intel Macs
   too.

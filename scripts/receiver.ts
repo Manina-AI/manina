@@ -1,17 +1,18 @@
 // What a package with the AirPlay receiver says about it: where its source is (native/SOURCE.receiver, with the
 // source itself in native/receiver-source/), and the notices of what is built into it (added to
-// THIRD_PARTY_LICENSES.txt). The receiver is GPL-3.0. A release's source is also the tag vVERSION of SOURCE_REPO,
-// which the release workflow checks before it builds; a build that is not a release names no tag.
+// THIRD_PARTY_LICENSES.txt). The receiver is GPL-3.0. Its source is native/airplay/ of this repository: a release's
+// is that directory at the tag vVERSION of REPO, and the release's page has it with UxPlay's archive (the release
+// workflow bundles it); a build that is not a release names no tag, only its commit.
 
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
-export const SOURCE_REPO = "https://github.com/Manina-AI/manina-airplay-receiver"
-export const RELEASES = "https://github.com/Manina-AI/manina/releases"
-/** The files of native/airplay: what the receiver is built from, what native/receiver-source/ holds, and what the
- * source repository holds at each tag. */
-export const SOURCE_FILES = ["CMakeLists.txt", "LICENSE", "peer.patch", "receiver.c"]
+export const REPO = "https://github.com/Manina-AI/manina"
+export const RELEASES = `${REPO}/releases`
+/** The files of native/airplay, all of them: what the receiver is built from and how (README.md), what
+ * native/receiver-source/ holds, and what the release's source bundle holds besides UxPlay's archive. */
+export const SOURCE_FILES = ["CMakeLists.txt", "LICENSE", "README.md", "peer.patch", "receiver.c"]
 
 const root = resolve(import.meta.dir, "..")
 const airplay = join(root, "native", "airplay")
@@ -55,8 +56,8 @@ export function uxplay(cmake: string): { commit: string; url: string; sha256: st
   return { commit: url[1], url: url[0], sha256 }
 }
 
-/** Where a build's source is said to be. A release (the workflow, after checking the tag) names the tag of its
- * version; any other build names only the commit it was built from, and whether native/airplay had changes. */
+/** Where a build's source is said to be. A release (the workflow, building the tag) names the tag of its version;
+ * any other build names only the commit it was built from, and whether native/airplay had changes. */
 export type Origin = { release: true } | { release: false; commit?: string; changed?: boolean }
 
 /** The origin of a build, asked of Git only for a package with the receiver. Without Git, or outside a checkout, the
@@ -84,12 +85,13 @@ export function sourceNotice(version: string, versions: Record<string, string>, 
   const ux = uxplay(readFileSync(join(dir, "CMakeLists.txt"), "utf8"))
   const where = origin.release
     ? [
-        `This is the receiver of Manina ${version}. Its source is native/receiver-source/ beside it, and the tag ${tag} of`,
+        `This is the receiver of Manina ${version}. Its source is native/receiver-source/ beside it, and native/airplay/`,
+        `of Manina at the tag ${tag}, which holds the same files:`,
         "",
-        `  ${SOURCE_REPO}/tree/${tag}`,
-        `  ${SOURCE_REPO}/archive/refs/tags/${tag}.tar.gz`,
+        `  ${REPO}/tree/${tag}/native/airplay`,
+        `  ${REPO}/archive/refs/tags/${tag}.tar.gz (all of Manina; the receiver is its native/airplay/)`,
         "",
-        `which holds the same files. The release's page has them with UxPlay's source, as manina-receiver-source-${version}.tar.gz:`,
+        `The release's page has them with UxPlay's source, as manina-receiver-source-${version}.tar.gz:`,
         "",
         `  ${RELEASES}/tag/${tag}`,
       ]
@@ -101,6 +103,7 @@ export function sourceNotice(version: string, versions: Record<string, string>, 
               "native/receiver-source/ beside it, native/airplay of Manina commit unknown (Git could not say which commit",
               "it was built from; the SHA-256 of the files below says which files they are).",
             ]),
+        `Manina is ${REPO}.`,
       ]
   return [
     "The AirPlay receiver",
@@ -126,7 +129,8 @@ export function sourceNotice(version: string, versions: Record<string, string>, 
     `  OpenSSL ${versions.OpenSSL} (Apache-2.0)  https://github.com/openssl/openssl/releases/tag/openssl-${versions.OpenSSL}`,
     "",
     "To build it on macOS, with the Xcode Command Line Tools and Homebrew (CMake downloads UxPlay, so this needs the",
-    "network):",
+    "network), from the directory that holds native/ (in a checkout of Manina, name native/airplay in place of",
+    "native/receiver-source; native/receiver-source/README.md says more):",
     "",
     "  brew install cmake pkg-config openssl libplist",
     "  cmake -S native/receiver-source -B build -DCMAKE_BUILD_TYPE=Release",
