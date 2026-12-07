@@ -16,6 +16,17 @@
   npm, an unpacked archive or a checkout is not updated: it says how.
 - After a command in a terminal, about once a day, a line says when a newer release is out. GitHub is asked in the
   background, with nothing about you; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is off in CI and with `--json`.
+- With Manina's own actor, a busy model no longer ends the run as `error` at once. When Manina answers the actor's
+  request for a step with 502, 503 or 504, the run waits (the seconds of `Retry-After`, or else about 1, 2 and 4
+  seconds; no ask is started later than 20 seconds after the first busy answer), then asks the actor again about the
+  same screenshot, provided the screen still looks the same (a new screenshot is taken only to compare), up to three
+  times. Nothing else of the step is done again, and it is still one step. If the model is still busy, or the screen
+  no longer looks the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further
+  ask is made. A call that cannot connect, gets no answer in time or is refused is not asked again, and nothing else
+  is: the planner, finding an element, your account, saved tasks and history are tried once, as before. Each ask
+  again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost
+  on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges for
+  one step.
 - `manina login` with no provider signs in to the Manina account straight away, instead of asking which provider to
   connect; `/login` in the terminal interface does the same. `manina login manina` still works. The list of
   providers is now `manina login --other`, and comes up too when `--key`, `--api`, `--model`, `--vision`,

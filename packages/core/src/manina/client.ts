@@ -12,8 +12,11 @@ const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_
 
 /** A refused call, with what the person can do about it. */
 export class ApiError extends Error {
-  /** `timedOut`: no answer came in time. */
-  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false) {
+  /**
+   * `timedOut`: no answer came in time. `answer`: present when `status` is the direct answer to the request made (not
+   * one after a redirect), with its Retry-After header as it came.
+   */
+  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }) {
     super(
       {
         signin: "signed out: run `manina login manina`",
@@ -113,7 +116,7 @@ export class Client {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: both,
       })
-      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)
+      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.redirected ? undefined : { retryAfter: res.headers.get("retry-after") })
       return await res.text()
     } catch (error) {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
