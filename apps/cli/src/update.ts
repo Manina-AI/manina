@@ -206,7 +206,7 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
     return program
   }
   const release = releaseOf(version, env)
-  say(`Downloading ${ARCHIVE} for ${version}…`)
+  say(`Downloading manina ${version}…`)
   const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`)])
   const wanted = sums.toString().split("\n").map((line) => line.trim().split(/\s+/)).find(([, file]) => file === ARCHIVE)?.[0]
   if (!wanted) throw new Error(`the release's SHA256SUMS (${release}) does not list ${ARCHIVE}`)
