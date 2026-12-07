@@ -3,7 +3,7 @@ import { openSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
-import type { LiveRuns } from "@manina/contracts"
+import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
 import { alive, endpoint, readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
@@ -42,8 +42,8 @@ export async function connect(way?: Way): Promise<Connection> {
 
 /** Whether the server says a task is going on in it; a server that does not say has none. */
 async function busy(info: ServerInfo): Promise<boolean> {
-  const going = await new Connection(endpoint(info), statsHeaders()).get<LiveRuns>("/runs", AbortSignal.timeout(2000)).catch(() => undefined)
-  return Boolean(going?.runs?.length)
+  const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000)).catch(() => undefined)
+  return Boolean(health?.tasks)
 }
 
 /**

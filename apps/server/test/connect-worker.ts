@@ -1,5 +1,5 @@
 // For client.test.ts, in a process of its own with the test's config dir. `serve`: a stand-in server that writes
-// server.json and answers /health (as SERVE_VERSION, else this version), /runs (with a task when SERVE_RUNS is
+// server.json and answers /health (as SERVE_VERSION, else this version, with a task going on when SERVE_TASKS is
 // set) and /shutdown, noting each request on stdout; it is also what `connect` starts in place of another version,
 // since this file is the program. Otherwise: `connect`, then one request it refuses, said on stdout as JSON.
 import { writeFileSync } from "node:fs"
@@ -15,8 +15,7 @@ if (process.argv[2] === "serve") {
     fetch(req) {
       const path = new URL(req.url).pathname
       console.log(`${req.method} ${path}`)
-      if (path === "/health") return Response.json({ version, pid: process.pid, schedules: false })
-      if (path === "/runs") return Response.json({ runs: process.env.SERVE_RUNS ? [{ id: "1234abcd", at: "", goal: "Open Settings", phone: "iPhone", steps: 3 }] : [] })
+      if (path === "/health") return Response.json({ version, pid: process.pid, schedules: false, tasks: process.env.SERVE_TASKS ? 1 : 0 })
       if (path === "/shutdown") setTimeout(() => process.exit(0), 10)
       return Response.json({ error: "no such thing" }, { status: 404 })
     },

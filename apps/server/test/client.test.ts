@@ -12,7 +12,7 @@ const WORKER = join(import.meta.dir, "connect-worker.ts")
 async function connectTo(version: string, task: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "manina-connect-"))
   const env = { PATH: process.env.PATH ?? "", HOME: dir, MANINA_HOME: join(dir, "manina"), MANINA_CONFIG_DIR: join(dir, "config"), CLAUDE_CONFIG_DIR: join(dir, "claude"), CODEX_HOME: join(dir, "codex"), MANINA_TELEMETRY: "0" }
-  const old = Bun.spawn(["bun", WORKER, "serve"], { env: { ...env, SERVE_VERSION: version, ...(task ? { SERVE_RUNS: "1" } : {}) }, stdout: "pipe" })
+  const old = Bun.spawn(["bun", WORKER, "serve"], { env: { ...env, SERVE_VERSION: version, ...(task ? { SERVE_TASKS: "1" } : {}) }, stdout: "pipe" })
   const serverJson = join(dir, "config", "server.json")
   const named = () => {
     try {
@@ -52,8 +52,8 @@ test("a server of another version with no task going on is replaced", async () =
   expect(await requests(seen.old)).toContain("POST /shutdown")
 })
 
-test("a server of this version is used, and is not asked about its tasks", async () => {
+test("a server of this version is used as it is", async () => {
   const seen = await connectTo(VERSION, true)
   expect(seen).toMatchObject({ code: 0, oldEnded: false, server: VERSION, stderr: "", error: "no such thing" })
-  expect(await requests(seen.old)).not.toContain("GET /runs")
+  expect(await requests(seen.old)).not.toContain("POST /shutdown")
 })
