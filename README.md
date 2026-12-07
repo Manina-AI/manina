@@ -317,7 +317,8 @@ What the phone and the Mac must be:
 - An iPhone and a Mac on the same Wi-Fi. The iPhone path has been tested on Apple silicon. The Intel
   Mac package includes the same helpers, but control of a real iPhone on Intel is untested.
 - The iPhone mirroring to the Mac (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
-  server restarts, and `manina doctor` says when it is not.
+  server restarts, and `manina doctor` says when it is not. If the iPhone says it could not connect, put it and the
+  Mac on the same Wi-Fi, run `manina iphone pair`, and choose Screen Mirroring > Manina again.
 - AssistiveTouch on, so the pointer shows, and **Always Show Menu** off in its settings, so its floating button
   stays hidden while Manina is connected. With that switch on, the button can sit on a control, and the agent drags
   it aside (`manina drag`).

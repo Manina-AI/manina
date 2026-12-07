@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- When the iPhone is not mirroring, `manina doctor`'s next step adds what to do if the iPhone says it could not
+  connect: put it and the Mac on the same Wi-Fi, run `manina iphone pair`, and choose Screen Mirroring > Manina
+  again. Before, it said only to choose Screen Mirroring > Manina, which fails again after the phone has moved to
+  another network. The README and the phone skill say the same.
+- Tests no longer leave the settings folder unset: four test files deleted `MANINA_CONFIG_DIR` when done, so the
+  files after them used the real one, and the skill test ran its examples there; a draft skill line with
+  `manina serve --stop` stopped the real server. The skill test now runs only commands the stand-in server takes,
+  each in a home of its own, and every test is followed by a check that the settings folder is still set.
 - In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
   the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
   red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next

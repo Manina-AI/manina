@@ -167,7 +167,7 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
   checks.push(
     s.mirroring
       ? { name: "mirroring", ok: true, saw: `on${s.model ? ` (${s.model})` : ""}` }
-      : { name: "mirroring", ok: false, saw: "off: there is no picture", next: "ask the person to open Control Centre on the iPhone and choose Screen Mirroring > Manina (needed again after every server restart)" },
+      : { name: "mirroring", ok: false, saw: "off: there is no picture", next: "ask the person to open Control Centre on the iPhone and choose Screen Mirroring > Manina (needed again after every server restart); if the iPhone says it could not connect, the person puts it and this Mac on the same Wi-Fi, runs `manina iphone pair` and chooses Screen Mirroring > Manina again" },
   )
   return checks
 }
