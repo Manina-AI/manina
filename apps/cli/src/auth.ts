@@ -117,7 +117,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       await api.put(`/providers/${encodeURIComponent(id)}`, { api: root, npm: a.flag("anthropic") ? "@ai-sdk/anthropic" : undefined, models: { [own]: { vision } } })
       provider = { id, name: id, method: "key", connected: false }
     }
-    if (provider.method !== "browser") await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name} API key`, true) })
+    if (provider.method !== "browser") await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name.replace(/ API key$/, "")} API key`, true) })
     const lines = [`${provider.name} is connected.`]
     if (provider.id !== "typesafe") {
       const { models } = await api.get<{ models: Model[] }>(`/models?provider=${encodeURIComponent(provider.id)}`)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
+  the two names now say how each is connected. Its id is still `openai`.
 - In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
   the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
   red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next

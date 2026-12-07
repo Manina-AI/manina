@@ -47,12 +47,15 @@ registerBunOAuthFlows()
 const strictAtob = globalThis.atob
 globalThis.atob = (data: string) => strictAtob(String(data).replaceAll("-", "+").replaceAll("_", "/"))
 
+/** OpenAI as an API key reaches it, named for that: the ChatGPT plan is the other one, "OpenAI Codex". */
+const openaiWithKey = (): Provider => ({ ...openaiProvider(), name: "OpenAI API key" })
+
 /**
  * The chat providers Manina connects with a key: the ones one API key reaches. Providers that need a cloud
  * account or more than a key (Bedrock, Vertex, Azure, Copilot and the like) are left out.
  */
 const CHAT: (() => Provider)[] = [
-  openaiProvider, anthropicProvider, googleProvider, deepseekProvider, openrouterProvider, xaiProvider, mistralProvider, groqProvider,
+  openaiWithKey, anthropicProvider, googleProvider, deepseekProvider, openrouterProvider, xaiProvider, mistralProvider, groqProvider,
   cerebrasProvider, togetherProvider, fireworksProvider, moonshotaiProvider, moonshotaiCnProvider, zaiProvider, minimaxProvider,
   minimaxCnProvider, nvidiaProvider, huggingfaceProvider, basetenProvider, vercelAIGatewayProvider,
 ]
