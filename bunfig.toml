@@ -1,0 +1,3 @@
+[test]
+# Every test file runs after this check of the settings folder and home it is left with.
+preload = ["./scripts/test-settings.ts"]

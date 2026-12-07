@@ -604,12 +604,14 @@ test("a run that only waits is stuck, and says so", async () => {
 })
 
 test("runs are kept newest first", () => {
+  const configBefore = process.env.MANINA_CONFIG_DIR
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   const one = { id: "1", at: "", goal: "a", phone: "p", planner: "auto" as const, plan: "", status: "done" as const, seconds: 1, steps: [] }
   saveRun(one)
   saveRun({ ...one, id: "2" })
   expect(listRuns().map((r) => r.id)).toEqual(["2", "1"])
-  delete process.env.MANINA_CONFIG_DIR
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
 })
 
 const nowhere = async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 })

@@ -105,6 +105,7 @@ test("a new intent gets an id and a platform", async () => {
 })
 
 test("credentials are kept per provider, and a 0.1 session is still read", () => {
+  const configBefore = process.env.MANINA_CONFIG_DIR
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   writeFileSync(
     join(process.env.MANINA_CONFIG_DIR, "session.json"),
@@ -117,5 +118,6 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
   expect(removeCredential("deepseek")).toBe(false)
   expect(removeCredential("manina")).toBe(true)
   expect(credential("manina")).toBeUndefined()
-  delete process.env.MANINA_CONFIG_DIR
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
 })

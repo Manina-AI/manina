@@ -16,10 +16,13 @@ const server = Bun.serve({
     return Response.json(reply)
   },
 })
+// The settings folder this file was started with: put back when it is done, never left unset.
+const configBefore = process.env.MANINA_CONFIG_DIR
 afterAll(() => {
   server.stop(true)
   delete process.env.TYPESAFE_API_KEY
-  delete process.env.MANINA_CONFIG_DIR
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
 })
 const base = `http://127.0.0.1:${server.port}`
 const shot = await makeShot(png(540, 1170))
