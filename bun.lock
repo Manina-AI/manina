@@ -11,7 +11,7 @@
     },
     "apps/cli": {
       "name": "@manina/cli",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@clack/prompts": "^1.9.0",
         "@manina/client": "workspace:*",
@@ -28,7 +28,7 @@
     },
     "apps/server": {
       "name": "@manina/server",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@manina/client": "workspace:*",
         "@manina/contracts": "workspace:*",
@@ -40,7 +40,7 @@
     },
     "apps/web": {
       "name": "@manina/web",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@manina/client": "workspace:*",
         "@manina/contracts": "workspace:*",
@@ -54,21 +54,21 @@
     },
     "packages/client": {
       "name": "@manina/client",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@manina/contracts": "workspace:*",
       },
     },
     "packages/contracts": {
       "name": "@manina/contracts",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "zod": "^4.6.7",
       },
     },
     "packages/core": {
       "name": "@manina/core",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@earendil-works/pi-ai": "^1.7.0",
         "@manina/contracts": "workspace:*",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2 · 2026-12-07
+
 ### Install
 
 - The one-line installer is now `curl -fsSL https://manina.ai/install.sh | sh`: the same `install.sh`, from `main`.
