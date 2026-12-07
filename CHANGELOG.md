@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
+  the two names now say how each is connected. Its id is still `openai`.
 - A run's record on this computer (`runs.jsonl`, `manina history show ID`) now counts its model calls under `calls`:
   act calls, the iPhone's lookups that asked a model, and planner calls by kind; the ids of Manina's act answers; the
   first and last valid readings of the account's balance and free credit; and what Manina's planner charged. Tokens
