@@ -10,3 +10,4 @@ node_modules/
 /npm/*.tgz
 apps/web/dist/
 /.agent/
+/native/airplay/build/
