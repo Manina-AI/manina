@@ -67,6 +67,20 @@ test.skipIf(skip)("a fresh install: the newest release, checked, tried and moved
   expect(again.stdout).not.toContain("is not on your PATH")
 })
 
+test.skipIf(skip)("another manina first on the PATH is named, since it would run instead of this install", async () => {
+  releases.how.latest = "9.9.9"
+  const other = temp()
+  writeFileSync(join(other, "manina"), "#!/bin/sh\necho old\n")
+  chmodSync(join(other, "manina"), 0o755)
+  const done = await install({ env: { PATH: `${other}:${process.env.PATH}` } })
+  expect(done.code).toBe(0)
+  expect(done.stdout).toContain(`Your shell is not using this install yet: it runs ${join(other, "manina")}.`)
+  const home = temp()
+  const clean = await install({ home, env: { PATH: `${join(home, ".local", "bin")}:/usr/bin:/bin` } })
+  expect(clean.stdout).not.toContain("is not using this install")
+  expect(clean.stdout).toContain("Update it later with: manina update")
+})
+
 test.skipIf(skip)("run again, it keeps a version that is there and whole, and moves to a newer one", async () => {
   releases.how.latest = "9.9.8"
   const first = await install()

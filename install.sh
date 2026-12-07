@@ -202,6 +202,16 @@ main() {
       say "  $add"
       ;;
   esac
+  # Another manina found first on the PATH would run instead of this one.
+  found=$(command -v manina 2>/dev/null) || found=
+  case "$found" in
+    "" | "$link" | "$home/bin/manina") ;;
+    *)
+      say "Your shell is not using this install yet: it runs $found."
+      say "Remove that one, or take its folder off your PATH."
+      ;;
+  esac
+  say "Update it later with: manina update"
   say ""
   say "Next:"
   if [ "$os" = darwin ]; then
@@ -210,7 +220,7 @@ main() {
     say "  $command devices         the Android phones this computer reaches"
   fi
   say "  $command skill install   let Claude Code and Codex use the phone"
-  say "  $command login          sign in to the Manina account"
+  say "  $command login           sign in to the Manina account"
 }
 
 # The command: a small launcher. It finds the install through its own path (links followed),
