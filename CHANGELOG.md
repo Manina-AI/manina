@@ -35,14 +35,16 @@
   a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
   fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
   write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
-- `--steps` can type: the run can type a line of your own steps written as `type "TEXT"` or `type: TEXT` (in any
-  case), `输入：TEXT`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`, with nothing else on the line. When it types for
+- `--steps` can type: the run can type a line of your own steps that is `type` (in any case) or `输入`, then a colon
+  (`:` or `：`) and the text, or the text in quotes (`type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」`), with
+  nothing else on the line. When it types for
   such a line, it takes the text from the line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar
   for this alone) and names the line's number itself; and if, so far in the run, Manina has not tried to type the
   text of a step it was unsure of, no typing from your lines has failed, no line with the same text was typed this
-  way, and you have not been asked anything. The text is typed as keys into the field that has the focus, as
-  Manina types any text: the field's contents are not checked, and some characters cannot be typed as keys (then
-  the step is left to you). Other forms, such as `Type TEXT` or the text alone, and everything else are as before.
+  way, and you have not been asked anything. The text goes into the field that has the focus, as any text
+  Manina types: the field's contents are not checked, a few characters do not come out as written (on an iPhone a
+  Tab moves to the next field and some full-width marks become their ASCII ones), and a text can be left partly
+  typed when typing fails. Other forms, such as `Type TEXT` or the text alone, and everything else are as before.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
   what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
   a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).

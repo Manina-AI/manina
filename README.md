@@ -188,8 +188,9 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
-With your own steps, the run can type a line written as `type "TEXT"` or `type: TEXT` (in any case; the colon form
-takes the rest of the line, trimmed), `输入：TEXT`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`, with nothing else on
+With your own steps, the run can type a line that is `type` (in any case) or `输入`, then either a colon (`:` or
+`：`) and the text, or the text in quotes: `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`. Spaces before
+the colon or the quote are allowed, the colon form takes the rest of the line, trimmed, and nothing else may be on
 the line. Other forms, such as `Type TEXT` or the text alone, go as before. When the run types for such a line, it
 takes the text from the line if all of these hold:
 
@@ -200,9 +201,10 @@ takes the text from the line if all of these hold:
 - so far in the run, Manina has not tried to type the text of a step it was unsure of, no typing from your lines has
   failed, no line with the same text was typed this way, and you have not been asked anything.
 
-The text is typed as keys into the field that has the focus, as Manina types any text: the field's contents are not
-checked, and some characters cannot be typed as keys (then the step is left to you). Put the tap on the field in a
-step of its own before it. Everything else is as without this feature.
+The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
+few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks
+become their ASCII ones), and a text can be left partly typed when typing fails. Put the tap on the field in a step
+of its own before it. Everything else is as without this feature.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the

@@ -1090,18 +1090,27 @@ class Loop {
       if (app) d = { kind: "open" }
       else if (quoted) {
         this.ownTextOff = true
-        if (await this.typeQuoted(quoted, step)) return true
+        if (!(await this.typeQuoted(quoted, step, signal))) return true
       }
     }
     if (d.kind === "type") {
       // A step of the person's own that is only text to type: its line's text, typed by main's quoted-text fallback's
-      // own code (see typed). When the phone could not, the step goes on from where the fallback goes on when it could
-      // not, as an unsure one: it ends as the fallback ends in that state.
+      // own code (see typed). When the phone says it could not, the text may still be there, all or part of it: the
+      // step is left to the person as main leaves a TYPE whose write failed, saying what was tried and what the
+      // phone said, so that they look at the field instead of typing it again.
       const own = this.typed(answer)
       if (own) {
-        if (await this.typeQuoted(own, step)) return true
+        const failed = await this.typeQuoted(own, step, signal)
+        if (!failed) return true
+        if (this.stopped) throw failed
         this.ownTextOff = true
-        d = { kind: "handback", reason: "unsure" }
+        step.value = own // what was tried, as main's TYPE path keeps it when its write fails
+        const said = (failed as Error).message
+        this.note("the phone couldn't: " + said)
+        const more = await this.handBack(`Manina tried to type "${own}", and the phone said: ${said}. The field may already hold all or part of it: look at it and correct it`, step, couldNot(failed))
+        // As main records a TYPE whose write failed and the person did: the text, as theirs.
+        if (step.by === "you") this.record({ action: "type", text: own }, true)
+        return more
       }
     }
     if (d.kind === "handback" && d.reason === "wait") return this.wait()
@@ -1175,15 +1184,18 @@ class Loop {
     return true
   }
 
-  /** Main's quoted-text fallback: type the text where the focus is; false when the phone could not. */
-  private async typeQuoted(text: string, step: Step): Promise<boolean> {
+  /**
+   * Main's quoted-text fallback: type the text where the focus is, with the signal the step took when it began.
+   * Undefined when it is typed; the phone's error when it could not.
+   */
+  private async typeQuoted(text: string, step: Step, signal: AbortSignal | undefined): Promise<unknown> {
     try {
-      await this.device.type(text, this.o.signal)
+      await this.device.type(text, signal)
       step.value = text
       this.record({ action: "type", text })
-      return true
-    } catch {
-      return false
+      return undefined
+    } catch (error) {
+      return error ?? new Error("the phone could not type")
     }
   }
 
