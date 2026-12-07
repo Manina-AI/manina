@@ -196,11 +196,12 @@ the text from your line if all of these hold:
   from your line);
 - it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due);
 - that number is a line of your steps file, and that line is only the text to type;
-- so far in the run, nothing else has tried to type, no line with that text was typed this way, and you have not
-  been asked anything.
+- so far in the run, Manina has opened no app, tried to type nothing but your lines this way (and none of that
+  failed), typed no line with that text, and asked you nothing.
 
-The text goes into the field that has the focus: put the tap on the field in a step of its own before it.
-Everything else is as without this feature.
+The text is typed as keys into the field that has the focus, as Manina types any text: the run does not check what
+the field already holds, and on an iPhone a tab moves to the next field and a full-width mark goes in as its ASCII
+one. Put the tap on the field in a step of its own before it. Everything else is as without this feature.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the

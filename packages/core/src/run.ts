@@ -426,8 +426,9 @@ class Loop {
   /** The lines of the person's own steps file, as read from it; empty without one. */
   private ownSteps: string[] = []
   /**
-   * `typed` gives no more text this run: something other than `typed` tried to type (main's quoted-text fallback),
-   * or the person was asked something and may have typed. Never set back.
+   * `typed` gives no more text this run: something other than `typed` tried to put text on the phone (main's
+   * quoted-text fallback, a TYPE or an OPEN, which types the app's name into Spotlight on an iPhone), a write of
+   * its own reported failure, or the person was asked something and may have typed. Never set back.
    */
   private ownTextOff = false
   /** Lines whose text `typed` gave once, and every line with the same text: it gives none of them again. */
@@ -1095,6 +1096,25 @@ class Loop {
         } catch {}
       }
     }
+    if (d.kind === "type") {
+      // A step of the person's own that is only text to type: its line's text, typed as main's quoted-text fallback
+      // above types (see typed). A write that reports failure is let be as there, with nothing asked: what landed
+      // shows on the next screen. Else the TYPE goes on below as on main.
+      const own = this.typed(answer)
+      if (own) {
+        try {
+          await this.device.type(own, signal)
+          step.value = own
+          this.record({ action: "type", text: own })
+          return true
+        } catch (error) {
+          if (this.stopped) throw error
+          this.ownTextOff = true
+          this.note("the phone couldn't: " + (error as Error).message)
+          return true
+        }
+      }
+    }
     if (d.kind === "handback" && d.reason === "wait") return this.wait()
     if (d.kind === "handback" && d.reason === "home") {
       try {
@@ -1123,11 +1143,11 @@ class Loop {
 
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      // A step of the person's own that is only text to type types that: no model writes it.
-      let value = kind === "open" ? app : this.typed(answer)
+      let value = kind === "open" ? app : ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
+      this.ownTextOff = true
       try {
         await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
       } catch (error) {
@@ -1172,8 +1192,9 @@ class Loop {
    * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
    * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
    * - `step N` is a line of the person's steps file, and that line is only text to type (typedText);
-   * - nothing in this run could have put that text on the phone yet: no other path tried to type, the person was
-   *   never asked anything (ownTextOff), and no line with that text was given before (ownTyped).
+   * - nothing in this run could have put that text on the phone yet: no other path tried to type or open an app,
+   *   no write of its own failed, the person was never asked anything (ownTextOff), and no line with that text was
+   *   given before (ownTyped).
    * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
    * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
    * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).

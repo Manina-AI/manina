@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ApiError, asksFirst, chatActor, chatPlanner, coded, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats, typesafeActor } from "../src/index.ts"
 import { png } from "./png.ts"
+import { runs } from "../src/device/iphone/pinyin.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
@@ -1816,6 +1817,129 @@ test("own steps, round 5: a sure TYPE on a line nothing touched, with nobody ask
   // Two lines with the same text: the first typed from its line; the second could be that text again, so its TYPE
   // goes as on main and is handed back. Main: needs, nothing typed.
   expect(await fill('type "a"\nTap Body\ntype "a"', [sureType(1), tapField(2, "body"), sureType(3)], form("subject", { subject: "a", body: "a" }))).toEqual({ status: "needs", fields: fieldsWith({ subject: "a" }), questions: 0, checks: 0 })
+})
+
+/**
+ * Round 6 of #104. Subject (y 300), Body (y 600) and Spotlight's search box. Typing goes in as the iPhone keys it
+ * (`runs`): a full-width mark as its ASCII one, and a tab as the Tab key, which moves the focus from Body to Subject.
+ * An OPEN types the app's name into Spotlight, and the focus stays there. `lands`: of the first write, that many
+ * characters land, then it reports failure, as when the iPhone's read-back does not see the text. The planner sees
+ * the screen and confirms only `want`.
+ */
+type KeyField = "subject" | "body" | "search"
+function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<Record<KeyField, string>>; lands?: number } = {}) {
+  const fields: Record<KeyField, string> = { subject: "", body: "", search: "", ...o.start }
+  let focus: KeyField = "body"
+  let writes = 0
+  const device: Device = {
+    ...phone(false, "iphone").device,
+    frame: async () => {
+      const h = [...JSON.stringify([fields, focus])].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7)
+      return png(540, 1170, (x, y) => (y > 100 && y < 140 + h && x < 200 ? 255 : 0))
+    },
+    open: async (app) => ((focus = "search"), (fields.search += app), undefined),
+    type: async (text) => {
+      writes++
+      const keyed = [...runs(text).pieces.map(([, piece]) => piece).join("")]
+      for (const c of o.lands !== undefined && writes === 1 ? keyed.slice(0, o.lands) : keyed) {
+        if (c === "\t") focus = focus === "body" ? "subject" : "body"
+        else fields[focus] += c
+      }
+      if (o.lands !== undefined && writes === 1) throw new Error("typed, but not seen on the screen afterwards")
+    },
+  }
+  let checks = 0
+  const planner: Planner = { id: "p", sees: true, plan: async () => (checks++, (Object.keys(fields) as KeyField[]).every((f) => fields[f] === (want[f] ?? "")) ? "DONE" : "1. Fix the fields") }
+  const shown = () => Object.fromEntries(Object.entries(fields).filter(([, text]) => text))
+  return { device, planner, checks: () => checks, shown, focused: () => focus, focus: (f: KeyField) => (focus = f), put: (f: KeyField, text: string) => (fields[f] += text) }
+}
+
+/**
+ * A run of round 6: the steps, then `first` (the sure TYPE, or in the analogue the weak TAP that has main's
+ * quoted-text fallback type the same text in the same state), then `rest`. At a prompt to type or open, the person
+ * does `typing` once and continues; they agree to an unsure tap, and decline everything else.
+ */
+async function keyed(steps: string, script: ReturnType<typeof answer>[], k: ReturnType<typeof keyboard>, typing?: () => void) {
+  let once = true
+  const questions: string[] = []
+  const ask = async (q: string) => {
+    questions.push(q)
+    if (q.startsWith("Needs you: type") && once) ((once = false), typing!())
+    return q.startsWith("Needs you: type") || q.startsWith("Needs you: open") || q.startsWith("Manina isn't sure")
+  }
+  const result = await run({ actor: { id: "a", act: async () => script.shift() ?? doneAnswer(), locate: nowhere }, planner: k.planner }, k.device, { goal: "Fill in the form", steps, maxSteps: 12, ...(typing ? { ask } : {}) })
+  return { status: result.status as string, fields: k.shown(), questions: questions.length, checks: k.checks() }
+}
+const weakBody = (no: number, text: string) => answer({ op: "TAP", step: `step ${no}`, op_prob: 0.4, step_text: text, point: { x: 270, y: 600 }, present_prob: 0.9 })
+
+// Round 6 of #104. Each trace is run twice: as reported (a sure TYPE for the line), and as its analogue on main (the
+// weak TAP that has main's quoted-text fallback type the same text in the same state). Every expected value of an
+// analogue is main's (c3a12f5), as replayed on an export of it.
+
+// Class (b): main's fallback appends to a field that already holds the text, as the new path does. A limit of the
+// product's typing, stated in the README.
+test("own steps, round 6: a field that already holds the text gets it again, as main's fallback types it", async () => {
+  const limit = { status: "needs", fields: { body: "teatea" }, questions: 1, checks: 1 }
+  expect(await keyed('type "tea"', [weakBody(1, 'type "tea"')], keyboard({ body: "tea" }, { start: { body: "tea" } }), () => {})).toEqual(limit)
+  expect(await keyed('type "tea"', [sureType(1)], keyboard({ body: "tea" }, { start: { body: "tea" } }), () => {})).toEqual(limit)
+})
+
+// Opening an app types its name into Spotlight: from then on the run takes no text from the person's lines, and the
+// TYPE goes as on main (72b3aa5: NotesNotes in the search box). Main's fallback in the same state types there too.
+test("own steps, round 6: after an OPEN, a sure TYPE is handed back, as on main", async () => {
+  const notes = (k: ReturnType<typeof keyboard>) => () => (k.focus("body"), k.put("body", "Notes"))
+  const open = () => answer({ op: "OPEN", step: "step 1", op_prob: 0.98, step_text: "Open Notes" })
+  const analogue = keyboard({ body: "Notes", search: "Notes" })
+  expect(await keyed('Open Notes\ntype "Notes"', [open(), weakBody(2, 'type "Notes"')], analogue, notes(analogue))).toEqual({ status: "needs", fields: { search: "NotesNotes" }, questions: 1, checks: 1 })
+  const k = keyboard({ body: "Notes", search: "Notes" })
+  expect(await keyed('Open Notes\ntype "Notes"', [open(), sureType(2)], k, notes(k))).toEqual({ status: "done", fields: { search: "Notes", body: "Notes" }, questions: 1, checks: 1 })
+})
+
+// Class (a): after a write that reports failure, main's fallback asks nothing about typing, and what landed shows on
+// the next screen. The new path does the same (72b3aa5 asked the person to type it: 茶茶, 123123茶). The analogue's
+// one more question is main's question about the unsure tap, which a TYPE has not.
+test("own steps, round 6: a write that reports failure is let be, as main's fallback lets it be", async () => {
+  const cha = (k: ReturnType<typeof keyboard>) => () => k.put(k.focused(), "茶")
+  const a = keyboard({ body: "茶" }, { lands: 1 })
+  expect(await keyed("输入「茶」", [weakBody(1, "输入「茶」")], a, cha(a))).toEqual({ status: "done", fields: { body: "茶" }, questions: 1, checks: 1 })
+  const k = keyboard({ body: "茶" }, { lands: 1 })
+  expect(await keyed("输入「茶」", [sureType(1)], k, cha(k))).toEqual({ status: "done", fields: { body: "茶" }, questions: 0, checks: 1 })
+  // Only the digits landed: both leave them, and neither finishes.
+  const b = keyboard({ body: "123茶" }, { lands: 3 })
+  expect(await keyed("输入「123茶」", [weakBody(1, "输入「123茶」")], b, () => b.put(b.focused(), "123茶"))).toEqual({ status: "needs", fields: { body: "123" }, questions: 2, checks: 1 })
+  const l = keyboard({ body: "123茶" }, { lands: 3 })
+  expect(await keyed("输入「123茶」", [sureType(1)], l, () => l.put(l.focused(), "123茶"))).toEqual({ status: "needs", fields: { body: "123" }, questions: 1, checks: 1 })
+})
+
+// Class (b): typed as keys, a tab moves the focus and a full-width comma goes in as its ASCII one, in main's fallback
+// as in the new path. The person, asked on main, would paste the text.
+test("own steps, round 6: a tab or a full-width mark is keyed, as main's fallback keys it", async () => {
+  for (const [line, quoted, want, limit] of [
+    ['type "a\tb"', 'type "a\tb"', "a\tb", { subject: "b", body: "a" }],
+    ["输入「，」", "输入「，」", "，", { body: "," }],
+  ] as const) {
+    for (const first of [weakBody(1, quoted), sureType(1)]) {
+      const k = keyboard({ body: want })
+      expect(await keyed(line, [first], k, () => k.put("body", want))).toEqual({ status: "needs", fields: limit, questions: 1, checks: 1 })
+    }
+  }
+})
+
+// Class (b): main's fallback types a line the run typed before, from the file or by the fallback itself.
+test("own steps, round 6: main's fallback types again after the line was typed, unattended", async () => {
+  for (const first of [weakBody(1, 'type "tea"'), sureType(1)]) {
+    expect(await keyed('type "tea"', [first, weakBody(1, 'type "tea"'), doneAnswer(), doneAnswer()], keyboard({ body: "tea" }))).toEqual({ status: "needs", fields: { body: "teatea" }, questions: 0, checks: 1 })
+  }
+})
+
+// The bar is main's AUTO_MIN_OP_PROB: a TYPE at exactly 0.7 takes the line's text, one just below does not.
+test("own steps: a TYPE at op_prob 0.7 types the line, and one just below goes as on main", async () => {
+  for (const [opProb, typed] of [[0.7, ["tea"]], [0.6999, []]] as [number, string[]][]) {
+    const m = mail()
+    const script = [answer({ op: "TYPE", step: "step 1", op_prob: opProb, step_text: "type into the field" }), doneAnswer()]
+    await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, m.device, { goal: "g", steps: 'type "tea"' })
+    expect([opProb, m.typed]).toEqual([opProb, typed])
+  }
 })
 
 // Round 8 of #103: a TYPE for step 2 of a one-line file took line 1's text, as the loop reads a number past the end

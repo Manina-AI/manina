@@ -23,9 +23,11 @@
 - `--steps` can type: the run can type a step of your own that is only the text to type, `type "TEXT"`,
   `type: TEXT` or `输入：TEXT` (also `输入"TEXT"`, `输入「TEXT」`). When it types for such a step, it takes the text
   from your line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar for this alone), names the step
-  by its number itself, and that number is a line of your steps file; and if, so far in the run, nothing else has
-  tried to type, no line with that text was typed this way, and you have not been asked anything. The text goes
-  into the field that has the focus. Everything else is as before.
+  by its number itself, and that number is a line of your steps file; and if, so far in the run, Manina has opened
+  no app, tried to type nothing but your lines this way (and none of that failed), typed no line with that text,
+  and asked you nothing. The text is typed as keys into the field that has the focus, as Manina types any text: it
+  does not check what the field holds, and on an iPhone a tab moves to the next field and a full-width mark goes in
+  as its ASCII one. Everything else is as before.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
   what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
   a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).
