@@ -163,7 +163,7 @@ test("a task that is going on when the interface opens is followed, and can be s
   expect(session.view.run).toBeUndefined()
 })
 
-test("the commands: phone, mode, models, intents, history, sign-in with the terminal handed over, and leaving", async () => {
+test("the commands: phone, mode, model, intents, history, sign-in with the terminal handed over, and leaving", async () => {
   const { session, texts, posts, calls, suspended } = server()
   await session.open()
   await session.submit("/phone")
@@ -177,10 +177,10 @@ test("the commands: phone, mode, models, intents, history, sign-in with the term
   expect(session.view.status).toEndWith("mode auto")
   await session.submit("/mode sometimes")
   expect(texts().at(-1)).toBe("problem: /mode ask | auto | always")
-  await session.submit("/use planner mine/seer")
+  await session.submit("/model planner mine/seer")
   // only what was chosen is sent: the mode is whatever it is by now, changed here or elsewhere
   expect(posts().at(-1)).toEqual(["PUT", "/config", { planner: "mine/seer" }])
-  await session.submit("/models mine")
+  await session.submit("/model list mine")
   expect(calls.at(-1)).toEqual(["GET", "/models?provider=mine"])
   expect(texts().at(-1)).toContain("mine/seer")
   await session.submit("/history")

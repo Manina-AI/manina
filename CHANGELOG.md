@@ -11,6 +11,21 @@
   `iphone:NAME`, and `manina iphone forget NAME` forgets one. One iPhone pairs at a time. With one iPhone nothing
   changes: it is still `--phone iphone` and **Manina**, and iphone.json is read as it is (it is written as a list
   of phones the next time something in it changes). Not yet tried with two phones.
+- The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
+  the two names now say how each is connected. Its id is still `openai`.
+- `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
+  logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
+- `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.
+  In a terminal, `manina model` asks for the actor (the model that looks at the screen and acts) and then the
+  planner, each from Manina, when signed in, and the models of the providers you connected; `manina model actor`
+  and `manina model planner` ask for one. With a name (`manina model actor openrouter/…`, `manina model planner
+  none`) it is set without asking, and a provider that is not connected is refused instead of saved. `manina model
+  list [PROVIDER]` lists the models. In the terminal interface, `/model` takes the place of `/models` and `/use`.
+- In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
+  the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
+  red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next
+  step between words at the terminal's width. `NO_COLOR` and `TERM=dumb` turn the colors off; piped output has none,
+  as before.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

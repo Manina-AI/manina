@@ -2,6 +2,13 @@ import { printable } from "@manina/client"
 
 export { printable }
 
+/** Whether a stream takes colors: a terminal, when nobody asked for none (NO_COLOR, TERM=dumb). */
+export const colors = (stream: { isTTY?: boolean }): boolean => Boolean(stream.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb"
+
+/** `text` in a color (red, green or yellow) when `on`, else as it is. */
+export const paint = (color: "red" | "green" | "yellow", text: string, on: boolean): string =>
+  on ? `\x1b[${{ red: 31, green: 32, yellow: 33 }[color]}m${text}\x1b[39m` : text
+
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {
   constructor(readonly json: boolean) {}
@@ -25,7 +32,8 @@ export class Output {
   fail(error: unknown, data?: unknown): number {
     const message = error instanceof Error ? error.message : String(error)
     if (this.json) console.log(JSON.stringify({ status: "error", error: message, data }))
-    else console.error("manina: " + printable(message))
+    // Only the name is red: the message is what to read, and often says what to do next.
+    else console.error(paint("red", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1
   }
 }

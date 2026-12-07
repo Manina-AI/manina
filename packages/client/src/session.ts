@@ -84,7 +84,7 @@ export interface View {
 
 export interface SessionOptions {
   version: string
-  /** `manina auth login ...`, with the terminal to itself. */
+  /** `manina login ...`, with the terminal to itself. */
   login?: (args: string[]) => Promise<void>
   now?: () => number
   /** The code to type for a final step. */
@@ -97,7 +97,7 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
                 Esc or /stop stops it
 /phone [android[:SERIAL]|iphone[:NAME]|auto]   the phones, or which one the next task uses
 /mode [ask|auto|always]                 how much a task does without asking
-/models [PROVIDER]  /use actor|planner PROVIDER/MODEL   the models, and which one looks at the screen or plans
+/model [actor|planner MODEL]  /model list [PROVIDER]   which model looks at the screen or plans; the models
 /auth  /login [PROVIDER]                what is connected; connect Manina or a provider
 /intents  /run NAME  /schedule          saved intents; run one; when the scheduled ones run next
 /runs  /follow ID                       the tasks going on now; follow another one
@@ -389,18 +389,18 @@ export class Session {
         this.say("info", `mode: ${config.mode ?? "ask"}`)
         return this.refresh()
       }
-      case "models": {
-        const { models } = await this.api.get<ModelList>("/models" + (rest ? `?provider=${encodeURIComponent(rest)}` : ""))
-        const lines = models.slice(0, 40).map((m) => `${m.id.padEnd(48)} ${m.vision ? "sees" : "    "}  ${m.name}`)
-        if (models.length > 40) lines.push(`… and ${models.length - 40} more: /models PROVIDER`)
-        return this.say("info", lines.join("\n") || "No models: /login connects a provider")
-      }
-      case "use": {
-        const [role, model] = args
-        if ((role !== "actor" && role !== "planner") || !model) return this.say("problem", "/use actor PROVIDER/MODEL | /use planner PROVIDER/MODEL|none")
+      case "model": {
+        const [sub, name] = args
+        if (sub === "list") {
+          const { models } = await this.api.get<ModelList>("/models" + (name ? `?provider=${encodeURIComponent(name)}` : ""))
+          const lines = models.slice(0, 40).map((m) => `${m.id.padEnd(48)} ${m.vision ? "sees" : "    "}  ${m.name}`)
+          if (models.length > 40) lines.push(`… and ${models.length - 40} more: /model list PROVIDER`)
+          return this.say("info", lines.join("\n") || "No models: /login connects a provider")
+        }
+        if (sub !== undefined && ((sub !== "actor" && sub !== "planner") || !name)) return this.say("problem", "/model actor PROVIDER/MODEL | /model planner PROVIDER/MODEL|none | /model list [PROVIDER]")
         // Only what is chosen here is sent: the rest of the settings is whatever it is now, changed elsewhere or not.
-        const saved = await this.api.put("/config", { [role]: model })
-        this.say("info", `actor: ${saved.actor ?? "default"} · planner: ${saved.planner ?? "default"}`)
+        const config = sub ? await this.api.put("/config", { [sub]: name }) : (await this.api.get<AuthState>("/auth")).config
+        this.say("info", `actor: ${config.actor ?? "default"} · planner: ${config.planner ?? "default"}`)
         return this.refresh()
       }
       case "auth": {
@@ -410,7 +410,7 @@ export class Session {
       }
       case "login": {
         const login = this.options.login
-        if (!login || !this.suspend) return this.say("problem", "run `manina auth login` in a terminal")
+        if (!login || !this.suspend) return this.say("problem", "run `manina login` in a terminal")
         if (this.view.run?.asking) return this.say("problem", "answer the task's question first")
         // The sign-in asks its own questions: it gets the terminal to itself, and gives it back.
         await this.suspend(() => login(args))
