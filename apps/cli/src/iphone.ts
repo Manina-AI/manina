@@ -1,11 +1,11 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { ServerError, type Connection } from "@manina/client"
-import { codingAgent, stat } from "@manina/core"
+import { BLUETOOTH_NAME, codingAgent, stat, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
-const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes); NAME: what it is
+const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (three minutes); NAME: what it is
                               called (up to 20 letters, digits and -; the first is main unless named), --phone iphone:NAME
 manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver
 manina iphone status [NAME]   every iPhone, or the one named
@@ -36,7 +36,7 @@ function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.phoneIp ? `off (waiting for ${s.phoneIp})` : "off"
   return [
-    `Bluetooth   ${s.bluetooth}${s.advertising ? ", visible as Manina" : ""}`,
+    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${BLUETOOTH_NAME}` : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
@@ -131,9 +131,13 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     if (status.paired && status.keyboard && status.mirroring) {
       return out.print(status, `iphone:${status.name} is already paired and mirroring.`), 0
     }
+    // Windows confirms the pairing inside the helper; a Mac shows a prompt of its own.
+    const first = process.platform === "win32"
+      ? `  1. Settings > Bluetooth: choose ${BLUETOOTH_NAME} (this PC's name) and tap Pair.`
+      : `  1. Settings > Bluetooth: choose Manina (it may show as this Mac's name) and tap Pair.
+     This Mac's own prompt is confirmed for you when the terminal has Accessibility permission; else click Connect.`
     out.say(`For the next three minutes, on the iPhone:
-  1. Settings > Bluetooth: choose Manina (it may show as this Mac's name) and tap Pair.
-     This Mac's own prompt is confirmed for you when the terminal has Accessibility permission; else click Connect.
+${first}
   2. Control Centre > Screen Mirroring > ${status.receiver}.
   3. Settings > Accessibility > Touch > AssistiveTouch: on, so the pointer shows.`)
     const query = "/iphone?" + new URLSearchParams({ phone: `iphone:${status.name}` })
@@ -151,12 +155,12 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
       if (now !== said) out.say("  " + (said = now))
     }
     const done = status.paired && status.keyboard && status.mirroring
-    const none = `No iPhone paired within three minutes. To try again, run \`${again}\` and on the iPhone choose Manina under Settings > Bluetooth while it waits.`
+    const none = `No iPhone paired within three minutes. To try again, run \`${again}\` and on the iPhone choose ${BLUETOOTH_NAME} under Settings > Bluetooth while it waits.`
     out.print(status, done ? "The iPhone is paired and mirroring." : status.paired ? describe(status) : none)
     return done ? 0 : 1
   } else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
-    out.print(status, "Forgotten. To remove the pairing itself, forget Manina in the iPhone's Bluetooth settings and the iPhone in this Mac's.")
+    out.print(status, `Forgotten. To remove the pairing itself, forget ${BLUETOOTH_NAME} in the iPhone's Bluetooth settings and the iPhone in ${THIS_COMPUTER}'s.`)
   } else if (sub === "shot") {
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest

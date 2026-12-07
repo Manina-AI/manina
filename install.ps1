@@ -1,0 +1,94 @@
+# Manina's installer, for Windows (x64), in PowerShell:
+#
+#   irm https://manina.ai/install.ps1 | iex
+#
+# It downloads the newest release from https://github.com/Manina-AI/manina/releases, checks it against the
+# release's SHA256SUMS, and installs it the way install.sh does on macOS and Linux, so `manina update` keeps it up to
+# date: %USERPROFILE%\.manina\versions\VERSION, the version in use named in current-version, and the command
+# %USERPROFILE%\.manina\bin\manina.cmd, whose folder is put on the user's PATH.
+#
+# The iPhone's screen comes in over the local network, to native\receiver.exe: Windows Firewall lets it in once a rule
+# says so. Making the rule needs an administrator, so Windows asks for one (once); turned down, Windows asks again the
+# first time the iPhone mirrors.
+#
+# MANINA_VERSION=X installs that version; MANINA_HOME another folder than %USERPROFILE%\.manina; MANINA_RELEASE_URL
+# where the archives are ({version} is filled in).
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
+
+# A throw, not exit: run through `irm | iex`, exit would close the PowerShell window it was typed in.
+function Fail($message) { throw "manina: $message" }
+
+& {
+    if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+        Fail 'there is a build of Manina for Windows on x64 only'
+    }
+    $name = 'manina-windows-x64'
+    $archive = "$name.zip"
+    $wanted = "$env:MANINA_VERSION".TrimStart('v')
+    if ($env:MANINA_RELEASE_URL) { $base = $env:MANINA_RELEASE_URL.Replace('{version}', $(if ($wanted) { $wanted } else { 'latest' })) }
+    elseif ($wanted) { $base = "https://github.com/Manina-AI/manina/releases/download/v$wanted" }
+    else { $base = 'https://github.com/Manina-AI/manina/releases/latest/download' }
+    $home_ = if ($env:MANINA_HOME) { $env:MANINA_HOME } else { Join-Path $HOME '.manina' }
+    foreach ($dir in 'staging', 'versions', 'bin') { New-Item -ItemType Directory -Force (Join-Path $home_ $dir) | Out-Null }
+    $stage = Join-Path $home_ "staging\install-$PID"
+    Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $stage | Out-Null
+    try {
+        Write-Host 'Downloading...'
+        try {
+            Invoke-WebRequest "$base/SHA256SUMS" -OutFile "$stage\SHA256SUMS" -UseBasicParsing
+            Invoke-WebRequest "$base/$archive" -OutFile "$stage\$archive" -UseBasicParsing
+        } catch { Fail "could not download from ${base}: $($_.Exception.Message)" }
+        $sum = (Get-Content "$stage\SHA256SUMS" | ForEach-Object { $f = -split $_; if ($f[1] -eq $archive) { $f[0] } }) | Select-Object -First 1
+        if (-not $sum) { Fail "the release's SHA256SUMS does not list $archive" }
+        if ((Get-FileHash "$stage\$archive" -Algorithm SHA256).Hash -ne $sum) { Fail "$archive does not match the release's SHA256SUMS: nothing was installed" }
+        # Windows' own tar.exe opens the zip, much faster than Expand-Archive.
+        & "$env:SystemRoot\System32\tar.exe" -xf "$stage\$archive" -C $stage
+        if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
+        Remove-Item "$stage\$archive"
+        $env:MANINA_TELEMETRY = '0'; $env:MANINA_NO_UPDATE_CHECK = '1'
+        $said = "$(& "$stage\$name\manina.exe" version 2>$null)".Trim()
+        if ($LASTEXITCODE -ne 0 -or $said -notmatch '^manina (\d[0-9A-Za-z.+-]*)$') { Fail "the downloaded program did not run on this computer ($said)" }
+        $version = $Matches[1]
+        if ($wanted -and $version -ne $wanted) { Fail "the release v$wanted holds manina $version" }
+
+        $target = Join-Path $home_ "versions\$version"
+        if (Test-Path $target) { Remove-Item -Recurse -Force "$stage\$name" }
+        else { New-Item -ItemType Directory $target | Out-Null; Move-Item "$stage\$name" $target }
+        Set-Content (Join-Path $home_ 'current-version') $version -Encoding ascii -NoNewline
+        Set-Content (Join-Path $home_ 'managed-install.json') '{"kind":"manina-managed-install","schemaVersion":1,"layout":"versions-v1"}' -Encoding ascii
+    } finally { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
+
+    # The command: runs the version current-version names, so an update needs no new command.
+    $bin = Join-Path $home_ 'bin'
+    Set-Content (Join-Path $bin 'manina.cmd') -Encoding ascii -Value @"
+@echo off
+set /p MANINA_V=<"%~dp0..\current-version"
+"%~dp0..\versions\%MANINA_V%\$name\manina.exe" %*
+"@
+    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not (($path -split ';') -contains $bin)) {
+        [Environment]::SetEnvironmentVariable('Path', ($(if ($path) { "$path;" }) + $bin), 'User')
+    }
+    $env:Path = "$env:Path;$bin"
+    Write-Host "Installed manina $version in $home_."
+
+    # The firewall rule for the receiver, made by an administrator: Windows asks once.
+    $receiver = Join-Path $target "$name\native\receiver.exe"
+    $rule = "Manina AirPlay receiver $version"
+    $make = "New-NetFirewallRule -DisplayName '$rule' -Direction Inbound -Program '$receiver' -Action Allow -Profile Any | Out-Null"
+    if (-not (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue)) {
+        Write-Host 'Windows asks for an administrator once, to let the iPhone''s screen in through the firewall.'
+        try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $make }
+        catch { Write-Host 'No firewall rule was made: Windows asks again the first time the iPhone mirrors (choose Allow).' }
+    }
+
+    Write-Host 'Update it later with: manina update'
+    Write-Host ''
+    Write-Host 'Next (in a new terminal):'
+    Write-Host '  manina iphone pair     pair your iPhone with this PC'
+    Write-Host '  manina devices         the Android phones this computer reaches'
+    Write-Host '  manina skill install   let Claude Code and Codex use the phone'
+    Write-Host '  manina login           sign in to the Manina account'
+}

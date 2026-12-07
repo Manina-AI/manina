@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Windows helper: Bluetooth keyboard and pointer (radio), video decoding (video) and OCR (ocr).
+       Speaks what docs/native-programs.md says, like native/macos does on a Mac. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <AssemblyName>manina-helper</AssemblyName>
+    <RootNamespace>Manina</RootNamespace>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Only what is used (20 MB instead of 89), compiled ahead (ReadyToRun): `ocr` starts a new process each time,
+         and starts in 210 ms this way against 290 untrimmed, or 350 trimmed without it. Not compressed: that costs
+         25 ms a start and the archive is a zip anyway. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <!-- The .NET runtime is inside manina-helper.exe: its licence and notices go beside it, from the runtime pack used. -->
+  <Target Name="RuntimeNotices" AfterTargets="Publish">
+    <ItemGroup>
+      <RuntimeNotice Include="@(ResolvedRuntimePack->'%(PackageDirectory)\LICENSE.TXT')" Condition="'%(FrameworkName)' == 'Microsoft.NETCore.App'" Name="dotnet.LICENSE.txt" />
+      <RuntimeNotice Include="@(ResolvedRuntimePack->'%(PackageDirectory)\THIRD-PARTY-NOTICES.TXT')" Condition="'%(FrameworkName)' == 'Microsoft.NETCore.App'" Name="dotnet.THIRD-PARTY-NOTICES.txt" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeNotice)" DestinationFiles="@(RuntimeNotice->'$(PublishDir)%(Name)')" />
+  </Target>
+</Project>

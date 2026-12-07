@@ -9,7 +9,7 @@ import { IOS_APPS } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
-import { iphoneHost, nativePath } from "./host.ts"
+import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
@@ -179,7 +179,7 @@ function pointerHidden(name: string, moving: boolean): string {
 const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
-  "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
+  `run \`manina iphone pair\` and pair the mirroring iPhone with ${BLUETOOTH_NAME} under Settings > Bluetooth`
 
 const file = () => join(configDir(), "iphone.json")
 const newIdentity = () => [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":")
@@ -258,7 +258,7 @@ export function iphoneReceiver(name: string): string {
 export function iphoneNameTaken(name: string, self?: string): string | undefined {
   for (const p of loadAll()) {
     if (p.name === self) continue
-    if (p.name === name) return `"${name}" is taken: another iPhone of this Mac is iphone:${name}`
+    if (p.name === name) return `"${name}" is taken: another iPhone of ${THIS_COMPUTER} is iphone:${name}`
     if (p.receiver === `${NAME} ${name}`) return `"${name}" is taken: iphone:${p.name} still mirrors to the receiver "${p.receiver}", which an iPhone called ${name} would have`
   }
 }
@@ -388,7 +388,7 @@ export class IPhone implements Device {
    */
   constructor(name = MAIN_IPHONE) {
     const host = iphoneHost()
-    if (!host) throw coded(new Error("an iPhone is driven from a Mac: this computer can drive Android phones"), "no_phone", "iphone.host")
+    if (!host) throw coded(new Error("an iPhone is driven from a Mac or a Windows PC: this computer can drive Android phones"), "no_phone", "iphone.host")
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
     const receiver = nativePath(host.receiver)

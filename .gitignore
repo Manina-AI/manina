@@ -11,3 +11,5 @@ node_modules/
 apps/web/dist/
 /.agent/
 /native/airplay/build/
+/native/windows/bin/
+/native/windows/obj/

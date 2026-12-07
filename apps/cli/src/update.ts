@@ -21,7 +21,7 @@ import { AGENTS, MARK, SKILL } from "./skill.ts"
 
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
-const INSTALLER = "curl -fsSL https://manina.ai/install.sh | sh"
+const INSTALLER = process.platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
 const DAY_MS = 86_400_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
@@ -84,8 +84,12 @@ const releaseOf = (version: string, env: Env) => (env.MANINA_RELEASE_URL || `${R
 
 const system = { darwin: "darwin", linux: "linux", win32: "windows" }[process.platform as string] ?? process.platform
 const NAME = `manina-${system}-${process.arch}`
-const ARCHIVE = `${NAME}.tar.gz`
-const programOf = (root: string, version: string) => join(root, "versions", version, NAME, "manina")
+const WINDOWS = process.platform === "win32"
+const ARCHIVE = `${NAME}${WINDOWS ? ".zip" : ".tar.gz"}`
+const PROGRAM = WINDOWS ? "manina.exe" : "manina"
+// Windows' own tar.exe (bsdtar) opens the zip; another tar on PATH (Git's, MSYS2's) may not.
+const TAR = WINDOWS ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar"
+const programOf = (root: string, version: string) => join(root, "versions", version, NAME, PROGRAM)
 
 const real = (at: string) => {
   try {
@@ -215,10 +219,10 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
   const stage = mkdtempSync(join(root, "staging", "update-"))
   try {
     writeFileSync(join(stage, ARCHIVE), bytes)
-    const unpacked = await exec(["tar", "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
+    const unpacked = await exec([TAR, "-xf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
     rmSync(join(stage, ARCHIVE))
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
-    await tryIt(join(stage, NAME, "manina"), version)
+    await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
     try {
       renameSync(stage, dir)

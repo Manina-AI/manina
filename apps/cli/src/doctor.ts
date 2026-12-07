@@ -1,7 +1,7 @@
 import { ServerError, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
-import { configDir, HELPER_OUTDATED } from "@manina/core"
+import { configDir, HELPER_OUTDATED, THIS_COMPUTER } from "@manina/core"
 import { join } from "node:path"
 import { colors, paint, printable, type Output } from "./output.ts"
 
@@ -197,18 +197,18 @@ export function androidChecks(s: AndroidStatus): Check[] {
   ]
 }
 
-/** The iPhone's three links: Bluetooth on this Mac, the phone listening to it, and its screen arriving. */
+/** The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. */
 export function iphoneChecks(s: IPhoneStatus): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? "the Bluetooth helper is older than this Manina" : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : "turn Bluetooth on in this Mac's Control Centre (and allow Manina to use it in System Settings > Privacy & Security > Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? "the Bluetooth helper is older than this Manina" : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "turn Bluetooth on in Settings > Bluetooth & devices" : "turn Bluetooth on in this Mac's Control Centre (and allow Manina to use it in System Settings > Privacy & Security > Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (pointerRefused(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired) {
-    checks.push({ name: "iphone", ok: false, saw: "not paired with this Mac", next: "the person runs `manina iphone pair` and follows it on the phone (it lets a phone pair for three minutes: say so before starting it)" })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: "the person runs `manina iphone pair` and follows it on the phone (it lets a phone pair for three minutes: say so before starting it)" })
   } else if (!s.keyboard) {
-    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: "wait ten seconds and run `manina doctor` again; still not connected: ask the person to unlock the phone and keep it near the Mac" })
+    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `wait ten seconds and run \`manina doctor\` again; still not connected: ask the person to unlock the phone and keep it near ${THIS_COMPUTER}` })
   } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
   checks.push(
     s.mirroring

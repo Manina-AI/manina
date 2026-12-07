@@ -31,8 +31,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   model actor | planner [MODEL]    choose one of the two, or set it by name: manina, PROVIDER/MODEL (planner: none too)
   model list [PROVIDER]            the models to choose from, or those of one provider
   devices                          phones this computer reaches (Android phones and emulators over adb; the iPhones paired
-                                   with this Mac; booted iOS Simulators)
-  iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
+                                   with this Mac or PC; booted iOS Simulators on a Mac)
+  iphone pair | status | forget    an iPhone, from a Mac or a Windows PC: it mirrors its screen here, and this computer is its
+                                   keyboard and pointer (over its own Bluetooth)
   iphone rename OLD NEW            call an iPhone by another name (--phone iphone:NEW); it keeps its pairing and receiver
                                    (iphone pair NAME: another iPhone beside the first, then --phone iphone:NAME)
   iphone pointer [NAME] [measure]  how far the pointer travels on each iPhone: measured by Manina (docs: phones.md)
