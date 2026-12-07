@@ -757,6 +757,7 @@ class Loop {
         history: historyText(this.history, this.actorFrom),
         runId: this.result.id,
         signal: this.o.signal,
+        retry: true,
       })
     } finally {
       this.counts.model_ms += Date.now() - modelStarted

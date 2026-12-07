@@ -19,7 +19,11 @@ export interface Planner {
 /** Looks at the screen: the next action for a goal, and where one named thing is. */
 export interface Actor {
   readonly id: string
-  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
+  /**
+   * `retry`: the run's own step, which ends the run when it fails and is stopped with `signal`. The Manina actor
+   * tries a busy model again there, and only there.
+   */
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; retry?: boolean }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
 }
 

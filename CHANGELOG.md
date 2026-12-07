@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-- When Manina's API answers 502, 503 or 504 (the model busy for a moment; nothing is charged) or cannot be reached,
-  the call is tried again up to three times, after the wait the API asks for (`Retry-After`) or else about 1, 2 and
-  4 seconds, 20 seconds in all at most. A run goes on as if it had answered the first time; stopping it ends a wait
-  at once. Before, one 503 ended the run as `error`. An answer that does not come in time, and refusals (400, 401,
-  402 out of credit, 409, 429), are not tried again. A 429 from the actor now says Manina is getting too many
-  requests, not that the planner is out for today.
-
+- A run with Manina's own actor no longer ends as `error` when the model is busy for a moment. When the actor's
+  call for a step gets 502, 503 or 504, or cannot reach Manina, the run tries that call again, up to three times:
+  after the whole seconds `Retry-After` asks for, or else about 1, 2 and 4 seconds, and within 45 seconds of the
+  first try, the tries included. Stopping the run ends a wait at once. If an answer was lost on its way back after
+  Manina had charged for it (rare), that step is charged twice. A call with no answer in time and refusals are not
+  tried again, and nothing else is: the planner, finding an element, your account, saved tasks and history are
+  tried once, as before. A 429 for the actor's step now says Manina is getting too many requests, not that the
+  planner is out for today.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

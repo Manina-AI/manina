@@ -1,6 +1,6 @@
 import type { Intent } from "@manina/contracts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
-import { coded, type FailureCode } from "../stats.ts"
+import { codeOf, coded, type FailureCode, type Stage } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { Session, SignedOutError } from "./session.ts"
 
@@ -13,7 +13,7 @@ const CODES: Record<Kind, FailureCode> = {
 
 /** A refused call, with what the person can do about it. */
 export class ApiError extends Error {
-  /** `timedOut`: no answer came in time. `retries`: how many times the call was tried again before this. */
+  /** `timedOut`: no answer came in time. `retries`: how many times the call was tried again before it failed. */
   constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, retries = 0) {
     super(
       {
@@ -32,26 +32,20 @@ export class ApiError extends Error {
 
 const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
 
-/** What a status means for a path: 429 is the planner's daily limit only from the planner; elsewhere it is too many requests. */
-function kindOf(status: number, path: string): Kind {
-  if (status === 429 && path !== "/api/playground/plan") return "busy"
-  return KINDS[status] ?? "unavailable"
-}
-
-/** Answers that mean the model is busy or down for a moment (nothing is charged for them): tried again. */
+/** Answers that mean the model is busy or down for a moment: a call that may be tried again is. */
 const RETRIED = [502, 503, 504]
 /** Tried again at most this many times... */
 const RETRIES = 3
-/** ...waiting at most this long in all; a wait the API asks for that would go past it is not waited. */
-const RETRY_WAIT_MS = 20_000
+/** ...all within this long of the first try, its waits and every try's own time included. */
+const RETRY_BUDGET_MS = 45_000
 
-/** How long a Retry-After header asks to wait, in ms: seconds or an HTTP date. Undefined when there is none. */
-export function retryAfter(header: string | null, now = Date.now()): number | undefined {
-  const value = header?.trim()
-  if (!value) return undefined
-  if (/^\d+$/.test(value)) return Number(value) * 1000
-  const at = Date.parse(value)
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+/**
+ * How long a Retry-After header asks to wait, in ms: only whole seconds are read. A date, a negative number,
+ * several values ("1, 2") or anything else is not, and the call waits as it would with none.
+ */
+export function retryAfter(header: string | null): number | undefined {
+  const value = header?.trim() ?? ""
+  return /^\d+$/.test(value) ? Number(value) * 1000 : undefined
 }
 
 /** Wait `ms`; stopping the signal ends the wait at once, with its reason. */
@@ -70,10 +64,19 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/** How a client waits before trying a call again; tests give their own. `random` is in [0, 1), for the jitter. */
+/**
+ * The error of a call that was tried again says how many times, for the usage stats; one nothing has said more of
+ * gets `code` and `stage`. An error that already says what it is keeps it.
+ */
+function withRetries(error: unknown, retries: number, code: FailureCode, stage: Stage): unknown {
+  return retries && !codeOf(error) && !(error instanceof SignedOutError) ? coded(error, code, stage, { retries }) : error
+}
+
+/** How a client waits before trying a call again, and what time it is; tests give their own. `random` is in [0, 1), for the jitter. */
 export interface Retrying {
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>
   random?: () => number
+  now?: () => number
 }
 
 /**
@@ -143,59 +146,75 @@ export interface Located {
 export class Client {
   constructor(readonly session: Session, private readonly retrying: Retrying = {}) {}
 
-  /**
-   * One request, tried again when the API answers 502, 503 or 504 or cannot be reached: after the wait its
-   * Retry-After asks for, else about 1, 2 and 4 s. The caller sees one call. No answer in time is not tried again.
-   */
+  private send(method: string, path: string, body: unknown, token: string, signal: AbortSignal): Promise<Response> {
+    return fetch(this.session.env.api + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + token,
+        "User-Agent": "manina-cli/" + VERSION,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    })
+  }
+
+  /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
   private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
-    const wait = this.retrying.wait ?? sleep
-    const random = this.retrying.random ?? Math.random
-    let waited = 0
-    for (let retries = 0; ; retries++) {
-      const tried = await this.once(method, path, body, timeoutMs, signal, retries)
-      if (typeof tried === "string") return tried
-      const ms = tried.after ?? Math.round(1000 * 2 ** retries * (1 + 0.25 * random()))
-      if (retries === RETRIES || waited + ms > RETRY_WAIT_MS) throw tried.error
-      await wait(ms, signal)
-      waited += ms
+    const timeout = AbortSignal.timeout(timeoutMs)
+    const both = signal ? AbortSignal.any([signal, timeout]) : timeout
+    try {
+      const token = await this.session.token(both)
+      const res = await this.send(method, path, body, token, both)
+      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)
+      return await res.text()
+    } catch (error) {
+      if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
+      throw error
     }
   }
 
   /**
-   * One try; the time it may take includes refreshing the ID token first and reading the whole answer. What may be
-   * tried again comes back with the wait asked for, if any.
+   * A POST of the model's for one of a run's own steps, tried again when the API answers 502, 503 or 504 or cannot
+   * be reached: after the whole seconds its Retry-After asks for, else about 1, 2 and 4 s; at most 3 more times, and
+   * all within 45 s of the first try, each try's own `timeoutMs` included. An answer that does not come in time, one
+   * whose body stops coming, and a refusal are not tried again; a 429 is too many requests. Stopping ends a wait at once.
    */
-  private async once(method: string, path: string, body: unknown, timeoutMs: number, signal: AbortSignal | undefined, retries: number): Promise<string | { error: unknown; after?: number }> {
+  private async retried(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<{ text: string; retries: number }> {
+    const { wait = sleep, random = Math.random, now = Date.now } = this.retrying
+    const deadline = now() + RETRY_BUDGET_MS
+    for (let retries = 0; ; retries++) {
+      const tried = await this.attempt(path, body, Math.max(1, Math.min(timeoutMs, deadline - now())), signal, retries)
+      if ("text" in tried) return { text: tried.text, retries }
+      const ms = tried.after ?? Math.round(1000 * 2 ** retries * (1 + 0.25 * random()))
+      if (retries === RETRIES || now() + ms >= deadline) throw withRetries(tried.error, retries, "model_unreachable", "manina.api")
+      await wait(ms, signal)
+    }
+  }
+
+  /** One try of `retried`: its answer, or what failed in a way that may be tried again, with the wait asked for. */
+  private async attempt(path: string, body: unknown, timeoutMs: number, signal: AbortSignal | undefined, retries: number): Promise<{ text: string } | { error: unknown; after?: number }> {
     const timeout = AbortSignal.timeout(timeoutMs)
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
       const token = await this.session.token(both)
       let res: Response
       try {
-        res = await fetch(this.session.env.api + path, {
-          method,
-          headers: {
-            Authorization: "Bearer " + token,
-            "User-Agent": "manina-cli/" + VERSION,
-            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-          },
-          body: body === undefined ? undefined : JSON.stringify(body),
-          signal: both,
-        })
+        res = await this.send("POST", path, body, token, both)
       } catch (error) {
-        // Not reached (refused, reset, no network): tried again. Stopped or out of time: not.
-        if (both.aborted) throw error
-        return { error }
+        // Not reached, or the connection dropped before an answer. Stopped or out of time: not tried again.
+        if (!both.aborted) return { error }
+        throw error
       }
       if (RETRIED.includes(res.status)) {
         res.body?.cancel().catch(() => {})
         return { error: new ApiError("unavailable", res.status, false, retries), after: retryAfter(res.headers.get("retry-after")) }
       }
-      if (res.status >= 300) throw new ApiError(kindOf(res.status, path), res.status, false, retries)
-      return await res.text()
+      if (res.status >= 300) throw new ApiError(res.status === 429 ? "busy" : (KINDS[res.status] ?? "unavailable"), res.status, false, retries)
+      return { text: await res.text() }
     } catch (error) {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true, retries)
-      throw error
+      throw signal?.aborted ? error : withRetries(error, retries, "model_unreachable", "manina.api")
     }
   }
 
@@ -223,10 +242,16 @@ export class Client {
     return plan
   }
 
-  /** Ask Manina for the next action on this screen. */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
+  /** Ask Manina for the next action on this screen; `retry`: a busy model is tried again (see `retried`). */
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, retry = false): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
-    return readAct(await this.call("POST", "/api/playground/act", body, 15_000, signal))
+    if (!retry) return readAct(await this.call("POST", "/api/playground/act", body, 15_000, signal))
+    const { text, retries } = await this.retried("/api/playground/act", body, 15_000, signal)
+    try {
+      return readAct(text)
+    } catch (error) {
+      throw withRetries(error, retries, "model_output_unreadable", "provider.answer")
+    }
   }
 
   /** Find one element on a screen (billed as one call). */

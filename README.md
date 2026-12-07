@@ -274,6 +274,14 @@ A run ends as one of:
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps |
 
+With Manina's own actor, a step does not end the run as `error` when the model is busy for a moment. When the
+actor's call for a step gets 502, 503 or 504, or cannot reach Manina, the run tries that call again, up to three
+times. It waits the whole seconds the answer's `Retry-After` asks for, or else about 1, 2 and 4 seconds, and gives
+up 45 seconds after the first try, the tries included. Stopping the run ends a wait at once. If an answer was lost
+on its way back after Manina had charged for it (rare), that step is charged twice. A call that gets no answer in
+time is not tried again, nor are refusals (such as 402, out of credit). The planner, finding an element on the
+screen, and your account, saved tasks and history are tried once.
+
 On an iPhone (an Android run does none of what follows):
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
