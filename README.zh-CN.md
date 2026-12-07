@@ -23,7 +23,7 @@ agent 可以自己一步步操作手机，也可以把整个任务交给 Manina 
 ```sh
 manina iphone pair             # 按提示在 iPhone 上配对并开启屏幕镜像
 manina skill install           # 给 Claude Code 和 Codex 安装 skill
-manina login manina            # 可选：把整个任务交给 Manina 自己的模型
+manina login                   # 可选：把整个任务交给 Manina 自己的模型
 ```
 
 在这个终端里新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
@@ -35,6 +35,16 @@ manina login manina            # 可选：把整个任务交给 Manina 自己的
 ## 快速上手
 
 ### 1. 安装
+
+在 macOS 或 Linux 上，一行即可，不需要 Node.js 或 npm：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
+```
+
+它把最新的正式版装到 `~/.manina`，并把命令链接到 `~/.local/bin`（`MANINA_VERSION=X` 则安装 vX 这个发布版）。以后用
+`manina update` 更新到最新的正式版。同样的发布版也可以从 npm 安装（`npm i -g manina`，Node.js 18 或更新版本；用
+`npm i -g manina@latest` 更新），或解压[发布页](https://github.com/Manina-AI/manina/releases)上的压缩包；Windows 上请用这两种之一。
 
 `main` 已包含手机 skill 和直接操作命令。截至 `0.2.1-rc.4` 的发布版都早于这两项功能。构建这个版本需要有权访问仓库。
 在 Mac 上构建需要 [Bun](https://bun.sh) 1.4 或更新版本、Xcode Command Line Tools 和 Homebrew 依赖（`brew install cmake pkg-config openssl libplist`）。然后运行：
@@ -49,14 +59,7 @@ tar -xzf dist/*/"manina-$target.tar.gz" -C .build
 export PATH="$PWD/.build/manina-$target:$PATH"
 ```
 
-请把解压出的目录保留在 agent 的 `PATH` 中，让 `manina` 和驱动 iPhone 的辅助程序保持相邻。需要已发布的版本时（Node.js 18 或更新版本）：
-
-```sh
-npm i -g manina   # 从 release 下载这台电脑用的程序，并用 SHA256SUMS 校验
-manina update     # 以后：用同样的方式装上最新版本（当初用 pnpm 或 bun 全局安装的就用它们）
-```
-
-也可解压对应的[发布包](https://github.com/Manina-AI/manina/releases)。用 `manina help` 可查看已安装版本支持的命令。
+请把解压出的目录保留在 agent 的 `PATH` 中，让 `manina` 和驱动 iPhone 的辅助程序保持相邻。用 `manina help` 可查看已安装版本支持的命令。
 
 ### 2. 配对 iPhone
 
@@ -105,7 +108,7 @@ manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：
 ### 4. 登录 Manina
 
 ```sh
-manina login manina       # 在浏览器里打开登录页
+manina login              # 在浏览器里打开登录页
 ```
 
 首次配置后，`manina run` 默认使用 Manina 自己的模型规划和执行，从你的账号扣费。`manina auth` 显示已连接的账号和模型配置。直接操作手机无需 Manina 账号。
@@ -156,6 +159,14 @@ manina run "打开设置，进入 WLAN"
 | 查看运行记录 | `manina history` |
 
 命令加 `--json`，结果以 JSON 输出。选项和其他命令见[命令参考](#命令)。
+
+用自己的步骤时，运行可以输入这样写的一行：`type`（大小写不限）或 `输入`，后面跟冒号（`:` 或 `：`）和文字，或者跟带引号的文字：`type "文字"`、`输入"文字"`、`输入“文字”` 或 `输入「文字」`。冒号或引号前可以有空格，冒号的写法取该行余下的部分并去掉首尾空白，这一行不能有别的内容。别的写法，例如 `Type 文字` 或只写文字，和以前一样。运行为这样的一行输入时，同时满足以下条件，文字就取自这一行：
+
+- 看屏幕的模型回答 TYPE，`op_prob` 不低于 0.7（这个门槛只用于从你的这一行取文字）；
+- 步号是模型自己指明的（用 TypeSafe 的 Jev 时，是 Jev 选的那一步，而不是 Manina 认为轮到的那一步），而且就是这一行的步号；
+- 到这时为止，Manina 没有尝试替没把握的一步输入它的文字，从你的行输入的文字也没有失败过，没有这样输入过同样文字的一行，也没有问过你任何问题。
+
+文字输入到有焦点的输入框，和 Manina 输入任何文字一样：不检查输入框里已有什么；少数字符不会按原样输入（在 iPhone 上，Tab 会跳到下一个输入框，有些全角标点会变成半角）；输入失败时，文字可能只输入了一部分。点输入框请单独写成前面的一步。其他情况都和没有这个功能时一样。
 
 消息从运行的下一步起生效，正在做的那一步会先做完。由规划器写出的计划会带着消息重写；没有重写时（你自己给的 `--steps`、没有规划器，或规划器答不上来）计划保持不变，运行会说明，看屏幕的模型仍然会连同目标收到这条消息。同时有多个运行时用 `manina send "消息" --run ID`（`manina ask` 和 `manina stop` 也一样）指定其中一个（`manina runs` 列出它们和各自的 id）。一次运行最多接收 50 条消息，同时等待的不超过 10 条。模型拿到的是目标加上迄今发出的所有消息，Manina 账号最多接受其中 1000 个字符（去掉首尾空白后，按 JavaScript 的方式计数：😀 这样的表情算两个）。超过的目标在运行开始时就会被拒绝（`POST /runs` 和 `PUT /intents` 返回 400，`manina run` 和 `manina intents add` 在发送前就拒绝）；在这条规则之前保存的定时 intent 到点时被拒绝，不会占用手机。会让总长超过的消息，不论多长，都在发送时被拒绝（422），运行照常用已有的内容继续。
 
@@ -224,7 +235,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 
 | 命令 | |
 |---|---|
-| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login manina`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
+| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
 | `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
@@ -241,7 +252,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动）；`serve --ensure` 打印供客户端使用的地址和访问令牌 |
-| `update [--check] [--force]` | 先确认该版本的 release 里有这台电脑用的程序，再用当初全局安装它的包管理器装上最新版本（`npm install -g`、`pnpm add -g` 或 `bun add -g`；设了 `MANINA_UPDATE_COMMAND` 就用它代替，其中的 `{version}` 和 `{package}` 会被填上）。只有装完后这个 `manina` 确实是新版本、程序也能启动，才算更新成功。之后对每个由 Manina 把 skill 装在 agent 自己 skill 目录里的 agent，由新版本装上它的 skill（用 `skill install --to 目录` 装到别处的找不到）。有任务正在进行、或服务进程说不出有没有任务时，什么都不做，除非加 `--force`。它不停任何服务进程：正在运行的那个保持旧版本，直到下一个命令启动新版本的来代替它。它不删除任何东西：旧版本的程序留在 `~/.manina/versions`。项目 `node_modules` 里的副本、解压的发布包和源码不会更新，只说该怎么做。`--check` 只说最新版本是哪个：`latest` 上的，预发布版本则取 `latest` 和 `next` 中较新的 |
+| `update [VERSION] [--check] [--force]` | 用于安装脚本装的 Manina：下载最新的正式版（或 VERSION 这个发布版，可以是预发布版或旧版本），用该发布版的 SHA256SUMS 校验，在正在使用的版本旁边试运行，确认无误后才让 `manina` 改用它；中途任何一步失败，正在使用的版本保持不变。它保留新版本和更新前的那个版本；对每个由 Manina 把 skill 装在 agent 自己 skill 目录里的 agent，装上新版本的 skill（用 `skill install --to 目录` 装到别处的找不到）。有任务正在进行、或服务进程说不出有没有任务时，什么都不做，除非加 `--force`。它不停任何服务进程：正在运行的那个会在下一个用到服务进程的命令运行时被换成新版本的。`--check` 只说最新的正式版是哪个，任何安装方式都可以用。从 npm 装的（`npm i -g manina@latest`）、解压的发布包和源码不会更新，只说该怎么做 |
 | `help`<br>`version` | 命令列表（文本）；版本号 |
 
 | 设置 | |
@@ -249,19 +260,21 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `--json` | 让命令把结果以 JSON 输出（`help` 始终是文本，`serve` 运行时的提示也是） |
 | `MANINA_CONFIG_DIR` | 指定配置目录（凭据、历史、意图） |
 | `MANINA_DEBUG=目录` | 把每一步发给模型的图片存到该目录 |
-| `MANINA_NO_UPDATE_CHECK=1` | 不再每天检查有没有新版本，也不提示 |
-| `MANINA_REGISTRY_URL` | `update` 和每天的检查所问的 npm registry（默认 `https://registry.npmjs.org`） |
+| `MANINA_NO_UPDATE_CHECK=1` | 不再每天检查有没有新的发布版，也不提示 |
 
 ## 你的数据
 
 - **用 Manina 账号执行 `manina run` 时**，目标和屏幕截图会发给 Manina 的服务，由它规划并选择动作。登录后，意图属于该账号。
 - **没有 Manina 账号时**，意图和运行记录只保存在这台电脑上；哪些内容会发给你自己的模型服务，见[高级](#高级自己的模型服务)。
 - **一次运行的记录**包括目标、计划和每一步，某一步键入的文字，以及运行中你发的消息（包括来得太晚、运行没来得及处理的）。它保存在配置目录的 `runs.jsonl` 里。
+- **运行记录还在 `calls` 下记下模型调用**：调用执行器的次数（`act`）、调用模型在 iPhone 屏幕上找东西的次数（`locate`）、按类别分的规划器调用次数（`plan`、`replan`、`check`、`type`、`open`）。对于这次运行自己拿回的 Manina 账号 act 回答，还按顺序记下其中有效的 id（`act_ids`），以及账号余额和免费额度各自第一次和最后一次有效的读数（`balance_micro_usd`、`free_credit_micro_usd`），单位是百万分之一美元的整数，范围 0 到 2^53 − 1；其它的不记录。`calls` 里不含任何模型或服务商的名字，也不含规划器或你自己的模型的费用。`manina history show ID` 会显示它们。这些只留在这台电脑上，账号的历史记录和使用统计都不会收到。
+- `balance_micro_usd` 的 `first` 减 `last` 只是这两次读数之间账号现金余额的变化：不含第一次 act、这段时间之前和之后的花费，也不含免费额度付的部分；却包含其间的规划器调用、找东西的调用和账号的任何其它花费。要知道一次运行花了 Manina 账号多少钱，在它前后各用 `manina auth list --json` 读一次 `data.account.balanceMicroUsd` 和 `data.account.freeCredit.remainingMicroUsd`，并确保期间没有别的东西在用这个账号；你自己的模型服务另外收费。
 - **登录后**，CLI 也会尝试把运行同步到账号的历史记录。发送的内容包括目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
 - 将 `MANINA_DEBUG` 设为本地目录，可以保存运行时的调试截图。
-- **新版本：** 正式发布的版本在终端里运行命令后，最多每天一次在后台问 npm registry（registry.npmjs.org）manina
-  的最新版本是哪个，有新版本时提示一行；`manina update` 也会问。请求里只有包名：没有账号、设备或使用情况，user agent
-  只写 `manina`。设 `MANINA_NO_UPDATE_CHECK=1` 可关闭，在 CI 中也不会检查。
+- **新的发布版：** 正式发布的版本在终端里运行命令后，大约每天一次在后台问 github.com 最新的发布版是哪个
+  （github.com/Manina-AI/manina/releases/latest 指向的那个），有新的时提示一行；`manina update` 也会问，并从 GitHub
+  下载。请求里没有任何关于你的内容：没有账号、设备或使用情况，user agent 只写 `manina`。设 `MANINA_NO_UPDATE_CHECK=1`
+  可关闭，在 CI 中也不会检查。
 - **`manina screen`** 把截图写到你指定的位置，否则写到临时目录里的同一个文件（下一次 `screen` 会覆盖它），只有你能读。它和其它直接操作手机的命令不会把内容发给 Manina 的模型或写入运行历史，包括用 `type` 输入的文字。
 
 ### 使用统计
@@ -302,13 +315,13 @@ CLI 会在允许发送统计之前把提示写入标准错误输出；统计内�
 - `manina web` 不把这个地址交给启动浏览器的程序（程序的参数可能被这台电脑上的其他账号读到）：它让浏览器打开配置目录里的 `web.html`（权限 0600），再由这个文件跳转过去。服务进程结束时删除该文件。服务进程的所有响应都不允许浏览器缓存。
 - 请求里对这台电脑的称呼不是 `127.0.0.1` 或 `localhost` 的，一律拒绝：别处的网页没法把自己的域名指向这台电脑来访问服务进程。
 
-`manina login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
+`manina login` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
 ## 高级：自己的模型服务
 
 `manina run` 是为 Manina 账号做的。它也可以用你自己的模型服务（API key）运行。已有的服务商保留供开发使用，不再添加新的服务商。
 
-`manina login` 列出可以接入的服务，`manina login 名称` 直接接入某一个。
+`manina login 名称` 接入某一个服务，`manina login --other` 列出可以接入的服务。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
@@ -417,9 +430,11 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
   `receiver-source/` 里的源码和编进它的组件的许可声明），并就地运行构建出的程序；
 - 把压缩包和 `SHA256SUMS` 发布为 GitHub release，附上接收端的源码（`manina-receiver-source-X.Y.Z.tar.gz`：tag
   下的 `native/airplay/` 和它构建用的 UxPlay 压缩包），并在 release 页面写明源码在哪、每个 Mac 压缩包链接的 libplist 和 OpenSSL 版本；
-- 发布 npm 包：它是一个启动器，安装时（安装脚本没有运行时则在第一次运行时）从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
+- 发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
 
-CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。改动了发布流程文件、`scripts/`、`native/`、`npm/` 或
+用安装脚本安装的人都从 `main` 读取 [`install.sh`](install.sh)，它下载最新的发布版（或指定的那个）：它必须一直能安装 0.2.1 及以后的每个发布版。
+
+CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。改动了发布流程文件、`scripts/`、`native/`、`npm/`、`install.sh` 或
 `third-party-licenses/` 的 PR 还会构建并运行 Linux x64 程序。改了 `native/` 或 `scripts/` 时，再加上 Apple Silicon Mac。PR 不会发布。
 
 `gh workflow run release --ref 分支` 会在全部平台上构建和测试，不会发布。手动选择版本 tag 则沿用推送 tag 的发布规则。

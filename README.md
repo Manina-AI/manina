@@ -23,7 +23,7 @@ English · [简体中文](README.zh-CN.md)
 ```sh
 manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
 manina skill install           # installs the skill for Claude Code and Codex
-manina login manina            # optional: delegate whole tasks to Manina's model
+manina login                   # optional: delegate whole tasks to Manina's model
 ```
 
 Start a new Claude Code or Codex session from that shell and ask, “Open Settings on my iPhone and tell me the iOS version.”
@@ -36,6 +36,17 @@ Start a new Claude Code or Codex session from that shell and ask, “Open Settin
 ## Get started
 
 ### 1. Install
+
+On macOS or Linux, one line, with no Node.js or npm needed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
+```
+
+It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
+release vX instead). Later, `manina update` brings it to the newest release. The same releases are on npm (`npm i -g
+manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on the
+[releases page](https://github.com/Manina-AI/manina/releases); on Windows, use one of those two.
 
 The phone skill and direct commands are on `main`. Published versions through `0.2.1-rc.4` predate them.
 Building this version requires access to the repository.
@@ -52,16 +63,8 @@ tar -xzf dist/*/"manina-$target.tar.gz" -C .build
 export PATH="$PWD/.build/manina-$target:$PATH"
 ```
 
-Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. For a released
-version (Node.js 18+):
-
-```sh
-npm i -g manina   # fetches the program for this computer from the release, checked against its SHA256SUMS
-manina update     # later: installs the newest version the same way (with pnpm or bun when they installed it globally)
-```
-
-Or unpack its [release archive](https://github.com/Manina-AI/manina/releases). `manina help` lists the commands in
-your installed version.
+Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. `manina help` lists
+the commands in your installed version.
 
 ### 2. Pair the iPhone
 
@@ -127,7 +130,7 @@ stop and ask you before it sends, posts, pays or deletes anything you did not as
 ### 4. Sign in to Manina
 
 ```sh
-manina login manina       # opens the sign-in page in your browser
+manina login              # opens the sign-in page in your browser
 ```
 
 On a fresh setup, `manina run` now uses Manina's own model, billed to your account. `manina auth` shows
@@ -194,6 +197,24 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | See what was run | `manina history` |
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
+
+With your own steps, the run can type a line that is `type` (in any case) or `输入`, then either a colon (`:` or
+`：`) and the text, or the text in quotes: `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`. Spaces before
+the colon or the quote are allowed, the colon form takes the rest of the line, trimmed, and nothing else may be on
+the line. Other forms, such as `Type TEXT` or the text alone, go as before. When the run types for such a line, it
+takes the text from the line if all of these hold:
+
+- the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
+  from your line);
+- it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due),
+  and that number is the line's;
+- so far in the run, Manina has not tried to type the text of a step it was unsure of, no typing from your lines has
+  failed, no line with the same text was typed this way, and you have not been asked anything.
+
+The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
+few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks
+become their ASCII ones), and a text can be left partly typed when typing fails. Put the tap on the field in a step
+of its own before it. Everything else is as without this feature.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the
@@ -355,7 +376,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 
 | Command | |
 |---|---|
-| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
+| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
@@ -372,7 +393,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed). `serve --ensure` prints its address and access token for a client |
-| `update [--check] [--force]` | installs the newest version with the package manager that installed this one globally (`npm install -g`, `pnpm add -g` or `bun add -g`; `MANINA_UPDATE_COMMAND` replaces that command, with `{version}` and `{package}` filled in), after checking that the version's release has a program for this computer. It says it updated only when this `manina` then is the new version and its program starts. Then, for each agent whose skill Manina installed in the agent's own skill folder, the new version installs its skill (one put elsewhere with `skill install --to DIR` is not found). While a task is going on, or the server does not say whether one is, it does nothing unless `--force`. It stops no server: one that is running stays at the old version until the next command starts the new one in its place. It removes nothing: older versions' programs stay in `~/.manina/versions`. A copy in a project's `node_modules`, an unpacked archive or a checkout is not updated: it says how. `--check` only says which version is the newest, the one on `latest`, or for a prerelease the newer of `latest` and `next` |
+| `update [VERSION] [--check] [--force]` | for an install made by the installer: fetches the newest release (or release VERSION, a prerelease or an older one), checks it against the release's SHA256SUMS, tries it beside the version in use, and only then makes it the one `manina` runs; a failure on the way leaves the version in use as it was. It keeps that version and the one before, and for each agent whose skill Manina installed in the agent's own skill folder, installs the new version's skill (one put elsewhere with `skill install --to DIR` is not found). While a task is going on, or the server does not say whether one is, it does nothing unless `--force`. It stops no server: one that is running is replaced by the next command that uses the server. `--check` only says which release is the newest, for any install. An install from npm (`npm i -g manina@latest`), an unpacked archive or a checkout is not updated: it says how |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
@@ -380,8 +401,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
-| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer version, and no line about one |
-| `MANINA_REGISTRY_URL` | the npm registry that `update` and the daily check ask (default `https://registry.npmjs.org`) |
+| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |
 
 ## Your data
 
@@ -391,14 +411,27 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
   provider of your own is said under [Advanced](#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
   while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
+- **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
+  something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
+  For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order
+  (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
+  (`balance_micro_usd`, `free_credit_micro_usd`), in whole millionths of a dollar from 0 to 2^53 − 1; anything else is
+  left out. `calls` holds no model's or provider's name, and no cost of the planner or of a model of your own.
+  `manina history show ID` prints them. They stay on this computer: the account's History and the usage stats do not
+  get them.
+- `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
+  readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the
+  planner calls, lookups and any other use of the account in between. For what one run cost the Manina account,
+  read `data.account.balanceMicroUsd` and `data.account.freeCredit.remainingMicroUsd` from `manina auth list --json`
+  before and after it while nothing else uses the account; a provider of your own is paid apart.
 - **Signed in,** the CLI also tries to sync the run to the account's History. It sends the goal, the plan and what each
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
-- **A newer version:** at most once a day, after a command in a terminal, a release build asks the npm registry
-  (registry.npmjs.org) which version of manina is the newest, in the background, and says so when one is out;
-  `manina update` asks it too. The request names the package and nothing else: no account, device or use, and a
-  user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
+- **A newer release:** about once a day, after a command in a terminal, a release build asks github.com which
+  release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the background, and says so
+  when one is out; `manina update` asks it too, and downloads from GitHub. The request carries nothing about you: no
+  account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
   `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
   Manina's models or run history, including the text passed to `type`.
@@ -452,7 +485,7 @@ A local server holds the phones and does the runs. Commands that need it start i
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
 
-`manina login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
+`manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
 ## Advanced: models of your own
@@ -460,7 +493,7 @@ one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the 
 `manina run` is built for the Manina account. It can also run on a model provider of your own, with an API key.
 Existing providers are kept for development. No new providers will be added.
 
-`manina login` lists what can be connected, and `manina login NAME` goes straight to one.
+`manina login NAME` connects one, and `manina login --other` lists what can be connected.
 
 | Provider | Does | Connect with |
 |---|---|---|
@@ -586,11 +619,14 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source
   (`manina-receiver-source-X.Y.Z.tar.gz`: `native/airplay/` at the tag and the UxPlay archive it builds) and, on the release's
   page, where that source is and which libplist and OpenSSL each Mac archive links;
-- publishes the npm package: a launcher that fetches its version's archive from the release when it is installed
-  (or on its first run, when install scripts did not run) and checks it against `SHA256SUMS`.
+- publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
+  `SHA256SUMS`.
+
+[`install.sh`](install.sh) is read from `main` by everyone who installs with it, and fetches the newest release (or
+the one asked for): it has to keep installing every release from 0.2.1 on.
 
 CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
-the release workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` also builds and runs the Linux x64
+the release workflow, `scripts/`, `native/`, `npm/`, `install.sh` or `third-party-licenses/` also builds and runs the Linux x64
 program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
 
 `gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a

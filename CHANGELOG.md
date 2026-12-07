@@ -2,23 +2,32 @@
 
 ## Unreleased
 
-- `npm i -g manina` fetches the program for the computer while it installs, so the first `manina` runs at once. When
-  it cannot within a minute (offline, a slow proxy), or the install is not a global npm one (a project's dependency,
-  pnpm and bun, CI, root), the first run fetches it as before, and the install still succeeds. With
-  `MANINA_INSTALL_DIR`, a launcher no longer runs another version's program left there.
-- `manina update` installs the newest version with the package manager that installed this one globally (npm, pnpm
-  or bun; `MANINA_UPDATE_COMMAND` replaces the command), once the version's release has a program for this
-  computer, and says it updated only when this `manina` then is the new version and starts. A release follows
-  `latest`, a prerelease the newer of `latest` and `next`. Nothing is installed while a task may be going on, unless
-  `--force`. It stops no server (a running one stays at the old version until the next command replaces it) and
-  removes no older version. Afterwards the new version installs its skill for each agent Manina installed it for.
-  `manina update --check` only says which version is the newest. A project's copy, an unpacked archive or a
-  checkout is not updated: it says how.
-- After a command in a terminal, at most once a day, a line says when a newer version is out (for an unpacked
-  archive, with the releases page). The npm registry is asked in the background, with nothing but the package's
-  name; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is off in CI and with `--json`.
+- A one-line installer for macOS and Linux, needing neither Node.js nor npm: `curl -fsSL
+  https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh` fetches the newest release (or the one
+  `MANINA_VERSION` names) for the computer, checks it against the release's SHA256SUMS, tries it, and puts it in
+  `~/.manina` with the command `~/.local/bin/manina`. Run again, it updates or repairs the same install.
+- `manina update` brings an install made by the installer to the newest release, the way pi updates itself: the
+  new version is fetched, checked, tried and moved in beside the one in use, and only then made the one `manina`
+  runs; a failure on the way leaves the version in use as it was. `manina update VERSION` installs that release (a
+  prerelease, or an older one). It does nothing while a task is going on, or while the server does not say whether
+  one is, unless `--force`. It stops no server: one that is running is replaced by the next command that uses it.
+  Afterwards it keeps that version and the one before, installs the new version's skill for each agent Manina
+  installed it for, and says so. `manina update --check` only says which release is the newest. An install from
+  npm, an unpacked archive or a checkout is not updated: it says how.
+- After a command in a terminal, about once a day, a line says when a newer release is out. GitHub is asked in the
+  background, with nothing about you; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is off in CI and with `--json`.
+- `manina login` with no provider signs in to the Manina account straight away, instead of asking which provider to
+  connect; `/login` in the terminal interface does the same. `manina login manina` still works. The list of
+  providers is now `manina login --other`, and comes up too when `--key`, `--api`, `--model`, `--vision`,
+  `--anthropic` or `--device` is given without a provider.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
+- A run's record on this computer (`runs.jsonl`, `manina history show ID`) now counts its model calls under `calls`:
+  act calls, the iPhone's lookups that asked a model, and planner calls by kind; and, for the Manina account's act
+  answers the run itself was given back, their valid ids and the first and last valid readings of the account's
+  balance and free credit. The planner's cost and the tokens and cost of a model of your own are not recorded yet.
+  What an answer says never changes how the run goes: the account's History and the usage stats get what they got
+  before, and older records read as they did.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
   logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
 - `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.
@@ -50,6 +59,16 @@
   a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
   fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
   write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
+- `--steps` can type: the run can type a line of your own steps that is `type` (in any case) or `输入`, then a colon
+  (`:` or `：`) and the text, or the text in quotes (`type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」`), with
+  nothing else on the line. When it types for
+  such a line, it takes the text from the line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar
+  for this alone) and names the line's number itself; and if, so far in the run, Manina has not tried to type the
+  text of a step it was unsure of, no typing from your lines has failed, no line with the same text was typed this
+  way, and you have not been asked anything. The text goes into the field that has the focus, as any text
+  Manina types: the field's contents are not checked, a few characters do not come out as written (on an iPhone a
+  Tab moves to the next field and some full-width marks become their ASCII ones), and a text can be left partly
+  typed when typing fails. Other forms, such as `Type TEXT` or the text alone, and everything else are as before.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
   what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
   a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).

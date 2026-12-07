@@ -1,25 +1,50 @@
 #!/usr/bin/env node
-// The manina command from npm: it runs the program for this computer, fetched from the release of its own version
-// when npm installed the package globally (postinstall.js), or here on the first run when that did not happen.
+// The manina command from npm: it fetches the program for this computer from the release of its own version,
+// once, checks it against the release's SHA256SUMS, and runs it.
 const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { program, supported, unsupported, installed, install } = require('./program.js');
+
+const { version } = require('../package.json');
+const system = { darwin: 'darwin', linux: 'linux', win32: 'windows' }[process.platform];
+const name = `manina-${system}-${process.arch}`;
+const archive = name + (system === 'windows' ? '.zip' : '.tar.gz');
+const releases = process.env.MANINA_RELEASE_URL || `https://github.com/Manina-AI/manina/releases/download/v${version}`;
+const home = process.env.MANINA_INSTALL_DIR || path.join(os.homedir(), '.manina', 'versions', version);
+const program = path.join(home, name, system === 'windows' ? 'manina.exe' : 'manina');
+
+async function get(file) {
+  const res = await fetch(`${releases}/${file}`, { redirect: 'follow' });
+  if (!res.ok) throw new Error(`${releases}/${file}: HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function install() {
+  console.error(`manina: fetching ${archive} for ${version}…`);
+  const [sums, bytes] = await Promise.all([get('SHA256SUMS'), get(archive)]);
+  const wanted = sums.toString().split('\n').map((line) => line.trim().split(/\s+/)).find(([, file]) => file === archive)?.[0];
+  const got = createHash('sha256').update(bytes).digest('hex');
+  if (!wanted || wanted !== got) throw new Error(`${archive} does not match the release's SHA256SUMS`);
+  fs.mkdirSync(home, { recursive: true });
+  const file = path.join(home, archive);
+  fs.writeFileSync(file, bytes);
+  // tar reads both kinds here: Linux and macOS get a tar.gz, and Windows' own tar.exe (bsdtar) opens the zip.
+  // Git's GNU tar, which may come first on the PATH there, does not.
+  const tar = system === 'windows' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+  const unpacked = spawnSync(tar, ['-xf', file, '-C', home], { stdio: 'inherit' });
+  fs.rmSync(file, { force: true });
+  if (unpacked.status !== 0 || !fs.existsSync(program)) throw new Error(`could not unpack ${archive}`);
+}
 
 (async () => {
-  if (!supported) {
-    console.error(`manina: ${unsupported}.`);
+  if (!system || !['arm64', 'x64'].includes(process.arch) || (system === 'windows' && process.arch !== 'x64')) {
+    console.error(`manina: no build for ${process.platform}/${process.arch} (macOS and Linux on arm64 and x64, Windows on x64).`);
     process.exit(1);
   }
-  if (!installed()) await install();
-  // How it was installed, for `manina update`: this command as it was run, the package it is in, and the Node.js
-  // that runs it.
-  const env = {
-    ...process.env,
-    MANINA_NPM_LAUNCHER: path.resolve(process.argv[1] || __filename),
-    MANINA_NPM_PACKAGE: path.resolve(__dirname, '..'),
-    MANINA_NPM_NODE: process.execPath,
-  };
-  const result = spawnSync(program, process.argv.slice(2), { stdio: 'inherit', env });
+  if (!fs.existsSync(program)) await install();
+  const result = spawnSync(program, process.argv.slice(2), { stdio: 'inherit' });
   if (result.error) throw result.error;
   process.exit(result.status ?? 1);
 })().catch((error) => {

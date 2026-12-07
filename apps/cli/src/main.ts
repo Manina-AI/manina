@@ -20,7 +20,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)
 
-  login [PROVIDER]                 connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
+  login                            sign in to the Manina account (opens the browser)
+  login PROVIDER | --other         connect a model provider of your own: ChatGPT's Codex (the browser) or an API key
   logout [PROVIDER]                disconnect one
   auth                             what is connected on this computer
   model                            which model looks at the screen and acts (the actor) and which one plans (the planner);
@@ -75,10 +76,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
-  update [--check] [--force]       install the newest version, with the package manager that installed this one
-                                   globally (npm, pnpm, bun), and check that it runs; --check only says which is the
-                                   newest. Not while a task may be going on, unless --force. It stops no server: one
-                                   running stays at this version until the next command starts the new one
+  update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
+                                   and made the one in use; --check only says which is the newest. Not while a task
+                                   may be going on, unless --force. A server running is replaced by the next command
+                                   that uses it
   version
 
   --json on any command prints JSON.
