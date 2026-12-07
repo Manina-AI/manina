@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Install
+
+- The one-line installer is now `curl -fsSL https://manina.ai/install.sh | sh`: the same `install.sh`, from `main`.
+
 ### Android
 
 - Android phones work, tried on a Redmi Note 11 (Android 13), a Mi Note (Android 6) and the emulator. On a Mac the

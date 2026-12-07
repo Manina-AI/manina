@@ -14,7 +14,7 @@ The agent can act on the phone itself, step by step, or hand the whole task to M
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#2-pair-the-iphone)
 [![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
-English · [简体中文](README.zh-CN.md)
+[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -44,7 +44,8 @@ curl -fsSL https://manina.ai/install.sh | sh
 ```
 
 It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
-release vX instead). Later, `manina update` brings it to the newest release.
+release vX instead). Later, `manina update` brings it to the newest release. The website is
+[manina.ai](https://manina.ai).
 
 The same releases are on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
 the [releases page](https://github.com/Manina-AI/manina/releases); on Windows, use one of those two. Keep an unpacked
@@ -634,7 +635,8 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
-[`install.sh`](install.sh) is read from `main` by everyone who installs with it, and fetches the newest release (or
+[`install.sh`](install.sh) is read from `main` by everyone who installs with it (https://manina.ai/install.sh serves
+that file), and fetches the newest release (or
 the one asked for): it has to keep installing every release from 0.2.1 on.
 
 CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
