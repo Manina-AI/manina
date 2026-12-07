@@ -63,6 +63,6 @@ that sends or pays is answered no. So give runs the way there (sign in, open the
 yourself.
 
 `manina run "Open the app and go to the chat with Bob" --phone iphone:any` takes the first iPhone that is
-connected, mirroring and free. Its first line (and `chosen` in `--json`) names the one it took, as `iphone:NAME`:
-use that name in every command for it afterwards. When none is free it is refused at once, saying what each is
+connected, mirroring and free. Its first line names the one it took, as `iphone:NAME` (with `--json`, only the
+result at the end has it, as `chosen`): use that name in every command for it afterwards. When none is free it is refused at once, saying what each is
 doing. The direct commands refuse `iphone:any`.
