@@ -92,8 +92,10 @@ is refused and the names are listed. `manina run "GOAL" --phone iphone:any` take
 they were paired, that is connected, mirroring and not busy, and says which (`iphone:NAME`, and `chosen` in
 `--json`; a run on an iPhone named with `--phone` says its name the same way); when none is, it is refused with
 what each one is doing. `any` and `all` cannot name a phone. One iPhone
-pairs at a time, four at most on one Mac. Manina measures each iPhone's pointer travel by itself at the first
-command (see below). Two iPhones at once are not yet tried on real phones. The skill
+pairs at a time, four at most on one Mac. Manina measures each iPhone's pointer travel by itself before the first
+command that moves the pointer (see below). Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together: each report reached
+only its phone, and two runs at once with `--phone iphone:any` took one phone each and both ended `done`; a test
+across two accounts (a message sent on one, received on the other) is not yet tried. The skill
 tells a coding agent how to test with two phones, such as a message sent on one arriving on the other.
 
 | Command | |
@@ -111,8 +113,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
   A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
-  How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone at the first
-  command there (about twelve seconds; only the pointer moves, nothing is tapped or typed) and keeps it for that
+  How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before the
+  first command there that moves the pointer (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
   iPhone; where the screen moves or something hides the pointer it keeps what it had and tries again at a later
   command. `manina iphone pointer` shows each iPhone's numbers and where they come from; `manina iphone pointer
   NAME measure` measures again (after the tracking speed was changed, say), `manina iphone pointer NAME X0 WIDTH
@@ -121,7 +123,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   for `iphone:work`), comes before both.
 - **Home and back** are checked on the mirrored picture. `home` sends the keyboard's Menu key, which iOS takes for
   the Home button (tried on iOS 26 and iOS 16), and the swipe up from the home bar where that changed nothing;
-  `back` swipes from the left edge, and where that changed nothing taps the back button read at the top left, then
+  `back` swipes from the left edge, and where that changed nothing taps the back button read at the top left (a
+  chevron, Back or 返回; never a word alone such as New), then
   tries Cmd+[ (iOS 16 takes no swipe from a screen edge from a pointer). The way that worked is kept for each iPhone.
   When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
 - **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
@@ -376,6 +379,7 @@ says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-s
 
 What the phone and the Mac must be:
 
+- An iPhone without a Home button (iPhone X or later, Face ID): one with a Home button is not supported.
 - An iPhone and a Mac on the same Wi-Fi. The iPhone path has been tested on Apple silicon. The Intel
   Mac package includes the same helpers, but control of a real iPhone on Intel is untested.
 - The iPhone mirroring to the Mac (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina

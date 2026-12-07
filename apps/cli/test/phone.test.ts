@@ -9,7 +9,7 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
   let action: unknown
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url)
-    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (url.pathname === "/phones/screen") return Response.json({ phone: url.searchParams.get("phone"), width: 100, height: 200, picture: "YWJj" })
     action = await request.json()
     return Response.json({ ok: true, phone: "iphone" })
@@ -49,7 +49,7 @@ test("iphone pair: a phone already paired is said so without the steps; a window
   let pairing = { ...status }
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url)
-    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (url.pathname === "/iphone/pair") return Response.json(pairing)
     // The name nothing paired as is gone once its window closed.
     return Response.json({ error: 'unknown phone "iphone:twelve" (this Mac\'s iPhones: iphone:main)', code: "no_phone", stage: "phones.pick" }, { status: 422 })
@@ -85,7 +85,7 @@ test("iphone pointer: where each iPhone's numbers come from; default and measure
   const sent: unknown[] = []
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url)
-    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (url.pathname === "/iphones") return Response.json({ phones: [main, twelve] })
     if (url.pathname === "/iphone/pointer") {
       const body = (await request.json()) as { travel: unknown }
@@ -129,7 +129,7 @@ test("iphone rename: says the new name and the receiver it still mirrors to; sta
   const sent: unknown[] = []
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url)
-    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (url.pathname === "/iphone/rename") {
       const body = (await request.json()) as { name: string }
       sent.push(body)

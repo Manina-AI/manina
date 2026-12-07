@@ -54,6 +54,23 @@ interface Going {
   ended: Promise<void>
 }
 
+/** A request body that is not JSON: refused (400) before anything is chosen or done for it. */
+class BadBody extends Error {}
+
+/**
+ * The JSON body of a request; with `empty`, none at all is `{}`. A body that is not JSON is refused (400): taken
+ * for an empty one, a request naming one phone would act on another.
+ */
+async function jsonBody(c: Context, empty = false): Promise<unknown> {
+  const text = await c.req.text()
+  if (empty && !text.trim()) return {}
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new BadBody("bad request: the body is not JSON")
+  }
+}
+
 /** The server's HTTP API: what the CLI calls, and what any other client can; and the page for a browser, which is one. */
 export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
@@ -104,6 +121,7 @@ export function createApp(options: AppOptions) {
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
+    if (error instanceof BadBody) return c.json({ error: error.message }, 400)
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
@@ -111,7 +129,7 @@ export function createApp(options: AppOptions) {
     return c.json({ error: error.message, code, stage }, status)
   })
 
-  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks() }))
+  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true }))
   app.post("/shutdown", (c) => {
     setTimeout(() => options.shutdown?.(), 50)
     return c.json({ ok: true })
@@ -129,7 +147,7 @@ export function createApp(options: AppOptions) {
     })
   })
   app.put("/auth/:id", async (c) => {
-    await saveKey(c.req.param("id"), keyBody.parse(await c.req.json()).key)
+    await saveKey(c.req.param("id"), keyBody.parse(await jsonBody(c)).key)
     return c.json({ ok: true })
   })
   app.delete("/auth/:id", async (c) => c.json({ removed: await forget(c.req.param("id")) }))
@@ -138,14 +156,14 @@ export function createApp(options: AppOptions) {
     const id = c.req.param("id")
     if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || id === "manina") return c.json({ error: "a provider id is lower-case letters, digits, dots and dashes" }, 400)
     // Read after the body has come, so that two changes at once both stay.
-    const body = providerBody.parse(await c.req.json())
+    const body = providerBody.parse(await jsonBody(c))
     const config = readConfig()
     writeConfig({ ...config, provider: { ...config.provider, [id]: body } })
     return c.json({ ok: true })
   })
   app.get("/models", async (c) => c.json({ models: await listModels(c.req.query("provider") || undefined) }))
   app.put("/config", async (c) => {
-    const body = configBody.parse(await c.req.json())
+    const body = configBody.parse(await jsonBody(c))
     writeConfig({ ...readConfig(), ...body })
     return c.json(readConfig())
   })
@@ -153,7 +171,7 @@ export function createApp(options: AppOptions) {
   // computer; a provider's sends the browser back to a port here, and pi-ai keeps and renews what it gets.
   app.post("/auth/:id/login", async (c) => {
     const id = c.req.param("id")
-    const body = loginBody.parse(await c.req.json().catch(() => ({})))
+    const body = loginBody.parse(await jsonBody(c, true))
     // Refused before the sign-in that waits is touched.
     const env = id === "manina" ? envNamed(body.env) : undefined
     // One start at a time for a provider: two at once would each stop the same one and then both go on.
@@ -217,27 +235,41 @@ export function createApp(options: AppOptions) {
   // The iPhones this Mac holds: their screens come over AirPlay, and this Mac is their Bluetooth keyboard and
   // pointer. Each request is for the one its `phone` names ("iphone:NAME", in the query or the body), else for the
   // only one.
-  const named = async (c: Context) => iphoneOf(c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await c.req.json().catch(() => ({}))).phone)
+  const named = async (c: Context) => iphoneOf(c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await jsonBody(c, true)).phone)
   app.get("/iphone", async (c) => c.json(phones.iphone(await named(c)).status()))
   app.get("/iphones", (c) => c.json({ phones: phones.statuses() }))
-  app.post("/iphone/pair", async (c) => c.json(phones.pair(await named(c))))
-  app.post("/iphone/forget", async (c) => c.json(phones.forget(await named(c))))
-  // Renamed only while nothing uses it: a run on it keeps the name it started under.
-  app.post("/iphone/rename", async (c) => {
-    const body = renameBody.parse(await c.req.json())
-    const from = phones.named(iphoneOf(body.phone))
-    let held: Disposable
+  /**
+   * Hold the iPhone `name` while its pairing or name is changed: while a run or a command has it, it is refused,
+   * saying which, so that what a run holds never starts going to another phone.
+   */
+  const changing = async (name: string, what: string): Promise<Disposable> => {
+    const id = iphoneId(name)
     try {
-      held = await runs.hold({ id: iphoneId(from) })
+      return await runs.hold({ id })
     } catch (error) {
-      if (error instanceof BusyError) throw new BusyError(error.owner, "server", `iphone:${from} is not renamed: `)
+      if (error instanceof BusyError) throw new BusyError(error.owner, "server", `iphone:${name} is not ${what}: ${runs.holder(id) ?? error.message}`)
       throw error
     }
-    using _ = held
+  }
+  app.post("/iphone/pair", async (c) => {
+    const name = phones.pairTarget(await named(c))
+    using _ = await changing(name, "paired again")
+    return c.json(phones.pair(name))
+  })
+  app.post("/iphone/forget", async (c) => {
+    const name = phones.forgetTarget(await named(c))
+    using _ = await changing(name, "forgotten")
+    return c.json(phones.forget(name))
+  })
+  // Renamed only while nothing uses it: a run on it keeps the name it started under.
+  app.post("/iphone/rename", async (c) => {
+    const body = renameBody.parse(await jsonBody(c))
+    const from = phones.named(iphoneOf(body.phone))
+    using _ = await changing(from, "renamed")
     return c.json(phones.rename(from, body.name))
   })
   app.post("/iphone/pointer", async (c) => {
-    const { phone, travel } = pointerBody.parse(await c.req.json())
+    const { phone, travel } = pointerBody.parse(await jsonBody(c))
     if (travel !== "measure") return c.json(phones.pointer(iphoneOf(phone), travel))
     // Measured now: the pointer moves, so the phone is held as for any command (its keyboard is checked by it).
     const name = phones.named(iphoneOf(phone))
@@ -255,7 +287,7 @@ export function createApp(options: AppOptions) {
   // Held like any other use of the iPhone, so it waits for a run or a command on it (409). It is not verified:
   // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
   app.post("/iphone/input", async (c) => {
-    const { line, phone } = inputBody.parse(await c.req.json())
+    const { line, phone } = inputBody.parse(await jsonBody(c))
     const name = phones.named(iphoneOf(phone))
     using held = await runs.hold({ id: iphoneId(name) })
     await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line)
@@ -362,7 +394,7 @@ export function createApp(options: AppOptions) {
     return hit
   }
   app.post("/phones/act", async (c) => {
-    const body = actBody.parse(await c.req.json())
+    const body = actBody.parse(await jsonBody(c))
     const { phone, device } = await pickOne(body.phone)
     using held = await runs.hold(device)
     const size = async () => {
@@ -391,7 +423,7 @@ export function createApp(options: AppOptions) {
   })
 
   app.post("/runs", async (c) => {
-    const live = await runs.start(runBody.parse(await c.req.json()), {
+    const live = await runs.start(runBody.parse(await jsonBody(c)), {
       way: oneOf(WAYS, c.req.header(STATS_HEADERS.way), "api"),
       agent: oneOf(AGENTS, c.req.header(STATS_HEADERS.agent) ?? "none", "other"),
     })
@@ -401,12 +433,12 @@ export function createApp(options: AppOptions) {
   })
   app.get("/runs", (c) => c.json({ runs: runs.going() }))
   // A message changes the task from the run's next step on. It is never an answer to a question the run asked.
-  app.post("/runs/:id/message", async (c) => c.json({ waiting: runs.message(liveRun(c.req.param("id")), messageBody.parse(await c.req.json()).text) }))
+  app.post("/runs/:id/message", async (c) => c.json({ waiting: runs.message(liveRun(c.req.param("id")), messageBody.parse(await jsonBody(c)).text) }))
   app.get("/runs/:id", (c) => c.json(runs.progress(liveRun(c.req.param("id")))))
   // A question about a run, answered by a model call of its own from what the run has done and last saw. The
   // run is not paused and gets nothing of it, and the phone is not read again: the actor may count its calls.
   app.post("/runs/:id/ask", async (c) => {
-    const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await c.req.json()).question, c.req.raw.signal)
+    const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await jsonBody(c)).question, c.req.raw.signal)
     if (!told) {
       return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina login --other`, or see the progress with `manina ask` alone" }, 422)
     }
@@ -431,7 +463,7 @@ export function createApp(options: AppOptions) {
   })
   app.post("/runs/:id/answer", async (c) => {
     const live = liveRun(c.req.param("id"))
-    const { id, yes } = answerBody.parse(await c.req.json())
+    const { id, yes } = answerBody.parse(await jsonBody(c))
     // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
     if (!runs.answer(live, id, yes)) return c.json({ error: "this run is not asking that" }, 409)
     return c.json({ ok: true })
@@ -440,7 +472,7 @@ export function createApp(options: AppOptions) {
 
   // Where one thing is on the phone's screen now; with `tap`, it is tapped.
   app.post("/find", async (c) => {
-    const body = findBody.parse(await c.req.json())
+    const body = findBody.parse(await jsonBody(c))
     const device = await deps.pickDevice(body.phone)
     using held = await runs.hold(device)
     const shot = await makeShot(await device.frame())
@@ -458,7 +490,7 @@ export function createApp(options: AppOptions) {
     const store = intentStore()
     return c.json({ kind: store.kind, intents: await store.list() })
   })
-  app.put("/intents", async (c) => c.json({ intent: await intentStore().save(intentBody.parse(await c.req.json())) }))
+  app.put("/intents", async (c) => c.json({ intent: await intentStore().save(intentBody.parse(await jsonBody(c))) }))
   app.delete("/intents/:id", async (c) => {
     await intentStore().remove(c.req.param("id"))
     return c.json({ ok: true })

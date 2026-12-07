@@ -1,18 +1,18 @@
 import { randomBytes } from "node:crypto"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
 import { NoEffectError, type Device, type DirectDevice } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
 import { IOS_APPS } from "../../apps.ts"
-import { configDir } from "../../paths.ts"
+import { configDir, writePrivate } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
-import { changedNear, changedShare, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
+import { changedNear, changedShare, chevronLeft, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, aimOff, FIT_UNITS, fitAmong, landed, plausible, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -35,8 +35,14 @@ interface Saved {
   key?: string
   /** A MAC-like identity for AirPlay, made once. */
   identity: string
-  /** The Bluetooth identity of the phone that paired. */
+  /** The Bluetooth identity of the phone that paired, and whose pointer was seen on its picture (or set before that). */
   owner?: string
+  /**
+   * A device that paired as this phone since, not yet seen to be the one that mirrors: the reports go to it while it
+   * listens, to check it. Seen, it becomes `owner`; not seen, it is turned away and `owner` stays as it was, also
+   * when the window closed or the server restarted meanwhile.
+   */
+  pending?: string
   /** The address the phone mirrors from: the only one the receiver admits. */
   phoneIp?: string
   /** Bluetooth identities found not to be the phone that mirrors: they get no keyboard or pointer reports. */
@@ -208,12 +214,14 @@ function readFile(): Stored {
  * phone's fields stay at the top even before it paired, so that the older one never writes the file anew.
  */
 function writeFile({ phones, first, former }: Stored) {
-  const head: Saved = (first !== undefined && phones.find((p) => p.name === first)) || { name: MAIN_IPHONE, identity: newIdentity() }
+  // No first phone known (a list an earlier build wrote without it): one called MAIN_IPHONE is it, else a placeholder.
+  const head: Saved = (first !== undefined ? phones.find((p) => p.name === first) : phones.find((p) => p.name === MAIN_IPHONE)) || { name: MAIN_IPHONE, identity: newIdentity() }
   const others = phones.filter((p) => p !== head)
   // Its name only when it was given one: an untouched file stays as it was.
   const { name, ...fields } = head
   const body = { ...(name !== MAIN_IPHONE ? { name } : {}), ...fields, ...(others.length ? { phones: others } : {}), ...(Object.keys(former).length ? { former } : {}) }
-  writeFileSync(file(), JSON.stringify(body), { mode: 0o600 })
+  // Into a new file that then takes the old one's place: a write that fails leaves the one before as it was.
+  writePrivate(file(), JSON.stringify(body))
 }
 
 /** The phones in iphone.json, the first one first, then in the order they were added. */
@@ -257,7 +265,7 @@ export function iphoneNameTaken(name: string, self?: string): string | undefined
 
 /** Whether a phone has paired with this computer. */
 export function iphonePaired(): boolean {
-  return loadAll().some((p) => p.owner)
+  return loadAll().some((p) => p.owner || p.pending)
 }
 
 /**
@@ -271,7 +279,7 @@ export function iphoneNames(): string[] {
 
 /** The names of the iPhones that have paired. */
 export function pairedIphones(): string[] {
-  return loadAll().filter((p) => p.owner).map((p) => p.name)
+  return loadAll().filter((p) => p.owner || p.pending).map((p) => p.name)
 }
 
 /**
@@ -286,11 +294,15 @@ export function iphoneName(name: string): string {
   }
   const lower = name.toLowerCase()
   if (IPHONE_CHOICES.includes(lower)) throw coded(new InputError(`"${lower}" cannot name an iPhone: iphone:any and iphone:all stand for a choice among the iPhones (iphone:any is for \`manina run\` only). Name one phone, or give a new one another name`), "input_invalid", "phones.pick")
+  if (IPHONE_WORDS.includes(lower)) throw coded(new InputError(`"${lower}" cannot name an iPhone: \`manina iphone pointer\` takes it as a word of its own (\`pointer NAME default\`, \`pointer NAME measure\`). Give it another name`), "input_invalid", "phones.pick")
   return lower
 }
 
 /** Words that stand for a choice among the iPhones, so that no iPhone is called so: `iphone:any`, `iphone:all`. */
 export const IPHONE_CHOICES = ["any", "all"]
+
+/** Words a command about one iPhone takes in place of numbers (`manina iphone pointer [NAME] default|measure`): no iPhone is called so. */
+export const IPHONE_WORDS = ["default", "measure"]
 
 /** The id an iPhone is held by (`Device.id`): the first phone keeps the one there was before there could be several. */
 export function iphoneId(name: string): string {
@@ -341,8 +353,6 @@ export class IPhone implements Device {
   private foreign?: string
   private checking?: Promise<boolean>
   private checkNote = ""
-  /** The device this phone had when its window opened: a pairing never costs it its place (`pair`). */
-  private kept?: string
   /** The address taken as this phone's in the open window, and the one it had before. */
   private took?: { ip: string; before?: string }
   /** How many timed checks (`verify`) looked at this device and session: two at most, the second can turn it away. */
@@ -360,11 +370,6 @@ export class IPhone implements Device {
   private keyboardNow?: string
   /** The language of this phone's Home Screen, once read (`named`). */
   private language?: "en" | "zh"
-  /**
-   * The device that paired as this phone in a window opened while this server runs, until its pointer is seen: the
-   * only one a check may turn away. A device that was this phone's before is never turned away by a check.
-   */
-  private fresh?: string
   /** Measurements of the pointer's travel made by themselves while this server runs (`measureIfDue`). */
   private measureTries = 0
   /** First aims in a row that landed FAR_UNITS or more off; `drifted` once FAR_IN_A_ROW did. */
@@ -372,6 +377,8 @@ export class IPhone implements Device {
   private drifted = false
   /** What the last measurement of the travel came to, for `manina iphone pointer`. */
   private measureNote = ""
+  /** The check (`check`) is moving the pointer: nothing is measured meanwhile. */
+  private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
   private settle?: number
 
@@ -396,10 +403,11 @@ export class IPhone implements Device {
     this.radio = Radio.shared({
       host,
       name: NAME,
-      owners: phones.flatMap((p) => (p.owner ? [p.owner] : [])),
+      owners: phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))),
       denied: phones.flatMap((p) => p.denied ?? []),
     }).view({
-      owner: () => this.saved.owner,
+      owner: () => this.target(),
+      has: (id) => id === this.saved.owner || id === this.saved.pending,
       paired: (id) => this.offered(id),
     })
     this.pointer = new Pointer((report, data) => this.radio.report(report, data))
@@ -453,9 +461,9 @@ export class IPhone implements Device {
     else if (at < 0) phones.push(this.saved)
     else phones[at] = this.saved
     // A device that pairs as this phone is no longer remembered as another's.
-    if (this.saved.owner) delete stored.former[this.saved.owner]
+    for (const device of [this.saved.owner, this.saved.pending]) if (device) delete stored.former[device]
     writeFile(stored)
-    this.radio.owners(phones.flatMap((p) => (p.owner ? [p.owner] : [])))
+    this.radio.owners(phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))))
   }
 
   /**
@@ -471,8 +479,18 @@ export class IPhone implements Device {
     }
     const owner = this.saved.owner
     if (owner && (this.radio.status.ready || this.checked === `${owner}|${this.session}`)) return
-    this.fresh = id
-    this.save({ owner: id })
+    // Its own device stays saved until this one is seen to be the phone that mirrors (`check`).
+    this.save({ pending: id })
+  }
+
+  /**
+   * The device the reports go to: the one this phone has; a new one that paired as it (while it listens) only for
+   * its own check, or when the phone has no other. So what a run or a command sends never goes to a device that
+   * came while it held the phone.
+   */
+  private target(): string | undefined {
+    const { pending, owner } = this.saved ?? {}
+    return pending && (this.inCheck || !owner) && this.radio?.listens?.(pending) ? pending : owner
   }
 
   /** The pointer's travel on this phone, and where it comes from (`pointerTravel`). */
@@ -510,7 +528,7 @@ export class IPhone implements Device {
       receiver: this.receiver,
       bluetooth: radio.radio,
       advertising: radio.advertising,
-      paired: Boolean(this.saved.owner),
+      paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,
       stage: (this.foreign && this.wrongPicture()) || this.checkNote || radio.stage,
       // Another phone's picture on this receiver is no picture of this one.
@@ -535,7 +553,6 @@ export class IPhone implements Device {
     // Forgotten beside other phones, it was taken out of iphone.json: it is one of them again.
     if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
     clearTimeout(this.pairingTimer)
-    if (!this.pairingUntil) this.kept = this.saved.owner
     this.pairingUntil = Date.now() + PAIRING_MS
     this.radio.accept(true)
     if (!(this.saved.phoneIp && this.mirroring && !this.foreign)) this.air.admit("any")
@@ -545,8 +562,9 @@ export class IPhone implements Device {
     // that one. The check takes the phone as any use of it does (`exclusive`).
     clearInterval(this.pairingCheck)
     this.pairingCheck = setInterval(() => {
-      const device = this.radio.status.phone
-      if (!device || device === this.kept || !this.mirroring || this.checking) return
+      // Only a new device is checked by this, once it listens: the one the phone has is checked at its first use.
+      const pending = this.saved.pending
+      if (!pending || !this.radio.listens(pending) || !this.mirroring || this.checking) return
       const timed = () => this.verify(true)
       Promise.resolve(this.exclusive ? this.exclusive(timed) : timed()).catch(() => {})
     }, 2000)
@@ -558,9 +576,9 @@ export class IPhone implements Device {
   private closeWindow() {
     clearInterval(this.pairingCheck)
     this.pairingUntil = 0
-    this.kept = this.took = undefined
+    this.took = undefined
     this.radio.accept(false)
-    if (!this.saved.owner && !this.first) {
+    if (!this.saved.owner && !this.saved.pending && !this.first) {
       // A name nothing paired as (mistyped, say) is no phone of this computer's: it blocks nothing afterwards.
       this.save({}, true)
       this.air.close()
@@ -576,8 +594,10 @@ export class IPhone implements Device {
    * it: its pairing, address, pointer travel, ways, AirPlay ids, and the devices remembered as its own when it was
    * forgotten. Its receiver keeps its name and key ("Manina OLD" stays, unless it is "Manina TO" again), so its
    * mirroring goes on and nothing is chosen again on the phone; the first phone's is plain NAME whatever its name.
+   * `keepFormer`: the devices remembered under the old name stay under it (a slot named for a new pairing: the
+   * phone forgotten there is not let in as the new one).
    */
-  rename(to: string): void {
+  rename(to: string, keepFormer = false): void {
     const from = this.saved.name
     if (to === from) return
     const keep = !this.first && this.receiver !== `${NAME} ${to}`
@@ -590,9 +610,11 @@ export class IPhone implements Device {
     const at = stored.phones.findIndex((p) => p.name === from)
     if (at < 0) stored.phones.push(this.saved)
     else stored.phones[at] = this.saved
-    for (const [device, name] of Object.entries(stored.former)) if (name === from) stored.former[device] = to
+    if (!keepFormer) for (const [device, name] of Object.entries(stored.former)) if (name === from) stored.former[device] = to
     writeFile({ ...stored, first: stored.first === from ? to : stored.first })
-    if (!this.first) this.id = `iphone:${to}`
+    // Named MAIN_IPHONE in a list an earlier build wrote without a first phone, it is that first phone now.
+    this.first = firstIphone() === to
+    this.id = this.first ? "iphone" : `iphone:${to}`
   }
 
   /**
@@ -604,16 +626,16 @@ export class IPhone implements Device {
   forget(): void {
     clearTimeout(this.pairingTimer)
     this.pairingUntil = 0
-    this.kept = this.tried = undefined
+    this.tried = undefined
     clearInterval(this.pairingCheck)
-    this.checked = this.fresh = undefined
+    this.checked = undefined
     this.checkNote = ""
-    const others = loadAll().some((p) => p.name !== this.saved.name && p.owner)
-    const owner = this.saved.owner
-    this.save({ owner: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
-    if (owner) {
+    const others = loadAll().some((p) => p.name !== this.saved.name && (p.owner || p.pending))
+    const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
+    this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
+    if (devices.length) {
       const stored = readFile()
-      stored.former[owner] = this.saved.name
+      for (const device of devices) stored.former[device] = this.saved.name
       writeFile(stored)
     }
     this.radio.accept(false)
@@ -711,6 +733,8 @@ export class IPhone implements Device {
     y: number,
     { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+    // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
+    if (!this.inCheck) await this.measureIfDue()
     const [x0, width, height] = this.travel()
     const look = async (frame: Uint8Array) => {
       const gray = await this.gray(frame)
@@ -763,20 +787,19 @@ export class IPhone implements Device {
   /**
    * Whether the keyboard and pointer reach the phone that mirrors, checked once per Bluetooth device and
    * mirroring session: the pointer goes to a place and back, and the mirrored picture must change there both
-   * times. Nothing is clicked or typed before that. Only a device that paired as this phone while this server runs
-   * (`fresh`) is turned away when it fails; one that was this phone's before keeps its place, and the command is
+   * times. Nothing is clicked or typed before that. Only a device that paired as this phone and has not passed this
+   * check yet (`pending`) is turned away when it fails; the one this phone has keeps its place, and the command is
    * refused saying what was seen.
    *
    * `timed`: the check this phone makes by itself while a new device pairs. The first frames after a device bonds
    * may not show its pointer yet, so a miss there is only "not seen yet": the device is turned away when a second
    * timed check misses it too. A check at first use turns a new device away at once.
    *
-   * Once the check passes (not a timed one), the pointer's travel is measured when it is due (`measureIfDue`).
+   * Nothing is measured here: a command that only looks (`screen`, `wait`) is as quick as before. The pointer's
+   * travel is measured, when due, before the first move that aims with it (`point`).
    */
-  async verify(timed = false): Promise<boolean> {
-    const ok = await this.confirmed(timed)
-    if (ok && !timed) await this.measureIfDue()
-    return ok
+  verify(timed = false): Promise<boolean> {
+    return this.confirmed(timed)
   }
 
   private confirmed(timed = false): Promise<boolean> {
@@ -785,6 +808,15 @@ export class IPhone implements Device {
   }
 
   private async check(timed = false): Promise<boolean> {
+    this.inCheck = true
+    try {
+      return await this.checkNow(timed)
+    } finally {
+      this.inCheck = false
+    }
+  }
+
+  private async checkNow(timed: boolean): Promise<boolean> {
     const device = this.radio.status.phone
     if (!device || !this.radio.status.ready || !this.mirroring) return false
     // Another phone's picture: nothing is concluded about this phone's keyboard from it.
@@ -817,7 +849,8 @@ export class IPhone implements Device {
         this.checked = key
         this.checkNote = ""
         this.tried = undefined
-        if (this.fresh === device) this.fresh = undefined
+        // A new device seen to be the phone that mirrors: it is this phone's from now on, in place of the one before.
+        if (device === this.saved.pending) this.save({ owner: device, pending: undefined })
         // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
         if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
           this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
@@ -831,8 +864,8 @@ export class IPhone implements Device {
       this.checkNote = `the pointer of iphone:${this.saved.name} did not show on the picture on "${this.receiver}": if that is another iPhone's screen, choose ${this.receiver} on this one and the right name on the other; else turn on AssistiveTouch (Settings > Accessibility > Touch) so the pointer shows`
       throw coded(new InputError(this.checkNote), "other_device", "phones.ready")
     }
-    if (this.radio.status.phone === device && device !== this.fresh) {
-      // This phone's before this pairing attempt (paired before the server started, say): its pairing is kept.
+    if (this.radio.status.phone === device && device !== this.saved.pending) {
+      // The device it has (paired before the server started, say): its pairing is kept.
       this.checkNote = pointerHidden(this.saved.name, moving)
       throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
     }
@@ -841,14 +874,9 @@ export class IPhone implements Device {
       return false
     }
     if (this.radio.status.phone === device) {
-      this.fresh = undefined
+      // A new device not seen to be the phone that mirrors is turned away; the one the phone has stays its own.
       this.radio.deny(device)
-      // A device new in this window gives its place back to the one this phone had before, if any.
-      const before = this.kept && this.kept !== device ? this.kept : undefined
-      this.save({
-        denied: [...new Set([...(this.saved.denied ?? []), device])],
-        owner: this.saved.owner === device ? before : this.saved.owner,
-      })
+      this.save({ denied: [...new Set([...(this.saved.denied ?? []), device])], pending: undefined })
       this.checkNote = `turned away Bluetooth device ${device.slice(0, 8)}: its pointer did not move the mirrored picture`
     }
     return false
@@ -860,6 +888,9 @@ export class IPhone implements Device {
    * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on as it would have.
    */
   private async measureIfDue(): Promise<void> {
+    // Only on the device seen to be the phone that mirrors, in this session.
+    const device = this.radio?.status.phone
+    if (!device || this.checked !== `${device}|${this.session}`) return
     const { from } = this.travelNow()
     this.measureTries ??= 0
     if (this.measureTries >= MEASURE_TRIES || !(from === "default" || (from === "measured" && this.drifted))) return
@@ -1150,14 +1181,15 @@ export class IPhone implements Device {
     const known = this.saved.ways?.back
     let { frame, thumb: before } = first
     let swiped = false
-    for (const way of known === "arrow" ? (["arrow", "keys"] as const) : (["edge", "arrow", "keys"] as const)) {
+    // The way that worked here before goes first; the edge swipe is still tried when it does nothing (another app).
+    for (const way of known === "arrow" ? (["arrow", "edge", "keys"] as const) : (["edge", "arrow", "keys"] as const)) {
       signal?.throwIfAborted()
       if (way === "edge") {
         await this.point(0, 500, { correct: false })
         await this.input(`flick ${this.scaled(400, 0).join(" ")} 20`) // the edge swipe that goes back
         swiped = true
       } else if (way === "arrow") {
-        const arrow = backButton(await this.textOn(frame, signal))
+        const arrow = backButton(await this.textOn(frame, signal), await this.gray(frame))
         if (!arrow) continue
         await this.tapAt(...arrow)
       } else await this.input("key cmd+[")
@@ -1179,7 +1211,10 @@ export class IPhone implements Device {
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
     for (let attempt = 0; ; attempt++) {
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
-      await this.home(signal)
+      // A Home Screen that cannot be told as one (no Search button read) is no reason to stop: Spotlight says.
+      await this.home(signal).catch((error) => {
+        if (!(error instanceof NoEffectError)) throw error
+      })
       await Bun.sleep(1200)
       const shown = await this.frame()
       if (attempt === 0) app = await this.named(app, shown, signal)
@@ -1437,15 +1472,17 @@ function keysFor(app: string): string {
 }
 
 /**
- * The back button at the top left, read off the screen ("< Settings", or the name of the page before), in
- * thousandths: below the status bar (where "◀ Search" goes back to another app), in the left part of the bar. Never
- * the time, nor Edit.
+ * The back button at the top left, read off the screen, in thousandths: below the status bar (where "◀ Search" goes
+ * back to another app), in the left part of the bar, and looking like one: text that begins with a chevron ("<
+ * Settings"), or says Back or 返回, or the name of the page before with a chevron drawn left of it (`chevronLeft`, on
+ * `picture`). Never a word alone ("New", "Edit"), which would do something else; never the time.
  */
-export function backButton(tokens: Token[]): [number, number] | undefined {
+export function backButton(tokens: Token[], picture?: Gray): [number, number] | undefined {
   const near = tokens.filter((t) => {
     const y = (t.top + t.bottom) / 2
-    return y > 0.055 && y < 0.115 && t.left < 0.2 && (t.left + t.right) / 2 < 0.4 && !/^\d{1,2}[:：.]\d{2}/.test(t.text) && !/^(Edit|编辑)$/i.test(t.text.trim())
+    return y > 0.055 && y < 0.115 && t.left < 0.2 && (t.left + t.right) / 2 < 0.4 && !/^\d{1,2}[:：.]\d{2}/.test(t.text)
   })
-  const t = near.sort((a, b) => a.left - b.left)[0]
+  const looksBack = (t: Token) => /^\s*[<‹〈❮←]/.test(t.text) || /^(back|返回|后退)$/i.test(t.text.trim()) || Boolean(picture && chevronLeft(picture, t))
+  const t = near.sort((a, b) => a.left - b.left).find(looksBack)
   return t && [Math.round(500 * (t.left + t.right)), Math.round(500 * (t.top + t.bottom))]
 }

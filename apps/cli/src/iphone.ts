@@ -59,6 +59,16 @@ function privateFile(file: string): void {
   } catch {}
 }
 
+/** Every iPhone's status; from a server from before several iPhones (no `/iphones`), its one iPhone's. */
+async function allIphones(api: Connection): Promise<IPhoneStatus[]> {
+  try {
+    return (await api.get<{ phones: IPhoneStatus[] }>("/iphones")).phones
+  } catch (error) {
+    if (error instanceof ServerError && error.status === 404) return [await api.get<IPhoneStatus>("/iphone")]
+    throw error
+  }
+}
+
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
@@ -82,7 +92,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     const line = (s: IPhoneStatus) => (s.pointer ? `iphone:${s.name}  ${travelLine(s.pointer)}` : "unknown: the server is older than this command")
     if (!values.length && !phone) {
       // Every iPhone, each with where its numbers come from.
-      const { phones } = await api.get<{ phones: IPhoneStatus[] }>("/iphones")
+      const phones = await allIphones(api)
       if (phones.length === 1) return out.print(phones[0]!.pointer ?? {}, line(phones[0]!)), 0
       return out.print({ phones: phones.map((s) => ({ name: s.name, pointer: s.pointer ?? null })) }, phones.map(line).join("\n")), 0
     }
@@ -110,7 +120,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
       const status = await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: named(rest[0])! }))
       return out.print(status, describe(status)), 0
     }
-    const { phones } = await api.get<{ phones: IPhoneStatus[] }>("/iphones")
+    const phones = await allIphones(api)
     // One iPhone is said as it always was; several, each under the name --phone takes for it.
     if (phones.length === 1) out.print(phones[0], describe(phones[0]!))
     else out.print({ phones }, phones.map((s) => `iphone:${s.name}\n${describe(s).replace(/^/gm, "  ")}`).join("\n\n"))

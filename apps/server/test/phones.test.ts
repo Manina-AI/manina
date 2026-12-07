@@ -30,6 +30,9 @@ function standIns(phones: Phones, unlike: Record<string, Partial<IPhoneStatus>> 
   Object.assign(phones, {
     hold: (name: string) => {
       if (!made.has(name)) made.set(name, Object.assign(Object.create(IPhone.prototype), { id: iphoneId(name), status: () => status(name) }))
+      // Held, as Phones holds a real one: whatever the computer, it is one of this server's iPhones.
+      const held = (phones as unknown as { held: Map<string, unknown> }).held
+      if (!held.has(name)) held.set(name, { phone: made.get(name), watch: { drop() {}, paired() {}, forgotten() {} } })
       return made.get(name)!
     },
   })
@@ -417,7 +420,7 @@ test("a rename while a run or a command has the phone is refused with why, and t
   {
     using _ = await runs.hold({ id: "iphone:work" }, "run")
     const refused = await rename("office")
-    expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([409, expect.stringMatching(/^iphone:work is not renamed: another manina run is using this phone/)])
+    expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([409, expect.stringMatching(/^iphone:work is not renamed: a run is using it/)])
     expect(iphoneNames()).toEqual(["main", "work"])
   }
   const done = await rename("office")

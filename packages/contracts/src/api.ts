@@ -13,6 +13,11 @@ export interface Health {
   schedules: boolean
   /** The tasks going on, from when each takes its phone until its end has been told; absent from older servers. */
   tasks?: number
+  /**
+   * The server holds several iPhones, each by its name (`--phone iphone:NAME`). Absent from an older server, which
+   * drives one and takes any `iphone:NAME` for that one.
+   */
+  iphones?: boolean
 }
 
 /** A refusal, with any status that is not 2xx. */

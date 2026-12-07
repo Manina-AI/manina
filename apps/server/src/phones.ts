@@ -243,14 +243,26 @@ export class Phones {
     throw coded(new InputError(`several iPhones: say which, \`manina iphone ${command} NAME\` (${pairedIphones().join(", ")})`), "several_phones", "phones.pick")
   }
 
+  /** The iPhone `pair` with `name` is for: that name, else the only paired one (the first, when none has). */
+  pairTarget(name?: string): string {
+    const paired = pairedIphones()
+    if (name === undefined && paired.length > 1) this.whichOne("pair")
+    return name ?? paired[0] ?? iphoneNames()[0] ?? MAIN_IPHONE
+  }
+
+  /** The iPhone `forget` with `name` is for: that one, else the only paired one. */
+  forgetTarget(name?: string): string {
+    if (name === undefined && pairedIphones().length > 1) this.whichOne("forget")
+    return this.named(name)
+  }
+
   /**
    * Let an iPhone pair for a few minutes: `name`, a new one or one to pair again; with none, the only paired one
    * (the first, when none has). One window at a time, and MAX_IPHONES at most.
    */
   pair(name?: string): IPhoneStatus {
     const paired = pairedIphones()
-    if (name === undefined && paired.length > 1) this.whichOne("pair")
-    const chosen = name ?? paired[0] ?? iphoneNames()[0] ?? MAIN_IPHONE
+    const chosen = this.pairTarget(name)
     if (!paired.includes(chosen) && paired.length >= MAX_IPHONES) {
       throw coded(new InputError(`this Mac drives ${MAX_IPHONES} iPhones at most (${paired.join(", ")}): forget one first, \`manina iphone forget NAME\``), "input_invalid", "phones.pick")
     }
@@ -266,7 +278,8 @@ export class Phones {
     }
     // No iPhone paired yet, and a name for it: the first phone (its identity, and its receiver "Manina") gets that
     // name, so that it is not left behind as an unpaired "main" beside it.
-    if (name !== undefined && !paired.length && !known.includes(name) && known.length === 1) this.renameHeld(known[0]!, name)
+    // The devices forgotten under the old name stay under it: the phone forgotten there is not taken as the new one.
+    if (name !== undefined && !paired.length && !known.includes(name) && known.length === 1) this.renameHeld(known[0]!, name, true)
     const phone = this.hold(chosen)
     phone.pair()
     this.held.get(chosen)?.watch.paired()
@@ -288,9 +301,9 @@ export class Phones {
   }
 
   /** The iPhone held as `from` is held as `to` from now on, its usage stats following it. */
-  private renameHeld(from: string, to: string): IPhone {
+  private renameHeld(from: string, to: string, keepFormer = false): IPhone {
     const phone = this.hold(from)
-    phone.rename(to)
+    phone.rename(to, keepFormer)
     const held = this.held.get(from)
     if (held) {
       this.held.delete(from)

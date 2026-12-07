@@ -33,8 +33,10 @@ export interface RadioOptions {
 
 /** One phone, as the radio it shares with this computer's other phones asks it. */
 export interface RadioPhone {
-  /** The Bluetooth identity of the device that paired as this phone, if one has. */
+  /** The Bluetooth identity of the device the reports go to now: the one that paired as this phone, if one has. */
   owner(): string | undefined
+  /** Whether a device is this phone's: the one it has, or a new one that paired as it and is being checked. */
+  has?(id: string): boolean
   /** A new device paired while this phone's window was open: the phone may take it as its own. */
   paired(id: string): void
 }
@@ -140,7 +142,8 @@ export class Radio {
     if (!this.offered.includes(id)) this.offered.push(id)
     this.accepting.phone.paired(id)
     // Not taken: the helper made it an owner, and it is none.
-    if (this.accepting.phone.owner() !== id) this.send({ op: "owners", ids: this.owners })
+    const phone = this.accepting.phone
+    if (!(phone.has ? phone.has(id) : phone.owner() === id)) this.send({ op: "owners", ids: this.owners })
   }
 
   /** The device the open window's phone had was turned away: the one that paired before it, still listening, is offered. */
@@ -161,6 +164,11 @@ export class Radio {
   /** An old helper (`single`) beside a second phone: it could send one phone's reports to another. */
   private get outdated(): boolean {
     return this.single && (this.views.size > 1 || this.owners.length > 1)
+  }
+
+  /** Whether the device `id` listens to the reports now. */
+  listens(id: string): boolean {
+    return this.listening.includes(id)
   }
 
   /** What the radio is doing for the phone whose device is `owner`. */
@@ -243,6 +251,11 @@ export class RadioView {
 
   deny(id: string): void {
     this.radio.deny(id)
+  }
+
+  /** Whether the device `id` listens to the reports now. */
+  listens(id: string): boolean {
+    return this.radio.listens(id)
   }
 
   /** The devices that paired as this computer's phones, all of them, from now on. */

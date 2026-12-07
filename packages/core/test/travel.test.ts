@@ -83,6 +83,13 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
 
 const close = (travel: number[], to: Travel, within: number) => travel.every((n, i) => Math.abs(n - to[i]!) <= within)
 
+/** A command that moves the pointer, as a swipe does: its check, then the pointer to the middle (`point`). */
+async function moves(fake: IPhone): Promise<boolean> {
+  const ok = await fake.verify()
+  await (fake as unknown as { point(x: number, y: number, o: object): Promise<unknown> }).point(500, 500, { correct: false })
+  return ok
+}
+
 test("a straight line through where the pointer showed is the travel; one off the line is said to be", () => {
   const samples = [[70, 140], [140, 280], [210, 420], [280, 560]].map(([ux, uy]) => ({ units: [ux, uy] as [number, number], seen: [((ux! + 50) * 1000) / 481, (uy! * 1000) / 1034] as [number, number] }))
   expect(fitTravel(samples)).toEqual({ travel: X, off: expect.any(Number) })
@@ -111,35 +118,42 @@ test("one look of something else is left out of the line; a round tests a travel
 test("a place where the pointer does not show (over an icon) is left out, and the travel is measured from the others", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake } = phone(X, "still", { hidden: ([x, y]) => Math.abs(x - 500) < 40 && Math.abs(y - 750) < 40 })
-  expect(await fake.verify()).toBe(true)
+  expect(await moves(fake)).toBe(true)
   expect(close(raw().measured, X, 3)).toBe(true)
 })
 
-test("a phone whose travel is not the default's is measured at its first command and saved; only the pointer moves", async () => {
+test("a command that only looks (`screen`, `wait`) never measures: it is as quick as before", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, sent } = phone(X)
-  expect(await fake.verify()).toBe(true)
+  for (let command = 0; command < 3; command++) expect(await fake.verify()).toBe(true)
+  expect([sent, raw().measured, fake.status().pointer!.from]).toEqual([[], undefined, "default"])
+})
+
+test("a phone whose travel is not the default's is measured before the first command that moves the pointer, and saved; only the pointer moves", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent } = phone(X)
+  expect(await moves(fake)).toBe(true)
   const measured = raw().measured
   expect(close(measured, X, 3)).toBe(true)
   expect(fake.status().pointer).toEqual({ travel: measured, from: "measured", note: expect.stringMatching(/^measured on this iPhone in [\d.]+ s$/) })
   // Nothing pressed, clicked or keyed.
   expect(sent.every((line) => /^(home|move -?\d+ -?\d+ 10)$/.test(line))).toBe(true)
-  // Measured once: the next command does not measure again.
-  const moves = sent.length
-  expect(await fake.verify()).toBe(true)
-  expect(sent.length).toBe(moves)
+  // Measured once: the next command moves the pointer (home, one move), and measures nothing.
+  const before = sent.length
+  expect(await moves(fake)).toBe(true)
+  expect(sent.length).toBe(before + 2)
 })
 
 test("a screen that moves, or hides the pointer, saves nothing: tried again at later commands, three times at most", async () => {
   for (const screen of ["moving", "sheet"] as const) {
     writeFileSync(file(), JSON.stringify(MAIN))
     const { fake, sent } = phone(X, screen)
-    for (let command = 0; command < 3; command++) expect(await fake.verify()).toBe(true)
-    // Three tries, at three commands: none after that.
+    for (let command = 0; command < 3; command++) expect(await moves(fake)).toBe(true)
+    // Three tries, at three commands: none after that (each command sends its own home and move only).
     const tried = sent.length
-    expect(tried).toBeGreaterThan(0)
-    for (let command = 0; command < 2; command++) expect(await fake.verify()).toBe(true)
-    expect([sent.length, (fake as Record<string, unknown>).measureTries]).toEqual([tried, 3])
+    expect(tried).toBeGreaterThan(6)
+    for (let command = 0; command < 2; command++) expect(await moves(fake)).toBe(true)
+    expect([sent.length, (fake as Record<string, unknown>).measureTries]).toEqual([tried + 4, 3])
     expect(raw().measured).toBeUndefined()
     expect(fake.status().pointer).toMatchObject({ travel: [-71, 543, 1177], from: "default", note: expect.stringContaining("not measured") })
     expect(fake.status().pointer!.note).toContain(screen === "moving" ? "moved by itself" : "showed at 0 of 4 places")
@@ -150,8 +164,8 @@ test("a screen that moves, or hides the pointer, saves nothing: tried again at l
 test("numbers set by hand are not measured over; `default` goes back to measuring; `measure` measures on request", async () => {
   writeFileSync(file(), JSON.stringify({ ...MAIN, pointer: [-64, 493, 1066] }))
   const { fake, sent } = phone(X)
-  expect(await fake.verify()).toBe(true)
-  expect(sent).toEqual([])
+  expect(await moves(fake)).toBe(true)
+  expect(sent.length).toBe(2)
   expect(fake.status().pointer).toEqual({ travel: [-64, 493, 1066], from: "saved" })
   // On request: measured and kept, and still the numbers set by hand are the ones in use.
   const asked = await fake.remeasure()
@@ -168,18 +182,18 @@ test("numbers set by hand are not measured over; `default` goes back to measurin
   fake.setPointer(undefined)
   expect(raw().pointer).toBeUndefined()
   expect(raw().measured).toBeUndefined()
-  expect(await fake.verify()).toBe(true)
+  expect(await moves(fake)).toBe(true)
   expect(fake.status().pointer!.from).toBe("measured")
 })
 
 test("the 15 Pro Max's own travel measures as itself; a slower tracking speed as a larger one", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const main = phone([-66, 550, 1207])
-  expect(await main.fake.verify()).toBe(true)
+  expect(await moves(main.fake)).toBe(true)
   expect(close(raw().measured, [-66, 550, 1207], 3)).toBe(true)
   writeFileSync(file(), JSON.stringify(MAIN))
   const slow = phone([-90, 700, 1505])
-  expect(await slow.fake.verify()).toBe(true)
+  expect(await moves(slow.fake)).toBe(true)
   expect(close(raw().measured, [-90, 700, 1505], 4)).toBe(true)
 })
 
@@ -191,6 +205,6 @@ test("the first aim far off three taps in a row measures the travel again at the
   expect(sent).toEqual([])
   const tap = (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point.bind(fake)
   for (let i = 0; i < 3; i++) await tap(500, 700)
-  expect(await fake.verify()).toBe(true)
+  expect(await moves(fake)).toBe(true)
   expect(close(raw().measured, [-50, 420, 905], 3)).toBe(true)
 }, 10_000)

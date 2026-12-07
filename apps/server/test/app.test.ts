@@ -1027,6 +1027,12 @@ test("iphone:any passes over an iPhone that a command holds or that is not the o
   const gated: Actor = { ...actor, act: async (o) => (await held, actor.act(o)) }
   const runs = new Runs({ pickDevice: async () => { throw new Error("not asked for iphone:any") }, anyIphones: () => offered, resolveBrain: () => ({ actor: gated }) })
   try {
+    // The first one's pointer is hidden (a sheet over it): its check says so, and the next one is taken.
+    const hidden = async () => {
+      throw coded(new InputError("the pointer of iphone:main did not show on the mirrored picture"), "pointer_unseen", "phones.ready")
+    }
+    offered = [{ phone: "iphone:main", device: { ...phone("iphone"), verify: hidden } }, { phone: "iphone:twelve", device: phone("iphone:spare") }]
+    expect(await runs.start({ goal: "g", phone: "iphone:any" })).toMatchObject({ chosen: "iphone:twelve", device: "iphone:spare" })
     offered = [{ phone: "iphone:main", device: { ...phone("iphone"), verify: async () => false } }, { phone: "iphone:twelve", device: phone("iphone:twelve") }]
     expect(await runs.start({ goal: "g", phone: "iphone:any" })).toMatchObject({ chosen: "iphone:twelve", device: "iphone:twelve" })
     // A command holds the first; the second is running: both said.

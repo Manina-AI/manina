@@ -6,7 +6,7 @@ four routes:
 | Route | State | What is left |
 |---|---|---|
 | Mac → iPhone | Works. Tried on an iPhone 15 Pro Max. | — |
-| Mac → several iPhones at once | Written. **Not tried** on two phones, nor the one phone on the changed helper. | [Try it](#several-iphones-from-one-mac) |
+| Mac → several iPhones at once | Works. Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together. Not tried: a test across two accounts, and more than two phones. | [What is left](#several-iphones-from-one-mac) |
 | Mac → Android | Written, the same code as below. **Not tried on a phone** by the current maintainers. | [Try it](#1-android-from-a-mac-and-from-windows) |
 | Windows → Android | Written, the same code. **Not tried.** | [Try it](#1-android-from-a-mac-and-from-windows) |
 | Windows → iPhone | Not written. | [Two native programs and one file](#2-iphone-from-windows) |
@@ -75,7 +75,8 @@ Search button read above the Dock) is not a failure.
   works on iOS 26 only; on iOS 16 no gesture from a screen edge does anything from the pointer, whatever its shape.
   The AssistiveTouch menu's Home also works on iOS 16 when its button shows; not used.
 - `back`: the swipe from the left edge (iOS 26), then a tap on the back button read at the top left (below the
-  status bar, whose "◀ App" goes to another app), then Cmd+[ (*tried*: goes back in Settings on both; other apps
+  status bar, whose "◀ App" goes to another app), only when it looks like one: text that begins with a chevron, Back
+  or 返回, or a word with a chevron drawn left of it (`chevronLeft`), never "New" or "Edit"; then Cmd+[ (*tried*: goes back in Settings on both; other apps
   not tried). A run's own `locate` finds an arrow first, as before.
 - `open` types the app's name in the language the Home Screen is in when Manina knows it in both (`IOS_APPS`): on
   the English iPhone X, Spotlight did not find 设置 from "shezhi" and offered a Siri shortcut first. When Cmd+Space
@@ -203,7 +204,12 @@ In order of preference:
 
 ### Several iPhones from one Mac
 
-Written, **not tried**. One Mac holds several iPhones, each with a name (`manina iphone pair NAME`, then
+*Tried* with two phones, an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7): pointer reports reached only the
+phone named, 6 of 6 each way, and typing went into each one's own field; one look at the screen took about 0.3 s per
+phone, 0.4 s with both at once; two runs at once with `--phone iphone:any` took one phone each and both ended `done`,
+and a third was refused at once with what each was doing; pairings were kept across server restarts, and renames
+kept mirroring. Not tried: a test across two accounts (a message from one to the other), three or four phones. One
+Mac holds several iPhones, each with a name (`manina iphone pair NAME`, then
 `--phone iphone:NAME`; the first is `main` unless it was paired or renamed under another, still plain `iphone` while
 it is the only one), each held on its own (`Device.id`: `iphone` for the first whatever its name, `iphone:NAME`), so
 runs on two phones go at once and two on one phone do not.
@@ -261,9 +267,11 @@ runs on two phones go at once and two on one phone do not.
   as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
   under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
   (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
-  it had. A check at first use turns a device new in this window away at once. Only such a device (`fresh`: paired
-  in a window opened while this server runs, its pointer not yet seen) is ever turned away by a check: the device a
-  phone had before, read from iphone.json when the server started, keeps its place whatever a check sees. Its
+  it had. A check at first use turns a new device away at once. A new device is kept as `pending` beside the
+  `owner`, in iphone.json too, until its pointer is seen: only then is it the owner. Reports go to it only for its own
+  check (or when the phone has no other), so what a run holds never starts going to it. Only a pending device is
+  ever turned away by a check, also after the window closed or a restart; the owner keeps its place whatever a
+  check sees. Pairing again, forgetting and renaming a phone that a run or a command holds are refused, naming it. Its
   pointer not showing (a sheet over the screen, a screen that moves, mirroring just started) refuses the command
   with `pointer_unseen`, saying what was seen and what to do, and the next command checks again. (Before, a check
   after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
@@ -281,8 +289,9 @@ runs on two phones go at once and two on one phone do not.
   `MANINA_POINTER`, else what was set by hand with `manina iphone pointer NAME X0 WIDTH HEIGHT` (`pointer` in
   iphone.json), else what Manina measured on that phone (`measured`), else the 15 Pro Max's. Swipes (`FLICKS`),
   the edge swipe back and drags scale with it. `manina iphone pointer` shows each phone's and where it comes from.
-- **Measuring the travel** (`measure` in `phone.ts`, the arithmetic in `travel.ts`): at the first command on a
-  phone that is mirroring with nothing set, measured or in the environment, after the pointer check passes. Only
+- **Measuring the travel** (`measure` in `phone.ts`, the arithmetic in `travel.ts`): before the first move that aims
+  with it (`point`: a tap, a swipe, a drag) on a phone that is mirroring with nothing set, measured or in the
+  environment, once its check passed. Never for a command that only looks (`screen`, `wait`). Only
   the pointer moves. Each look sends the pointer from home to one of four places (`AIM`: a quarter in from each
   side) in one move, as a tap's first aim does, and finds it anywhere on the picture (`pointerAnywhere`, once two
   looks 150 ms apart agree: the picture comes up to 370 ms after the move ends). The first round aims with the

@@ -59,8 +59,8 @@ export interface RunDeps {
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
-  constructor(readonly owner: "run" | "command" = "run", stage: Stage = "run.start", what = "") {
-    super(what + (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
+  constructor(readonly owner: "run" | "command" = "run", stage: Stage = "run.start", said?: string) {
+    super(said ?? (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
     coded(this, "busy", stage)
   }
 }
@@ -163,7 +163,8 @@ export class Runs {
         return { device, held: await this.hold(device, "run"), chosen: phone }
       } catch (error) {
         // Not the phone that mirrors, or taken while it was checked: the next one is tried.
-        if (!(error instanceof NotReadyError || error instanceof BusyError)) throw error
+        // A check that did not see its pointer (a sheet over it, say) is one phone's: the next one may be ready.
+        if (!(error instanceof NotReadyError || error instanceof BusyError || error instanceof InputError)) throw error
         busy ||= error instanceof BusyError
         why.push(`${phone}: ${(error as Error).message}`)
       }
@@ -246,6 +247,14 @@ export class Runs {
 
   get(id: string): Live | undefined {
     return this.runs.get(id)
+  }
+
+  /** What holds the phone held as `id`, said for a refusal: the run by its goal and id, or a command. */
+  holder(id: string): string | undefined {
+    const owner = this.busy.get(id)
+    if (!owner) return undefined
+    const live = owner === "run" ? [...this.runs.values()].find((run) => !run.result && run.device === id) : undefined
+    return live ? `the run "${live.goal}" (${live.id.slice(0, 8)}) is using it: wait for it, or stop it with \`manina stop --run ${live.id.slice(0, 8)}\`` : owner === "run" ? "a run is using it: wait for it, or stop it" : "another manina command is using it: wait a few seconds, then try again"
   }
 
   /** The runs that are going on, oldest first. */

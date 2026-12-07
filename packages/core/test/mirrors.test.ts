@@ -31,15 +31,14 @@ function phone(name: string, sender: string | undefined, { moves = false, pairin
   const denied: string[] = []
   let shown = 0
   Object.assign(phone, {
-    saved: me,
+    // `fresh`: its device paired as this phone and has not passed its check yet (`pending`), so a check may turn it away.
+    saved: fresh ? { ...me, owner: undefined, pending: me.owner } : me,
     receiver: name === "main" ? "Manina" : `Manina ${name}`,
     first: name === "main",
     mirroring: true,
     session: 1,
     checkNote: "",
     pairingUntil: pairing ? Date.now() + 60_000 : 0,
-    // `fresh`: its device paired in a window opened while this server runs, so a check may turn it away.
-    fresh: fresh ? me.owner : undefined,
     radio: { status: { ready: true, phone: me.owner, radio: "powered on", advertising: true, stage: "" }, deny: (id: string) => denied.push(id), owners: () => {} },
     input: async () => {},
     point: async () => {},

@@ -33,7 +33,7 @@ let server: ReturnType<typeof Bun.serve>
 beforeAll(() => {
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url)
-    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (url.pathname === "/phones/screen") {
       reads.push(url.searchParams.get("phone"))
       if (readFailure) {

@@ -20,11 +20,12 @@
   `iphone:NAME`, and `manina iphone forget NAME` forgets one. One iPhone pairs at a time. With one iPhone nothing
   changes: it is still `--phone iphone` and **Manina**, and iphone.json keeps the shape an older Manina reads.
   After a second iPhone is added, an older Manina still drives the first one and leaves the others alone. Four
-  iPhones at most on one Mac. Not yet tried with two phones.
+  iPhones at most on one Mac. Tried with an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7): each report
+  reached only its phone, and two runs at once with `--phone iphone:any` took one each and both ended `done`.
   A picture on one phone's receiver that comes from another of them (chosen under the wrong name) is not taken
   for that phone's and never costs it its pairing: `manina iphone status` and `manina doctor` say which name to
-  choose. Each iPhone has its own pointer travel, which Manina measures on it by itself at the first command
-  there (only the pointer moves; nothing is saved from a moving or covered screen, and it tries again later), and
+  choose. Each iPhone has its own pointer travel, which Manina measures on it by itself before the first command
+  there that moves the pointer, never for one that only looks (only the pointer moves; nothing is saved from a moving or covered screen, and it tries again later), and
   measures again when the first aim keeps landing far off. `manina iphone pointer` shows where each iPhone's
   numbers come from; `manina iphone pointer NAME measure` measures now, `NAME X0 WIDTH HEIGHT` sets them by hand
   (before what is measured; `MANINA_POINTER_WORK="x0 width height"` for `iphone:work` before both), and `default`
@@ -37,10 +38,14 @@
   device it has keeps its place while it listens, mirroring from its own address is not cut off, and the pointer
   check during pairing looks only at a device that is new, twice before turning it away, and waits for any task or
   command on the phone. The phone's own device is checked at its first use, and is never turned away by a check:
-  only a device that paired in a window opened while the server runs can be. Before, a check after a server
+  a device that pairs again is kept beside it until its pointer is seen, and only that one can be turned away (also
+  after the window closed or the server restarted). Pairing again, forgetting and renaming an iPhone that a run or a
+  command is using are refused, naming the run. Before, a check after a server
   restart with the Screen Mirroring list still open on the iPhone took its pairing away; now the command says the
   pointer was hidden, what it saw and what to close, and the pairing stays. The check also finds the pointer
   anywhere on the picture, so another model's pointer travel no longer fails it.
+- A Manina server of the same version from before several iPhones is replaced like one of another version; while
+  its task goes on it is used, and a command that names an iPhone is refused instead of reaching its one phone.
 - `manina run "GOAL" --phone iphone:any` runs on the first paired iPhone, in the order they were paired, that is
   connected, mirroring and not busy, and says which: `iphone:work · iPhone (…) · GOAL` when it starts, `… · on
   iphone:work` when it ends, and `chosen` in `--json`. Two runs asking at the same moment never get the same phone.

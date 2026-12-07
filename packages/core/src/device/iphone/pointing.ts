@@ -148,3 +148,50 @@ export function pointerAnywhere(before: Gray, after: Gray): { at?: [number, numb
   }
   return discs.length === 1 ? { at: discs[0], moving: false } : { moving: false }
 }
+
+/**
+ * Whether a back chevron ("<") is drawn just left of a piece of text (its box in fractions of the screen), as iOS
+ * puts one before the name of the page a back button goes to. The text recognition often leaves the chevron out.
+ * In a box as tall as the text and a little wider, left of it: the marks that stand out from the background reach
+ * furthest left in the middle, and less far the further a row is from it, steadily, as in "<" and not in "+".
+ */
+export function chevronLeft(g: Gray, t: { left: number; top: number; right: number; bottom: number }): boolean {
+  const { width: w, height: h } = g
+  const tall = Math.max(4, (t.bottom - t.top) * h)
+  const x1 = Math.floor(t.left * w) - 1
+  const x0 = Math.max(0, Math.floor(x1 - 1.6 * tall))
+  const y0 = Math.max(0, Math.floor(t.top * h - 0.25 * tall))
+  const y1 = Math.min(h, Math.ceil(t.bottom * h + 0.25 * tall))
+  if (x1 - x0 < 4 || y1 - y0 < 6) return false
+  // The background: the commonest shade on the box's edge.
+  const shades = new Map<number, number>()
+  const edge = (x: number, y: number) => {
+    const v = g.data[y * w + x]! >> 3
+    shades.set(v, (shades.get(v) ?? 0) + 1)
+  }
+  for (let x = x0; x < x1; x++) edge(x, y0), edge(x, y1 - 1)
+  for (let y = y0; y < y1; y++) edge(x0, y), edge(x1 - 1, y)
+  const background = ([...shades.entries()].sort((a, b) => b[1] - a[1])[0]![0] << 3) + 4
+  // Where the marks reach furthest left on each row. In "<" that moves steadily right with the distance from the
+  // middle row, by half the distance or more: a straight line of the two, which "+" (one row out) is not.
+  const rows: [number, number][] = []
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (Math.abs(g.data[y * w + x]! - background) <= 40) continue
+      rows.push([y, x])
+      break
+    }
+  }
+  if (rows.length < tall * 0.6) return false
+  const middle = (rows[0]![0] + rows.at(-1)![0]) / 2
+  const pairs = rows.map(([y, x]) => [Math.abs(y - middle), x] as const)
+  const n = pairs.length
+  const md = pairs.reduce((a, [d]) => a + d, 0) / n
+  const mx = pairs.reduce((a, [, x]) => a + x, 0) / n
+  const sdd = pairs.reduce((a, [d]) => a + (d - md) ** 2, 0)
+  const sxx = pairs.reduce((a, [, x]) => a + (x - mx) ** 2, 0)
+  const sdx = pairs.reduce((a, [d, x]) => a + (d - md) * (x - mx), 0)
+  if (!sdd || !sxx) return false
+  const slope = sdx / sdd
+  return slope > 0.3 && slope < 2 && (sdx * sdx) / (sdd * sxx) > 0.8
+}

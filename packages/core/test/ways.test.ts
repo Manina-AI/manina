@@ -20,14 +20,18 @@ afterAll(() => {
 const file = () => join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
 const ways = () => JSON.parse(readFileSync(file(), "utf8")).ways
 
-type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet"
-const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240 }
+type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet" | "root" | "form" | "icon"
+const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240, root: 30, form: 40, icon: 50 }
 const token = (text: string, left: number, top: number, right: number, bottom: number): Token => ({ text, left, top, right, bottom })
 const TEXT: Partial<Record<Screen, Token[]>> = {
   home: [token("FaceTime", 0.08, 0.17, 0.22, 0.19), token("Search", 0.45, 0.82, 0.56, 0.85)],
   // "◀ Search" in the status bar goes to another app: never taken for the back button.
   general: [token("Search", 0.08, 0.035, 0.18, 0.05), token("<", 0.03, 0.075, 0.06, 0.087), token("Settings", 0.1, 0.075, 0.23, 0.087), token("General", 0.44, 0.075, 0.57, 0.087)],
   spotlight: [token("Search", 0.7, 0.85, 0.82, 0.9)],
+  // An app's first page: "New" at the top left makes something; it is no way back.
+  root: [token("New", 0.06, 0.077, 0.13, 0.09), token("Notes", 0.4, 0.077, 0.6, 0.09)],
+  // A page whose back button is an icon alone: nothing to read.
+  icon: [token("Details", 0.4, 0.077, 0.6, 0.09)],
 }
 
 /**
@@ -47,6 +51,7 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
       if (line === "consumer 64" && takes.key) screen = homeFrom(screen)
       if (line === "flick 0 -1000 40" && takes.flick && screen !== "spotlight") screen = homeFrom(screen)
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "general") screen = "settings"
+      if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "icon") screen = "settings"
       if (line === "key cmd+[" && screen === "general") screen = "settings"
       if (line === "key cmd+space" && screen === "home" && takes.spotlight !== false) screen = "spotlight"
     },
@@ -54,6 +59,7 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
     tapAt: async (x: number, y: number) => {
       log.taps.push([x, y])
       if (takes.arrow && screen === "general") screen = "settings"
+      if (screen === "root" && y < 120) screen = "form" // "New" opens a form
       if (screen === "home" && y > 800) screen = "spotlight" // the Search button
     },
     frame: async () => Uint8Array.of(SHADE[screen]),
@@ -156,3 +162,19 @@ test("the Home Screen, its language and the back button, as read off the screen"
   expect(backButton([token("14:32", 0.05, 0.02, 0.15, 0.035), token("Edit", 0.04, 0.08, 0.1, 0.095)])).toBeUndefined()
   expect(backButton([token("Settings", 0.1, 0.075, 0.23, 0.087), token("<", 0.03, 0.075, 0.06, 0.087)])).toEqual([45, 81])
 })
+
+test("back never taps a word that is no back button: \"New\" at the top left of an app's first page is left alone", async () => {
+  const p = phone("root", { edge: true, arrow: true })
+  await expect(p.fake.back()).rejects.toThrow("nothing went back")
+  expect([p.screen(), p.log.taps, ways()]).toEqual(["root", [], undefined])
+  expect(backButton([token("New", 0.06, 0.077, 0.13, 0.09)])).toBeUndefined()
+  expect(backButton([token("‹ Notes", 0.03, 0.077, 0.15, 0.09)])).toEqual([90, 83])
+  expect(backButton([token("返回", 0.03, 0.077, 0.1, 0.09)])).toEqual([65, 83])
+}, 20_000)
+
+test("the way back kept for the phone goes first, and the edge swipe is still tried where it finds nothing (an icon alone)", async () => {
+  writeFileSync(file(), JSON.stringify({ ...JSON.parse(readFileSync(file(), "utf8")), ways: { back: "arrow" } }))
+  const p = phone("icon", { edge: true, arrow: true })
+  await p.fake.back()
+  expect([p.screen(), p.log.taps, p.log.input.some((line) => line.startsWith("flick ") && line.endsWith(" 20"))]).toEqual(["settings", [], true])
+}, 20_000)

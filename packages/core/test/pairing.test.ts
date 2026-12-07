@@ -29,8 +29,8 @@ type Fake = Record<string, any> & Pick<IPhone, "pair" | "forget" | "verify" | "s
  * `moves`: its pointer shows on the picture.
  */
 function phone(name: string, { listening, moves = false, mirroring = true }: { listening?: string | null; moves?: boolean; mirroring?: boolean } = {}) {
-  const { phones = [], former: _, ...first } = raw()
-  const me = name === "main" ? { ...first, name } : phones.find((p: { name: string }) => p.name === name)
+  // As the phone reads it: an older Manina's changes and their clashes taken into account.
+  const me = loadIphone(name)
   const log = { denied: [] as string[], admitted: [] as string[], checks: 0, gone: 0, input: [] as string[] }
   let shown = 0
   const fake = Object.create(IPhone.prototype) as Fake
@@ -43,6 +43,7 @@ function phone(name: string, { listening, moves = false, mirroring = true }: { l
   const now = () => (listening === undefined ? fake.saved.owner : (listening ?? undefined))
   Object.defineProperty(radio.status, "phone", { get: now })
   Object.defineProperty(radio.status, "ready", { get: () => Boolean(now()) })
+  Object.assign(radio, { listens: (id: string) => now() === id })
   Object.assign(fake, {
     saved: me,
     first: firstIphone() === name,
@@ -115,7 +116,7 @@ test("forgetting one of two: it leaves the file, its receiver stops, and its dev
   write({ ...raw(), phones: [{ name: "twelve", identity: "02:00:00:00:00:02" }] })
   const again = phone("twelve", { listening: "B" })
   ;(again.fake as any).offered("B")
-  expect(again.fake.saved.owner).toBe("B")
+  expect(again.fake.saved.pending).toBe("B")
   expect(raw().former).toBeUndefined()
 
   // The first phone forgotten beside another keeps its identity at the top (unpaired), and is let go too.
@@ -149,10 +150,11 @@ test("a new device in the window: a first miss of its pointer is only 'not yet';
   const main = phone("main", { listening: null })
   main.fake.pair()
   ;(main.fake as any).offered("X")
-  expect(main.fake.saved.owner).toBe("X")
+  // Its own device stays saved until the new one passes its check.
+  expect([main.fake.saved.owner, main.fake.saved.pending]).toEqual(["A", "X"])
   main.listen("X")
   expect(await main.fake.verify(true)).toBe(false)
-  expect([main.log.denied, main.fake.saved.owner, main.fake.status().stage]).toEqual([[], "X", expect.stringContaining("did not show on the picture yet: looking again")])
+  expect([main.log.denied, main.fake.saved.pending, main.fake.status().stage]).toEqual([[], "X", expect.stringContaining("did not show on the picture yet: looking again")])
   expect(await main.fake.verify(true)).toBe(false)
   expect(main.log.denied).toEqual(["X"])
   expect(raw()).toMatchObject({ owner: "A", denied: ["X"] })
