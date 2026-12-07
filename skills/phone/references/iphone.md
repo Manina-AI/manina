@@ -31,9 +31,10 @@ whether AssistiveTouch is on, whatever `doctor` says.
 - **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
 - **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
   top left.
-- **Sideways** (a video full screen, a game): `tap`, `swipe` and `back` follow the picture as it shows. The first
-  action after the phone turns takes a few seconds more: the Bluetooth pointer connects again to reach all of the
-  screen. A playing video or an animated screen can hide the pointer (`pointer_unseen`): pause a video with
+- **Sideways** (a video full screen, a game): `tap`, `swipe` and `back` follow the picture as it shows. After the
+  phone turns, look with `manina screen` before `home` or `back`: they take no picture to decide, and act as
+  upright until one shows the screen sideways. The first action after a turn may take a few seconds more while the
+  Bluetooth pointer connects again to reach all of the screen. A playing video or an animated screen can hide the pointer (`pointer_unseen`): pause a video with
   `manina iphone input key space`, or try again. `home` may need two flicks there.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
   the App Library. Only type after you see the intended field focused and the keyboard up.

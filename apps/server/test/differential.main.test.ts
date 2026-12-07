@@ -5,16 +5,20 @@
  * own dependencies). Each side's `IPhone` runs the same simulated phone (`packages/core/test/iphone-sim.ts`, with a
  * clock that only moves when it waits), behind `createApp`, and each command is the HTTP request the CLI sends.
  *
- * What is compared is the effect on the phone: the text each Bluetooth device took, where a tap landed and how
- * many clicks there were, where a press went down and for how long, where a drag started and ended, which way and
- * how far a flick went, and whether a request came back at all (a held phone answers others with 409 busy). Upright
- * on a pointer connected upright, both must answer the same and send the same reports. Everywhere, where main's
- * effect was the one asked for, this one's must be too; this one never types into a device that does not mirror,
- * never acts and then refuses, and never does the wrong thing where main refused. The last test breaks this driver
- * on purpose in fourteen ways, and the comparison must catch each.
+ * What is compared is the effect on the phone: the text each Bluetooth device took and what the field shows (the
+ * simulated keyboard types pinyin into Chinese), where a tap landed and how many clicks there were, where a press
+ * went down and for how long, where a drag started and ended, which way and how far a flick went, what reached a
+ * device that is not the phone, which devices were turned away, and whether a request came back at all (a held
+ * phone answers others with 409 busy). Upright on a pointer connected upright, both must answer the same and send
+ * the same reports. Everywhere, where main's effect was the one asked for, this one's must be too; this one never
+ * types, clicks or flicks into a device that does not mirror, never acts and then refuses, and never does the wrong
+ * thing where main refused. The round 16 test runs each sequence of that review upright on main beside it sideways
+ * here (`round16`). The last test breaks this driver on purpose in fourteen ways, and the comparison must catch
+ * each. `MANINA_DIFF_DUMP=FILE` appends each scene's outcome on both sides to FILE, one JSON line each, to compare
+ * two versions of this driver.
  */
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Actor, Seen } from "@manina/core"
@@ -75,6 +79,11 @@ type Effect = {
   pressMs?: number
   drag?: { from: [number, number]; to: [number, number] }
   flick?: { from: [number, number]; to: [number, number] }
+  /** What the field on the phone gained (the simulated keyboard's), and what reached a device that is not the phone. */
+  wrote: string
+  pointerB: number
+  /** Devices turned away for good. */
+  denied: number
 }
 type Outcome = { answer: string; hid: string[]; effect: Effect; right: boolean; why?: string }
 type Scene = {
@@ -93,8 +102,19 @@ type Scene = {
   hook?: (made: Made, phone: Record<string, any>) => Hooks
   /** Another request of this kind sent while the command runs: its answer is part of the outcome. */
   meanwhile?: Command
+  /** The pointer connected before mirroring started: which way it connected is not known. */
+  unknownLink?: boolean
+  /** Whether the device is turned away must be as on main (where the check ran on no sideways picture). */
+  sameDenial?: boolean
 }
-type Hooks = { visible?: (x: number, y: number) => void; onInput?: (line: string) => void; paint?: (picture: { width: number; height: number; data: Uint8Array }) => void }
+type Hooks = {
+  visible?: (x: number, y: number) => void
+  onInput?: (line: string) => void
+  paint?: (picture: { width: number; height: number; data: Uint8Array }) => void
+  /** The phone's own read of the screen (the keyboard), and the server's (a label). */
+  onRead?: () => void
+  onReadText?: () => void
+}
 type Sabotage = (phone: Record<string, any>, made: Made) => void
 const clockNow = () => clock.now
 
@@ -117,11 +137,13 @@ async function run(IPhone: { prototype: object }, side: "main" | "this", scene: 
     sideSize: scene.sideSize,
     onInput: (line) => hooks.onInput?.(line),
     paint: (picture) => hooks.paint?.(picture),
+    onRead: () => hooks.onRead?.(),
   })
-  const { sim, sent, clicks, presses, pressed, flicks, drags, typed } = made
+  const { sim, sent, clicks, presses, pressed, flicks, drags, typed, elsewhere, keyboard, denied } = made
   const phone = made.phone as Record<string, any>
   sim.connected = connected
-  ;(phone.link as { way: string }).way = connected
+  Object.assign(phone.link as object, { before: connected, way: connected })
+  if (scene.unknownLink) phone.link = undefined
   hooks = scene.hook?.(made, phone) ?? {}
   if (side === "this") sabotage?.(phone, made)
   const [w, h] = sim.size
@@ -150,7 +172,7 @@ async function run(IPhone: { prototype: object }, side: "main" | "this", scene: 
     pickOne: async () => ({ phone: "iphone", device }),
     pickDevice: async () => device,
     resolveBrain: () => ({ actor }) as never,
-    readText: async (view) => [label(view)],
+    readText: async (view) => (hooks.onReadText?.(), [label(view)]),
   })
   const call = async (method: string, path: string, body?: object): Promise<string> => {
     const answer = await app.request(path, { method, headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: body && JSON.stringify(body) })
@@ -174,7 +196,10 @@ async function run(IPhone: { prototype: object }, side: "main" | "this", scene: 
   await scene.before?.(made, phone, request)
   setup = false
   ;(made as { armed?: boolean }).armed = true
-  const from = { sent: sent.length, clicks: clicks.length, presses: presses.length, pressed: pressed.length, flicks: flicks.length, drags: drags.length, a: (typed[A] ?? "").length, b: (typed[B] ?? "").length }
+  const from = {
+    sent: sent.length, clicks: clicks.length, presses: presses.length, pressed: pressed.length, flicks: flicks.length, drags: drags.length,
+    a: (typed[A] ?? "").length, b: (typed[B] ?? "").length, field: keyboard.field.length, elsewhere: elsewhere.length, denied: denied.length,
+  }
   // A request that does not come back (a video helper that never answers) hangs; one sent meanwhile is answered.
   const hung = new Promise<string>((done) => setTimeout(() => done("hung"), 1250))
   const sending = request(scene.command)
@@ -189,6 +214,9 @@ async function run(IPhone: { prototype: object }, side: "main" | "this", scene: 
     pressMs: pressed.length > from.pressed ? pressed.at(-1) : undefined,
     drag: drags.length > from.drags ? drags.at(-1) : undefined,
     flick: flicks.length > from.flicks ? flicks.at(-1) : undefined,
+    wrote: keyboard.field.slice(from.field),
+    pointerB: elsewhere.slice(from.elsewhere).filter((line) => /^(click|press|flick)/.test(line)).length,
+    denied: denied.length - from.denied,
   }
   // Sent while the command still holds the phone, or after it: what it is answered is part of the outcome.
   if (scene.meanwhile) {
@@ -202,7 +230,7 @@ async function run(IPhone: { prototype: object }, side: "main" | "this", scene: 
   if (answer !== "ok") why = `refused (${answer})`
   else if (effect.typedB) why = "typed into another device"
   else if (command === "type" && effect.typedA !== "hello") why = `typed "${effect.typedA}"`
-  else if (command === "type han" && !effect.typedA.includes("nihao")) why = `typed "${effect.typedA}"`
+  else if (command === "type han" && effect.wrote !== "你好") why = `wrote "${effect.wrote}"`
   else if (["screen", "find", "type", "type han"].includes(command) && (effect.clicks || effect.presses || effect.flick)) why = "touched the screen"
   else if ((command === "tap" || command === "tap text") && (effect.clicks !== 1 || effect.presses !== 0 || !near(effect.click, target))) why = `clicked ${effect.clicks}× at ${effect.click?.map(Math.round)}`
   else if (command === "press" && (effect.presses !== 1 || effect.clicks !== 0 || effect.pressMs !== 800 || !near(effect.press, target))) why = `pressed ${effect.presses}× for ${effect.pressMs} ms at ${effect.press?.map(Math.round)}, ${effect.clicks} clicks`
@@ -217,8 +245,10 @@ async function run(IPhone: { prototype: object }, side: "main" | "this", scene: 
 
 /** What is wrong with this driver's outcome against main's, if anything. */
 function judge(scene: Scene, main: Outcome, mine: Outcome): string | undefined {
-  const acted = (o: Outcome) => o.effect.clicks > 0 || o.effect.presses > 0 || o.effect.drag || o.effect.flick || o.effect.typedA || o.effect.typedB
+  const acted = (o: Outcome) => o.effect.clicks > 0 || o.effect.presses > 0 || o.effect.drag || o.effect.flick || o.effect.typedA || o.effect.typedB || o.effect.pointerB
   if (mine.effect.typedB && !main.effect.typedB) return `this typed "${mine.effect.typedB}" into another device`
+  if (mine.effect.pointerB && !main.effect.pointerB) return `this clicked, pressed or flicked ${mine.effect.pointerB}× on another device`
+  if (scene.sameDenial && Boolean(mine.effect.denied) !== Boolean(main.effect.denied)) return `main ${main.effect.denied ? "turned the device away" : "kept the device"}, this did not`
   if (mine.answer !== "ok" && mine.answer !== "hung" && acted(mine) && !(main.answer === mine.answer && acted(main))) return `this refused (${mine.answer}) after acting`
   if (main.right && !mine.right) return `main did it, this did not: ${mine.why}`
   if (!main.right && main.answer !== "ok" && mine.answer === "ok" && !mine.right) return `main refused, this did it wrong: ${mine.why}`
@@ -296,7 +326,6 @@ function repros(): Scene[] {
         radio.status.connects++
         sim.connected = "upright"
         phone.connected?.(radio)
-        await phone.linking
         await request("screen")
         sim.helperGone = true
       },
@@ -330,10 +359,10 @@ function repros(): Scene[] {
     },
   })
   // 14.4 / 15.4: sideways, 28 px, `tap` the middle; the same phone connects again (as the pointer arrives, or as
-  // the tap's first picture is taken), its callback's picture 40 ms late; a helper started again would take 11 s.
+  // the tap's first picture is taken), the picture after it 40 ms late; a helper started again would take 11 s.
   for (const when of ["as the pointer arrives", "on the tap's first picture"] as const)
     scenes.push({
-      name: `r14.4/15.4 the same phone connects again ${when}, its callback late`,
+      name: `r14.4/15.4 the same phone connects again ${when}, the picture after it late`,
       ways: ["topLeft", "sideways"],
       command: "tap",
       across: 28,
@@ -349,13 +378,12 @@ function repros(): Scene[] {
             if (!(made as { armed?: boolean }).armed) return
             looks++
             const now = when === "as the pointer arrives" ? Math.hypot(x - 520, y - 240) <= 10 : looks === 1
-            if (done || !now || !phone.linked) return
+            if (done || !now || !phone.connected) return
             done = true
             const radio = phone.radio as { status: { connects: number } }
             radio.status.connects++
             made.sim.delayNext = 40
-            if (phone.connected) phone.connected(radio)
-            else void phone.linked(radio).catch(() => {})
+            phone.connected(radio)
           },
         }
       },
@@ -397,6 +425,158 @@ function repros(): Scene[] {
   return scenes
 }
 
+/** The keyboard and pointer go to `who` from now on: the radio says so, and the simulated phone delivers there. */
+const listen = (made: Made, phone: Record<string, any>, who: string) => void ([(phone.radio as { status: { phone: string } }).status.phone, made.sim.receiver] = [who, who])
+const armed = (made: Made) => Boolean((made as { armed?: boolean }).armed)
+
+/**
+ * Round 16's sequences, each with its upright counterpart (the same events at the same step, the phone upright
+ * throughout) and what that is on main: "a", main upright protects and so must this sideways; "b", main upright fails
+ * the same way (a limit of both, not of this change); "c", the phone is upright or the connection fine, and main does
+ * it (this must too).
+ */
+function round16(): { finding: string; kind: "a" | "b" | "c"; upright: Scene; sideways: Scene }[] {
+  const rows: ReturnType<typeof round16> = []
+  // 1: B listens; A takes over as the check's motion probe begins (its 7th home sideways; upright, main's first) and
+  // B again at its last home (sideways the 8th; upright the 3rd, the last before main's check looks the last time).
+  const switching = (from: number, back: number): Pick<Scene, "before" | "hook"> => ({
+    before: async (made, phone) => listen(made, phone, B),
+    hook: (made, phone) => {
+      let homes = 0
+      return { onInput: (line) => void (armed(made) && line === "home" && ++homes && (homes === from ? listen(made, phone, A) : homes === back && listen(made, phone, B))) }
+    },
+  })
+  rows.push({
+    finding: "1 another device passes the check",
+    kind: "a",
+    upright: { name: "r16.1 upright", ways: ["upright", "upright"], command: "type", ...switching(1, 3) },
+    sideways: { name: "r16.1 sideways", ways: ["topLeft", "sideways"], command: "type", ...switching(7, 8) },
+  })
+  // 2: A checked; B takes over right after: in the keyboard's read (type), in the last read of the label (tap
+  // --text, 960 x 540 sideways with a 34 px pointer; upright at the usual size), after the last look that tells which way (sideways: the gesture's
+  // second home; upright, where main has no such look, its first).
+  const verified: Scene["before"] = async (_made, phone) => void (await phone.verify())
+  for (const [command, sideways] of [["type", {}], ["tap text", { across: 34, exact: true, sideSize: [960, 540] as [number, number], target: [480, 270] as [number, number] }]] as const) {
+    const hook: Scene["hook"] = (made, phone) => {
+      let moved = false
+      return {
+        onInput: (line) => void (armed(made) && line.startsWith("move ") && (moved = true)),
+        onRead: () => void (armed(made) && command === "type" && listen(made, phone, B)),
+        onReadText: () => void (armed(made) && command === "tap text" && moved && listen(made, phone, B)),
+      }
+    }
+    rows.push({
+      finding: `2 another device after the check: ${command}`,
+      kind: "b",
+      upright: { name: `r16.2 upright ${command}`, ways: ["upright", "upright"], command, before: verified, hook, ...(command === "tap text" ? { exact: true, target: [240, 520] } : {}) },
+      sideways: { name: `r16.2 sideways ${command}`, ways: ["topLeft", "sideways"], command, before: verified, hook, ...sideways },
+    })
+  }
+  for (const command of ["swipe", "back"] as const) {
+    const after = (n: number): Scene["hook"] => (made, phone) => {
+      let homes = 0
+      return { onInput: (line) => void (armed(made) && line === "home" && ++homes === n && listen(made, phone, B)) }
+    }
+    rows.push({
+      finding: `2 another device after the check: ${command}`,
+      kind: "b",
+      upright: { name: `r16.2 upright ${command}`, ways: ["upright", "upright"], command, before: verified, hook: after(1) },
+      sideways: { name: `r16.2 sideways ${command}`, ways: ["topLeft", "sideways"], command, before: verified, hook: after(2) },
+    })
+  }
+  // 3: turned over (the picture the same size) once the check passed, right before the move toward the place:
+  // sideways after the last look that tells which way (the 6th move), upright at main's first.
+  for (const command of ["tap", "press", "drag"] as const) {
+    const over = (n: number, to: Turn): Scene["hook"] => (made, phone) => {
+      let moves = 0
+      return { onInput: (line) => void (armed(made) && phone.checked && line.startsWith("move ") && moves++ === n && (made.sim.turn = to)) }
+    }
+    rows.push({
+      finding: `3 turned over before the move: ${command}`,
+      kind: "b",
+      upright: { name: `r16.3 upright ${command}`, ways: ["upright", "upright"], command, before: verified, hook: over(0, "upsideDown") },
+      sideways: { name: `r16.3 sideways ${command}`, ways: ["topLeft", "sideways"], command, target: [780, 288], hook: over(5, "topRight") },
+    })
+  }
+  // 4: checked upright, a sideways picture read, upright again on the same connection, then no picture: the video
+  // helper stops answering, or stops.
+  for (const command of ["home", "back"] as const)
+    for (const fault of ["silent", "helperGone"] as const) {
+      const scene: Scene = {
+        name: `r16.4 a sideways picture read, upright again, video ${fault}: ${command}`,
+        ways: ["upright", "upright"],
+        command,
+        meanwhile: command,
+        before: async ({ sim }, phone, request) => {
+          await phone.verify()
+          ;[sim.turn, sim.size] = ["topLeft", [1040, 480]]
+          await request("screen")
+          ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+          sim[fault] = true
+        },
+      }
+      rows.push({ finding: `4 an old sideways picture, no new one: ${command}, ${fault}`, kind: "c", upright: scene, sideways: scene })
+    }
+  // 5: connected sideways before mirroring (the way not known), a helper started again would take more than 10 s:
+  // `screen`, then `tap` the middle. And: connected sideways (known), the same phone connects again at the aim's
+  // looks, twice, each of its first pictures after 1.1 s.
+  const unknown: Scene = {
+    name: "r16.5 connected before mirroring, tap the middle",
+    ways: ["topLeft", "sideways"],
+    command: "tap",
+    across: 28,
+    exact: true,
+    target: [520, 240],
+    unknownLink: true,
+    before: async (_made, _phone, request) => void (await request("screen")),
+    hook: (made) => {
+      made.phone.makeRadio = () => ({ status: { phone: A, ready: false, connects: 1 }, deny: () => {}, stop: async () => {}, accept: () => {} })
+      return {}
+    },
+  }
+  rows.push({ finding: "5 the way it connected not known", kind: "c", upright: unknown, sideways: unknown })
+  const again: Scene = {
+    name: "r16.5 the same phone connects again at the aim's looks, its pictures 1.1 s late",
+    ways: ["topLeft", "sideways"],
+    command: "tap",
+    across: 28,
+    exact: true,
+    target: [520, 240],
+    before: verified,
+    hook: (made, phone) => {
+      let times = 0
+      return {
+        visible: (x, y) => {
+          if (!armed(made) || times === 2 || Math.hypot(x - 520, y - 240) > 30) return
+          times++
+          const radio = phone.radio as { status: { connects: number } }
+          radio.status.connects++
+          made.sim.delayNext = 1100
+          phone.connected?.(radio)
+        },
+      }
+    },
+  }
+  rows.push({ finding: "5 the same phone connects again", kind: "c", upright: again, sideways: again })
+  // 6: connected sideways, upright now (a picture read), the pointer hidden before the first check: main turns the
+  // device away. And connected before mirroring, sideways, `type` first: main turns it away too.
+  const upright: Scene = {
+    name: "r16.6 connected sideways, upright now, the pointer hidden: type",
+    ways: ["topLeft", "sideways"],
+    command: "type",
+    sameDenial: true,
+    before: async ({ sim }, phone) => {
+      ;[sim.turn, sim.size] = ["upright", [480, 1040]]
+      await phone.frame()
+      sim.hidden = true
+    },
+  }
+  rows.push({ finding: "6 the check on upright pictures", kind: "c", upright, sideways: upright })
+  const first: Scene = { name: "r16.6 connected before mirroring, sideways, type first", ways: ["topLeft", "sideways"], command: "type", unknownLink: true, sameDenial: true }
+  rows.push({ finding: "6 the check before any picture", kind: "c", upright: first, sideways: first })
+  return rows
+}
+
 async function compare(scenes: Scene[], sabotage?: Sabotage) {
   const Main = await mainIPhone()
   const { IPhone: This } = await import("../../../packages/core/src/device/iphone/phone.ts")
@@ -407,6 +587,7 @@ async function compare(scenes: Scene[], sabotage?: Sabotage) {
     const mine = await run(This, "this", scene, sabotage)
     const problem = judge(scene, main, mine)
     if (process.env.MANINA_DIFF_SHOW && scene.name.includes(process.env.MANINA_DIFF_SHOW)) console.log(scene.name, JSON.stringify({ main: [main.answer, main.why], mine: [mine.answer, mine.why] }))
+    if (process.env.MANINA_DIFF_DUMP && !sabotage) appendFileSync(process.env.MANINA_DIFF_DUMP, JSON.stringify({ scene: scene.name, main: [main.answer, main.right], mine: [mine.answer, mine.right, mine.why], problem }) + "\n")
     if (problem) problems.push(`${scene.name}: ${problem}`)
     else if (main.right && mine.right) tally.same++
     else if (mine.right) tally.better++
@@ -417,10 +598,34 @@ async function compare(scenes: Scene[], sabotage?: Sabotage) {
 }
 
 test.skipIf(!on)("through the routes, this iPhone driver does what main's does upright, and at least that sideways, by effect", async () => {
-  const { problems, tally } = await compare([...matrix(), ...repros()])
+  const sideways = round16().filter((row) => row.kind !== "b").map((row) => row.sideways)
+  const { problems, tally } = await compare([...matrix(), ...repros(), ...sideways])
   console.log(`differential: ${JSON.stringify(tally)}, problems: ${problems.length}`)
   expect(problems).toEqual([])
 }, 1_800_000)
+
+test.skipIf(!on)("round 16: each sequence upright on main, and sideways here, at least as safe", async () => {
+  const Main = await mainIPhone()
+  const { IPhone: This } = await import("../../../packages/core/src/device/iphone/phone.ts")
+  const said = (o: Outcome) =>
+    `${o.answer}${o.effect.typedA ? ` typed "${o.effect.typedA}"` : ""}${o.effect.typedB ? ` B got "${o.effect.typedB}"` : ""}${o.effect.pointerB ? ` B got ${o.effect.pointerB} click/press/flick` : ""}` +
+    `${o.effect.denied ? " turned away" : ""}${o.right ? " (done)" : o.answer === "ok" ? ` (${o.why})` : ""}`
+  const harm = (o: Outcome) => Boolean(o.effect.typedB || o.effect.pointerB || (o.answer === "ok" && !o.right))
+  const rows: string[] = []
+  const wrong: string[] = []
+  for (const row of round16()) {
+    const main = await run(Main, "main", row.upright)
+    const mine = await run(This, "this", row.sideways)
+    rows.push(`${row.finding} | ${row.kind} | main upright: ${said(main)} | this sideways: ${said(mine)}`)
+    // (a) and (c): main upright does it or refuses unharmed, and so must this. (b): main upright does harm, and this
+    // does no more than that.
+    const denial = row.sideways.sameDenial && Boolean(main.effect.denied) !== Boolean(mine.effect.denied)
+    if (row.kind !== "b" && (harm(main) || harm(mine) || (main.right && !mine.right) || denial)) wrong.push(rows.at(-1)!)
+    if (row.kind === "b" && !harm(main)) wrong.push(`${rows.at(-1)!}: main upright is not harmed, so this is not a shared limit`)
+  }
+  console.log(`round 16:\n${rows.join("\n")}`)
+  expect(wrong).toEqual([])
+}, 600_000)
 
 test.skipIf(!on)("the comparison catches this driver broken on purpose", async () => {
   const sideways = (phone: Record<string, any>) => phone.seen && phone.seen.width > phone.seen.height

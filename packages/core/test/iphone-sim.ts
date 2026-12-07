@@ -15,7 +15,7 @@ export function screen(discs: [number, number, number][] = [], level = 40, [widt
   return { width, height, data }
 }
 
-export type Turn = "topLeft" | "topRight" | "upright"
+export type Turn = "topLeft" | "topRight" | "upright" | "upsideDown"
 type Way = "upright" | "sideways"
 
 /**
@@ -40,7 +40,12 @@ type Way = "upright" | "sideways"
  * device that took them, `sim.receiver`: one that is not "aa:bb:cc:dd" gets the pointer too, so the picture does
  * not move: deaf), `clicks`, `presses`, `drags` (where the button went down and came up) and `flicks`. `onInput`
  * sees each line first and `onLook` each look after it is taken; both may turn the phone (`sim.turn`, `sim.size`).
- * Moves go by MANINA_POINTER when it is set.
+ * Moves go by MANINA_POINTER when it is set. `upsideDown` is upright turned over (the picture the same size): the
+ * pointer's moves go the other way on it.
+ *
+ * The keyboard is up, English at first (`keyboard`): ctrl+space goes to pinyin and back, keys typed on pinyin compose
+ * until Return takes the first candidate, and `read` (the text on the screen, `onRead` told first) shows its keys,
+ * the field and the candidate bar. What the device that is not "aa:bb:cc:dd" was sent besides keys is in `elsewhere`.
  */
 export async function simulate<P extends object>(
   IPhone: { prototype: P },
@@ -62,6 +67,7 @@ export async function simulate<P extends object>(
     paint = (_picture: Gray, _look: number): void => {},
     onInput = (_line: string): void => {},
     onLook = (_look: number): void => {},
+    onRead = (): void => {},
   } = {},
 ) {
   const phone = Object.create(IPhone.prototype) as P & Record<string, unknown>
@@ -91,7 +97,7 @@ export async function simulate<P extends object>(
   type State = { at: [number, number]; turn: Turn; size: [number, number] }
   const now = (): State => ({ at: [...at], turn: sim.turn, size: [...sim.size] })
   const shownOf = ({ at: [ax, ay], turn, size }: State): [number, number] => {
-    const [x, y] = turn === "topLeft" ? [ay, 1000 - ax] : turn === "topRight" ? [1000 - ay, ax] : [ax, ay]
+    const [x, y] = turn === "topLeft" ? [ay, 1000 - ax] : turn === "topRight" ? [1000 - ay, ax] : turn === "upsideDown" ? [1000 - ax, 1000 - ay] : [ax, ay]
     return [(x * size[0]) / 1000, (y * size[1]) / 1000]
   }
   const shown = () => shownOf(now())
@@ -107,6 +113,18 @@ export async function simulate<P extends object>(
   let held: [number, number] | undefined
   const denied: string[] = []
   const saved: unknown[] = []
+  const elsewhere: string[] = []
+  const keyboard = { now: "english" as "english" | "pinyin", composing: "", field: "" }
+  const CANDIDATES: Record<string, string[]> = { nihao: ["你好", "你", "尼"] }
+  const box = (text: string, left: number, top: number, across = 0.06) => ({ text, left, top, right: left + across, bottom: top + 0.03 })
+  /** The text on the screen as OCR gives it: the keyboard's keys, its language, the field and the candidate bar. */
+  const tokens = () => [
+    ...[..."qwertyuiop"].map((key, i) => box(key, 0.05 + i * 0.09, 0.75)),
+    ...[..."asdfghjkl"].map((key, i) => box(key, 0.09 + i * 0.09, 0.82)),
+    keyboard.now === "pinyin" ? box("拼音", 0.45, 0.95, 0.1) : box("space", 0.4, 0.95, 0.2),
+    ...(keyboard.field + keyboard.composing ? [box(keyboard.field + keyboard.composing, 0.05, 0.3, 0.8)] : []),
+    ...(keyboard.now === "pinyin" && keyboard.composing ? (CANDIDATES[keyboard.composing] ?? []).map((text, i) => box(text, 0.02 + i * 0.15, 0.7, 0.1)) : []),
+  ]
   const go = (dx: number, dy: number) => {
     const long = moves++ === 0 && !exact ? 1.04 : 1
     if (stuck && long === 1 && moves > 1) return
@@ -116,7 +134,7 @@ export async function simulate<P extends object>(
   const pictures = new Map<string, Uint8Array>()
   const picture = () => pictures.get(`${sim.size}`) ?? (pictures.set(`${sim.size}`, png(...sim.size)), pictures.get(`${sim.size}`)!)
   const radioNow = () => ({
-    status: { phone: "aa:bb:cc:dd", ready: true, connects: 1 },
+    status: { phone: "aa:bb:cc:dd" as string | undefined, ready: true, connects: 1 },
     deny: (device: string) => denied.push(device),
     stop: async () => {},
     accept: (on: boolean) => void (sim.accepting = on),
@@ -130,20 +148,20 @@ export async function simulate<P extends object>(
     hops: new Map(),
     saved: { identity: "test", owner: "aa:bb:cc:dd" },
     save: (change: unknown) => void saved.push(change),
-    read: async () => [],
+    read: async () => (onRead(), tokens()),
     radio,
-    link: { radio, connects: 1, way: sim.connected },
+    link: { radio, connects: 1, before: sim.connected, way: sim.connected, decided: true },
     makeRadio: () => {
       sim.relinks++
       const started = radioNow()
       started.status.ready = false
-      // It connects soon after, the way the screen is by then: the phone's callback notes it, and it listens.
-      queueMicrotask(async () => {
+      // It connects soon after, the way the screen is by then: it listens, and the phone's callback is told.
+      queueMicrotask(() => {
         sim.beforeConnect?.()
         sim.beforeConnect = undefined
         sim.connected = way(sim.size)
-        await (phone as unknown as { linked(radio: unknown): Promise<void> }).linked(started)
         started.status.ready = true
+        ;(phone as unknown as { connected(radio: unknown): void }).connected(started)
       })
       return started
     },
@@ -153,7 +171,17 @@ export async function simulate<P extends object>(
       if (sim.lag === "all" || (sim.lag === "home" && line === "home")) late = now()
       if (line.startsWith("type ")) typed[sim.receiver] = (typed[sim.receiver] ?? "") + line.slice(5)
       if (line.startsWith("key ")) typed[sim.receiver] = (typed[sim.receiver] ?? "") + `<${line.slice(4)}>`
-      if (sim.deaf || sim.receiver !== "aa:bb:cc:dd") return
+      if (sim.deaf) return
+      if (sim.receiver !== "aa:bb:cc:dd") return void (line.startsWith("type ") || line.startsWith("key ") || elsewhere.push(line))
+      if (line === "key ctrl+space") [keyboard.now, keyboard.composing] = [keyboard.now === "english" ? "pinyin" : "english", ""]
+      else if (line.startsWith("type ") && keyboard.now === "pinyin") keyboard.composing += line.slice(5)
+      else if (line.startsWith("type ")) keyboard.field += line.slice(5)
+      else if (line === "key space") keyboard.field += " "
+      else if (line === "key esc") keyboard.composing = ""
+      else if (line === "key enter" && keyboard.composing) {
+        keyboard.field += CANDIDATES[keyboard.composing]?.[0] ?? keyboard.composing
+        keyboard.composing = ""
+      }
       const [command, dx = 0, dy = 0] = line.split(" ").map((word, i) => (i ? Number(word) : word)) as [string, number, number]
       if (command === "home") [at, moves] = [home(), 0]
       else if (command === "move") go(dx, dy)
@@ -198,5 +226,5 @@ export async function simulate<P extends object>(
       return picture
     },
   })
-  return { phone, sim, radio, sent, clicks, presses, pressed, flicks, drags, typed, denied, saved }
+  return { phone, sim, radio, sent, clicks, presses, pressed, flicks, drags, typed, denied, saved, elsewhere, keyboard }
 }

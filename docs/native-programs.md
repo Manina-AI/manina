@@ -23,8 +23,9 @@ One program with three commands. Each is started as its own process.
 ### `manina-helper radio`
 
 The computer as a Bluetooth LE keyboard and pointer (HID over GATT) for one iPhone. Runs for as long as the
-server holds the phone, except that the server stops it (`stop`) and starts a new one when the screen turned since
-the phone connected: iOS keeps the pointer inside the screen as it was then. One JSON object per line each way.
+server holds the phone, except that the server stops it (`stop`) and starts a new one when the phone is known to
+have connected with the screen the other way than it is now: iOS keeps the pointer inside the screen as it was
+then. One JSON object per line each way.
 
 **In:**
 

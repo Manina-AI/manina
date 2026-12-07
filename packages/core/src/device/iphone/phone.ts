@@ -71,6 +71,11 @@ const file = () => join(configDir(), "iphone.json")
  */
 const RELINK_MS = 10_000
 /**
+ * The longest a sideways function waits for a picture (the helper keeps the current one: it comes at once). Without
+ * one in time, it does what main does: main's function, as it starts; refused (`mirroring_lost`), once it has begun.
+ */
+const LOOK_MS = 1000
+/**
  * Sideways, before each pointer action, the pointer is seen following moves to tell which way the phone is turned:
  * where it is moved from `home` (the phone's own frame,
  * thousandths, in its top part), another place each time so that a control under one does not fail every try;
@@ -114,6 +119,12 @@ type Turn = "upright" | "topLeft" | "topRight"
 
 /** A picture's size, in pixels. */
 type Size = { width: number; height: number }
+
+/**
+ * What a sideways action is worked out on: the size of the picture it was taken from, and the pointer's connection
+ * then (its helper, and how many times a device had begun to listen to it).
+ */
+type Plan = Size & { radio: Radio; connects: number }
 
 /** Which way a picture is: sideways when wider than tall. */
 type Way = "upright" | "sideways"
@@ -223,12 +234,18 @@ export class IPhone implements Device {
   private keyboardNow?: string
   // Sideways.
   private host!: Host
-  /** The size of the newest picture taken (`frame`). */
+  /** The size of the newest picture taken (`frame`), and the mirroring session it was taken in. */
   private seen?: Size
-  /** The way the screen was when the pointer's current connection was made, when that was seen (`linked`). */
-  private link?: { radio: Radio; connects: number; way: Way }
-  /** The connect callback while it runs. */
-  private linking?: Promise<void>
+  private seenIn = 0
+  /**
+   * The pointer's current connection: the way of the newest picture before it was made, and once a picture is taken
+   * after it, which way it was made, when both pictures say the same (`connected`, `saw`).
+   */
+  private link?: { radio: Radio; connects: number; session: number; before?: Way; way?: Way; decided: boolean }
+  /** While main's own function runs for a sideways one, the branches at the top of main's functions are not taken (`asMain`). */
+  private plain = false
+  /** The device and mirroring session a sideways check is checking, while it runs (`send`). */
+  private probing?: string
   /** Sideways looks for which way the phone is turned: each starts at another place. */
   private tries = 0
 
@@ -565,7 +582,7 @@ export class IPhone implements Device {
   }
 
   async swipe(direction: Direction): Promise<void> {
-    if (this.seenWay() === "sideways") return this.sideSwipe(direction)
+    if (this.sidewaysSeen()) return this.sideSwipe(direction)
     const [dx, dy] = FLICKS[direction]
     await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), { correct: false })
     await this.input(`flick ${dx} ${dy} 10`)
@@ -584,7 +601,7 @@ export class IPhone implements Device {
   }
 
   private async goBack(locate?: Locator): Promise<void> {
-    if (this.seenWay() === "sideways") return this.sideBack(locate)
+    if (this.sidewaysSeen()) return this.sideBack(locate)
     // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
     const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
@@ -592,24 +609,142 @@ export class IPhone implements Device {
     await this.input("flick 400 0 20") // the edge swipe that goes back
   }
 
-  // Sideways (the screen turned): the counterparts main's functions are sent to, and what they need.
+  // Sideways (the screen turned): the counterparts main's functions are sent to, and what they need. Every line they
+  // send to the pointer and keyboard goes out through `send`, the only caller of `input` from here on. What they leave
+  // to main is main's own function, run whole (`asMain`), or main's own click after its `point`.
 
   /** Which way the newest picture taken was; undefined before any. */
   private seenWay(): Way | undefined {
     return this.seen && wayOf(this.seen)
   }
 
-  /** A picture taken: its size, from its own header (nothing decoded). */
+  /**
+   * A picture taken: its size, from its own header (nothing decoded). The first taken after the pointer connected
+   * says which way it connected: the way of the newest picture before the connection, when this one is that way too
+   * (`connected`); otherwise that stays unknown.
+   */
   private saw(picture: Uint8Array): void {
-    this.seen = pictureSize(picture) ?? this.seen
+    const size = pictureSize(picture)
+    if (!size) return
+    ;[this.seen, this.seenIn] = [size, this.session]
+    const link = this.link
+    if (link && !link.decided) Object.assign(link, { decided: true, way: link.session === this.session && link.before === wayOf(size) ? link.before : undefined })
+  }
+
+  /** The pointer connected (again): which way the screen was then is told by the pictures either side of it (`saw`). No picture is taken for it. */
+  private connected(radio: Radio): void {
+    const before = this.mirroring && this.seenIn === this.session ? this.seenWay() : undefined
+    this.link = { radio, connects: radio.status.connects, session: this.session, before, decided: false }
+  }
+
+  /** Which way the screen was when the pointer's current connection was made; undefined when that is not known. */
+  private connectedWay(): Way | undefined {
+    const link = this.link
+    return link && link.radio === this.radio && link.connects === this.radio.status.connects ? link.way : undefined
   }
 
   /**
-   * Whether main's code would go wrong: the newest picture taken (by main's own code) is sideways, or the pointer is
-   * known to have connected sideways (iOS keeps it inside the screen as it was then).
+   * Evidence that main's code would go wrong, for the branch at the top of `point`, `check`, `drag` and `home`: the
+   * newest picture taken is sideways, or the pointer is known to have connected sideways. None while main's own
+   * function runs for a sideways one (`asMain`).
    */
   private aside(): boolean {
-    return this.seenWay() === "sideways" || this.connectedWay() === "sideways"
+    return !this.plain && (this.seenWay() === "sideways" || this.connectedWay() === "sideways")
+  }
+
+  /** The same for `swipe` and `goBack`: the newest picture taken is sideways. */
+  private sidewaysSeen(): boolean {
+    return !this.plain && this.seenWay() === "sideways"
+  }
+
+  /** Main's own function, run from a sideways one: while it runs, the branches at the top of main's functions are not taken. */
+  private async asMain<T>(run: () => Promise<T>): Promise<T> {
+    const was = this.plain
+    this.plain = true
+    try {
+      return await run()
+    } finally {
+      this.plain = was
+    }
+  }
+
+  /**
+   * The one way out to the pointer and keyboard from here on. Right before a line goes, what was found is checked
+   * again, and nothing goes if it changed. The device listening is the one checked (main's key: the device and the
+   * mirroring session; while a check runs, the one it checks). With `plan`, what the action was worked out on: the
+   * newest picture taken is still that size, and if the pointer connected again since, it is not known to have
+   * connected with the screen the other way (one not known either way is no evidence of a turn). A release always
+   * goes: it only lets go.
+   */
+  private async send(line: string, plan?: Plan): Promise<void> {
+    if (line !== "release") {
+      const known = this.probing ?? this.checked
+      const phone = this.radio.status.phone
+      if (known && phone && known !== `${phone}|${this.session}`) throw otherDevice()
+      if (plan && (this.seen?.width !== plan.width || this.seen?.height !== plan.height)) throw turned()
+      const again = plan && (this.radio !== plan.radio || this.radio.status.connects !== plan.connects)
+      const linked = again ? this.connectedWay() : undefined
+      if (plan && linked && linked !== wayOf(plan)) throw turnedSinceConnect()
+    }
+    return this.input(line)
+  }
+
+  /** A plan on a picture like `ref`, with the pointer's connection now. */
+  private plan(ref: Size): Plan {
+    return { width: ref.width, height: ref.height, radio: this.radio, connects: this.radio.status.connects }
+  }
+
+  /**
+   * The picture now, as `frame` takes it: when the helper has none yet (mirroring just started), asked again every
+   * 100 ms. A refusal (`mirroring_lost`) when none comes within LOOK_MS: nothing here waits longer for one.
+   */
+  private async frameWithin(): Promise<Uint8Array> {
+    const none = () => coded(new Error(NO_PICTURE), "mirroring_lost", "iphone.frame")
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(none()), LOOK_MS)))
+    try {
+      for (let waited = 0; ; waited += 100) {
+        const picture = await Promise.race([this.video.frame(), late])
+        if (picture) {
+          this.saw(picture)
+          return picture
+        }
+        if (waited >= LOOK_MS) throw none()
+        await Promise.race([Bun.sleep(100), late])
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** The picture now, as gray levels (`frameWithin`). */
+  private async look(): Promise<Gray> {
+    return this.gray(await this.frameWithin())
+  }
+
+  /**
+   * The picture a sideways function goes by, taken as it starts: the picture that sent it here may be old. Undefined
+   * when none comes in time or it cannot be read: then main's function runs, as on main. Not so while the pointer
+   * is known to have connected sideways, which holds as long as that connection does: main's would go wrong, and
+   * the refusal stands.
+   */
+  private async entryFrame(): Promise<Uint8Array | undefined> {
+    try {
+      return await this.frameWithin()
+    } catch (error) {
+      if (this.connectedWay() === "sideways") throw error
+    }
+  }
+
+  /** `entryFrame`, as gray levels. */
+  private async entry(): Promise<Gray | undefined> {
+    const picture = await this.entryFrame()
+    return picture && this.gray(picture)
+  }
+
+  /** Whether `ref`, a picture just taken, says main's code would go wrong: it is sideways, or the pointer is known to have connected sideways. */
+  private sideways(ref: Size): boolean {
+    return wayOf(ref) === "sideways" || this.connectedWay() === "sideways"
   }
 
   /** The Bluetooth keyboard and pointer, its helper started again: as the constructor makes it. */
@@ -625,100 +760,62 @@ export class IPhone implements Device {
     return radio
   }
 
-  /** The connect callback: `linked`, remembered while it runs (`settled`). */
-  private connected(radio: Radio): void {
-    const linking = this.linked(radio).catch(() => {})
-    this.linking = linking
-    void linking.finally(() => this.linking === linking && (this.linking = undefined))
-  }
-
-  /** A connect callback still running, waited for (a second at most), so that what it notes is known. */
-  private async settled(): Promise<void> {
-    const linking = this.linking
-    if (linking) await Promise.race([linking, new Promise((done) => setTimeout(done, 1000))])
-  }
-
-  /** The phone connected (again) as a keyboard and pointer: which way the screen is then sets where the pointer reaches. */
-  private async linked(radio: Radio): Promise<void> {
-    const connects = radio.status.connects
-    if (!this.mirroring) return
-    const [width, height] = await this.sizeNow()
-    if (this.radio === radio && radio.status.connects === connects) this.link = { radio, connects, way: wayOf({ width, height }) }
-  }
-
   /**
-   * Which way the screen was when the pointer's current connection was made: only `linked` says. A connection made
-   * when no picture showed which way (before mirroring) counts as upright, as upright is main's.
-   */
-  private connectedWay(): Way {
-    const link = this.link
-    return link && link.radio === this.radio && link.connects === this.radio.status.connects ? link.way : "upright"
-  }
-
-  /**
-   * Before the pointer is used on a screen that is `way`: a connect callback still running is waited for; then, while
-   * the pointer's connection was made with the screen the other way, the Bluetooth helper alone is started again
-   * (mirroring stays up, and a phone may still pair if it could) and the phone connects again as it is now
-   * (`relink`). Twice at most: a phone that keeps turning is refused (`bluetooth_turned`); a screen that turned
-   * meanwhile is not the one the place was taken on (`text_moving`).
+   * Before the pointer is used on a screen that is `way`: while its connection is known to have been made with the
+   * screen the other way, the Bluetooth helper alone is started again (mirroring stays up, and a phone may still
+   * pair if it could) and the phone connects again as it is now (`relink`), twice at most: a phone that keeps turning
+   * is refused (`bluetooth_turned`); a screen that turned meanwhile is not the one the place was taken on
+   * (`text_moving`). A connection whose way is not known is left as it is: that is no evidence of a turn.
    */
   private async reach(way: Way): Promise<void> {
-    await this.settled()
-    for (let relinked = 0; this.connectedWay() !== way; relinked++) {
+    for (let relinked = 0; ; relinked++) {
+      const linked = this.connectedWay()
+      if (!linked || linked === way) return
       if (relinked === 2) throw turnedSinceConnect()
-      await this.relink()
-      const [width, height] = await this.sizeNow()
-      if (wayOf({ width, height }) !== way) throw turned()
+      if ((await this.relink()) !== way) throw turned()
     }
   }
 
-  /** The Bluetooth helper alone started again, and waited for until the phone listens and `linked` has said which way (RELINK_MS at most). */
-  private async relink(): Promise<void> {
+  /**
+   * The Bluetooth helper alone started again, and waited for until the phone listens (RELINK_MS at most). A picture
+   * taken as it does says which way it connected, and that way comes back.
+   */
+  private async relink(): Promise<Way> {
     await this.radio.stop()
     const radio = (this.radio = this.makeRadio())
     if (this.pairingUntil) radio.accept(true)
     const until = Date.now() + RELINK_MS
-    while (!radio.status.ready || this.link?.radio !== radio) {
-      if (Date.now() > until) {
-        if (radio.status.ready) return
-        throw coded(new InputError(RELINKING), "bluetooth_not_connected", "iphone.radio")
-      }
+    while (!radio.status.ready) {
+      if (Date.now() > until) throw coded(new InputError(RELINKING), "bluetooth_not_connected", "iphone.radio")
       await Bun.sleep(100)
     }
-  }
-
-  /** The picture now, as gray levels. */
-  private async look(): Promise<Gray> {
-    return this.gray(await this.frame())
-  }
-
-  private async sizeNow(): Promise<[number, number]> {
-    const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    return [width, height]
+    const way = wayOf(await this.look())
+    if (this.link?.radio === radio) Object.assign(this.link, { decided: true, way })
+    return way
   }
 
   /** The pointer from where `home` leaves it to a place in the phone's own frame, in thousandths. */
-  private moveTo(x: number, y: number): Promise<void> {
+  private moveTo(x: number, y: number, plan?: Plan): Promise<void> {
     const [x0, width, height] = calibration()
-    return this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+    return this.send(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`, plan)
   }
 
   /** `home`, then the pointer to a place given in thousandths of a picture turned `turn`, with no look. */
-  private async place(x: number, y: number, turn: Turn): Promise<void> {
-    await this.input("home")
-    await this.moveTo(...upright(turn, x, y))
+  private async place(x: number, y: number, turn: Turn, plan?: Plan): Promise<void> {
+    await this.send("home", plan)
+    await this.moveTo(...upright(turn, x, y), plan)
   }
 
   /**
    * `home`, the pointer to `start`, and a look there and after each of `steps`, `wait` ms after each: places
    * and moves in the phone's own frame, in thousandths.
    */
-  private async follow(start: readonly [number, number], steps: readonly (readonly [number, number])[], wait: number, signal?: AbortSignal): Promise<Gray[]> {
-    await this.input("home")
-    await this.moveTo(...start)
+  private async follow(start: readonly [number, number], steps: readonly (readonly [number, number])[], wait: number, plan: Plan, signal?: AbortSignal): Promise<Gray[]> {
+    await this.send("home", plan)
+    await this.moveTo(...start, plan)
     const looks: Gray[] = []
     for (const step of [undefined, ...steps]) {
-      if (step) await this.input(`move ${units("upright", ...step).join(" ")} 10`)
+      if (step) await this.send(`move ${units("upright", ...step).join(" ")} 10`, plan)
       await Bun.sleep(wait)
       signal?.throwIfAborted()
       looks.push(await this.look())
@@ -731,9 +828,9 @@ export class IPhone implements Device {
    * seen following SIDE_STEPS (`follows`), exactly one way fitting them. With it comes the last look, and where the
    * pointer is on it in thousandths. Each of SIDE_STARTS is tried in turn; undefined when no one way fits any.
    */
-  private async sideTurn(ref: Size, wait: number, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at: [number, number] } | undefined> {
+  private async sideTurn(ref: Gray, wait: number, plan: Plan, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at: [number, number] } | undefined> {
     for (let attempt = 0; attempt < SIDE_STARTS.length; attempt++) {
-      const looks = await this.follow(SIDE_STARTS[this.tries++ % SIDE_STARTS.length]!, SIDE_STEPS, wait, signal)
+      const looks = await this.follow(SIDE_STARTS[this.tries++ % SIDE_STARTS.length]!, SIDE_STEPS, wait, plan, signal)
       if (looks.some((look) => look.width !== ref.width || look.height !== ref.height)) return undefined // it turned
       const found = (["topLeft", "topRight"] as const).flatMap((turn) => {
         const places = follows(looks, SIDE_STEPS.map((step) => onScreen(turn, step, ref)))
@@ -745,48 +842,52 @@ export class IPhone implements Device {
     }
   }
 
-  /** Which way the phone's own frame lies on `ref`, after `reach`: sideways, seen by `sideTurn`, or it throws. */
-  private async turnOf(ref: Gray, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at?: [number, number] }> {
+  /**
+   * Which way the phone's own frame lies on `ref`, after `reach`: sideways, seen by `sideTurn`, or it throws. With it,
+   * the plan the action goes by: `ref`'s size and the connection after `reach`.
+   */
+  private async turnOf(ref: Gray, signal?: AbortSignal): Promise<{ turn: Turn; look: Gray; at?: [number, number]; plan: Plan }> {
     const way = wayOf(ref)
     await this.reach(way)
-    if (way === "upright") return { turn: "upright", look: ref }
-    const found = await this.sideTurn(ref, 300, signal)
+    const plan = this.plan(ref)
+    if (way === "upright") return { turn: "upright", look: ref, plan }
+    const found = await this.sideTurn(ref, 300, plan, signal)
     if (!found) throw coded(new InputError(TURN_UNSEEN), "pointer_unseen", "iphone.input")
-    return found
+    return { ...found, plan }
   }
 
   /**
    * `point`'s aim with the screen turned `turn`: the move and every correction in the phone's own frame, from where
    * `home` leaves the pointer, or with `from` from where a look showed it (that look then the one it is found
-   * against). Every frame looked at must be `size`. What comes back is the look that saw the pointer on the place.
+   * against). Every frame looked at must be the size of `plan`. What comes back is the look that saw the pointer on the place.
    */
   private async aimTurned(
     x: number,
     y: number,
     turn: Turn,
-    { confirm = false, signal, size, from }: { confirm?: boolean; signal?: AbortSignal; size: readonly [number, number]; from?: { look: Gray; at: [number, number] } },
+    { confirm = false, signal, plan, from }: { confirm?: boolean; signal?: AbortSignal; plan: Plan; from?: { look: Gray; at: [number, number] } },
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     const [, width, height] = calibration()
     const look = async (frame: Uint8Array) => {
       const gray = await this.gray(frame)
-      if (gray.width !== size[0] || gray.height !== size[1]) throw turned()
+      if (gray.width !== plan.width || gray.height !== plan.height) throw turned()
       return gray
     }
     signal?.throwIfAborted()
-    if (!from) await this.input("home")
-    const before = from?.look ?? (await look(await this.frame()))
+    if (!from) await this.send("home", plan)
+    const before = from?.look ?? (await look(await this.frameWithin()))
     signal?.throwIfAborted()
     const [ux, uy] = upright(turn, x, y)
     if (from) {
       const [fx, fy] = upright(turn, ...from.at)
-      await this.input(`move ${Math.round(((ux - fx) * width) / 1000)} ${Math.round(((uy - fy) * height) / 1000)} 10`)
-    } else await this.moveTo(ux, uy)
+      await this.send(`move ${Math.round(((ux - fx) * width) / 1000)} ${Math.round(((uy - fy) * height) / 1000)} 10`, plan)
+    } else await this.moveTo(ux, uy, plan)
     // Where the pointer was before it moved is not looked at: it leaving there is not it arriving.
     const away = from ? [...homes(turn), around(from.at, before)] : homes(turn)
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
       signal?.throwIfAborted()
-      const frame = await this.frame()
+      const frame = await this.frameWithin()
       const seen = sidePointerAt(before, await look(frame), x, y, away)
       if (!seen) {
         if (round < 2) this.aim.notFound++
@@ -798,7 +899,7 @@ export class IPhone implements Device {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen }
       if (round === 2) return undefined
       signal?.throwIfAborted()
-      await this.input(`move ${dx} ${dy} 10`)
+      await this.send(`move ${dx} ${dy} 10`, plan)
       this.aim.corrections++
       if (round === 1) {
         this.aim.gaveUp++
@@ -808,138 +909,160 @@ export class IPhone implements Device {
   }
 
   /**
-   * `point` when main's would go wrong (`aside`), for a place in thousandths of the newest picture taken (or of
-   * `size`): that picture must still be the screen (`text_moving`). The pointer is brought there in the phone's own frame,
-   * after `turnOf`, and nothing comes back while it is known to have connected with the screen the other way: a
-   * connection made meanwhile is waited for, and known to be the other way, it connects again and aims again,
-   * once. Nor while another device than the one that passed the check listens (`other_device`).
+   * The aim when main's would go wrong, for a place in thousandths of `ref`, the picture taken as the function
+   * started: the pointer is brought there in the phone's own frame, after `turnOf`. Nothing comes back while another
+   * device than the one checked listens (`other_device`): main's click follows.
    */
   private async aimAside(
     x: number,
     y: number,
-    { confirm = false, signal, size }: { confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
-  ): Promise<{ turn: Turn; seen?: { frame: Uint8Array; at: [number, number] } }> {
-    const shown = size ?? (this.seen && ([this.seen.width, this.seen.height] as const))
-    for (let attempt = 0; ; attempt++) {
-      signal?.throwIfAborted()
-      const ref = await this.look()
-      if (shown && (ref.width !== shown[0] || ref.height !== shown[1])) throw turned()
-      const { turn, look: since, at } = await this.turnOf(ref, signal)
-      const seen = await this.aimTurned(x, y, turn, { confirm, signal, size: [ref.width, ref.height], from: at && { look: since, at } })
-      await this.settled()
-      if (this.connectedWay() !== wayOf(ref)) {
-        if (attempt === 1) throw turnedSinceConnect()
-        continue
-      }
-      if (this.checked && this.checked !== `${this.radio.status.phone}|${this.session}`) throw coded(new InputError(OTHER_DEVICE), "other_device", "iphone.input")
-      return { turn, seen }
-    }
+    ref: Gray,
+    { confirm = false, signal }: { confirm?: boolean; signal?: AbortSignal } = {},
+  ): Promise<{ turn: Turn; plan: Plan; seen?: { frame: Uint8Array; at: [number, number] } }> {
+    signal?.throwIfAborted()
+    const { turn, look: since, at, plan } = await this.turnOf(ref, signal)
+    const seen = await this.aimTurned(x, y, turn, { confirm, signal, plan, from: at && { look: since, at } })
+    const phone = this.radio.status.phone
+    if (this.checked && phone && this.checked !== `${phone}|${this.session}`) throw otherDevice()
+    return { turn, plan, seen }
   }
 
-  /** `point`'s counterpart: what `aimAside` saw, as `point` gives it. */
+  /**
+   * The picture taken as a sideways function starts, checked against the one its place was taken on (`shown`, the
+   * newest before it): another size, and the screen turned (`text_moving`).
+   */
+  private async startFrom(shown?: readonly [number, number]): Promise<Gray | undefined> {
+    const ref = await this.entry()
+    if (ref && shown && (ref.width !== shown[0] || ref.height !== shown[1])) throw turned()
+    return ref
+  }
+
+  /** `point`'s counterpart: what `aimAside` saw, as `point` gives it; main's `point` when nothing says sideways now. */
   private async sidePoint(x: number, y: number, options: { confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] }) {
-    return (await this.aimAside(x, y, options)).seen
+    const ref = await this.startFrom(options.size ?? (this.seen && [this.seen.width, this.seen.height]))
+    if (!ref || !this.sideways(ref)) return this.asMain(() => this.point(x, y, options))
+    return (await this.aimAside(x, y, ref, options)).seen
   }
 
   /** `drag`'s counterpart: the move made in the phone's own frame, as the screen is turned. */
   private async sideDrag(x: number, y: number, toX: number, toY: number, hold: number): Promise<void> {
-    const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    const { turn } = await this.aimAside(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    const ref = await this.startFrom(this.seen && [this.seen.width, this.seen.height])
+    if (!ref || !this.sideways(ref)) return this.asMain(() => this.drag(x, y, toX, toY, hold))
+    const { width, height } = ref
+    const { turn, plan } = await this.aimAside(Math.round((x * 1000) / width), Math.round((y * 1000) / height), ref)
     const [, across, down] = calibration()
     const way = turn === "upright" ? [Math.round(((toX - x) * across) / width), Math.round(((toY - y) * down) / height)] : units(turn, ((toX - x) * 1000) / width, ((toY - y) * 1000) / height)
     try {
-      await this.input("press")
+      await this.send("press", plan)
       await Bun.sleep(hold)
-      await this.input(`move ${way.join(" ")} 10`)
+      await this.send(`move ${way.join(" ")} 10`, plan)
       await Bun.sleep(150)
     } finally {
-      await this.input("release")
+      await this.send("release")
     }
   }
 
   /**
-   * `check`'s counterpart: main's check first, as main makes it; when it fails on a sideways picture (it looks where
-   * its moves do not go there, and for more change than a sideways pointer makes), the pointer seen following moves
-   * passes it too. A pass counts only for the device that listened throughout, after the pointer is back where `home`
-   * leaves it. A device that fails here is not turned away (the screen being sideways is reason enough to fail).
+   * `check`'s counterpart. It goes by a picture taken as it starts: none in time, or upright, and main's check runs
+   * as main makes it (a device that fails it is turned away). Sideways, main's probes first, then the pointer seen
+   * following moves, sent home and seen leaving where it was (as main's check sees it leave its place): a device
+   * that took over meanwhile cannot do that, and every line goes out (`send`) only while the device checked listens.
+   * A device that fails here is not turned away: the screen being sideways is reason enough to fail.
    */
   private async sideCheck(): Promise<boolean> {
     const device = this.radio.status.phone
     if (!device || !this.radio.status.ready || !this.mirroring) return false
     const key = `${device}|${this.session}`
     if (this.checked === key) return true
-    const same = () => this.radio.status.phone === device && `${device}|${this.session}` === key
-    let sideways: Gray | undefined
-    for (const [x, y] of [[500, 450], [300, 700]] as const) {
-      await this.input("home")
-      await Bun.sleep(500)
-      const away = await this.gray(await this.frame())
-      await this.place(x, y, "upright")
-      await Bun.sleep(500)
-      const there = await this.gray(await this.frame())
-      await this.input("home")
-      await Bun.sleep(500)
-      const back = await this.gray(await this.frame())
-      const disc = (away.width * 0.02) ** 2
-      if (same() && changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) {
+    const ref = await this.entry()
+    if (!ref || wayOf(ref) === "upright") return this.asMain(() => this.check())
+    this.probing = key
+    try {
+      if ((await this.probed()) && this.radio.status.phone === device) {
         this.checked = key
         this.checkNote = ""
         return true
       }
-      if (wayOf(back) === "sideways") sideways = back
-    }
-    if (sideways && same() && (await this.sideTurn(sideways, 500))) {
-      await this.input("home")
-      if (same()) {
-        this.checked = key
-        this.checkNote = ""
-        return true
-      }
+    } catch (error) {
+      if (!(error instanceof InputError)) throw error
+    } finally {
+      this.probing = undefined
     }
     this.checkNote = "the pointer was not seen moving the mirrored picture: try again on a still screen"
     return false
   }
 
+  /** The sideways check's moves and looks: whether the pointer was seen arriving at a place and leaving it. */
+  private async probed(): Promise<boolean> {
+    let last: Gray | undefined
+    for (const [x, y] of [[500, 450], [300, 700]] as const) {
+      await this.send("home")
+      await Bun.sleep(500)
+      const away = await this.look()
+      await this.place(x, y, "upright")
+      await Bun.sleep(500)
+      const there = await this.look()
+      await this.send("home")
+      await Bun.sleep(500)
+      last = await this.look()
+      const disc = (away.width * 0.02) ** 2
+      if (changedNear(away, there, x, y) >= disc && changedNear(there, last, x, y) >= disc) return true
+    }
+    if (wayOf(last!) !== "sideways") return false
+    const plan = this.plan(last!)
+    const found = await this.sideTurn(last!, 500, plan)
+    if (!found) return false
+    await this.send("home", plan)
+    await Bun.sleep(500)
+    const back = await this.look()
+    // As main's check, with the disc a sideways pointer makes (its size goes by the picture's short side).
+    return changedNear(found.look, back, ...found.at) >= (Math.min(back.width, back.height) * 0.02) ** 2
+  }
+
   /** `swipe`'s counterpart: the flick along the picture as named, in the phone's own frame. */
   private async sideSwipe(direction: Direction): Promise<void> {
-    const ref = await this.look()
-    if (wayOf(ref) === "upright" && this.connectedWay() === "upright") return this.swipe(direction)
-    const { turn } = await this.turnOf(ref)
-    if (turn === "upright") return this.swipe(direction)
+    const ref = await this.entry()
+    if (!ref || !this.sideways(ref)) return this.asMain(() => this.swipe(direction))
+    const { turn, plan } = await this.turnOf(ref)
+    if (turn === "upright") return this.asMain(() => this.swipe(direction))
     const [x, y, dx, dy] = SIDE_FLICKS[direction]
-    await this.place(x, y, turn)
-    await this.input(`flick ${units(turn, dx, dy).join(" ")} 10`)
+    await this.place(x, y, turn, plan)
+    await this.send(`flick ${units(turn, dx, dy).join(" ")} 10`, plan)
   }
 
   /**
    * `home`'s counterpart: a flick up from the bottom middle of the picture. An app that has the screen to itself (a
    * game, a video) takes the first only to show the bar and goes home on a second within about 2 s (tried in Brawl
-   * Stars): twice at most, and it throws when the screen still shows sideways.
+   * Stars): twice at most, and it throws when the screen still shows sideways. No picture after a flick: done, as
+   * main's flick is.
    */
   private async sideHome(): Promise<void> {
-    const ref = await this.look()
-    const { turn } = await this.turnOf(ref)
-    if (turn === "upright") return this.home()
+    const ref = await this.entry()
+    if (!ref || !this.sideways(ref)) return this.asMain(() => this.home())
+    const { turn, plan } = await this.turnOf(ref)
+    if (turn === "upright") return this.asMain(() => this.home())
     for (let attempt = 0; ; attempt++) {
-      await this.place(500, 1000, turn)
-      await this.input(`move ${units(turn, 0, 102).join(" ")} 10`)
-      await this.input(`flick ${units(turn, 0, -850).join(" ")} 40`)
+      await this.place(500, 1000, turn, plan)
+      await this.send(`move ${units(turn, 0, 102).join(" ")} 10`, plan)
+      await this.send(`flick ${units(turn, 0, -850).join(" ")} 40`, plan)
       await Bun.sleep(1000)
-      const [width, height] = await this.sizeNow()
-      if (width <= height) return
+      const now = await this.look().catch(() => undefined)
+      if (!now || wayOf(now) === "upright") return
       if (attempt === 1) throw coded(new InputError(STILL_SIDEWAYS), "phone_error", "iphone.input")
     }
   }
 
   /** `goBack`'s counterpart: the back arrow when one is seen, else the edge swipe from the picture's left edge. */
   private async sideBack(locate?: Locator): Promise<void> {
-    const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
+    const picture = await this.entryFrame()
+    if (!picture) return this.asMain(() => this.goBack(locate))
+    const spot = await locate?.(picture, "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
-    const ref = await this.look()
-    if (wayOf(ref) === "upright") return this.goBack()
-    const { turn } = await this.turnOf(ref)
-    await this.place(0, 500, turn)
-    await this.input(`flick ${units(turn, 737, 0).join(" ")} 20`)
+    const ref = await this.gray(picture)
+    if (wayOf(ref) === "upright") return this.asMain(() => this.goBack())
+    const { turn, plan } = await this.turnOf(ref)
+    await this.place(0, 500, turn, plan)
+    await this.send(`flick ${units(turn, 737, 0).join(" ")} 20`, plan)
   }
 
   /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
@@ -1158,6 +1281,11 @@ function pictureSize(picture: Uint8Array): Size | undefined {
 /** A refusal for a screen turned since the Bluetooth pointer connected, when it cannot connect again now. */
 function turnedSinceConnect(): Error {
   return coded(new InputError(TURNED_SINCE_CONNECT), "bluetooth_turned", "iphone.radio")
+}
+
+/** A refusal for another device than the one checked listening now. */
+function otherDevice(): Error {
+  return coded(new InputError(OTHER_DEVICE), "other_device", "iphone.input")
 }
 
 /** A refusal for a screen that turned since the place was taken: nothing is clicked or pressed. */

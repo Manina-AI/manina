@@ -280,17 +280,15 @@ test("the pointer check passes for the phone that mirrors, upright and either wa
 }, 60_000)
 
 test("sideways, a pointer check that is not borne out turns nothing away and is tried again; upright it is main's", async () => {
-  const failing = [
-    // Another device listens.
-    await sideways("topLeft", { deaf: true }),
-    // Started sideways, turned upright on the first move, the pointer hidden.
-    await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(failing[1]!.sim, { turn: "upright", size: [480, 1040] }) }),
-  ]
-  for (const { phone, denied, saved } of failing) {
-    expect(await phone.verify()).toBe(false)
-    expect(await phone.verify()).toBe(false) // not remembered as passed
-    expect([denied, saved]).toEqual([[], []])
-  }
+  // Another device listens: nothing is turned away, and nothing is remembered as passed.
+  const deaf = await sideways("topLeft", { deaf: true })
+  expect([await deaf.phone.verify(), await deaf.phone.verify(), deaf.denied, deaf.saved]).toEqual([false, false, [], []])
+  // Started sideways, turned upright on the first move, the pointer hidden: that check began on a sideways picture
+  // and turns nothing away. The next begins on an upright one: main's check, which turns the device away (review,
+  // round 16: the entry, not the picture, had decided it).
+  const turning = await sideways("topLeft", { hidden: true, onInput: (line) => line === "home" && Object.assign(turning.sim, { turn: "upright", size: [480, 1040] }) })
+  expect([await turning.phone.verify(), turning.denied]).toEqual([false, []])
+  expect([await turning.phone.verify(), turning.denied]).toEqual([false, ["aa:bb:cc:dd"]])
   // Upright, main's check: a device that fails is turned away.
   const upright = await simulated("upright", { deaf: true })
   expect(await upright.phone.verify()).toBe(false)
@@ -332,8 +330,9 @@ test("when the screen turns, the pointer connects again first, and then reaches 
   // No more while it stays that way; the mirroring session is the same throughout.
   await phone.tap(100, 800)
   expect([sim.relinks, clicks.length, phone["session"], phone["mirroring"]]).toEqual([2, 3, 1, true])
-  // Connected before mirroring, the way unknown: it counts as upright. Upright, nothing is started again (as on
-  // main); the first picture sideways is the other way.
+  // Connected before mirroring, the way unknown: nothing is started again, upright or sideways, for that is no
+  // evidence of a turn (review, round 16). Connected upright, the far side of a sideways picture is out of the
+  // pointer's reach: the tap lands where the pointer stops, as main's does upright on a pointer connected sideways.
   const unknown = await simulated("upright")
   unknown.phone["link"] = undefined
   expect(await unknown.phone.verify()).toBe(true)
@@ -341,8 +340,31 @@ test("when the screen turns, the pointer connects again first, and then reaches 
   expect(unknown.sim.relinks).toBe(0)
   ;[unknown.sim.turn, unknown.sim.size, unknown.sim.connected] = ["topLeft", [1040, 480], "upright"]
   await unknown.phone.tap(900, 400)
-  expect([unknown.sim.relinks, far(unknown.clicks.slice(1), 900, 400, 8)]).toEqual([1, []])
+  expect([unknown.sim.relinks, far(unknown.clicks.slice(1), 900, 400, 8).length]).toEqual([0, 1])
 }, 60_000)
+
+test("a connection takes no picture: its way is what the pictures either side of it say, or not known", async () => {
+  // Review, round 16: the connect callback took a picture of its own, upright too (main takes none).
+  const { phone, sim, radio } = await simulated("upright")
+  let frames = 0
+  const video = phone["video"] as { frame(): Promise<unknown> }
+  const frame = video.frame.bind(video)
+  video.frame = () => (frames++, frame())
+  const again = (connects: number) => {
+    radio.status.connects = connects
+    ;(phone as unknown as { connected(radio: unknown): void }).connected(radio)
+  }
+  const way = () => (phone as unknown as { connectedWay(): string | undefined }).connectedWay()
+  again(2)
+  expect([frames, way()]).toEqual([0, undefined])
+  await phone.frame()
+  expect(way()).toBe("upright")
+  // Sideways on the picture after it: which way it connected is not known.
+  again(3)
+  ;[sim.turn, sim.size] = ["topLeft", [1040, 480]]
+  await phone.frame()
+  expect(way()).toBeUndefined()
+})
 
 test("review: while a phone may pair, the pointer connects again (told a phone may pair) rather than click at the old edge", async () => {
   // Paired and checked upright, turned sideways with the pairing window open: `tap 900 400` clicked (480, 400);
