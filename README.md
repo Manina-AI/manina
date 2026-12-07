@@ -274,15 +274,16 @@ A run ends as one of:
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps |
 
-With Manina's own actor, a busy model does not end the run as `error` at once. When the actor's call for a step gets
-502, 503 or 504, or cannot connect to Manina, the run waits, then does that step again from a new screenshot, up to
-three times. It waits the whole seconds the answer's `Retry-After` asks for, or else about 1, 2 and 4 seconds; one
-step waits 20 seconds in all at most, and a longer `Retry-After` is not waited. Doing a step again does not count
-toward `--max-steps`. Stopping the run during a wait ends the wait at once: no further call to the model, and
-nothing done on the phone. If the model is still busy after that, the run ends as `error` as before. A call that
-gets no answer in time is not repeated, nor is a refusal (such as 402, out of credit). Each new look is a new call,
-charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its way back after
-Manina had charged for it, the new look is charged too: up to three extra charges for one step.
+With Manina's own actor, a busy model does not end the run as `error` at once. When Manina answers the actor's
+request for a step with 502, 503 or 504, the run waits, takes a new screenshot and, if the screen is the same, asks
+the actor again with it, up to three times. It waits the seconds of the answer's `Retry-After`, or else about 1, 2
+and 4 seconds, and gives up 20 seconds after the first busy answer; a `Retry-After` that would go past that is not
+waited. Nothing else of the step is done again, and it is still one step toward `--max-steps`. If the model is still
+busy, or the screen changed while the run waited, the run ends as `error` as before. Stopping the run during a wait
+ends the wait at once: no further call to the model, and nothing done on the phone. A call that cannot connect,
+gets no answer in time or is refused (such as 402, out of credit) is not asked again. Each ask again is a new actor
+call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its way back after
+Manina had charged for it, the next ask is charged too: up to three extra actor charges for one step.
 
 On an iPhone (an Android run does none of what follows):
 

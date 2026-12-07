@@ -2,16 +2,22 @@
 
 ## Unreleased
 
-- With Manina's own actor, a busy model no longer ends the run as `error` at once. When the actor's call for a step
-  gets 502, 503 or 504, or cannot connect to Manina, the run waits (the whole seconds of `Retry-After`, or else about
-  1, 2 and 4 seconds; 20 seconds in all for one step at most), then does that step again from a new screenshot, up
-  to three times, without counting it toward `--max-steps`. Stopping the run during a wait ends the wait at once: no
-  further call to the model, and nothing done on the phone. If the model is still busy after that, the run ends as
-  `error` as before. A call with no answer in time and refusals are not repeated, and nothing else is: the planner,
-  finding an element, your account, saved tasks and history are tried once, as before. Each new look is a new call,
-  charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its way back after
-  Manina had charged for it, the new look is charged too: up to three extra charges for one step.
+- With Manina's own actor, a busy model no longer ends the run as `error` at once. When Manina answers the actor's
+  request for a step with 502, 503 or 504, the run waits (the seconds of `Retry-After`, or else about 1, 2 and 4
+  seconds, giving up 20 seconds after the first busy answer), takes a new screenshot and, if the screen is the same,
+  asks the actor again with it, up to three times. Nothing else of the step is done again, and it is still one step.
+  If the model is still busy, or the screen changed while the run waited, the run ends as `error` as before.
+  Stopping the run during a wait ends the wait at once: no further call to the model, and nothing done on the phone.
+  A call that cannot connect, gets no answer in time or is refused is not asked again, and nothing else is: the
+  planner, finding an element, your account, saved tasks and history are tried once, as before. Each ask again is a
+  new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its
+  way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges for one step.
 
+- In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
+  the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
+  red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next
+  step between words at the terminal's width. `NO_COLOR` and `TERM=dumb` turn the colors off; piped output has none,
+  as before.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

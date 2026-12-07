@@ -10,7 +10,7 @@ import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
-import { BUSY_WAIT_MS, busyWait, LOOKS_AGAIN, sleep } from "./busy.ts"
+import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure } from "./failure.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
@@ -60,8 +60,8 @@ export interface RunOptions {
   signal?: AbortSignal
   /** Pauses in ms, for tests: after an action for the screen to settle (700), and a WAIT (1000). */
   pauses?: { settle: number; wait: number }
-  /** For tests: how the run waits before it looks again when the model was busy, and the jitter's random, in [0, 1). */
-  busy?: { wait?: (ms: number, signal?: AbortSignal) => Promise<void>; random?: () => number }
+  /** For tests: how the run waits when the model was busy, the clock it measures that by, and the jitter's random, in [0, 1). */
+  busy?: { wait?: (ms: number, signal?: AbortSignal) => Promise<void>; now?: () => number; random?: () => number }
 }
 
 /**
@@ -565,35 +565,6 @@ class Loop {
     return Boolean(this.o.signal?.aborted)
   }
 
-  /** The step that looked again because the model was busy: how many times, and how long it waited in all. */
-  private busy = { at: 0, looks: 0, waited: 0 }
-
-  /**
-   * The actor's call for this step failed because Manina's model was busy (502, 503, 504) or could not be reached:
-   * wait, and say the step is to be done again from a new screen. False when it is not such a failure, the step has
-   * looked again 3 times or would wait more than 20 s in all, or the run is stopped before or during the wait.
-   * `before`: what the failed look changed that a look again must start from as it was.
-   */
-  private async lookAgain(error: unknown, before: { seen: Shot[]; bounces: number; said: number }): Promise<boolean> {
-    if (this.stopped || this.phase !== "model") return false
-    if (this.busy.at !== this.at) this.busy = { at: this.at, looks: 0, waited: 0 }
-    const ms = busyWait(error, this.busy.looks, this.o.busy?.random ?? Math.random)
-    if (ms === undefined || this.busy.looks >= LOOKS_AGAIN || this.busy.waited + ms > BUSY_WAIT_MS) return false
-    this.busy.looks++
-    this.busy.waited += ms
-    try {
-      await (this.o.busy?.wait ?? sleep)(ms, this.o.signal)
-    } catch {
-      return false
-    }
-    if (this.stopped) return false
-    // The screens seen for going back and forth: as before the failed look, or, if it took a message, as a message leaves them.
-    const took = this.said.length !== before.said
-    this.seen = took ? [] : before.seen
-    this.bounces = took ? 0 : before.bounces
-    return true
-  }
-
   async run(): Promise<RunResult> {
     const started = Date.now()
     const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
@@ -605,7 +576,6 @@ class Loop {
       }
       let more = false
       const stepStarted = Date.now()
-      const look = { seen: this.seen, bounces: this.bounces, said: this.said.length }
       try {
         const before = this.acted
         more = await this.step(n)
@@ -618,11 +588,6 @@ class Loop {
           more = false
         }
       } catch (error) {
-        // The same step again, from a new screen: it is not one more step.
-        if (await this.lookAgain(error, look)) {
-          n--
-          continue
-        }
         if (!this.stopped) this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
         more = false
         if (!this.stopped) break
@@ -715,6 +680,46 @@ class Loop {
     }
   }
 
+  /**
+   * The actor's answer for this step's screen, `shot`. When Manina's model answers the actor's request with 502, 503
+   * or 504 (`isBusy`), wait, take a new screenshot and, if it is the same screen as `shot` (`screenChanged`), ask
+   * again with it: up to 3 more times, within 20 s of the first busy answer in real time. Nothing else of the step
+   * is done again. Ends with the busy answer's error, as when nothing is asked again, when the limit is reached, the
+   * wait would pass it or did, or the screen changed while it waited: the step goes on only from the screen it
+   * recorded. Stop is looked at before and after each wait, after the new screenshot and after an answer asked
+   * again, which is then dropped.
+   */
+  private async whenBusy(shot: Shot, ask: (shot: Shot) => Promise<ActResult>): Promise<ActResult> {
+    const { wait = sleep, now = Date.now, random = Math.random } = this.o.busy ?? {}
+    const stopped = () => this.o.signal?.reason ?? new Error("stopped")
+    let look = shot
+    let since: number | undefined
+    for (let repeats = 0; ; repeats++) {
+      let busy: ApiError
+      try {
+        const answer = await ask(look)
+        if (repeats > 0 && this.stopped) throw stopped()
+        return answer
+      } catch (error) {
+        if (!isBusy(error) || this.stopped) throw error
+        busy = error
+      }
+      since ??= now()
+      const ms = busyWait(busy, repeats, random)
+      if (repeats >= LOOKS_AGAIN || now() - since + ms > BUSY_WAIT_MS) throw busy
+      await wait(ms, this.o.signal)
+      if (this.stopped) throw stopped()
+      if (now() - since > BUSY_WAIT_MS) throw busy
+      try {
+        look = await makeShot(await this.device.frame(this.o.signal))
+      } catch {
+        throw this.stopped ? stopped() : busy
+      }
+      if (this.stopped) throw stopped()
+      if (screenChanged(shot, look)) throw busy
+    }
+  }
+
   private async step(n: number): Promise<boolean> {
     const captureStart = Date.now()
     this.phase = "screen"
@@ -788,14 +793,16 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
-      answer = await this.brain.actor.act({
-        goal: this.goal,
-        shot,
-        plan: shown.plan,
-        history: historyText(this.history, this.actorFrom),
-        runId: this.result.id,
-        signal: this.o.signal,
-      })
+      answer = await this.whenBusy(shot, (shot) =>
+        this.brain.actor.act({
+          goal: this.goal,
+          shot,
+          plan: shown.plan,
+          history: historyText(this.history, this.actorFrom),
+          runId: this.result.id,
+          signal: this.o.signal,
+        }),
+      )
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }
