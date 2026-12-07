@@ -23,7 +23,7 @@ English · [简体中文](README.zh-CN.md)
 ```sh
 manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
 manina skill install           # installs the skill for Claude Code and Codex
-manina login manina            # optional: delegate whole tasks to Manina's model
+manina login                   # optional: delegate whole tasks to Manina's model
 ```
 
 Start a new Claude Code or Codex session from that shell and ask, “Open Settings on my iPhone and tell me the iOS version.”
@@ -120,7 +120,7 @@ stop and ask you before it sends, posts, pays or deletes anything you did not as
 ### 4. Sign in to Manina
 
 ```sh
-manina login manina       # opens the sign-in page in your browser
+manina login              # opens the sign-in page in your browser
 ```
 
 On a fresh setup, `manina run` now uses Manina's own model, billed to your account. `manina auth` shows
@@ -348,7 +348,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 
 | Command | |
 |---|---|
-| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
+| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
@@ -438,7 +438,7 @@ A local server holds the phones and does the runs. Commands that need it start i
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
 
-`manina login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
+`manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
 ## Advanced: models of your own
@@ -446,7 +446,7 @@ one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the 
 `manina run` is built for the Manina account. It can also run on a model provider of your own, with an API key.
 Existing providers are kept for development. No new providers will be added.
 
-`manina login` lists what can be connected, and `manina login NAME` goes straight to one.
+`manina login NAME` connects one, and `manina login --other` lists what can be connected.
 
 | Provider | Does | Connect with |
 |---|---|---|
