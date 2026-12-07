@@ -1,8 +1,8 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, asksFirst, chatPlanner, Client, coded, InvalidAnswerError, maninaBrain, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatPlanner, Client, coded, InvalidAnswerError, maninaBrain, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type ActResult, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
@@ -1482,18 +1482,22 @@ function clock(late = 0) {
 function account(acts: ((image: string) => Response)[], plans: (() => Response)[] = []) {
   const calls = { plan: 0, act: 0 }
   const images: string[] = []
+  /** Each actor request's body, as it came. */
+  const bodies: string[] = []
   const api = Bun.serve({
     port: 0,
     async fetch(req) {
-      const body = (await req.json()) as { image: string }
+      const text = await req.text()
+      const body = JSON.parse(text) as { image: string }
       if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, plans.shift()?.() ?? Response.json({ plan: ["Tap WLAN"] }))
       calls.act++
       images.push(body.image)
+      bodies.push(text)
       return acts.shift()?.(body.image) ?? busy()()
     },
   })
   const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
-  return { api, brain, calls, images }
+  return { api, brain, calls, images, bodies }
 }
 
 /**
@@ -1517,20 +1521,21 @@ function screens(source = "adb") {
   return { device: { ...device, frame } as Device, did, screen }
 }
 
-test("a busy model's step asks again with a new screenshot of the same screen, and is one step: same steps, plan and step limit", async () => {
+test("a busy model's step asks again about its own screenshot, and is one step: same steps, plan, events and step limit", async () => {
   const runOf = async (acts: ((image: string) => Response)[]) => {
-    const { api, brain, calls, images } = account(acts)
+    const { api, brain, calls, bodies } = account(acts)
     const { busy, waits } = clock()
     const events: RunEvent[] = []
     const asked: string[] = []
+    const live: string[] = []
     const { device, did, screen } = screens()
     let stats: RunStats | undefined
     try {
       const result = await run({ actor: brain, planner: brain }, device, {
-        goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), onStats: (s) => (stats = s), busy,
+        goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), onStats: (s) => (stats = s), onShot: (shot) => live.push(shot.base64), busy,
       })
       const steps = result.steps.map((s) => [s.n, s.op])
-      return { status: result.status, steps, events: events.map((e) => e.type), did, plans: calls.plan, acts: calls.act, waits, asked, frames: screen.frames, images, stats }
+      return { status: result.status, steps, events: JSON.stringify(events), did, plans: calls.plan, acts: calls.act, waits, asked, frames: screen.frames, bodies, live, stats }
     } finally {
       api.stop(true)
     }
@@ -1538,10 +1543,17 @@ test("a busy model's step asks again with a new screenshot of the same screen, a
   const plain = await runOf([() => tapAt(270, 100), finished])
   const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
   expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 1, acts: 2, waits: [], asked: [], frames: 2, did: ["tap 270 100"] })
-  expect({ ...busier, acts: 0, waits: [], frames: 0, images: [], stats: undefined }).toEqual({ ...plain, acts: 0, waits: [], frames: 0, images: [], stats: undefined })
+  const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
+  expect(same(busier)).toEqual(same(plain))
   expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 5 })
-  // Each ask again is sent the new screenshot (the same screen; a new picture of it).
-  expect(new Set(busier.images).size).toBe(5)
+  // Each ask again is the same request, byte for byte, about the step's own screenshot.
+  expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
+  expect(new Set(busier.bodies.slice(3)).size).toBe(1)
+  // The screenshots taken to see whether the screen looks the same are published nowhere: the live picture is each
+  // step's own, once; events hold no picture of them.
+  expect(busier.live).toHaveLength(2)
+  expect(busier.live).toEqual([JSON.parse(busier.bodies[0]!).image, JSON.parse(busier.bodies[3]!).image])
+  for (const body of busier.bodies) expect(busier.events).not.toContain(JSON.parse(body).image.slice(0, 64))
   // Counted as one step each; the asks again are not steps, taps or replans.
   expect(busier.stats).toMatchObject({ steps: 2, taps: 1, replans: 0, steps_done: 2 })
 })
@@ -1836,47 +1848,6 @@ test("a new screenshot of another size is a changed screen: the run ends on that
   }
 })
 
-// The review of #110 (round 4): a digit went from 1 to 7 while the run waited, within what counts as the same screen.
-// The actor was asked with the 7 and said to type it; the planner was given the 1 and the phone typed 1.
-test("an answer asked again comes with its screenshot, and the rest of the step uses that one: the planner and the live picture", async () => {
-  const { device, did, screen } = screens()
-  const images: { act: string[]; type: string[] } = { act: [], type: [] }
-  const acts = [
-    busy("1"),
-    () => Response.json({ op: "TYPE", op_prob: 0.95, step: "step 1", step_text: "Type the digit" }),
-    finished,
-  ]
-  const api = Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const body = (await req.json()) as { image: string; kind?: string }
-      if (new URL(req.url).pathname === "/api/playground/plan") {
-        if (body.kind !== "type") return Response.json({ plan: ["Type the digit"] })
-        images.type.push(body.image)
-        // The digit the picture shows: 7 on the new one.
-        return Response.json({ text: body.image === images.act[1] ? "7" : "1" })
-      }
-      images.act.push(body.image)
-      return acts.shift()!()
-    },
-  })
-  const { busy: fake } = clock()
-  // Twelve small squares change: within the same screen (at most 16 of the thumbnail).
-  const waiting = { ...fake, wait: async (ms: number) => (await fake.wait(ms), void (screen.dots = 12)) }
-  const live: string[] = []
-  try {
-    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
-    const result = await run({ actor: brain, planner: brain }, device, { goal: "copy the digit", busy: waiting, onShot: (shot) => live.push(shot.base64) })
-    expect(result.status).toBe("done")
-    expect(did).toEqual(["type 7"])
-    expect(images.type).toEqual([images.act[1]!])
-    // The live picture follows: the first, then the one asked again, then step 2's.
-    expect(live.slice(0, 2)).toEqual([images.act[0]!, images.act[1]!])
-  } finally {
-    api.stop(true)
-  }
-})
-
 test("each new screenshot is compared with the step's own, not with the one before it: a screen that drifts ends on the 503", async () => {
   const { device, did, screen } = screens()
   const { api, brain, calls } = account([busy("1"), busy("1"), finished])
@@ -1942,4 +1913,136 @@ test("as on main, Stop that comes as the actor answers a step's first ask lets t
   const result = await run({ actor }, device, { goal: "g", signal: stop.signal, busy: clock().busy })
   expect(result.status).toBe("stopped")
   expect(did).toEqual(["tap 15 25"])
+})
+
+// The baseline (the owner's ruling): main, with an actor that took as long to answer, the screen changing while it
+// thinks. Main acts on the answer about the screenshot it sent without looking again; this PR does the same, with a
+// look first that the screen still looks the same. Each trace runs both: "slow", main's step with a slow actor (the
+// screen changes during its ask), and "busy", this PR's with a busy model (the screen changes during the wait).
+type Screen = ReturnType<typeof screens>["screen"]
+async function analogue(
+  variant: "slow" | "busy",
+  o: { source?: string; at: number; change: (screen: Screen) => void; answers: ((screen: Screen) => ActResult)[]; planner?: (live: string[]) => Planner; start?: (screen: Screen) => void },
+) {
+  const { device, did, screen } = screens(o.source)
+  o.start?.(screen)
+  const live: string[] = []
+  let asks = 0
+  let busyOnce = variant === "busy"
+  const actor: Actor = {
+    id: "manina",
+    act: async () => {
+      const n = ++asks
+      if (n === o.at && busyOnce) {
+        busyOnce = false
+        asks--
+        throw busyError()
+      }
+      if (n === o.at && variant === "slow") o.change(screen)
+      return o.answers[n - 1]?.(screen) ?? answer({ op: "DONE", step: "done" })
+    },
+    locate: nowhere,
+  }
+  const { busy } = clock()
+  const waiting = { ...busy, wait: async (ms: number) => (await busy.wait(ms), o.change(screen)) }
+  const result = await run({ actor, planner: o.planner?.(live) }, device, { goal: "g", maxSteps: 8, mode: "auto", onShot: (shot) => live.push(shot.base64), busy: waiting })
+  return { status: result.status, text: result.text, did, ops: result.steps.map((step) => step.op), plan: result.plan }
+}
+const tapThere = () => answer({ point: { x: 15, y: 25 }, present_prob: 0.9 })
+
+/** Trace 1: a visual plan written from the step's screenshot; an icon changes within the same-screen tolerance (13). */
+const iconChanges = {
+  at: 1,
+  change: (screen: Screen) => void (screen.dots = 13),
+  answers: [() => answer({ point: { x: 270, y: 540 }, present_prob: 0.9, step_text: "Tap the control" })],
+  planner: (live: string[]): Planner => ({ id: "p", sees: true, plan: async ({ shot }) => (shot.base64 === live[0] ? "1. Tap the control" : "1. Delete the note") }),
+}
+/** Trace 2: on an iPhone, two taps on a still screen; step 3 sees 17 changed squares, then 16 (and the reverse). */
+const repeatTap = (first: number, then: number) => ({
+  source: "iphone",
+  at: 3,
+  change: (screen: Screen) => void (screen.dots = then),
+  answers: [tapThere, (screen: Screen) => ((screen.dots = first), tapThere()), tapThere, tapThere],
+})
+/** Trace 3: on an iPhone, the screen goes A, B, A, B; step 5 sees A with one square off, then A. */
+const bounce = {
+  source: "iphone",
+  at: 5,
+  change: (screen: Screen) => void (screen.dots = 0),
+  answers: [1, 0, 1, 0, 1].map((page, i) => (screen: Screen) => ((screen.now = page), i === 3 && (screen.dots = 1), tapThere())),
+}
+/** Trace 4: the plan, written from the step's screenshot, says to type 1; the digit becomes 7 (12 squares). */
+const digit = {
+  at: 1,
+  change: (screen: Screen) => void (screen.dots = 12),
+  answers: [() => answer({ op: "TYPE", step: "step 1", step_text: 'Type "1"' })],
+  planner: (live: string[]): Planner => ({ id: "p", sees: true, plan: async ({ shot, ask }) => (ask.kind === "type" ? (shot.base64 === live[0] ? "1" : "7") : shot.base64 === live[0] ? '1. Type "1"' : '1. Type "7"') }),
+}
+
+const traces: [string, Parameters<typeof analogue>[1], Awaited<ReturnType<typeof analogue>>][] = [
+  ["an icon changes within the tolerance: the plan's step is tapped", iconChanges, { status: "done", text: "done", did: ["tap 270 540"], ops: ["TAP", "DONE"], plan: "1. Tap the control" }],
+  ["17 then 16 changed squares at the third tap", repeatTap(17, 16), { status: "done", text: "done", did: Array(4).fill("tap 15 25"), ops: ["TAP", "TAP", "TAP", "TAP", "DONE"], plan: "1. g" }],
+  ["16 then 17 changed squares at the third tap", repeatTap(16, 17), { status: "needs", text: "Manina keeps trying the same thing here and the screen does not change", did: Array(2).fill("tap 15 25"), ops: ["TAP", "TAP", "TAP"], plan: "1. g" }],
+  ["a one-square bounce at step 5", bounce, { status: "needs", text: "Manina keeps going back and forth between two screens", did: Array(4).fill("tap 15 25"), ops: Array(5).fill("TAP"), plan: "1. g" }],
+  ["the digit 1 becomes 7: the plan's 1 is typed", digit, { status: "done", text: "done", did: ["type 1"], ops: ["TYPE", "DONE"], plan: '1. Type "1"' }],
+]
+
+test("main's step with a slow actor, the screen changing while it thinks: the outcomes this PR is held to", async () => {
+  for (const [name, trace, outcome] of traces) expect([name, await analogue("slow", trace)]).toEqual([name, outcome as never])
+})
+
+test("a busy model, the screen changing while the run waits: each trace ends as main's step with a slow actor", async () => {
+  for (const [name, trace] of traces) expect([name, await analogue("busy", trace)]).toEqual([name, await analogue("slow", trace)])
+})
+
+// The review of #110 (round 5): an observer that threw a stored 503 after the answer was taken for the actor's.
+test("only what the actor's call throws is looked at: a busy error from anything else is not asked again", async () => {
+  let acts = 0
+  const actor: Actor = { id: "manina", act: async () => (acts++, tapThere()), locate: nowhere }
+  // The live picture's observer throws a hosted 503 at step 2.
+  let shots = 0
+  const result = await run({ actor }, screens().device, { goal: "g", busy: clock().busy, onShot: () => void (shots++ === 1 && (() => { throw busyError() })()) })
+  expect([result.status, acts]).toEqual(["error", 1])
+  // The look at the screen throws one after a busy answer: the step ends on the actor's 503.
+  let tries = 0
+  const busyActor: Actor = { id: "manina", act: async () => (tries++, Promise.reject(busyError(null, 504))), locate: nowhere }
+  const { device } = screens()
+  let frames = 0
+  const frame = device.frame
+  const throwing: Device = { ...device, frame: async (signal) => (frames++ ? Promise.reject(busyError()) : frame(signal)) }
+  expect(await run({ actor: busyActor }, throwing, { goal: "g", busy: clock().busy })).toMatchObject({ status: "error", text: "Manina is unavailable right now (504)" })
+  expect(tries).toBe(1)
+})
+
+// The review of #110 (round 5): the wall clock moved back 5 s and an ask started 20.5 s after the first busy answer.
+test("the 20 s are on a monotonic clock: moving the wall clock back or forward changes nothing", async () => {
+  const realPerf = performance.now.bind(performance)
+  const realDate = Date.now
+  let mono = 0
+  let wall = 1_000_000
+  const perf = spyOn(performance, "now").mockImplementation(() => mono)
+  const date = spyOn(Date, "now").mockImplementation(() => wall)
+  try {
+    // Back: Retry-After 19, a screenshot of 1.5 s, the wall clock 5 s back. Forward: four 1 s waits, the wall 30 s on.
+    const outcome = async (after: string, shift: number, shot: number) => {
+      let acts = 0
+      const actor: Actor = { id: "manina", act: async () => (acts++, Promise.reject(busyError(after))), locate: nowhere }
+      const { device } = screens()
+      const frame = device.frame
+      let frames = 0
+      const slow: Device = { ...device, frame: async (signal) => (frames++ && ((mono += shot), (wall += shot)), frame(signal)) }
+      const waits: number[] = []
+      const wait = async (ms: number) => void (waits.push(ms), (mono += ms), (wall += ms + shift))
+      await run({ actor }, slow, { goal: "g", busy: { wait, random: () => 0 } })
+      return [acts, waits]
+    }
+    expect(await outcome("19", -5_000, 1_500)).toEqual([1, [19000]])
+    expect(await outcome("1", 30_000, 0)).toEqual([4, [1000, 1000, 1000]])
+  } finally {
+    perf.mockRestore()
+    date.mockRestore()
+  }
+  expect(performance.now()).toBeGreaterThan(0)
+  void realPerf
+  void realDate
 })

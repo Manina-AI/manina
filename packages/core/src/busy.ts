@@ -5,8 +5,8 @@ import { ApiError } from "./manina/client.ts"
 /** One step asks Manina's own actor again at most this many times... */
 export const LOOKS_AGAIN = 3
 /**
- * ...and starts no ask later than this after its first busy answer, in real time; a Retry-After that would end past
- * it is not waited.
+ * ...and starts no ask later than this after its first busy answer, on a monotonic clock; a Retry-After that would
+ * end past it is not waited.
  */
 export const BUSY_WAIT_MS = 20_000
 

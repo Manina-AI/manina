@@ -60,7 +60,7 @@ export interface RunOptions {
   signal?: AbortSignal
   /** Pauses in ms, for tests: after an action for the screen to settle (700), and a WAIT (1000). */
   pauses?: { settle: number; wait: number }
-  /** For tests: how the run waits when the model was busy, the clock it measures that by, and the jitter's random, in [0, 1). */
+  /** For tests: how the run waits when the model was busy, the monotonic clock it measures that by (ms), and the jitter's random, in [0, 1). */
   busy?: { wait?: (ms: number, signal?: AbortSignal) => Promise<void>; now?: () => number; random?: () => number }
 }
 
@@ -681,42 +681,38 @@ class Loop {
   }
 
   /**
-   * The actor's answer for this step's screen, `shot`, and the screen it answered for. When Manina's own actor (id
-   * "manina") gets 502, 503 or 504 as the direct answer to its request (`isBusy`), wait, take a new screenshot and, if
-   * it is the same screen as `shot` (the same size, and not `screenChanged`), ask again with it: up to 3 more times,
-   * and no ask started later than 20 s after the first busy answer, in real time. Nothing else of the step is done
-   * again. An answer to an ask again comes with its screenshot, which the step goes on with: it is made the run's
-   * current picture, the live picture and the last of the screens seen. Ends with the busy answer's error, as when
-   * nothing is asked again, when the limit is reached or the screen is not the same. Stop is looked at before and
-   * after each wait, after the new screenshot and after an answer asked again, which is then dropped; from that
-   * last look to the return there is no await.
+   * The actor's answer for this step, from `ask` (which sends the step's own screenshot, `shot`). When Manina's own
+   * actor (id "manina") gets 502, 503 or 504 as the direct answer to its request (`isBusy`), wait, then take a
+   * screenshot only to see whether the screen still looks the same as `shot` (the same size, and not
+   * `screenChanged`); if it does, ask again, about `shot` again: up to 3 more times, and no ask started later than
+   * 20 s after the first busy answer (a monotonic clock). That screenshot is used for nothing else. Ends with the busy
+   * answer's error, as when nothing is asked again, when the limit is reached or the screen does not look the same.
+   * Only what `ask` itself throws is looked at. Stop is looked at before and after each wait, after the screenshot and
+   * after an answer asked again, which is then dropped; from that last look to the return there is no await.
    */
-  private async whenBusy(shot: Shot, ask: (shot: Shot) => Promise<ActResult>): Promise<{ answer: ActResult; shot: Shot }> {
-    const { wait = sleep, now = Date.now, random = Math.random } = this.o.busy ?? {}
+  private async whenBusy(shot: Shot, ask: () => Promise<ActResult>): Promise<ActResult> {
+    const { wait = sleep, now = () => performance.now(), random = Math.random } = this.o.busy ?? {}
     const hosted = this.brain.actor.id === "manina"
     const stopped = () => this.o.signal?.reason ?? new Error("stopped")
-    let look = shot
     let since: number | undefined
     for (let repeats = 0; ; repeats++) {
-      let busy: ApiError & { answer: { retryAfter: string | null } }
-      try {
-        const answer = await ask(look)
-        if (repeats === 0) return { answer, shot }
-        if (this.stopped) throw stopped()
-        this.current = look
-        this.o.onShot?.(look)
-        if (this.seen.at(-1) === shot) this.seen = [...this.seen.slice(0, -1), look]
-        return { answer, shot: look }
-      } catch (error) {
-        if (!hosted || !isBusy(error) || this.stopped) throw error
-        busy = error
+      const tried = await ask().then(
+        (answer) => ({ answer }),
+        (error: unknown) => ({ error }),
+      )
+      if ("answer" in tried) {
+        if (repeats > 0 && this.stopped) throw stopped()
+        return tried.answer
       }
+      const busy = tried.error
+      if (!hosted || !isBusy(busy) || this.stopped) throw busy
       since ??= now()
       const ms = busyWait(busy, repeats, random)
       if (repeats >= LOOKS_AGAIN || now() - since + ms > BUSY_WAIT_MS) throw busy
       await wait(ms, this.o.signal)
       if (this.stopped) throw stopped()
       if (now() - since > BUSY_WAIT_MS) throw busy
+      let look: Shot
       try {
         look = await makeShot(await this.device.frame(this.o.signal))
       } catch {
@@ -803,7 +799,7 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
-      ({ answer, shot } = await this.whenBusy(shot, (shot) =>
+      answer = await this.whenBusy(shot, () =>
         this.brain.actor.act({
           goal: this.goal,
           shot,
@@ -812,7 +808,7 @@ class Loop {
           runId: this.result.id,
           signal: this.o.signal,
         }),
-      ))
+      )
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }
