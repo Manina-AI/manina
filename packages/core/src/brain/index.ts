@@ -30,7 +30,7 @@ export function splitModel(spec: string): [provider: string, model: string] {
 export async function resolveBrain(): Promise<Brain> {
   const config = readConfig()
   const all = models()
-  const login = (id: string) => coded(new Error(`"${id}" is not connected: manina auth login ${id}`), "model_not_connected", "brain.resolve")
+  const login = (id: string) => coded(new Error(`"${id}" is not connected: manina login ${id}`), "model_not_connected", "brain.resolve")
   const key = async (id: string) => (await all.getAuth(id).catch(() => undefined))?.auth.apiKey
 
   const maninaAccount = () => {
@@ -57,7 +57,7 @@ export async function resolveBrain(): Promise<Brain> {
   let actor: Actor
   let answerer: Answerer | undefined
   const wanted = config.actor ?? (account() ? "manina" : (await key("typesafe")) ? "typesafe" : undefined)
-  if (!wanted) throw coded(new Error("nothing is connected that can look at the screen: run `manina auth login`, then `manina model`"), "no_model", "brain.resolve")
+  if (!wanted) throw coded(new Error("nothing is connected that can look at the screen: run `manina login`, then `manina model`"), "no_model", "brain.resolve")
   const [id, modelId] = splitModel(wanted)
   const screen = findScreenModel(id, modelId)
   if (wanted === "manina") actor = maninaAccount()

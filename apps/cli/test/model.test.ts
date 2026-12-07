@@ -42,7 +42,7 @@ test("model actor and model planner set one of the two by name, from a connected
     await model(api, out, ["actor", "mine/seer"])
     await model(api, out, ["planner", "none"])
     expect(puts).toEqual([{ actor: "mine/seer" }, { planner: "none" }])
-    expect(model(api, out, ["actor", "other/seer"])).rejects.toThrow('"other" is not connected: manina auth login other')
+    expect(model(api, out, ["actor", "other/seer"])).rejects.toThrow('"other" is not connected: manina login other')
     expect(model(api, out, ["actor", "none"])).rejects.toBeInstanceOf(UsageError)
     // without a terminal nothing is asked: the two are said as they are, and a role alone is not enough
     await model(api, out, [])

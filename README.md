@@ -23,7 +23,7 @@ English · [简体中文](README.zh-CN.md)
 ```sh
 manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
 manina skill install           # installs the skill for Claude Code and Codex
-manina auth login manina       # optional: delegate whole tasks to Manina's model
+manina login manina            # optional: delegate whole tasks to Manina's model
 ```
 
 Start a new Claude Code or Codex session from that shell and ask, “Open Settings on my iPhone and tell me the iOS version.”
@@ -120,10 +120,10 @@ stop and ask you before it sends, posts, pays or deletes anything you did not as
 ### 4. Sign in to Manina
 
 ```sh
-manina auth login manina      # opens the sign-in page in your browser
+manina login manina       # opens the sign-in page in your browser
 ```
 
-On a fresh setup, `manina run` now uses Manina's own model, billed to your account. `manina auth list` shows
+On a fresh setup, `manina run` now uses Manina's own model, billed to your account. `manina auth` shows
 the connected account and model settings. Direct commands need no Manina account.
 
 ## Two ways to use the phone
@@ -348,7 +348,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 
 | Command | |
 |---|---|
-| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]` | sign in to the Manina account (`auth login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
+| `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
@@ -438,7 +438,7 @@ A local server holds the phones and does the runs. Commands that need it start i
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
 
-`manina auth login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
+`manina login manina` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
 
 ## Advanced: models of your own
@@ -446,7 +446,7 @@ one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the 
 `manina run` is built for the Manina account. It can also run on a model provider of your own, with an API key.
 Existing providers are kept for development. No new providers will be added.
 
-`manina auth login` lists what can be connected, and `manina auth login NAME` goes straight to one.
+`manina login` lists what can be connected, and `manina login NAME` goes straight to one.
 
 | Provider | Does | Connect with |
 |---|---|---|
@@ -454,13 +454,13 @@ Existing providers are kept for development. No new providers will be added.
 | `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
 | `openai-codex` | plans and acts, on the Codex allowance of a ChatGPT plan | ChatGPT's sign-in page in your browser (`--device`: a code typed on any device) |
 | any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
-| an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
+| an API of your own | the same | `manina login ID --api URL --model MODEL [--vision]` |
 
 A model is named `provider/model`. `manina model list [PROVIDER]` lists them and marks the ones that take pictures.
 
 ```sh
-manina auth login deepseek
-manina auth login openrouter
+manina login deepseek
+manina login openrouter
 manina model actor openrouter/qwen/qwen3-vl-235b-a22b-instruct
 manina model planner deepseek/deepseek-flash
 ```
@@ -476,7 +476,7 @@ The actor receives screenshots and task context. A chat planner receives the goa
 and recent actions. On an iPhone, a chat planner that is the actor's own model and takes pictures also receives the
 screenshot when it checks whether the goal is done; no other chat planner is sent the screen.
 
-`manina auth login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
+`manina login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
 that plan's Codex allowance instead of an API key's bill. What the sign-in hands back is kept in `auth.json` and
 renewed by itself. It is a sign-in of its own: the Codex CLI's is not touched, and each can be signed out without
 the other. The page sends the browser back to port 1455 on this computer, the one the Codex CLI uses: when that port
@@ -484,7 +484,7 @@ is taken, or the browser is on another computer, `--device` signs in with a code
 pictures, so any can be the actor:
 
 ```sh
-manina auth login openai-codex
+manina login openai-codex
 manina model actor openai-codex/gpt-6.2-sol
 manina model planner openai-codex/gpt-5.6-luna
 ```

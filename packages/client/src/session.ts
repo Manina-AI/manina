@@ -84,7 +84,7 @@ export interface View {
 
 export interface SessionOptions {
   version: string
-  /** `manina auth login ...`, with the terminal to itself. */
+  /** `manina login ...`, with the terminal to itself. */
   login?: (args: string[]) => Promise<void>
   now?: () => number
   /** The code to type for a final step. */
@@ -410,7 +410,7 @@ export class Session {
       }
       case "login": {
         const login = this.options.login
-        if (!login || !this.suspend) return this.say("problem", "run `manina auth login` in a terminal")
+        if (!login || !this.suspend) return this.say("problem", "run `manina login` in a terminal")
         if (this.view.run?.asking) return this.say("problem", "answer the task's question first")
         // The sign-in asks its own questions: it gets the terminal to itself, and gives it back.
         await this.suspend(() => login(args))

@@ -19,8 +19,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)
 
-  auth login [PROVIDER]            connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
-  auth list | logout [PROVIDER]    what is connected on this computer
+  login [PROVIDER]                 connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
+  logout [PROVIDER]                disconnect one
+  auth                             what is connected on this computer
   model                            which model looks at the screen and acts (the actor) and which one plans (the planner);
                                    in a terminal, choose each from Manina and the providers you connected
   model actor | planner [MODEL]    choose one of the two, or set it by name: manina, PROVIDER/MODEL (planner: none too)
@@ -97,7 +98,7 @@ const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY
 
 const unknown = (command: string) => new UsageError(`unknown command "${command}" (manina help)`)
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -183,7 +184,13 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     if (!SERVER_COMMANDS.has(command)) throw unknown(command)
     const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
+      case "login":
+      case "logout":
+        await auth(api, out, [command, ...args])
+        return 0
       case "auth":
+        // Signing in and out are commands of their own: here is only what is connected.
+        if (args.length > 1 || (args[0] !== undefined && args[0] !== "list" && args[0] !== "ls")) throw new UsageError("manina auth   what is connected (manina login [PROVIDER] connects, manina logout [PROVIDER] disconnects)")
         await auth(api, out, args)
         return 0
       case "model":

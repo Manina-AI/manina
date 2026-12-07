@@ -4,12 +4,12 @@ import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, 
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
-const USAGE = `manina auth login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser] [--device]
+const USAGE = `manina login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser] [--device]
     (openai-codex signs in with a ChatGPT account and runs on its Codex allowance; --device: type a code on any device)
-manina auth login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
+manina login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
     (URL: the root with /chat/completions under it; with --anthropic, the one with /v1/messages under it)
-manina auth list
-manina auth logout [PROVIDER]
+manina auth
+manina logout [PROVIDER]
     (which model does what: manina model)`
 
 /** Shown first in the picker, in this order. */
@@ -46,7 +46,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`
       return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
-    if (lines.length === 0) lines.push("Nothing is connected: manina auth login")
+    if (lines.length === 0) lines.push("Nothing is connected: manina login")
     lines.push("", roles(state.config))
     out.print({ connected: saved, config: state.config, account }, lines.join("\n"))
     return

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
+  logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
 - `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.
   In a terminal, `manina model` asks for the actor (the model that looks at the screen and acts) and then the
   planner, each from Manina, when signed in, and the models of the providers you connected; `manina model actor`

@@ -45,7 +45,7 @@ export async function model(api: Connection, out: Output, args: string[]): Promi
   if (sub && rest[0]) {
     if (sub === "actor" && rest[0] === "none") throw new UsageError(USAGE)
     const missing = notConnected(rest[0], state)
-    if (missing) throw new Error(`"${missing}" is not connected: manina auth login ${missing}`)
+    if (missing) throw new Error(`"${missing}" is not connected: manina login ${missing}`)
     const saved = await api.put("/config", { [sub]: rest[0] })
     return out.print(saved, roles(saved))
   }
@@ -58,7 +58,7 @@ export async function model(api: Connection, out: Output, args: string[]): Promi
   const chosen: Partial<Record<Role, string>> = {}
   for (const role of sub ? [sub] : (["actor", "planner"] as const)) {
     const options = choices(role, state, models)
-    if (options.length === 0) throw new Error(`nothing is connected that can be the ${role}: manina auth login`)
+    if (options.length === 0) throw new Error(`nothing is connected that can be the ${role}: manina login`)
     const value = answered(await autocomplete({ message: ROLES[role], maxItems: 12, options: [{ value: KEEP, label: "Leave as it is", hint: state.config[role] }, ...options] }))
     if (value !== KEEP) chosen[role] = value
   }
@@ -75,7 +75,7 @@ async function list(api: Connection, out: Output, args: string[]): Promise<void>
   // The Manina account is one choice, not a list of models: it is said with the others when it is signed in.
   const manina = !args[0] && (await api.get<AuthState>("/auth")).providers.some((p) => p.id === "manina" && p.connected)
   if (manina) lines.unshift(`${"manina".padEnd(48)} sees  Manina (your account: it acts and plans)`)
-  if (lines.length === 0) lines.push("No models: connect Manina or a provider with `manina auth login`, or name one: manina model list PROVIDER")
+  if (lines.length === 0) lines.push("No models: connect Manina or a provider with `manina login`, or name one: manina model list PROVIDER")
   else lines.push("", '"sees": it takes pictures, so it can be the actor (manina model actor PROVIDER/MODEL).')
   out.print(manina ? [{ id: "manina", name: "Manina", vision: true, chat: true }, ...models] : models, lines.join("\n"))
 }

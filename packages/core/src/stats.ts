@@ -29,7 +29,7 @@ export const AGENTS = ["claude_code", "codex", "other", "none"] as const
 export type Agent = (typeof AGENTS)[number]
 
 /** The commands, by name; anything else typed is "unknown". */
-export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "model", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
+export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
   // the phone by hand: a picture of the screen, and one thing done on it
   "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait",
   // a coding agent's skill for them, and what is in the way of using the phone

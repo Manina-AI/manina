@@ -9,7 +9,7 @@ const here = tab(
   (token, lost) => browserApi(location.origin, token, lost),
   (shown) =>
     root.render(
-      // Signing in asks its own questions in a terminal: here it is left to `manina auth login`.
+      // Signing in asks its own questions in a terminal: here it is left to `manina login`.
       shown.is === "open" ? <App key={shown.n} session={new Session(shown.api, { version: shown.version })} api={shown.api} version={shown.version} frame={shown.api.frame} /> : <Closed connecting={shown.is === "connecting"} />,
     ),
 )
