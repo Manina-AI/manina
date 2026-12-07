@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "license": "BUSL-1.1",
+  "homepage": "https://manina.ai",
   "packageManager": "bun@1.4.2",
   "workspaces": [
     "apps/*",
