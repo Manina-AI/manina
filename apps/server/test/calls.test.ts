@@ -10,19 +10,21 @@ import { runRecord } from "../src/index.ts"
 import { locator } from "../src/phones.ts"
 // Manina's own client keeps what an act answer says for that answer; the fakes standing in for it here do the same.
 import { keep } from "../../../packages/core/src/calls.ts"
-import { Runs } from "../src/runs.ts"
+import { EndedError, Runs } from "../src/runs.ts"
 import { png } from "../../../packages/core/test/png.ts"
 
-let config = ""
+// The settings folder this file was started with, put back after it (when a test fails too): this file's runs keep
+// their records in a folder of its own, and leave neither it nor an unset one (the real folder) to the files after it.
+const configBefore = process.env.MANINA_CONFIG_DIR
 const sent: [string, Record<string, unknown>][] = []
 beforeAll(() => {
-  config = mkdtempSync(join(tmpdir(), "manina-calls-"))
-  process.env.MANINA_CONFIG_DIR = config
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-calls-"))
   setStatsSink((event, props) => void sent.push([event, props]))
 })
 afterAll(() => {
   setStatsSink(undefined)
-  delete process.env.MANINA_CONFIG_DIR
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
 })
 
 /**
@@ -163,12 +165,12 @@ test("trace 3: lookups by two models behind one shorthand are counted, and no mo
 test("a finished run's record does not grow: a direct lookup and a second run on the same phone count for themselves", async () => {
   const used = iphone(() => brain(true))
   const first = await run(brain(true), used, { goal: "g", ...quick })
-  expect(first.calls).toMatchObject({ act: 4, locate: 2 })
+  expect(first.calls).toEqual({ act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: [id(1), id(2), id(3), id(4)], balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 } })
   const kept = JSON.stringify(first.calls)
   expect(meterOf(used)).toBeUndefined()
   await used.back()
   const second = await run(brain(true), used, { goal: "g", ...quick })
-  expect(second.calls).toMatchObject({ act: 4, locate: 2 })
+  expect(second.calls).toEqual({ act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: [id(1), id(2), id(3), id(4)], balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 } })
   expect(JSON.stringify(first.calls)).toBe(kept)
   expect(meterOf(used)).toBeUndefined()
 })
@@ -178,11 +180,11 @@ test("an iPhone's lookup is counted only when a model is asked", async () => {
   const blind = iphone(() => brain(true, false, "lab/m"), async () => Promise.reject(new Error("no frame")))
   const failed = await run(brain(true, false, "lab/m"), blind, { goal: "g", ...quick })
   expect(failed.status).toBe("error")
-  expect(failed.calls).toMatchObject({ act: 3, open: 1, locate: 0 })
+  expect(failed.calls).toEqual({ act: 3, locate: 0, plan: 1, replan: 1, check: 0, type: 1, open: 1, act_ids: [id(1), id(2), id(3)], balance_micro_usd: { first: 4700, last: 4100 }, free_credit_micro_usd: { first: 0, last: 0 } })
   // Nor when the model to ask could not be had.
   const unresolved = iphone(() => { throw new Error("nothing is connected") })
   const none = await run(brain(true, false, "lab/m"), unresolved, { goal: "g", ...quick })
-  expect(none.calls).toMatchObject({ act: 3, open: 1, locate: 0 })
+  expect(none.calls).toEqual({ act: 3, locate: 0, plan: 1, replan: 1, check: 0, type: 1, open: 1, act_ids: [id(1), id(2), id(3)], balance_micro_usd: { first: 4700, last: 4100 }, free_credit_micro_usd: { first: 0, last: 0 } })
 })
 
 test("with no run holding the phone, a lookup asks the model exactly as main did: the shot and the text, nothing more", async () => {
@@ -230,4 +232,50 @@ test("the History record sent for a run is main's in every way a run ends: never
     expect(sent).toBe(JSON.stringify(runRecord({ ...base, status }, "iphone", "intent-1")))
     expect(Object.keys(JSON.parse(sent))).toHaveLength(13)
   }
+})
+
+test("a run ends when it ended on main: a follower's message n microtasks after the last step is taken or refused as on main", async () => {
+  // Main's outcome for n = 1..8, measured on main at d730e42: taken and kept as late up to the third, refused from the
+  // fourth (the run has ended), and the eighth taken and kept nowhere. b05b922's added promise link moved the fourth.
+  const MAIN = ["taken:1", "taken:1", "taken:1", "refused:0", "refused:0", "refused:0", "refused:0", "taken:0"]
+  const seen: string[] = []
+  const device = (): Device => ({ name: "p", id: "p", source: "adb", frame: async () => png(390, 844, () => 0), tap: async () => {}, press: async () => {}, drag: async () => {}, swipe: async () => {}, back: async () => {}, home: async () => {}, type: async () => {}, open: async () => {} })
+  for (let k = 1; k <= 8; k++) {
+    const from = sent.length
+    const done: Actor = { id: "manina", act: async () => readAct({ op: "DONE", op_prob: 0.9, step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+    const runs = new Runs({ pickDevice: async () => device(), resolveBrain: () => ({ actor: done }), pauses: { settle: 0, wait: 0 } })
+    const live = await runs.start({ goal: "g" }, { way: "run", agent: "none" })
+    let said = "taken"
+    runs.follow(live, (event) => {
+      if (event.type !== "step") return
+      let n = 0
+      const next = () => {
+        if (++n < k) return void queueMicrotask(next)
+        try {
+          runs.message(live, "follow up")
+        } catch (error) {
+          said = error instanceof EndedError ? "refused" : String(error)
+        }
+      }
+      queueMicrotask(next)
+    })
+    const result = await live.finished
+    seen.push(`${said}:${result.late?.length ?? 0}`)
+    if (k === 4) expect(sent.slice(from).find(([event]) => event === "run_ended")?.[1]).toMatchObject({ status: "done", late_messages: 0 })
+  }
+  expect(seen).toEqual(MAIN)
+})
+
+test("a lookup started with no run holding the phone counts for no run, also when a run holds it by the time the model is asked", async () => {
+  const device = iphone(() => brain(false))
+  let release!: () => void
+  const paused = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  const look = locator(device, async () => (await paused, { actor: { id: "lab", act: async () => { throw new Error("not asked") }, locate: async () => (asked++, { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) } }))
+  // A direct lookup, as a command makes one: no run holds the phone when it starts.
+  const pending = look(png(390, 844, () => 0), "the back arrow")
+  const done = () => readAct({ op: "DONE", op_prob: 0.9, step: "done" })
+  const b = await run({ actor: { id: "manina", act: async () => (release(), await pending, done()), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) } }, device, { goal: "g", ...quick })
+  expect([b.status, asked]).toEqual(["done", 1])
+  expect(b.calls).toEqual({ act: 1, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0, act_ids: [] })
 })

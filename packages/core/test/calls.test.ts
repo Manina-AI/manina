@@ -5,7 +5,7 @@
 // OpenAI-compatible provider that pi-ai's own adapter talks to, for a TypeSafe System One endpoint, and for an
 // actor's own endpoint.
 
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, afterEach, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -13,6 +13,14 @@ import { chatActor, Client, findModel, listRuns, maninaBrain, meterOf, models, p
 // Manina's own client keeps what an act answer says for that answer (`keep`); the fakes standing in for it here do the same.
 import { keep, Tally, type Said } from "../src/calls.ts"
 import { png } from "./png.ts"
+
+// The settings folder this file was started with, put back after every test (one that fails too): a test that sets
+// its own leaves neither it nor an unset one (the real folder) to the tests after it.
+const configBefore = process.env.MANINA_CONFIG_DIR
+afterEach(() => {
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
+})
 
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
 
@@ -148,7 +156,6 @@ test("a record from before calls were kept is read as it was, next to one with t
   expect(before).toEqual(old as never)
   expect(before!.calls).toBeUndefined()
   expect(now!.calls?.act_ids).toEqual([id(1)])
-  delete process.env.MANINA_CONFIG_DIR
 })
 
 // ---- Only checked values are kept, each read once; the run is never changed by them. ----
@@ -181,6 +188,14 @@ test("only ids in the service's form and whole readings from 0 to 2^53 - 1 are k
   expect(outcome(ran)).toEqual(["done", "done", ["TAP", "TAP", "TAP", "DONE"], []])
   expect(ran.result.calls).toEqual({ ...none, act: 4, act_ids: [id(7)], balance_micro_usd: { first: 4000, last: 4000 }, free_credit_micro_usd: { first: 2 ** 53 - 1, last: 2 ** 53 - 1 } })
   expect(JSON.stringify(ran.result)).not.toContain("Text visible")
+})
+
+test("the same answer handed to the run twice is two asks, each with its id: a receipt is not used up by being read", async () => {
+  const same = paid(tap, { id: id(5), balanceMicroUsd: 70 })
+  let n = 0
+  const actor: Actor = { id: "lab/twice", act: async () => (++n <= 2 ? same : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const result = await run({ actor }, phone(), { goal: "g", mode: "always" })
+  expect(result.calls).toEqual({ ...none, act: 3, act_ids: [id(5), id(5)], balance_micro_usd: { first: 70, last: 70 } })
 })
 
 test("act ids are kept in order, a repeated one too", async () => {
@@ -232,7 +247,8 @@ async function viaPiAi(model: string, usage?: object) {
     streamed = [{ content: DONE, usage }]
     return await noted({ actor: chatActor(`lab/${model}`, sayWith(models(), findModel("lab", model)!, "k")) }, phone(), { goal: "g" })
   } finally {
-    delete process.env.MANINA_CONFIG_DIR
+    if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+    else process.env.MANINA_CONFIG_DIR = configBefore
   }
 }
 
