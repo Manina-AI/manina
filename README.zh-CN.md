@@ -39,7 +39,7 @@ manina login                   # 可选：把整个任务交给 Manina 自己的
 在 macOS 或 Linux 上，一行即可，不需要 Node.js 或 npm：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
+curl -fsSL https://manina.ai/install.sh | sh
 ```
 
 它把最新的正式版装到 `~/.manina`，并把命令链接到 `~/.local/bin`（`MANINA_VERSION=X` 则安装 vX 这个发布版）。以后用

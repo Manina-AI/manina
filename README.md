@@ -40,7 +40,7 @@ Start a new Claude Code or Codex session from that shell and ask, “Open Settin
 On macOS or Linux, one line, with no Node.js or npm needed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
+curl -fsSL https://manina.ai/install.sh | sh
 ```
 
 It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs

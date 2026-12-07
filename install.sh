@@ -1,7 +1,7 @@
 #!/bin/sh
 # Manina's installer, for macOS and Linux:
 #
-#   curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
+#   curl -fsSL https://manina.ai/install.sh | sh
 #
 # It fetches the newest release (MANINA_VERSION=X: release vX) for this computer from GitHub, checks it against the
 # release's SHA256SUMS, tries it, and puts it in ~/.manina (MANINA_HOME), one folder per version:
@@ -121,7 +121,7 @@ main() {
     fi
     case "$latest" in
       */releases/tag/*) ;;
-      *) fail "no stable release of Manina is published yet. Install a published one by its tag, from https://github.com/Manina-AI/manina/releases: curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | MANINA_VERSION=X sh" ;;
+      *) fail "no stable release of Manina is published yet. Install a published one by its tag, from https://github.com/Manina-AI/manina/releases: curl -fsSL https://manina.ai/install.sh | MANINA_VERSION=X sh" ;;
     esac
     base="https://github.com/Manina-AI/manina/releases/latest/download"
   fi
@@ -244,7 +244,7 @@ done
 manina_bin_dir=$(CDPATH="" cd -P "${manina_launcher%/*}" && pwd -P) || exit 1
 manina_root=${manina_bin_dir%/*}
 manina_current_file=$manina_root/current-version
-manina_again="run the installer again: curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh"
+manina_again="run the installer again: curl -fsSL https://manina.ai/install.sh | sh"
 manina_version=
 if [ ! -r "$manina_current_file" ] || ! { IFS= read -r manina_version || [ -n "$manina_version" ]; } <"$manina_current_file"; then
   printf 'manina: could not read %s: %s\n' "$manina_current_file" "$manina_again" >&2

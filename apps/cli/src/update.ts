@@ -21,7 +21,7 @@ import { AGENTS, MARK, SKILL } from "./skill.ts"
 
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
-const INSTALLER = "curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh"
+const INSTALLER = "curl -fsSL https://manina.ai/install.sh | sh"
 const DAY_MS = 86_400_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
