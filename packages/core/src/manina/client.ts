@@ -1,8 +1,8 @@
 import type { Intent } from "@manina/contracts"
-import { formatPlan, InvalidAnswerError, planLines, readAct, type ActResult, type Point } from "../act.ts"
+import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
-import { tell } from "../calls.ts"
+import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
@@ -129,7 +129,6 @@ export class Client {
   /**
    * Ask the planner: numbered steps for plan/replan/check, the text to type, or the app to open. The account's
    * planner has no question of its own for a check: it is a replan, with the check as the last of the actions.
-   * A run making the call is told the price the answer says (calls.ts), once the answer has been read as before.
    */
   async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
     const check = ask.kind === "check"
@@ -138,43 +137,37 @@ export class Client {
     if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
-    try {
-      if (ask.kind === "type") return out.text ?? ""
-      if (ask.kind === "open") return out.app ?? ""
-      const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")
-      const plan = formatPlan(planLines(lines.join("\n")))
-      if (!plan) throw new ApiError("unavailable")
-      return plan
-    } finally {
-      tell(() => ({ microUsd: out?.priceMicroUsd }))
-    }
+    if (ask.kind === "type") return out.text ?? ""
+    if (ask.kind === "open") return out.app ?? ""
+    const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")
+    const plan = formatPlan(planLines(lines.join("\n")))
+    if (!plan) throw new ApiError("unavailable")
+    return plan
   }
 
   /**
-   * Ask Manina for the next action on this screen. A run making the call is told the answer's id and the balance
-   * after it (calls.ts) once the answer has been judged as before, also when it was judged invalid: its id reports it.
+   * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
+   * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
     const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
-    // Parsed once, here, as readAct would parse it (an answer that is not JSON is an invalid one), and the object
-    // read by both: by readAct as before, then for the record.
+    // Parsed once, here; readAct judges it as before. What is not JSON, or is a JSON string, is no answer: readAct
+    // is given nothing to read, and says so as it did.
     let out: unknown
     try {
       out = JSON.parse(text)
-    } catch {
-      throw new InvalidAnswerError()
-    }
+    } catch {}
+    const said = () => (out ?? {}) as { id?: unknown; balanceMicroUsd?: unknown; freeCreditMicroUsd?: unknown }
+    let answer: ActResult
     try {
-      // A string is no answer, as before: given to readAct, it would be parsed again.
-      if (typeof out === "string") throw new InvalidAnswerError()
-      return readAct(out as object)
-    } finally {
-      tell(() => {
-        const { id, balanceMicroUsd, freeCreditMicroUsd } = (out ?? {}) as Record<string, unknown>
-        return { actId: id, balanceMicroUsd, freeCreditMicroUsd }
-      })
+      answer = readAct(out === undefined || typeof out === "string" ? {} : (out as object))
+    } catch (error) {
+      keep(error, said)
+      throw error
     }
+    keep(answer, said)
+    return answer
   }
 
   /** Find one element on a screen (billed as one call). */

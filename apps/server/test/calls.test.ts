@@ -8,8 +8,8 @@ import { join } from "node:path"
 import { listRuns, meterOf, readAct, run, setStatsSink, type Actor, type Brain, type Device, type Planner, type RunRecord, type RunResult } from "@manina/core"
 import { runRecord } from "../src/index.ts"
 import { locator } from "../src/phones.ts"
-// Manina's own client tells the run what its answers say; the fakes standing in for it here do the same.
-import { tell } from "../../../packages/core/src/calls.ts"
+// Manina's own client keeps what an act answer says for that answer; the fakes standing in for it here do the same.
+import { keep } from "../../../packages/core/src/calls.ts"
 import { Runs } from "../src/runs.ts"
 import { png } from "../../../packages/core/test/png.ts"
 
@@ -65,8 +65,9 @@ function brain(told: boolean, fails = false, actorId = "manina"): Brain {
     act: async () => {
       n++
       if (fails && n === 3) throw new Error("the model went away")
-      if (told) tell(() => ({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0 }))
-      return readAct({ op_prob: 0.95, latency_ms: 1, ...script.shift() })
+      const answer = readAct({ op_prob: 0.95, latency_ms: 1, ...script.shift() })
+      if (told) keep(answer, () => ({ id: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0 }))
+      return answer
     },
     locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
   }
@@ -74,7 +75,6 @@ function brain(told: boolean, fails = false, actorId = "manina"): Brain {
     id: "manina",
     sees: true,
     plan: async ({ ask }) => {
-      if (told) tell(() => ({ microUsd: 600 }))
       return { plan: "1. Go to the app\n2. Fill in the name\n3. Go back", replan: "1. Go back", type: "Ada", open: "Settings", check: "DONE" }[ask.kind]
     },
   }
@@ -119,7 +119,7 @@ test("the usage stats for a run are the same whether or not its models say what 
   // The record here has them all.
   expect(told.result.calls).toEqual({
     act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: [id(1), id(2), id(3), id(4)],
-    balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 }, planner_micro_usd: 2400,
+    balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 },
   })
   expect(listRuns()[0]!.calls).toEqual(told.result.calls)
   // The account's History gets what it got before: no calls, no costs.
@@ -137,7 +137,7 @@ test("a run that ends in an error sends the same stats too, and keeps the calls 
   for (const key of TIMES) expect(typeof told.stats[key]).toBe("number")
   expect(timeless(told.stats)).toEqual(timeless(quiet.stats))
   expect(timeless(told.stats)).toEqual(ERROR)
-  expect(told.result.calls).toMatchObject({ act: 3, locate: 1, plan: 1, type: 1, open: 1, act_ids: [id(1), id(2)], balance_micro_usd: { first: 4700, last: 4400 } })
+  expect(told.result.calls).toEqual({ act: 3, locate: 1, plan: 1, replan: 0, check: 0, type: 1, open: 1, act_ids: [id(1), id(2)], balance_micro_usd: { first: 4700, last: 4400 }, free_credit_micro_usd: { first: 0, last: 0 } })
 }, 20_000)
 
 const quick = { mode: "always" as const, pauses: { settle: 0, wait: 0 } }
@@ -157,8 +157,7 @@ test("trace 3: lookups by two models behind one shorthand are counted, and no mo
   const result = await run(brain(true), iphone(shorthand), { goal: "g", ...quick, onEvent: (e) => void (e.type === "note" && notes.push(e.text)) })
   expect([result.status, result.text, result.steps.map((s) => s.op), notes]).toEqual(["done", "done", ["OPEN", "TYPE", "BACK", "DONE"], ["checking the screen against the goal"]])
   expect(asked).toEqual(["alpha", "beta"])
-  expect(result.calls).toMatchObject({ act: 4, locate: 2 })
-  for (const name of ["lab", "alpha", "beta"]) expect(JSON.stringify(result.calls)).not.toContain(name)
+  expect(result.calls).toEqual({ act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: [id(1), id(2), id(3), id(4)], balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 } })
 })
 
 test("a finished run's record does not grow: a direct lookup and a second run on the same phone count for themselves", async () => {
@@ -204,4 +203,31 @@ test("with no run holding the phone, a lookup asks the model exactly as main did
   const look = locator(device, () => strict)
   expect(await look(png(390, 844, () => 0), "the back arrow")).toEqual([83, 67])
   expect(keys).toEqual([["shot", "text"]])
+})
+
+test("a lookup belongs to the run that held the phone when it started: paused past that run's end, it counts for no run", async () => {
+  const device = iphone(() => brain(false))
+  let release!: () => void
+  const paused = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  // The lookup's model is resolved slowly: it is asked only after the run that started it is over.
+  const look = locator(device, async () => (await paused, { actor: { id: "lab", act: async () => { throw new Error("not asked") }, locate: async () => (asked++, { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) } }))
+  let pending: Promise<unknown> | undefined
+  const done = () => readAct({ op: "DONE", op_prob: 0.9, step: "done" })
+  const a = await run({ actor: { id: "manina", act: async () => ((pending = look(png(390, 844, () => 0), "the back arrow")), done()), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) } }, device, { goal: "g", ...quick })
+  // B holds the phone when A's lookup reaches its model.
+  const b = await run({ actor: { id: "manina", act: async () => (release(), await pending, done()), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) } }, device, { goal: "g", ...quick })
+  expect([a.status, b.status, asked]).toEqual(["done", "done", 1])
+  expect(a.calls).toEqual({ act: 1, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0, act_ids: [] })
+  expect(b.calls).toEqual({ act: 1, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0, act_ids: [] })
+})
+
+test("the History record sent for a run is main's in every way a run ends: never with its calls", () => {
+  const base: RunResult = { id: "r", at: "2026-12-07T10:00:00Z", goal: "g", phone: "p", planner: "auto", plan: "1. Tap OK", status: "done", text: "t", seconds: 3, steps: [{ n: 1, op: "TAP", text: "Tap OK", confidence: 0.9, capture_ms: 1, act_ms: 2 }] }
+  const calls = { act: 1, locate: 0, plan: 1, replan: 0, check: 0, type: 0, open: 0, act_ids: [id(1)], balance_micro_usd: { first: 1, last: 1 } }
+  for (const status of ["done", "error", "stopped", "needs", "max_steps"] as const) {
+    const sent = JSON.stringify(runRecord({ ...base, status, calls }, "iphone", "intent-1"))
+    expect(sent).toBe(JSON.stringify(runRecord({ ...base, status }, "iphone", "intent-1")))
+    expect(Object.keys(JSON.parse(sent))).toHaveLength(13)
+  }
 })

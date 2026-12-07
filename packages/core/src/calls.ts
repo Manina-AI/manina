@@ -1,112 +1,79 @@
-// A run's record of its model calls and what the Manina account's answers said of them. It only watches: a call is
-// counted when the run makes it, and what its answer says of itself is copied (each value read once), checked, and
-// kept or left out; nothing here throws into the run or changes what it does.
+// A run's record of its model calls, and what the Manina account's act answers said of themselves. It only watches:
+// a call is counted by the run when it makes it, and nothing here throws into the run or changes what it does.
 //
-// What an answer says reaches the run by the call's own context, never by what an actor or a planner is given: the
-// run makes each call inside `observing`, and only Manina's own client (manina/client.ts) calls `tell`. Neither is
-// exported from the package, so another actor or planner is given exactly what it was given before, and has no way
-// to put anything in the record.
+// What an act answer says (its id, the balance and free credit after it) is tied to the answer itself: Manina's own
+// client keeps it here (`keep`), by the very object it returns, or the very error it throws; the run looks up the
+// object its actor gave it back (`Tally.answered`). Nothing depends on when or where the work was done: an answer
+// handed to another run is found there, and one the run never gets is never in its record.
 
-import { AsyncLocalStorage } from "node:async_hooks"
 import type { RunCalls } from "@manina/contracts"
 import type { Device } from "./device/types.ts"
 
-/**
- * What one answer of the Manina account said of itself: an act answer its id and the balance and free credit after
- * it, the planner its price. Values are as they came, from a parsed answer: the run copies each once and keeps only
- * those that pass its check.
- */
-export interface Spent {
-  actId?: unknown
+/** What one act answer said of itself, as it came, from the parsed answer. */
+export interface Said {
+  id?: unknown
   balanceMicroUsd?: unknown
   freeCreditMicroUsd?: unknown
-  microUsd?: unknown
-}
-
-/** Who is told, for the call being made: set by `observing`, for that call alone. */
-const observers = new AsyncLocalStorage<(spent: Spent) => unknown>()
-
-/** Make the call `fn` with `observer` told what Manina's client reads in its answers (`tell`). */
-export function observing<T>(observer: (spent: Spent) => unknown, fn: () => T): T {
-  return observers.run(observer, fn)
-}
-
-/**
- * Tell the call's observer what `read` finds in an answer, from Manina's client, once its own handling of the answer
- * is over (in a `finally`). Nothing `read` or the observer does reaches the call: a throw is dropped, and so is the
- * rejection of a promise it returns, which is never awaited.
- */
-export function tell(read: () => Spent): void {
-  const observer = observers.getStore()
-  if (!observer) return
-  try {
-    const out = observer(read())
-    if (out !== null && (typeof out === "object" || typeof out === "function") && typeof (out as PromiseLike<unknown>).then === "function") {
-      ;(out as PromiseLike<unknown>).then(undefined, () => {})
-    }
-  } catch {}
 }
 
 /** The id of a Manina act answer, as the service makes it ("act_" + secrets.token_hex(8)). */
 const ACT_ID = /^act_[0-9a-f]{16}$/
-/** The most the planner can be taken to charge for one answer, in millionths of a dollar ($1000): past it, not data. */
-const MAX_PRICE = 1_000_000_000
 
-/** A whole number of millionths of a dollar, 0 to `max`; anything else (a fraction, a string, past `max`) is undefined. */
-const micro = (value: unknown, max: number): number | undefined => (Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max ? (value as number) : undefined)
+/** A reading of the account in whole millionths of a dollar, 0 to 2^53 - 1; anything else is undefined. */
+const reading = (value: unknown): number | undefined => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined)
 
-/** What one answer said of itself, copied: each value read once, then checked. Undefined for what did not pass. */
-function copy(spent: Spent): { actId?: string; balance?: number; free?: number; price?: number } {
-  // One read of each value, here, and nothing more from the object given.
-  const { actId, balanceMicroUsd, freeCreditMicroUsd, microUsd } = spent
-  return {
-    actId: typeof actId === "string" && ACT_ID.test(actId) ? actId : undefined,
-    balance: micro(balanceMicroUsd, Number.MAX_SAFE_INTEGER),
-    free: micro(freeCreditMicroUsd, Number.MAX_SAFE_INTEGER),
-    price: micro(microUsd, MAX_PRICE),
-  }
+/** What is kept of an answer: each value read once, then checked. */
+interface Receipt {
+  id?: string
+  balance?: number
+  free?: number
+}
+const receipts = new WeakMap<object, Receipt>()
+
+/**
+ * Keep what `read` finds in an act answer, for `answer`: the object Manina's client returns for it, or the error it
+ * throws. Nothing `read` does reaches the client.
+ */
+export function keep(answer: unknown, read: () => Said): void {
+  if (answer === null || (typeof answer !== "object" && typeof answer !== "function")) return
+  try {
+    // One read of each value, here, and nothing more from the object given.
+    const { id, balanceMicroUsd, freeCreditMicroUsd } = read()
+    receipts.set(answer, {
+      id: typeof id === "string" && ACT_ID.test(id) ? id : undefined,
+      balance: reading(balanceMicroUsd),
+      free: reading(freeCreditMicroUsd),
+    })
+  } catch {}
 }
 
 export type CallKind = "act" | "plan" | "replan" | "check" | "type" | "open"
 
-/** A run's calls, as they are made. */
+/** A run's calls, as it makes them. */
 export class Tally {
   private counts = { act: 0, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0 }
   private ids: string[] = []
   private balance?: { first: number; last: number }
   private free?: { first: number; last: number }
-  private price?: number
 
-  /**
-   * Make a call of `kind` (`fn`, the call itself): it is counted now, and what Manina's client reads in its answer is
-   * told to this run: of a call, its first valid act id and its first valid price count; every valid reading of the
-   * account does.
-   */
-  call<T>(kind: CallKind, fn: () => T): T {
+  /** A call of `kind` is being made. */
+  count(kind: CallKind): void {
     this.counts[kind]++
-    let id = false
-    let priced = false
-    return observing((spent) => {
-      try {
-        const c = copy(spent)
-        if (c.actId !== undefined && !id) {
-          id = true
-          this.ids.push(c.actId)
-        }
-        if (c.balance !== undefined) this.balance = { first: this.balance?.first ?? c.balance, last: c.balance }
-        if (c.free !== undefined) this.free = { first: this.free?.first ?? c.free, last: c.free }
-        // Whole numbers, added as whole numbers: exact while the total stays at or under 2^53 - 1 (nine million answers at $1000).
-        if (c.price !== undefined && kind !== "act" && !priced) {
-          priced = true
-          this.price = (this.price ?? 0) + c.price
-        }
-      } catch {}
-    }, fn)
   }
 
-  /** An iPhone's lookup is being made: a model is asked. */
+  /** An iPhone's lookup is asking a model. */
   lookup(): void {
     this.counts.locate++
+  }
+
+  /** What the actor gave the run back, an answer or an error: what Manina's client kept for that very object, if anything. */
+  answered(answer: unknown): void {
+    if (answer === null || (typeof answer !== "object" && typeof answer !== "function")) return
+    const kept = receipts.get(answer)
+    if (!kept) return
+    if (kept.id !== undefined) this.ids.push(kept.id)
+    if (kept.balance !== undefined) this.balance = { first: this.balance?.first ?? kept.balance, last: kept.balance }
+    if (kept.free !== undefined) this.free = { first: this.free?.first ?? kept.free, last: kept.free }
   }
 
   /** The record's `calls`, written once at the end. */
@@ -116,15 +83,13 @@ export class Tally {
       act_ids: [...this.ids],
       ...(this.balance ? { balance_micro_usd: { ...this.balance } } : {}),
       ...(this.free ? { free_credit_micro_usd: { ...this.free } } : {}),
-      // A total past 2^53 - 1 could not be written exactly as a JSON number, and is left out.
-      ...(this.price !== undefined && Number.isSafeInteger(this.price) ? { planner_micro_usd: this.price } : {}),
     }
   }
 }
 
 /** Told of model calls made for a phone outside the run's own (an iPhone's lookups), while a run holds it. */
 export interface Meter {
-  /** A lookup is being made: a model is asked. */
+  /** A lookup is asking a model. */
   call(): void
 }
 const meters = new WeakMap<Device, Meter>()

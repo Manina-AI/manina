@@ -415,12 +415,9 @@ const WHY_KIND: Record<string, FailureCode> = { unsure: "unsure", offscreen: "of
 /** Run the task to its end. */
 export async function run(brain: Brain, device: Device, options: RunOptions): Promise<RunResult> {
   const loop = new Loop(brain, device, options)
+  // The phone's lookups are this run's until it ends, however it ends. Returned as main returned it, not awaited here.
   const done = metering(device, loop.meter)
-  try {
-    return await loop.run()
-  } finally {
-    done()
-  }
+  return loop.run().finally(done)
 }
 
 class Loop {
@@ -482,8 +479,8 @@ class Loop {
   }
   private planned = false
   /**
-   * The model calls made and what the Manina account's answers said of them, for the run's record (never the usage
-   * stats). Counted at each call the run makes, once however many times the call is sent.
+   * The model calls made and what the Manina account's act answers said of themselves, for the run's record (never
+   * the usage stats). Counted at each call the run makes, once however many times the call is sent.
    */
   private tally = new Tally()
   /** For the phone's own lookups: each one that asks a model is counted. */
@@ -672,9 +669,8 @@ class Loop {
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
     try {
-      const planner = this.brain.planner
-      // Counted here, at the call; the planner is given what it was given before.
-      const answer = await this.tally.call(ask.kind, () => planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal }))
+      this.tally.count(ask.kind)
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
@@ -766,17 +762,21 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
-      // Counted here, at the call itself: each ask of the actor is one. The actor is given what it was given before.
-      answer = await this.tally.call("act", () =>
-        this.brain.actor.act({
-          goal: this.goal,
-          shot,
-          plan: shown.plan,
-          history: historyText(this.history, this.actorFrom),
-          runId: this.result.id,
-          signal: this.o.signal,
-        }),
-      )
+      // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
+      // recorded: that very object, whoever made it and whenever.
+      this.tally.count("act")
+      answer = await this.brain.actor.act({
+        goal: this.goal,
+        shot,
+        plan: shown.plan,
+        history: historyText(this.history, this.actorFrom),
+        runId: this.result.id,
+        signal: this.o.signal,
+      })
+      this.tally.answered(answer)
+    } catch (error) {
+      this.tally.answered(error)
+      throw error
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }

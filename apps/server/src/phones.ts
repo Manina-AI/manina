@@ -112,14 +112,16 @@ export class IPhoneWatch {
 }
 
 /**
- * How an iPhone finds apps' icons and back arrows: by whichever provider looks at the screen. The run that holds the
- * phone, if one does, counts each lookup that asks a model; the model is asked exactly as before.
+ * How an iPhone finds apps' icons and back arrows: by whichever provider looks at the screen; the model is asked
+ * exactly as before. The lookup belongs to the run that holds the phone when it starts, and is counted for that run
+ * when the model is asked, if it still holds the phone then; otherwise for none.
  */
 export function locator(phone: Device, resolveBrain: () => Brain | Promise<Brain>): Locator {
   return async (frame, text) => {
+    const meter = meterOf(phone)
     const shot = await makeShot(frame)
     const actor = (await resolveBrain()).actor
-    meterOf(phone)?.call()
+    if (meter && meterOf(phone) === meter) meter.call()
     const hit = await actor.locate({ shot, text })
     if (!hit.on_screen || hit.present_prob < 0.5) return undefined
     return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]

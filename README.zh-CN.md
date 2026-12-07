@@ -247,7 +247,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 - **用 Manina 账号执行 `manina run` 时**，目标和屏幕截图会发给 Manina 的服务，由它规划并选择动作。登录后，意图属于该账号。
 - **没有 Manina 账号时**，意图和运行记录只保存在这台电脑上；哪些内容会发给你自己的模型服务，见[高级](#高级自己的模型服务)。
 - **一次运行的记录**包括目标、计划和每一步，某一步键入的文字，以及运行中你发的消息（包括来得太晚、运行没来得及处理的）。它保存在配置目录的 `runs.jsonl` 里。
-- **运行记录还在 `calls` 下记下模型调用**：调用执行器的次数（`act`）、调用模型在 iPhone 屏幕上找东西的次数（`locate`）、按类别分的规划器调用次数（`plan`、`replan`、`check`、`type`、`open`）；Manina 每次 act 回答中有效的 id，按顺序（`act_ids`）；act 回答里账号余额和免费额度各自第一次和最后一次有效的读数（`balance_micro_usd`、`free_credit_micro_usd`）；以及 Manina 规划器一共收的费用（`planner_micro_usd`）。金额都是百万分之一美元的整数，范围 0 到 2^53 − 1；不符合的读数或价格（以及单次超过 1000 美元的规划器价格）不记录。`calls` 里不含任何模型或服务商的名字；你自己的模型用的 token 和费用暂不记录。`manina history show ID` 会显示它们。这些只留在这台电脑上，账号的历史记录和使用统计都不会收到。
+- **运行记录还在 `calls` 下记下模型调用**：调用执行器的次数（`act`）、调用模型在 iPhone 屏幕上找东西的次数（`locate`）、按类别分的规划器调用次数（`plan`、`replan`、`check`、`type`、`open`）。对于这次运行自己拿回的 Manina 账号 act 回答，还按顺序记下其中有效的 id（`act_ids`），以及账号余额和免费额度各自第一次和最后一次有效的读数（`balance_micro_usd`、`free_credit_micro_usd`），单位是百万分之一美元的整数，范围 0 到 2^53 − 1；其它的不记录。`calls` 里不含任何模型或服务商的名字，也不含规划器或你自己的模型的费用。`manina history show ID` 会显示它们。这些只留在这台电脑上，账号的历史记录和使用统计都不会收到。
 - `balance_micro_usd` 的 `first` 减 `last` 只是这两次读数之间账号现金余额的变化：不含第一次 act、这段时间之前和之后的花费，也不含免费额度付的部分；却包含其间的规划器调用、找东西的调用和账号的任何其它花费。要知道一次运行花了 Manina 账号多少钱，在它前后各用 `manina auth list --json` 读一次 `data.account.balanceMicroUsd` 和 `data.account.freeCredit.remainingMicroUsd`，并确保期间没有别的东西在用这个账号；你自己的模型服务另外收费。
 - **登录后**，CLI 也会尝试把运行同步到账号的历史记录。发送的内容包括目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
 - 将 `MANINA_DEBUG` 设为本地目录，可以保存运行时的调试截图。
