@@ -48,6 +48,8 @@ const words = (line: string) => [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) =
  * is all real, its argument parsing above all.
  */
 async function dryRun(line: string): Promise<{ code: number; asked: { method: string; path: string; body?: unknown }[]; said: string }> {
+  const refused = notForStandIn(line)
+  if (refused) throw new Error(refused)
   const asked: { method: string; path: string; body?: unknown }[] = []
   const request = (method: string) => async (path: string, body?: unknown) => {
     asked.push({ method, path, body })
@@ -57,6 +59,10 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
   const api = new Proxy({}, { get: (_, method) => (method === "then" ? undefined : request(String(method))) }) as Connection
   const said: string[] = []
   const [log, error, write] = [console.log, console.error, process.stdout.write]
+  // A settings folder and home of its own, whatever this process was started with or an earlier test file left.
+  const env = { MANINA_CONFIG_DIR: process.env.MANINA_CONFIG_DIR, HOME: process.env.HOME }
+  const own = mkdtempSync(join(tmpdir(), "manina-skill-run-"))
+  Object.assign(process.env, { MANINA_CONFIG_DIR: join(own, "manina"), HOME: own })
   console.log = console.error = (...parts: unknown[]) => void said.push(parts.join(" "))
   process.stdout.write = ((text: string) => (said.push(String(text)), true)) as typeof process.stdout.write
   try {
@@ -64,8 +70,47 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
     return { code, asked, said: said.join("\n") }
   } finally {
     ;[console.log, console.error, process.stdout.write] = [log, error, write]
+    for (const [name, value] of Object.entries(env)) value === undefined ? delete process.env[name] : (process.env[name] = value)
+    rmSync(own, { recursive: true, force: true })
   }
 }
+
+/**
+ * The commands `main` hands to `connectTo` and nothing else (its SERVER_COMMANDS, and doctor): the stand-in is all
+ * they reach. `help` only prints. Any other command acts on this computer before or without a server (`serve
+ * --stop` ends the real one, `skill` writes files, `telemetry` and `schedule` change settings), so it is not run.
+ */
+const STAND_IN = new Set(["auth", "models", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode", "doctor"])
+const PRINTS_ONLY = new Set(["help"])
+/** Not commands: `main` says so before anything else (the misspellings checked below). */
+const NOT_COMMANDS = new Set(["screens", "open"])
+
+/** Why a command line is not run against the stand-in, or undefined when it may be. */
+function notForStandIn(line: string): string | undefined {
+  const [program, command = ""] = words(line)
+  if (program === "manina" && (STAND_IN.has(command) || PRINTS_ONLY.has(command) || NOT_COMMANDS.has(command))) return undefined
+  return `"${line}" is not run here: \`${command}\` may act on this computer without asking the server. Add it to the test only with a check of its own`
+}
+
+/** Every line is looked at before any is run: one the stand-in cannot take fails the test, and nothing has run. */
+async function dryRunAll(lines: string[], run = dryRun) {
+  const refused = lines.map(notForStandIn).filter(Boolean)
+  if (refused.length) throw new Error(refused.join("\n"))
+  const ran = []
+  for (const line of lines) ran.push({ line, ...(await run(line)) })
+  return ran
+}
+
+test("a skill example the stand-in cannot take fails the test without being run", async () => {
+  let runs = 0
+  const run = async () => (runs++, { code: 0, asked: [], said: "" })
+  for (const line of ["manina serve --stop", "manina serve", "manina skill install", "manina telemetry off", "manina schedule install", "manina web", "manina version", "manina"]) {
+    await expect(dryRunAll(["manina devices", line], run)).rejects.toThrow("is not run here")
+  }
+  expect(runs).toBe(0)
+  await expect(dryRun("manina serve --stop")).rejects.toThrow("is not run here")
+  expect(await dryRunAll(["manina devices", "manina help"], run)).toHaveLength(2)
+})
 
 test("every manina command line the skill shows is taken as written by the program's own argument parsing", async () => {
   const shown = examples()
@@ -74,10 +119,9 @@ test("every manina command line the skill shows is taken as written by the progr
   const picture = join(dir, "phone.jpg")
   const steps = join(dir, "steps.txt")
   writeFileSync(steps, "Open Settings\nTap General\nTap About\n")
-  for (const example of shown) {
-    // What the skill leaves for the agent to fill in, filled in.
-    const line = example.replace("/tmp/phone.jpg", picture).replace("FILE", steps).replace("X Y", "100 200").replace("TO_X TO_Y", "300 400")
-    const ran = await dryRun(line)
+  // What the skill leaves for the agent to fill in, filled in.
+  const lines = shown.map((example) => example.replace("/tmp/phone.jpg", picture).replace("FILE", steps).replace("X Y", "100 200").replace("TO_X TO_Y", "300 400"))
+  for (const { line, ...ran } of await dryRunAll(lines)) {
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
