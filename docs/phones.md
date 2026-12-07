@@ -204,8 +204,9 @@ In order of preference:
 ### Several iPhones from one Mac
 
 Written, **not tried**. One Mac holds several iPhones, each with a name (`manina iphone pair NAME`, then
-`--phone iphone:NAME`; the first is `main`, still plain `iphone` while it is the only one), each held on its own
-(`Device.id`: `iphone`, `iphone:NAME`), so runs on two phones go at once and two on one phone do not.
+`--phone iphone:NAME`; the first is `main` unless it was paired or renamed under another, still plain `iphone` while
+it is the only one), each held on its own (`Device.id`: `iphone` for the first whatever its name, `iphone:NAME`), so
+runs on two phones go at once and two on one phone do not.
 
 - **Bluetooth: one helper for all.** A Mac has one Bluetooth address and one GATT database, so two `radio`
   processes cannot both be a keyboard. The one helper serves every phone that paired (`owners`), and each report
@@ -222,18 +223,29 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   beside its own keyboard, mouse and headphones; only two were meant to be tried.
 - **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
   phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
-- **iphone.json** keeps the first phone (`main`) as the file's own fields, exactly the one-phone file from before
-  (`{identity, owner, phoneIp, denied}`), so that an older Manina reads it; the other phones are beside them in
+- **Naming and renaming.** With no phone paired, `pair NAME` makes NAME the first phone (in an empty file it is
+  made so; an unpaired first phone `iphone status` left there, `main`, is renamed to it); `pair` alone still gives
+  `main`. `rename OLD NEW` (`IPhone.rename`, `POST /iphone/rename`) changes the name and nothing else: pairing,
+  address, pointer travel and its source, `ways`, `mirrors` and the `former` entries under OLD go with it, and the
+  phone is reached as `iphone:NEW` (the first, still as plain `iphone`). It is held for it, so a run or a command on
+  it refuses it (409 `busy`, saying the phone is not renamed). The receiver keeps its name and key: another phone's
+  `Manina OLD` and `airplay-OLD.pem` are kept as `receiver` and `key` in its entry (dropped again when it is named
+  OLD again), so its mirroring goes on and nothing is chosen on the phone; `iphone status` names the receiver when
+  it is not `Manina NAME`. While it is kept, OLD is taken for a new phone (`iphoneNameTaken`). The first phone's
+  receiver is `Manina` whatever its name. `MANINA_POINTER_NAME` follows the name: one set for OLD is not read for NEW.
+- **iphone.json** keeps the first phone as the file's own fields, exactly the one-phone file from before
+  (`{identity, owner, phoneIp, denied}`), with `name` beside them only when it is not `main`, so that an older
+  Manina reads it (it ignores `name` and takes that phone for `main`); the other phones are beside them in
   `phones` (`[{name, identity, owner, ...}]`), and `former` keeps the Bluetooth device of each phone forgotten
   under the name it had. With one phone the file is the old one. **Going back** to an older Manina after a second
-  phone was added: it reads and drives `main` alone, keeps the rest of the file as it found it (this version reads
-  back whatever it changed in `main`), and the other phones are not driven until this version runs again. If
-  `main` was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
+  phone was added: it reads and drives the first phone alone, as `main`, keeps the rest of the file as it found it
+  (this version reads back whatever it changed in the first phone), and the other phones are not driven until this
+  version runs again. If the first phone was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
   (`{"phones": [{"name": "main", ...}]}`) is read too.
 - **Leftovers and forgetting**: a name nothing paired as is let go when its window closes (a mistyped `pair wrok`
   leaves nothing behind); one not paired is never among the phones `--phone iphone` or `pair`/`forget` without a
   name choose from. `forget NAME` beside other paired phones stops that phone's receiver at once (it leaves Screen
-  Mirroring) and takes it out of the file (`main` keeps its identity there); its Bluetooth device, still bonded with
+  Mirroring) and takes it out of the file (the first phone keeps its identity there); its Bluetooth device, still bonded with
   the Mac, is never taken as another name's in a later pairing (it is said to pair it again under its old name).
 - **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
   NAME's window is open (one window at a time), the new Bluetooth device that pairs is NAME's, unless it is already

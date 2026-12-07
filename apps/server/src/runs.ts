@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, MAIN_IPHONE, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { isAny, NotReadyError } from "./phones.ts"
@@ -59,8 +59,8 @@ export interface RunDeps {
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
-  constructor(owner: "run" | "command" = "run", stage: Stage = "run.start") {
-    super(owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again")
+  constructor(readonly owner: "run" | "command" = "run", stage: Stage = "run.start", what = "") {
+    super(what + (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
     coded(this, "busy", stage)
   }
 }
@@ -453,7 +453,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
  */
 export function localName(device: Pick<Device, "id" | "source">, several = pairedIphones().length > 1): { local?: string } {
   if (device.source !== "iphone" || !several) return {}
-  return { local: device.id === "iphone" ? `iphone:${MAIN_IPHONE}` : device.id }
+  return { local: device.id === "iphone" ? `iphone:${firstIphone()}` : device.id }
 }
 
 /** A finished run as the account's History shows it, next to browser runs. */

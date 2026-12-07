@@ -122,3 +122,42 @@ test("iphone pointer: where each iPhone's numbers come from; default and measure
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("iphone rename: says the new name and the receiver it still mirrors to; status says which receiver to choose", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-cli-rename-"))
+  const base = { bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  const sent: unknown[] = []
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/iphone/rename") {
+      const body = (await request.json()) as { name: string }
+      sent.push(body)
+      if (body.name === "main") return Response.json({ error: '"main" is taken: another iPhone of this Mac is iphone:main', code: "input_invalid", stage: "phones.pick" }, { status: 422 })
+      return Response.json({ ...base, name: body.name.toLowerCase(), receiver: "Manina twelve" })
+    }
+    if (url.pathname === "/iphone") return Response.json({ ...base, name: "kitchen", receiver: "Manina twelve" })
+    return Response.json({ error: "no" }, { status: 404 })
+  } })
+  const run = async (...args: string[]) => {
+    const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), ...args], {
+      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+    })
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+    return { code, said: stdout + stderr }
+  }
+  try {
+    writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
+    expect(await run("iphone", "rename", "twelve", "Kitchen")).toEqual({
+      code: 0,
+      said: 'iphone:twelve is now iphone:kitchen. Its picture still comes to "Manina twelve" under Screen Mirroring: nothing to choose again on the phone.\n',
+    })
+    expect(sent).toEqual([{ phone: "iphone:twelve", name: "Kitchen" }])
+    expect((await run("iphone", "status", "kitchen")).said).toContain("Receiver    Manina twelve (choose it under Screen Mirroring)")
+    expect(await run("iphone", "rename", "twelve", "main")).toMatchObject({ code: 1, said: expect.stringContaining('"main" is taken') })
+    expect((await run("iphone", "rename", "twelve")).code).not.toBe(0)
+  } finally {
+    await server.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

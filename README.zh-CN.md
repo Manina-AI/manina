@@ -68,7 +68,7 @@ manina iphone pair
 
 配对只需一次。之后手机会自行重连，只要它在镜像，Manina 就能用它。
 
-**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`），各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。`manina run "目标" --phone iphone:any` 按配对的先后，取第一部已连接、正在镜像、没在忙的 iPhone，并说出取的是哪一部（`iphone:名字`，`--json` 里是 `chosen`）；一部都没有时会被拒绝，并说明每部在做什么。`any` 和 `all` 不能用作名字。同一时间只能有一部在配对，一台 Mac 最多四部。每部 iPhone 的指针行程由 Manina 在第一个命令时自己测量（见下）。两部同时使用还没有在真机上试过。技能会教 coding agent 怎样用两部手机测试，比如一部发出的消息在另一部上收到。
+**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`；还没有配对任何 iPhone 时，`manina iphone pair 名字` 会把第一部叫这个名字，镜像时仍选 **Manina**）。`manina iphone rename 旧名 新名` 给一部改名，第一部也可以：配对和设置都保留，镜像的接收端也不变（`manina iphone status` 会说明选哪个），不用在手机上重新选；这部 iPhone 正在执行任务或命令时会被拒绝。各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。`manina run "目标" --phone iphone:any` 按配对的先后，取第一部已连接、正在镜像、没在忙的 iPhone，并说出取的是哪一部（`iphone:名字`，`--json` 里是 `chosen`）；一部都没有时会被拒绝，并说明每部在做什么。`any` 和 `all` 不能用作名字。同一时间只能有一部在配对，一台 Mac 最多四部。每部 iPhone 的指针行程由 Manina 在第一个命令时自己测量（见下）。两部同时使用还没有在真机上试过。技能会教 coding agent 怎样用两部手机测试，比如一部发出的消息在另一部上收到。
 
 | 命令 | |
 |---|---|
@@ -77,6 +77,7 @@ manina iphone pair
 | `manina iphone status [名字]` | 说明每部 iPhone 还缺什么 |
 | `manina iphone shot 文件` | 保存当前屏幕 |
 | `manina iphone forget [名字]` | 之后不再接受这部手机，直到它重新 `pair` |
+| `manina iphone rename 旧名 新名` | 之后叫它新名（`--phone iphone:新名`）；配对、设置和接收端都保留 |
 | `manina iphone pointer [名字] [measure]` | 每部 iPhone 的指针行程和来源；`measure` 重新测量 |
 
 <details>
@@ -240,7 +241,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录；列表每行以运行的 ID 开头，`show` 只需给出 ID 的开头 |
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
-| `iphone pair\|status\|forget [名字]`<br>`iphone shot 文件 [--phone iphone:名字]`<br>`iphone input [--phone iphone:名字] 命令` | iPhone（在 Mac 上）；有多部时用名字指定。任务或其他命令正在使用这部 iPhone 时，`iphone input` 会因手机忙而被拒绝 |
+| `iphone pair\|status\|forget [名字]`<br>`iphone rename 旧名 新名`<br>`iphone shot 文件 [--phone iphone:名字]`<br>`iphone input [--phone iphone:名字] 命令` | iPhone（在 Mac 上）；有多部时用名字指定。任务或其他命令正在使用这部 iPhone 时，`iphone input` 会因手机忙而被拒绝 |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to 目录 [--force]`<br>`skill show` | [把手机交给 coding agent](#3-把手机交给-coding-agent)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。指定目录时，用 `--to 目录` 代替 agent 名称。强制安装可以覆盖已有的 skill；卸载只移除 Manina 安装的文件 |
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |

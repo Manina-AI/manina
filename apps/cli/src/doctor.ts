@@ -191,7 +191,7 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
       ? { name: "mirroring", ok: true, saw: `on${s.model ? ` (${s.model})` : ""}` }
       : s.otherPicture
         ? // Nothing was turned away for it: the person chooses the right name on each phone.
-          { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `ask the person to choose, under Screen Mirroring, ${s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`} on the iPhone "${s.otherPicture}" and ${s.receiver} on this one` }
+          { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `ask the person to choose, under Screen Mirroring, ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)} on the iPhone "${s.otherPicture}" and ${s.receiver} on this one` }
         : { name: "mirroring", ok: false, saw: "off: there is no picture", next: `ask the person to open Control Centre on the iPhone and choose Screen Mirroring > ${s.receiver ?? "Manina"} (needed again after every server restart)` },
   )
   return checks

@@ -83,7 +83,11 @@ Pairing is once. After that the phone reconnects by itself, and Manina can use i
 
 **More than one iPhone:** `manina iphone pair NAME` pairs another one, called NAME (up to 20 letters, digits and
 `-`), the same way, except that it mirrors to **Manina NAME**. Each is then `--phone iphone:NAME` (the first is
-`iphone:main`), and each can run a task at the same time as the others. With several paired, `--phone iphone`
+`iphone:main`, unless it was paired under a name: with no iPhone paired yet, `manina iphone pair NAME` calls the
+first one NAME, and it still mirrors to **Manina**), and each can run a task at the same time as the others.
+`manina iphone rename OLD NEW` gives one another name, the first one too: it keeps its pairing and settings, and
+mirrors to the receiver it had (`manina iphone status` says which), so nothing is chosen again on the phone; it is
+refused while a run or a command has that iPhone. With several paired, `--phone iphone`
 is refused and the names are listed. `manina run "GOAL" --phone iphone:any` takes the first iPhone, in the order
 they were paired, that is connected, mirroring and not busy, and says which (`iphone:NAME`, and `chosen` in
 `--json`; a run on an iPhone named with `--phone` says its name the same way); when none is, it is refused with
@@ -99,6 +103,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone status [NAME]` | says what is missing, for each iPhone |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again |
+| `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
 | `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` measures it again |
 
 <details>
@@ -407,7 +412,7 @@ iPhones).
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer; the list starts each with its id, and `show` takes its start |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
-| `iphone pair\|status\|forget [NAME]`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac; NAME is one of several. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
+| `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](#3-give-the-phone-to-your-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |

@@ -1,4 +1,4 @@
-import { androidDevices, coded, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, openAndroid, pairedIphones, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
+import { androidDevices, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, openAndroid, pairedIphones, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -247,10 +247,45 @@ export class Phones {
         throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (three minutes at most)`), "busy", "phones.pick")
       }
     }
+    const known = iphoneNames()
+    if (!known.includes(chosen)) {
+      const taken = iphoneNameTaken(chosen)
+      if (taken) throw coded(new InputError(taken), "input_invalid", "phones.pick")
+    }
+    // No iPhone paired yet, and a name for it: the first phone (its identity, and its receiver "Manina") gets that
+    // name, so that it is not left behind as an unpaired "main" beside it.
+    if (name !== undefined && !paired.length && !known.includes(name) && known.length === 1) this.renameHeld(known[0]!, name)
     const phone = this.hold(chosen)
     phone.pair()
     this.held.get(chosen)?.watch.paired()
     return phone.status()
+  }
+
+  /**
+   * Call the iPhone `from` (with none, the only one) `to` from now on: refused for a name that cannot be given or is
+   * taken. Whoever calls it holds the phone (no run or command on it meanwhile). Its receiver keeps its name.
+   */
+  rename(from: string | undefined, to: string): IPhoneStatus {
+    const old = this.named(from)
+    const name = iphoneName(to)
+    if (name !== old) {
+      const taken = iphoneNameTaken(name, old)
+      if (taken) throw coded(new InputError(taken), "input_invalid", "phones.pick")
+    }
+    return this.renameHeld(old, name).status()
+  }
+
+  /** The iPhone held as `from` is held as `to` from now on, its usage stats following it. */
+  private renameHeld(from: string, to: string): IPhone {
+    const phone = this.hold(from)
+    phone.rename(to)
+    const held = this.held.get(from)
+    if (held) {
+      this.held.delete(from)
+      this.held.set(to, held)
+      phone.gone = () => void this.release(to, phone)
+    }
+    return phone
   }
 
   /** Forget an iPhone: it is not let in until it pairs again. With several, the one named. */
@@ -390,7 +425,7 @@ export class Phones {
   private ready(name?: string): IPhone {
     const phone = this.iphone(name)
     const status = phone.status()
-    const pair = status.name === MAIN_IPHONE ? "manina iphone pair" : `manina iphone pair ${status.name}`
+    const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
     if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with this Mac: run \`${pair}\``)
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
     if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)

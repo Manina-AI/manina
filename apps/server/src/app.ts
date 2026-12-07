@@ -2,14 +2,14 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { iphoneOf, Phones } from "./phones.ts"
-import { EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
+import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
 
@@ -222,6 +222,20 @@ export function createApp(options: AppOptions) {
   app.get("/iphones", (c) => c.json({ phones: phones.statuses() }))
   app.post("/iphone/pair", async (c) => c.json(phones.pair(await named(c))))
   app.post("/iphone/forget", async (c) => c.json(phones.forget(await named(c))))
+  // Renamed only while nothing uses it: a run on it keeps the name it started under.
+  app.post("/iphone/rename", async (c) => {
+    const body = renameBody.parse(await c.req.json())
+    const from = phones.named(iphoneOf(body.phone))
+    let held: Disposable
+    try {
+      held = await runs.hold({ id: iphoneId(from) })
+    } catch (error) {
+      if (error instanceof BusyError) throw new BusyError(error.owner, "server", `iphone:${from} is not renamed: `)
+      throw error
+    }
+    using _ = held
+    return c.json(phones.rename(from, body.name))
+  })
   app.post("/iphone/pointer", async (c) => {
     const { phone, travel } = pointerBody.parse(await c.req.json())
     if (travel !== "measure") return c.json(phones.pointer(iphoneOf(phone), travel))

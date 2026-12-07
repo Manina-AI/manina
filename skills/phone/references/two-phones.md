@@ -9,7 +9,9 @@ account Alice signed in on one iPhone, test account Bob on the other.
 ## Which phone
 
 `manina devices` lists the phones, each iPhone as `iphone:NAME`. Every command names its phone with `--phone`; one
-that names none is refused. Note which account is on which phone before you start.
+that names none is refused. Note which account is on which phone before you start. Names that say it help: ask the
+person before renaming (`manina iphone rename OLD NEW`, e.g. `alice`, `bob`), since their own commands use the
+names; the phone keeps its pairing and its receiver.
 
 A place belongs to the phone whose picture it came from: the two screens differ, often in size too. Never use a
 place read on one phone in a command for the other. `wait` and `tap --text` find their place on the phone named.

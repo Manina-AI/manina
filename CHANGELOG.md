@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An iPhone can be named when it pairs and renamed later. With no iPhone paired yet, `manina iphone pair kitchen`
+  pairs it as `iphone:kitchen` (it mirrors to **Manina**, as the first one always did); with no name it is `main`, as
+  before, and an iphone.json from before keeps its phone as `main`. `manina iphone rename OLD NEW` renames any of
+  them, the first one too: its pairing, address, pointer travel, ways and remembered devices go with it, and it
+  keeps the receiver it mirrors to (`manina iphone status` names it when it is not "Manina NEW"), so nothing is
+  chosen again on the phone and mirroring goes on. A name taken by another phone, or by the receiver a renamed one
+  kept, `any` and `all` are refused, and so is a rename while a run or a command has the phone.
 - Opening an app on an iPhone clears what Spotlight kept from the last search before typing the name: on iOS 16 a
   second open of the same app typed it twice and searched the web instead.
 - One Mac can hold several iPhones, each with a name, each used on its own and at the same time as the others:

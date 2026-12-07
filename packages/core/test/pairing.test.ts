@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { IPhone, iphoneNames, pairedIphones } from "../src/device/iphone/phone.ts"
+import { firstIphone, IPhone, iphoneId, iphoneNames, iphoneNameTaken, iphoneReceiver, loadIphone, pairedIphones } from "../src/device/iphone/phone.ts"
 import { codeOf } from "../src/stats.ts"
 
 // Pairing beside phones that are already paired, forgetting one of several, and iphone.json as an older Manina reads
@@ -45,6 +45,7 @@ function phone(name: string, { listening, moves = false, mirroring = true }: { l
   Object.defineProperty(radio.status, "ready", { get: () => Boolean(now()) })
   Object.assign(fake, {
     saved: me,
+    first: firstIphone() === name,
     receiver: name === "main" ? "Manina" : `Manina ${name}`,
     mirroring,
     session: 1,
@@ -240,4 +241,59 @@ test("an iPhone's pointer travel is three whole numbers that can be a screen's",
   const main = phone("main")
   for (const bad of [[0, 0, 0], [600, 543, 1177], [-71.5, 543, 1177]] as [number, number, number][]) expect(() => main.fake.setPointer(bad)).toThrow("three whole numbers")
   expect(main.fake.status().pointer).toEqual({ travel: [-71, 543, 1177], from: "default" })
+})
+
+/** A phone of `phone`'s, with what the constructor works out: whether it is the first, its receiver and key file. */
+function named(name: string, first: boolean) {
+  const p = phone(name)
+  Object.assign(p.fake, {
+    first,
+    id: first ? "iphone" : `iphone:${name}`,
+    receiver: first ? "Manina" : `Manina ${name}`,
+    keyName: first ? "airplay.pem" : `airplay-${name}.pem`,
+  })
+  return p
+}
+
+test("renamed, the first phone keeps the file's shape, with its name at the top; named back, the file is as it was", () => {
+  write(MAIN)
+  expect([iphoneNames(), firstIphone(), iphoneId("main")]).toEqual([["main"], "main", "iphone"])
+  const main = named("main", true)
+  main.fake.rename("kitchen")
+  expect(raw()).toEqual({ name: "kitchen", ...MAIN })
+  // Still the first phone: held as plain `iphone`, mirroring to plain "Manina".
+  expect([iphoneNames(), pairedIphones(), firstIphone(), iphoneId("kitchen"), iphoneReceiver("kitchen"), main.fake.id]).toEqual([["kitchen"], ["kitchen"], "kitchen", "iphone", "Manina", "iphone"])
+  // "main" is free now: a second phone may be called so, and is not the first.
+  expect([iphoneNameTaken("main"), iphoneId("main")]).toEqual([undefined, "iphone:main"])
+  main.fake.rename("main")
+  expect(raw()).toEqual(MAIN)
+})
+
+test("renamed, another phone takes all it has with it and keeps its receiver; its old name stays taken until it is named back", () => {
+  const twelve = { ...TWELVE, pointer: [-50, 481, 1034], measured: [-50, 480, 1036], ways: { back: "arrow" }, mirrors: ["T1"] }
+  write({ ...MAIN, former: { Z: "twelve", Y: "old" }, phones: [twelve] })
+  const p = named("twelve", false)
+  p.fake.rename("kitchen")
+  expect(raw()).toEqual({ ...MAIN, former: { Z: "kitchen", Y: "old" }, phones: [{ ...twelve, name: "kitchen", receiver: "Manina twelve", key: "airplay-twelve.pem" }] })
+  expect([p.fake.id, iphoneId("kitchen"), iphoneReceiver("kitchen"), p.fake.status().name]).toEqual(["iphone:kitchen", "iphone:kitchen", "Manina twelve", "kitchen"])
+  // The pointer travel and where it comes from go with it.
+  expect(p.fake.status().pointer).toMatchObject({ travel: [-50, 481, 1034], from: "saved" })
+  // A new phone called twelve would mirror to the same receiver.
+  expect(iphoneNameTaken("twelve")).toContain('iphone:kitchen still mirrors to the receiver "Manina twelve"')
+  expect(iphoneNameTaken("twelve", "kitchen")).toBeUndefined()
+  expect(iphoneNameTaken("main", "kitchen")).toContain("another iPhone of this Mac is iphone:main")
+  p.fake.rename("twelve")
+  expect(raw()).toEqual({ ...MAIN, former: { Z: "twelve", Y: "old" }, phones: [twelve] })
+})
+
+test("in a new config dir the first phone made is the first whatever its name; with no name it is main", () => {
+  loadIphone("kitchen")
+  expect(raw()).toEqual({ name: "kitchen", identity: expect.stringMatching(/^02:/) })
+  expect([firstIphone(), iphoneId("kitchen")]).toEqual(["kitchen", "iphone"])
+  loadIphone("work")
+  expect([iphoneNames(), iphoneId("work")]).toEqual([["kitchen", "work"], "iphone:work"])
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-pairing-"))
+  loadIphone("main")
+  expect(Object.keys(raw())).toEqual(["identity"])
+  expect(firstIphone()).toBe("main")
 })

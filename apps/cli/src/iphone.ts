@@ -5,8 +5,9 @@ import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
-const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes); NAME: another
-                              iPhone beside the first (up to 20 letters, digits and -), used as --phone iphone:NAME
+const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes); NAME: what it is
+                              called (up to 20 letters, digits and -; the first is main unless named), --phone iphone:NAME
+manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver
 manina iphone status [NAME]   every iPhone, or the one named
 manina iphone shot FILE [--phone iphone:NAME]       the mirrored screen now, as a JPEG
 manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer command: click, move DX DY, home, key cmd+space, type TEXT, ...
@@ -38,6 +39,8 @@ function describe(s: IPhoneStatus): string {
     `Bluetooth   ${s.bluetooth}${s.advertising ? ", visible as Manina" : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
+    // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
+    ...(s.receiver && s.receiver !== `Manina ${s.name}` && !(s.receiver === "Manina" && s.name === "main") ? [`Receiver    ${s.receiver} (choose it under Screen Mirroring)`] : []),
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
     ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`] : []),
@@ -59,6 +62,16 @@ function privateFile(file: string): void {
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
+  if (sub === "rename") {
+    if (rest.length !== 2) throw new UsageError(USAGE)
+    const status = await api.post<IPhoneStatus>("/iphone/rename", { phone: named(rest[0]), name: rest[1] })
+    const was = rest[0]!.toLowerCase()
+    const said =
+      status.name === was
+        ? `iphone:${was} is already called so.`
+        : `iphone:${was} is now iphone:${status.name}. Its picture still comes to "${status.receiver}" under Screen Mirroring: nothing to choose again on the phone.`
+    return out.print(status, said), 0
+  }
   if (sub === "pointer") {
     // NAME, then the three numbers (X0 is negative, so these are no options), `default` or `measure`; neither: what it is.
     const word = (value?: string) => value === "default" || value === "measure"

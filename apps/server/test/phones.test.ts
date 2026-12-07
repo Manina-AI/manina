@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { IPhone, iphoneHost, iphoneId, iphoneName, iphoneNames, setStatsSink, type IPhoneStatus } from "@manina/core"
+import { firstIphone, IPhone, iphoneHost, iphoneId, iphoneName, iphoneNames, loadIphone, setStatsSink, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
 import { iphoneOf, IPhoneWatch, missing, Phones, phoneSpec } from "../src/phones.ts"
 import { localName, runRecord } from "../src/runs.ts"
@@ -334,4 +334,92 @@ test("a run's iPhone by the name it has here, shown on this computer when there 
   const record = runRecord({ id: "1", at: "t", goal: "g", phone: "iPhone (iPhone13,2)", local: "iphone:twelve", planner: "own", plan: "", status: "done", text: "", seconds: 1, steps: [] }, "iphone")
   expect(JSON.stringify(record)).not.toContain("twelve")
   expect(JSON.stringify(record)).not.toContain("iPhone13")
+})
+
+/**
+ * Phones whose iPhones are stand-ins that keep iphone.json as the real ones do (made in it the first time, renamed
+ * in it), with no native program started: by name, as `hold` gives them.
+ */
+function keeping(phones: Phones) {
+  const made = new Map<string, IPhone>()
+  Object.assign(phones, {
+    hold: (name: string) => {
+      if (!made.has(name)) {
+        const saved = loadIphone(name)
+        const first = firstIphone() === name
+        const phone: any = Object.assign(Object.create(IPhone.prototype), {
+          saved,
+          first,
+          id: first ? "iphone" : `iphone:${name}`,
+          receiver: saved.receiver ?? (first ? "Manina" : `Manina ${name}`),
+          keyName: first ? "airplay.pem" : `airplay-${name}.pem`,
+          pair: () => {},
+        })
+        phone.status = () => ({ name: phone.saved.name, receiver: phone.receiver, paired: Boolean(phone.saved.owner), keyboard: true, mirroring: true, pairingSeconds: 0 })
+        made.set(name, phone)
+      }
+      const phone = made.get(name)!
+      made.delete(name)
+      made.set(((phone as unknown as { saved: { name: string } }).saved).name, phone)
+      return phone
+    },
+  })
+  return phones
+}
+const json = () => JSON.parse(readFileSync(iphoneFile(), "utf8"))
+
+test("`iphone pair NAME` with no iPhone yet pairs it under that name, as the first phone; with no name it is main, as before", () => {
+  const fresh = keeping(new Phones(() => { throw new Error("no brain") }))
+  expect(fresh.pair("kitchen")).toMatchObject({ name: "kitchen", receiver: "Manina" })
+  expect([iphoneNames(), json().name, json().phones]).toEqual([["kitchen"], "kitchen", undefined])
+  // `iphone status` first made the unpaired first phone, main: the name given takes its place.
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-phones-"))
+  const looked = keeping(new Phones(() => { throw new Error("no brain") }))
+  expect(looked.statuses().map((s) => s.name)).toEqual(["main"])
+  const identity = json().identity
+  expect(looked.pair("kitchen")).toMatchObject({ name: "kitchen", receiver: "Manina" })
+  expect([iphoneNames(), json()]).toEqual([["kitchen"], { name: "kitchen", identity }])
+  // No name: main, as on every install before.
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-phones-"))
+  expect(keeping(new Phones(() => { throw new Error("no brain") })).pair()).toMatchObject({ name: "main", receiver: "Manina" })
+  expect(Object.keys(json())).toEqual(["identity"])
+})
+
+test("renamed, the first phone is reached by its new name and by plain `iphone`; a name taken, reserved or malformed is refused", async () => {
+  writeFileSync(iphoneFile(), JSON.stringify({ identity: "02:00:00:00:00:01", owner: "A", phoneIp: "192.168.1.9" }))
+  const phones = keeping(new Phones(() => { throw new Error("no brain") }))
+  expect(phones.rename("main", "Kitchen")).toMatchObject({ name: "kitchen", receiver: "Manina" })
+  expect((await phones.pick("iphone:kitchen")).id).toBe("iphone")
+  expect((await phones.pick("iphone")).id).toBe("iphone")
+  expect(phones.named()).toBe("kitchen")
+  await expect(phones.pick("iphone:main")).rejects.toThrow('unknown phone "iphone:main" (this Mac\'s iPhones: iphone:kitchen)')
+  // A run on it says the name it has now.
+  expect(localName({ id: "iphone", source: "iphone" }, true)).toEqual({ local: "iphone:kitchen" })
+
+  writeFileSync(iphoneFile(), JSON.stringify({ ...json(), phones: [{ name: "work", identity: "02:00:00:00:00:02", owner: "B" }] }))
+  expect(() => phones.rename("work", "kitchen")).toThrow('"kitchen" is taken: another iPhone of this Mac is iphone:kitchen')
+  expect(() => phones.rename("work", "any")).toThrow("cannot name an iPhone: iphone:any and iphone:all")
+  expect(() => phones.rename("work", "my phone")).toThrow("use 1 to 20 letters, digits or -")
+  expect(() => phones.rename("nope", "x")).toThrow('unknown phone "iphone:nope"')
+  expect(phones.rename("work", "office")).toMatchObject({ name: "office", receiver: "Manina work" })
+  // A new phone may not be called work while office still mirrors to "Manina work".
+  expect(() => phones.pair("work")).toThrow('"work" is taken: iphone:office still mirrors to the receiver "Manina work"')
+  expect(phones.rename("office", "work")).toMatchObject({ name: "work", receiver: "Manina work" })
+  expect(json().phones).toEqual([{ name: "work", identity: "02:00:00:00:00:02", owner: "B" }])
+})
+
+test("a rename while a run or a command has the phone is refused with why, and the phone keeps its name", async () => {
+  twoPhones()
+  const { app, runs, phones } = createApp({ token: "t" })
+  keeping(phones)
+  const rename = (name: string) =>
+    app.request("/iphone/rename", { method: "POST", headers: { authorization: "Bearer t", "content-type": "application/json" }, body: JSON.stringify({ phone: "iphone:work", name }) })
+  {
+    using _ = await runs.hold({ id: "iphone:work" }, "run")
+    const refused = await rename("office")
+    expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([409, expect.stringMatching(/^iphone:work is not renamed: another manina run is using this phone/)])
+    expect(iphoneNames()).toEqual(["main", "work"])
+  }
+  const done = await rename("office")
+  expect([done.status, ((await done.json()) as IPhoneStatus).name, iphoneNames()]).toEqual([200, "office", ["main", "office"]])
 })

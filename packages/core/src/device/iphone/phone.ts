@@ -20,12 +20,19 @@ import { coded } from "../../stats.ts"
 
 /**
  * One phone in iphone.json in the config dir: its name, this computer's identity towards it, and the phone it is
- * paired with. The first phone (MAIN_IPHONE) is the file's own fields, as in the file from before there could be
- * several, which an older Manina reads; the others are in `phones` beside them (see `readFile`).
+ * paired with. The first phone is the file's own fields, as in the file from before there could be several, which
+ * an older Manina reads; the others are in `phones` beside them (see `readFile`).
  */
 interface Saved {
-  /** What the phone is called here: `--phone iphone:NAME`. */
+  /** What the phone is called here: `--phone iphone:NAME`. The first phone's is MAIN_IPHONE unless it was given one. */
   name: string
+  /**
+   * The receiver's name under Screen Mirroring and its key file in the config dir, kept when the phone is renamed,
+   * so that its mirroring goes on and nothing is chosen again on it. Absent: "Manina" and airplay.pem for the first
+   * phone, "Manina NAME" and airplay-NAME.pem for another.
+   */
+  receiver?: string
+  key?: string
   /** A MAC-like identity for AirPlay, made once. */
   identity: string
   /** The Bluetooth identity of the phone that paired. */
@@ -67,9 +74,13 @@ const CHANGE_MS = 1200
 /** The share of the screen a way must change to have done something (`changedShare`). */
 const CHANGED = 0.03
 
-/** What iphone.json holds: the phones, and the Bluetooth devices of phones forgotten, by the name they had. */
+/**
+ * What iphone.json holds: the phones, the name of the one whose fields are the file's own (`first`; none in a list
+ * an earlier build wrote without the first phone), and the Bluetooth devices of phones forgotten, by their name.
+ */
 interface Stored {
   phones: Saved[]
+  first?: string
   former: Record<string, string>
 }
 
@@ -79,7 +90,10 @@ export type Locator = (frame: Uint8Array, text: string) => Promise<[x: number, y
 export type { IPhoneStatus } from "@manina/contracts"
 
 const NAME = "Manina"
-/** The first phone, and the one a file from before there could be several holds: its receiver is plain NAME. */
+/**
+ * The name of the first phone when it was given none: the one a file from before there could be several holds,
+ * and the one `manina iphone pair` with no name pairs. Its receiver is plain NAME whatever it is called.
+ */
 export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
 /**
@@ -168,8 +182,9 @@ export const MAX_IPHONES = 4
 
 /**
  * iphone.json. The first phone is the file's own fields (`{identity, owner, phoneIp, denied}`, the file from before
- * there could be several, which an older Manina reads and writes); a list written by an earlier build of this
- * (`{"phones": [{"name": "main", ...}]}`) is read too. The other phones are in `phones`.
+ * there could be several, which an older Manina reads and writes), with its `name` when it is not MAIN_IPHONE; a
+ * list written by an earlier build of this (`{"phones": [{"name": "main", ...}]}`) is read too. The other phones are
+ * in `phones`.
  */
 function readFile(): Stored {
   let saved: any
@@ -180,10 +195,11 @@ function readFile(): Stored {
   }
   if (!saved || typeof saved !== "object") return { phones: [], former: {} }
   const listed: Saved[] = (Array.isArray(saved.phones) ? saved.phones : []).filter((p: Saved) => typeof p?.identity === "string" && typeof p.name === "string")
-  const { phones: _, former: __, name: ___, ...top } = saved
-  const first = typeof top.identity === "string" ? { ...top, name: MAIN_IPHONE } : listed.find((p) => p.name === MAIN_IPHONE)
+  const { phones: _, former: __, ...top } = saved
+  const name = typeof top.name === "string" && /^[a-z0-9][a-z0-9-]{0,19}$/.test(top.name) ? top.name : MAIN_IPHONE
+  const first: Saved | undefined = typeof top.identity === "string" ? { ...top, name } : listed.find((p) => p.name === MAIN_IPHONE)
   const former = saved.former && typeof saved.former === "object" && !Array.isArray(saved.former) ? saved.former : {}
-  return { phones: [...(first ? [first] : []), ...listed.filter((p) => p.name !== MAIN_IPHONE)], former }
+  return { phones: [...(first ? [first] : []), ...listed.filter((p) => p.name !== first?.name)], first: first?.name, former }
 }
 
 /**
@@ -191,10 +207,12 @@ function readFile(): Stored {
  * it had. With others, they are in `phones` (an older Manina keeps them, and drives the first alone), and the first
  * phone's fields stay at the top even before it paired, so that the older one never writes the file anew.
  */
-function writeFile({ phones, former }: Stored) {
-  const others = phones.filter((p) => p.name !== MAIN_IPHONE)
-  const { name: _, ...first } = phones.find((p) => p.name === MAIN_IPHONE) ?? { name: MAIN_IPHONE, identity: newIdentity() }
-  const body = { ...first, ...(others.length ? { phones: others } : {}), ...(Object.keys(former).length ? { former } : {}) }
+function writeFile({ phones, first, former }: Stored) {
+  const head: Saved = (first !== undefined && phones.find((p) => p.name === first)) || { name: MAIN_IPHONE, identity: newIdentity() }
+  const others = phones.filter((p) => p !== head)
+  // Its name only when it was given one: an untouched file stays as it was.
+  const { name, ...fields } = head
+  const body = { ...(name !== MAIN_IPHONE ? { name } : {}), ...fields, ...(others.length ? { phones: others } : {}), ...(Object.keys(former).length ? { former } : {}) }
   writeFileSync(file(), JSON.stringify(body), { mode: 0o600 })
 }
 
@@ -203,14 +221,38 @@ function loadAll(): Saved[] {
   return readFile().phones
 }
 
-/** The phone called `name`, made (and written) the first time. */
-function load(name: string): Saved {
+/** The phone called `name`, made (and written) the first time: the first phone, by any name, in an empty file. */
+export function loadIphone(name: string): Saved {
   const stored = readFile()
   const found = stored.phones.find((p) => p.name === name)
   if (found) return found
   const saved: Saved = { name, identity: newIdentity() }
-  writeFile({ ...stored, phones: [...stored.phones, saved] })
+  writeFile({ ...stored, phones: [...stored.phones, saved], first: stored.first ?? (stored.phones.length ? undefined : name) })
   return saved
+}
+
+/** The name of the first phone, whose fields are the file's own: MAIN_IPHONE when the file holds none yet. */
+export function firstIphone(): string {
+  return readFile().first ?? MAIN_IPHONE
+}
+
+/** The receiver a phone's picture comes to, under Screen Mirroring: "Manina" for the first, "Manina NAME" else. */
+export function iphoneReceiver(name: string): string {
+  const stored = readFile()
+  const saved = stored.phones.find((p) => p.name === name)
+  return saved?.receiver ?? (name === (stored.first ?? MAIN_IPHONE) ? NAME : `${NAME} ${name}`)
+}
+
+/**
+ * Why `name` cannot be given to a phone now called `self` (or to a new one), or undefined: another phone is called
+ * so, or still mirrors to the receiver that name would have ("Manina NAME", kept by a phone renamed from it).
+ */
+export function iphoneNameTaken(name: string, self?: string): string | undefined {
+  for (const p of loadAll()) {
+    if (p.name === self) continue
+    if (p.name === name) return `"${name}" is taken: another iPhone of this Mac is iphone:${name}`
+    if (p.receiver === `${NAME} ${name}`) return `"${name}" is taken: iphone:${p.name} still mirrors to the receiver "${p.receiver}", which an iPhone called ${name} would have`
+  }
 }
 
 /** Whether a phone has paired with this computer. */
@@ -252,7 +294,7 @@ export const IPHONE_CHOICES = ["any", "all"]
 
 /** The id an iPhone is held by (`Device.id`): the first phone keeps the one there was before there could be several. */
 export function iphoneId(name: string): string {
-  return name === MAIN_IPHONE ? "iphone" : `iphone:${name}`
+  return name === firstIphone() ? "iphone" : `iphone:${name}`
 }
 
 /**
@@ -261,7 +303,7 @@ export function iphoneId(name: string): string {
  */
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
-  readonly id: string
+  id: string
   readonly source = "iphone"
   /** What the phone chooses under Screen Mirroring: "Manina" for the first phone, "Manina NAME" for another. */
   readonly receiver: string
@@ -275,6 +317,10 @@ export class IPhone implements Device {
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
 
   private saved: Saved
+  /** This phone's fields are the file's own (`firstIphone`): its id is "iphone", its receiver plain NAME. */
+  private first = false
+  /** Its receiver's key file in the config dir. */
+  private keyName = "airplay.pem"
   private helper: string
   private radio: RadioView
   private air: AirPlay
@@ -339,10 +385,11 @@ export class IPhone implements Device {
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
     const receiver = nativePath(host.receiver)
-    this.saved = load(name)
-    this.id = iphoneId(name)
-    const main = name === MAIN_IPHONE
-    this.receiver = main ? NAME : `${NAME} ${name}`
+    this.saved = loadIphone(name)
+    this.first = firstIphone() === name
+    this.id = this.first ? "iphone" : `iphone:${name}`
+    this.receiver = this.saved.receiver ?? (this.first ? NAME : `${NAME} ${name}`)
+    this.keyName = this.saved.key ?? (this.first ? "airplay.pem" : `airplay-${name}.pem`)
     this.video = new Video(this.helper)
     const [width = 480, height = 1040, fps = 5] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
     const phones = loadAll()
@@ -360,7 +407,7 @@ export class IPhone implements Device {
       program: receiver,
       name: this.receiver,
       identity: this.saved.identity,
-      keyFile: join(configDir(), main ? "airplay.pem" : `airplay-${name}.pem`),
+      keyFile: join(configDir(), this.keyName),
       width,
       height,
       fps,
@@ -468,7 +515,7 @@ export class IPhone implements Device {
       stage: (this.foreign && this.wrongPicture()) || this.checkNote || radio.stage,
       // Another phone's picture on this receiver is no picture of this one.
       mirroring: this.mirroring && !this.foreign,
-      ...(this.foreign ? { otherPicture: this.foreign } : {}),
+      ...(this.foreign ? { otherPicture: this.foreign, otherReceiver: iphoneReceiver(this.foreign) } : {}),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: Math.max(0, Math.ceil((this.pairingUntil - Date.now()) / 1000)),
@@ -513,7 +560,7 @@ export class IPhone implements Device {
     this.pairingUntil = 0
     this.kept = this.took = undefined
     this.radio.accept(false)
-    if (!this.saved.owner && this.saved.name !== MAIN_IPHONE) {
+    if (!this.saved.owner && !this.first) {
       // A name nothing paired as (mistyped, say) is no phone of this computer's: it blocks nothing afterwards.
       this.save({}, true)
       this.air.close()
@@ -522,6 +569,30 @@ export class IPhone implements Device {
     }
     if (this.saved.phoneIp) this.air.admit(this.saved.phoneIp)
     else this.air.close()
+  }
+
+  /**
+   * Call this phone `to` from now on (a name `iphoneName` gave, and `iphoneNameTaken` let be). All it has goes with
+   * it: its pairing, address, pointer travel, ways, AirPlay ids, and the devices remembered as its own when it was
+   * forgotten. Its receiver keeps its name and key ("Manina OLD" stays, unless it is "Manina TO" again), so its
+   * mirroring goes on and nothing is chosen again on the phone; the first phone's is plain NAME whatever its name.
+   */
+  rename(to: string): void {
+    const from = this.saved.name
+    if (to === from) return
+    const keep = !this.first && this.receiver !== `${NAME} ${to}`
+    this.saved = { ...this.saved, name: to, receiver: keep ? this.receiver : undefined, key: keep ? this.keyName : undefined }
+    if (!keep) {
+      delete this.saved.receiver
+      delete this.saved.key
+    }
+    const stored = readFile()
+    const at = stored.phones.findIndex((p) => p.name === from)
+    if (at < 0) stored.phones.push(this.saved)
+    else stored.phones[at] = this.saved
+    for (const [device, name] of Object.entries(stored.former)) if (name === from) stored.former[device] = to
+    writeFile({ ...stored, first: stored.first === from ? to : stored.first })
+    if (!this.first) this.id = `iphone:${to}`
   }
 
   /**
@@ -539,7 +610,7 @@ export class IPhone implements Device {
     this.checkNote = ""
     const others = loadAll().some((p) => p.name !== this.saved.name && p.owner)
     const owner = this.saved.owner
-    this.save({ owner: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && this.saved.name !== MAIN_IPHONE)
+    this.save({ owner: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
     if (owner) {
       const stored = readFile()
       stored.former[owner] = this.saved.name
@@ -587,7 +658,7 @@ export class IPhone implements Device {
 
   /** What is said when another of this computer's phones mirrors to this one's receiver. */
   private wrongPicture(): string {
-    const other = this.foreign === MAIN_IPHONE ? NAME : `${NAME} ${this.foreign}`
+    const other = iphoneReceiver(this.foreign!)
     return `the picture on "${this.receiver}" is the iPhone "${this.foreign}": on that iPhone, choose Screen Mirroring > ${other}; on this one ("${this.saved.name}"), ${this.receiver}`
   }
 

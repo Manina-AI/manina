@@ -229,6 +229,13 @@ export interface DeviceList {
 export const phoneBody = z.object({ phone: z.string().optional() })
 
 /**
+ * POST /iphone/rename: the iPhone `phone` names ("iphone:NAME"; with none, the only one) is called `name` from now on.
+ * Refused (409, `busy`) while a run or a command has it, and (422) for a name that cannot be given or is taken.
+ * Answered with its status: `receiver` is still the one it mirrors to.
+ */
+export const renameBody = z.object({ phone: z.string().optional(), name: z.string() })
+
+/**
  * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
  * it: while a run or a direct command has the iPhone, it is refused with 409 and code `busy`, and nothing is sent.
  */

@@ -43,7 +43,10 @@ export interface DeviceInfo {
 }
 
 export interface IPhoneStatus {
-  /** What the phone is called on this Mac (`--phone iphone:NAME`): "main" for the first one. */
+  /**
+   * What the phone is called on this Mac (`--phone iphone:NAME`): "main" for the first one unless it was paired or
+   * renamed under another name.
+   */
   name: string
   /** What the phone chooses under Screen Mirroring for it: "Manina", or "Manina NAME" for another phone. */
   receiver: string
@@ -67,6 +70,8 @@ export interface IPhoneStatus {
    * (`mirroring` is false), and nothing was turned away for it.
    */
   otherPicture?: string
+  /** The receiver that other iPhone mirrors to, to be chosen on it instead. */
+  otherReceiver?: string
   /**
    * The pointer's travel on this phone ("x0 width height" in `move` units) and where it comes from: an environment
    * key, set by hand with `manina iphone pointer` (`saved`), measured by Manina on this phone, or the iPhone 15 Pro

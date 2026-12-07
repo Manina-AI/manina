@@ -33,6 +33,7 @@ function phone(name: string, sender: string | undefined, { moves = false, pairin
   Object.assign(phone, {
     saved: me,
     receiver: name === "main" ? "Manina" : `Manina ${name}`,
+    first: name === "main",
     mirroring: true,
     session: 1,
     checkNote: "",
