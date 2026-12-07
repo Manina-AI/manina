@@ -3,18 +3,25 @@
 // keys that work now. Everything it knows comes from the Session.
 //
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
-// done, red for what broke. Every state also has a mark or a word of its own, so it reads without colour.
+// done, red for what broke. Every state also has a mark or a word of its own, so it reads without colour. The
+// colours are the site's, from theme.ts. Before anything is done the splash (splash.tsx) stands above the slot.
 
-import { Box, Static, Text, useApp, useInput, usePaste, useWindowSize } from "ink"
+import { Box, renderToString, Static, Text, useApp, useInput, usePaste, useWindowSize } from "ink"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { clock, OUTCOME_MARK, planRows, stepParts, type Line, type Session } from "@manina/client"
+import { clock, OUTCOME_MARK, planRows, type Line, type Session } from "@manina/client"
 import type { RunStatus } from "@manina/contracts"
+import { VERSION } from "@manina/core"
+import { gray, ink, signal } from "../theme.ts"
+import { Hello, Splash } from "./splash.tsx"
+import { StepCard, StepLine } from "./step.tsx"
 
-const ACT = "#F26A2A"
-const TURN = "#E6B422"
-const GOOD = "#7DB28A"
-const BAD = "#E2503A"
-const OUTCOME_COLOR: Record<RunStatus, string | undefined> = { done: GOOD, needs: TURN, error: BAD, stopped: undefined, max_steps: ACT }
+const ACT = signal("act")
+const TURN = signal("turn")
+const BAD = signal("bad")
+const OUTCOME_COLOR: Record<RunStatus, string | undefined> = { done: signal("good"), needs: TURN, error: BAD, stopped: undefined, max_steps: ACT }
+/** A chip in a signal's colour; reversed, with colour off. */
+const chip = (color: string | undefined) => (color ? { backgroundColor: color, color: "black" } : { inverse: true })
+const HELLO_MS = 6000
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 const DOING = { starting: "starting", planning: "planning", acting: "acting", asking: "your turn" }
 
@@ -46,7 +53,7 @@ function Plan({ plan, reason }: { plan: string; reason?: string }) {
 }
 
 /** One line of what has happened, set out by its kind. */
-function Said({ line, columns }: { line: Line; columns: number }) {
+function Said({ line, columns, plain }: { line: Line; columns: number; plain?: boolean }) {
   if (line.kind === "goal")
     return (
       <Text>
@@ -61,20 +68,9 @@ function Said({ line, columns }: { line: Line; columns: number }) {
     const reason = why.replace(/:$/, "")
     return <Plan plan={rest.join("\n")} reason={reason} />
   }
-  if (line.kind === "step" && line.step) {
-    const s = stepParts(line.step)
-    // Terminal cells, rather than UTF-16 units: a CJK character occupies two columns.
-    const verb = s.verb + " ".repeat(Math.max(1, (columns >= 60 ? 12 : 1) - Bun.stringWidth(s.verb)))
-    const target = s.target + " ".repeat(Math.max(1, (columns >= 60 ? 37 : 1) - Bun.stringWidth(s.target)))
-    return (
-      <Text>
-        {"  "}
-        <Text dimColor>{s.n}</Text>
-        {"  " + verb + target}
-        <Text dimColor>{s.time}</Text>
-      </Text>
-    )
-  }
+  // The version and the first hint: the splash says them, above the slot (plain, the line does).
+  if (line.opening && !plain) return null
+  if (line.kind === "step" && line.step) return plain ? <StepLine step={line.step} columns={columns} /> : <StepCard step={line.step} columns={columns} />
   if (line.status) {
     // "status · N steps · Ns · what it says": the mark and the word, the count and the time, then the sentence.
     const [, steps = "", time = "", ...rest] = line.text.split(" · ")
@@ -121,10 +117,46 @@ function Said({ line, columns }: { line: Line; columns: number }) {
   return <Text dimColor>{inset(line.text)}</Text>
 }
 
-export function App({ session }: { session: Session }) {
+/**
+ * `plain`: the interface as it was before the splash, the cards and the slot kept at the foot of the window
+ * (manina --plain, or MANINA_PLAIN=1).
+ */
+export function App({ session, plain = false }: { session: Session; plain?: boolean }) {
   const view = useSyncExternalStore(session.subscribe, session.snapshot)
   const { exit } = useApp()
-  const { columns } = useWindowSize()
+  const { columns, rows } = useWindowSize()
+  /** How many rows each line of what has happened takes, at a width: worked out once. */
+  const heights = useRef(new Map<string, number>())
+  /**
+   * The lines of what has happened that are drawn, and the rows the newest of them take on the window (up to all
+   * of it). The slot stays at the foot of the window, as in a full-screen program, while they do not yet fill it:
+   * the part below them grows to the rows they leave. The window was cleared when the interface opened
+   * (index.tsx), so they are all that is above it. A new line is measured before it is drawn, and drawn in the
+   * same frame as the part below shrinks for it: drawn first, it would push the lines above off the window. It
+   * cannot be measured while the interface itself is being drawn, hence the moment's wait.
+   * Two rows are left out: the empty one over the frame (its margin), and the last, the cursor's, as Ink ends a
+   * frame shorter than the window with a line end.
+   */
+  const [drawn, setDrawn] = useState<{ lines: Line[]; seen: number }>({ lines: [], seen: 0 })
+  useEffect(() => {
+    if (plain) return
+    const timer = setTimeout(() => {
+      let seen = 0
+      for (let at = view.lines.length - 1; at >= 0 && seen < rows; at--) {
+        const line = view.lines[at]!
+        const key = `${line.n}:${columns}`
+        let height = heights.current.get(key)
+        if (height === undefined) {
+          const text = renderToString(<Said line={line} columns={columns} />, { columns })
+          heights.current.set(key, (height = text ? text.split("\n").length : 0))
+        }
+        seen += height
+      }
+      setDrawn({ lines: view.lines, seen: Math.min(rows, seen) })
+    })
+    return () => clearTimeout(timer)
+  }, [plain, view.lines, columns, rows])
+  const lines = plain ? view.lines : drawn.lines
   const [input, setInput] = useState("")
   /** What was entered before, newest last, and where the arrow keys are in it. */
   const [past, setPast] = useState<string[]>([])
@@ -132,6 +164,13 @@ export function App({ session }: { session: Session }) {
   /** What was being typed when the arrow keys went back to an earlier line. */
   const [draft, setDraft] = useState("")
   const [tick, setTick] = useState(0)
+  /** When /hi was typed: the character stays HELLO_MS. */
+  const [hello, setHello] = useState(0)
+  useEffect(() => {
+    if (!hello) return
+    const timer = setTimeout(() => setHello(0), HELLO_MS)
+    return () => clearTimeout(timer)
+  }, [hello])
   /** When the first character of what is in the box was typed: an answer must be younger than its question. */
   const since = useRef<number | undefined>(undefined)
   /**
@@ -151,6 +190,8 @@ export function App({ session }: { session: Session }) {
     const line = text.current
     const typedSince = since.current
     clear()
+    // /hi is not a command: the character comes to say hello for a moment, and nothing is sent.
+    if (line.trim() === "/hi") return setHello(Date.now())
     // A line that signs in may carry a key: it is not kept to be called back.
     if (line.trim() && !/^\s*\/login\b/.test(line)) setPast((lines) => [...lines.filter((old) => old !== line), line].slice(-50))
     setAt(0)
@@ -207,25 +248,32 @@ export function App({ session }: { session: Session }) {
 
   const run = view.run
   const asking = run?.asking
-  const planInScrollback = useMemo(() => view.lines.findLast((line) => line.kind === "plan" || line.kind === "goal")?.kind === "plan", [view.lines])
+  const planInScrollback = useMemo(() => lines.findLast((line) => line.kind === "plan" || line.kind === "goal")?.kind === "plan", [lines])
   const seconds = run ? (performance.now() - run.since) / 1000 : 0
   const setup = view.setup
   const rule = "─".repeat(Math.max(1, columns))
+  // The rule over the slot takes the colour of what is going on: Manina acting, or the person's turn.
+  const ruleColor = asking ? TURN : run ? ACT : undefined
+  // Nothing has been done yet: no task followed, nothing said but the opening line.
+  const fresh = !plain && !run && !view.ended && lines.every((line) => line.opening)
+  const steps = run ? `step ${String(run.steps).padStart(2, "0")}` : ""
   // What the slot expects, said before the prompt when it is not a goal or a message.
   const expects = asking && !asking.sent ? (asking.code ? "code" : "y/n") : ""
   const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? ask · esc stop" : "/help for commands"
   return (
     <>
-      <Static items={view.lines}>{(line) => <Said key={line.n} line={line} columns={columns} />}</Static>
-      <Box flexDirection="column" marginTop={1}>
+      <Static items={lines}>{(line) => <Said key={line.n} line={line} columns={columns} plain={plain} />}</Static>
+      <Box flexDirection="column" marginTop={1} minHeight={plain ? undefined : Math.max(0, rows - 2 - drawn.seen)}>
+        {hello > 0 && <Hello key={hello} />}
+        {fresh && !hello && <Splash version={VERSION} columns={columns} phone={setup?.phone} unconnected={setup ? !setup.connected : false} />}
         {run?.plan && !planInScrollback ? <Plan plan={run.plan} /> : null}
         {run && !asking && (
           <Text>
             {"  "}
             <Text color={ACT}>
-              {SPIN[tick % SPIN.length]} {DOING[run.phase]}
+              {SPIN[tick % SPIN.length]} <Text bold>{DOING[run.phase]}</Text>
             </Text>
-            <Text dimColor>{`  step ${String(run.steps).padStart(2, "0")} · ${clock(seconds)}`}</Text>
+            <Text dimColor>{`  ${steps} · ${clock(seconds)}`}</Text>
           </Text>
         )}
         {asking && (
@@ -233,12 +281,12 @@ export function App({ session }: { session: Session }) {
             <Text>
               {"  "}
               <Text color={TURN}>▌</Text>{" "}
-              <Text backgroundColor={TURN} color="black" bold>
+              <Text {...chip(TURN)} bold>
                 {asking.code ? " CONFIRM " : " ASK "}
               </Text>
               <Text dimColor>{asking.code ? "  it cannot be undone" : "  not sure"}</Text>
             </Text>
-            {view.lines.at(-1)?.kind !== "ask" && <Text bold>{inset(asking.question)}</Text>}
+            {lines.at(-1)?.kind !== "ask" && <Text bold>{inset(asking.question)}</Text>}
             <Text>
               {"  "}
               <Text color={TURN}>▌</Text>{" "}
@@ -267,7 +315,10 @@ export function App({ session }: { session: Session }) {
             {SPIN[tick % SPIN.length]} a model is answering…
           </Text>
         )}
-        <Text dimColor>{rule}</Text>
+        <Box flexGrow={1} />
+        <Text color={ruleColor ?? ink(gray.border)} dimColor={!ruleColor}>
+          {rule}
+        </Text>
         <Text>
           {" "}
           {expects && <Text color={TURN}>{expects + " "}</Text>}
@@ -275,13 +326,16 @@ export function App({ session }: { session: Session }) {
           {input}
           <Text inverse> </Text>
         </Text>
-        <Text dimColor>{rule}</Text>
-        <Box width={columns} justifyContent="space-between">
+        <Text color={ink(gray.border)} dimColor>
+          {rule}
+        </Text>
+        {/* Narrow, the keys go under the line rather than squeeze the phone and the models out of it. */}
+        <Box width={columns} justifyContent="space-between" flexDirection={columns < 80 ? "column" : "row"}>
           <Box flexShrink={1}>
             <Text wrap="truncate-end">
               {" "}
               {asking ? (
-                <Text backgroundColor={TURN} color="black" bold>
+                <Text {...chip(TURN)} bold>
                   {" YOUR TURN "}
                 </Text>
               ) : (
@@ -289,13 +343,25 @@ export function App({ session }: { session: Session }) {
                   {" " + (setup?.mode ?? "ask").toUpperCase() + " "}
                 </Text>
               )}
-              <Text dimColor>
-                {run ? `  ${run.phone || setup?.phone || ""}${asking ? ` · held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : ""}` : !setup ? "  " + view.status : setup.connected ? `  ${setup.phone}   ${setup.planner} → ${setup.actor}` : `  ${setup.phone}   nothing is connected: /login`}
-              </Text>
+              {setup || run ? (
+                <>
+                  {"  "}
+                  <Text color={(run?.phone || setup?.phone) && setup?.phone !== "no phone" ? signal("good") : ink(gray.soft)}>●</Text>
+                  <Text dimColor>
+                    {` ${run?.phone || setup?.phone || ""}`}
+                    {run && (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   ${steps}`)}
+                    {setup && (setup.connected ? `   ${setup.planner} → ${setup.actor}` : "   nothing is connected: /login")}
+                  </Text>
+                </>
+              ) : (
+                <Text dimColor>{"  " + view.status}</Text>
+              )}
             </Text>
           </Box>
-          <Box flexShrink={0} maxWidth={columns} marginLeft={columns < 40 ? 0 : 2}>
-            <Text dimColor>{keys}</Text>
+          <Box flexShrink={0} maxWidth={columns} marginLeft={columns < 80 ? 1 : 2}>
+            <Text dimColor wrap="truncate-end">
+              {keys}
+            </Text>
           </Box>
         </Box>
       </Box>

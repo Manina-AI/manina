@@ -1,13 +1,13 @@
 import { printable } from "@manina/client"
+import { colorAllowed, tone } from "./theme.ts"
 
 export { printable }
 
-/** Whether a stream takes colors: a terminal, when nobody asked for none (NO_COLOR, TERM=dumb). */
-export const colors = (stream: { isTTY?: boolean }): boolean => Boolean(stream.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb"
+/** Whether a stream takes colors: a terminal, when nobody asked for none (NO_COLOR, FORCE_COLOR=0, TERM=dumb). */
+export const colors = (stream: { isTTY?: boolean }): boolean => Boolean(stream.isTTY) && colorAllowed()
 
-/** `text` in a color (red, green or yellow) when `on`, else as it is. */
-export const paint = (color: "red" | "green" | "yellow", text: string, on: boolean): string =>
-  on ? `\x1b[${{ red: 31, green: 32, yellow: 33 }[color]}m${text}\x1b[39m` : text
+/** `text` in a signal's color (theme.ts) when `on`, else as it is. Plain output keeps to the 16 basic colors. */
+export const paint = (color: "good" | "turn" | "bad", text: string, on: boolean): string => (on ? `\x1b[${tone[color].ansi}m${text}\x1b[39m` : text)
 
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {
@@ -33,7 +33,7 @@ export class Output {
     const message = error instanceof Error ? error.message : String(error)
     if (this.json) console.log(JSON.stringify({ status: "error", error: message, data }))
     // Only the name is red: the message is what to read, and often says what to do next.
-    else console.error(paint("red", "manina:", colors(process.stderr)) + " " + printable(message))
+    else console.error(paint("bad", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1
   }
 }
