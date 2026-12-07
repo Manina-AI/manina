@@ -53,7 +53,7 @@ export PATH="$PWD/.build/manina-$target:$PATH"
 
 ```sh
 npm i -g manina   # 从 release 下载这台电脑用的程序，并用 SHA256SUMS 校验
-manina update     # 以后：用同样的方式装上最新版本（当初用 pnpm 或 bun 装的就用它们）
+manina update     # 以后：用同样的方式装上最新版本（当初用 pnpm 或 bun 全局安装的就用它们）
 ```
 
 也可解压对应的[发布包](https://github.com/Manina-AI/manina/releases)。用 `manina help` 可查看已安装版本支持的命令。
@@ -241,7 +241,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动）；`serve --ensure` 打印供客户端使用的地址和访问令牌 |
-| `update [--check] [--force]` | 用当初安装它的包管理器装上最新版本（`npm install -g`、`pnpm add -g` 或 `bun add -g`；设了 `MANINA_UPDATE_COMMAND` 就用它代替，其中的 `{version}` 和 `{package}` 会被填上）。装好后停掉服务进程，下一个命令会启动新版本的；在 Manina 装过 skill 的地方装上新版本的 skill；删掉 `~/.manina/versions` 里其他版本的程序。有任务正在进行时不更新，除非加 `--force`。`--check` 只说最新版本是哪个：`latest` 上的，预发布版本则取 `latest` 和 `next` 中较新的。解压的发布包和源码不会自己更新，只说去哪里拿最新的 |
+| `update [--check] [--force]` | 先确认该版本的 release 里有这台电脑用的程序，再用当初全局安装它的包管理器装上最新版本（`npm install -g`、`pnpm add -g` 或 `bun add -g`；设了 `MANINA_UPDATE_COMMAND` 就用它代替，其中的 `{version}` 和 `{package}` 会被填上）。只有装完后这个 `manina` 确实是新版本、程序也能启动，才算更新成功。之后对每个由 Manina 把 skill 装在 agent 自己 skill 目录里的 agent，由新版本装上它的 skill（用 `skill install --to 目录` 装到别处的找不到）。有任务正在进行、或服务进程说不出有没有任务时，什么都不做，除非加 `--force`。它不停任何服务进程：正在运行的那个保持旧版本，直到下一个命令启动新版本的来代替它。它不删除任何东西：旧版本的程序留在 `~/.manina/versions`。项目 `node_modules` 里的副本、解压的发布包和源码不会更新，只说该怎么做。`--check` 只说最新版本是哪个：`latest` 上的，预发布版本则取 `latest` 和 `next` 中较新的 |
 | `help`<br>`version` | 命令列表（文本）；版本号 |
 
 | 设置 | |

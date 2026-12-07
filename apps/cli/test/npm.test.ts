@@ -2,7 +2,7 @@
 // and served from this process. HOME is a folder of the test's own: nothing is fetched into this computer's ~/.manina.
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -33,6 +33,9 @@ beforeAll(async () => {
       const file = new URL(req.url).pathname.slice(1)
       requests.push(file)
       if (file === "SHA256SUMS") return new Response(sums)
+      // A download that trickles: the start of it, then nothing.
+      if (file === "slow/SHA256SUMS") return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("0")) }))
+      if (file.startsWith("slow/")) return new Response(Bun.file(join(release, archive)))
       return existsSync(join(release, file)) ? new Response(Bun.file(join(release, file))) : new Response("", { status: 404 })
     },
   })
@@ -49,8 +52,9 @@ function installed(): string {
   return pkg
 }
 
+/** Node.js running `script` as npm runs it: by default for a global install (`npm i -g`), not in CI. */
 async function node_(script: string, args: string[], env: Record<string, string>) {
-  const child = Bun.spawn([node!, script, ...args], { env: { PATH: process.env.PATH ?? "", ...env }, stdout: "pipe", stderr: "pipe" })
+  const child = Bun.spawn([node!, script, ...args], { env: { PATH: process.env.PATH ?? "", npm_config_global: "true", ...env }, stdout: "pipe", stderr: "pipe" })
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
   return { code, stdout, stderr }
 }
@@ -110,4 +114,71 @@ test.skipIf(skip)("in this repository's own checkout, postinstall fetches nothin
   const home = join(dir, "home-4")
   const post = await node_(join(root, "npm", "bin", "postinstall.js"), [], { HOME: home, MANINA_RELEASE_URL: server.url.href.replace(/\/$/, "") })
   expect([post.code, post.stderr, requests, existsSync(join(home, ".manina"))]).toEqual([0, "", [], false])
+})
+
+test.skipIf(skip)("postinstall fetches only for a global install, and not in CI", async () => {
+  const pkg = installed()
+  for (const [i, env] of ([{ npm_config_global: "" }, { npm_config_global: "false" }, { CI: "true" }] as Record<string, string>[]).entries()) {
+    requests = []
+    const home = join(dir, `home-quiet-${i}`)
+    const post = await node_(join(pkg, "bin", "postinstall.js"), [], { HOME: home, MANINA_RELEASE_URL: server.url.href.replace(/\/$/, ""), ...env })
+    expect([post.code, post.stderr, requests, existsSync(join(home, ".manina"))]).toEqual([0, "", [], false])
+  }
+})
+
+test.skipIf(skip)("a download that trickles does not hold npm install past its deadline", async () => {
+  const pkg = installed()
+  const started = Date.now()
+  const post = await node_(join(pkg, "bin", "postinstall.js"), [], { HOME: join(dir, "home-slow"), MANINA_RELEASE_URL: server.url.href + "slow", MANINA_POSTINSTALL_DEADLINE_MS: "500" })
+  expect(post.code).toBe(0)
+  expect(post.stderr).toContain("fetching it took over a minute; the program will be fetched when manina first runs.")
+  expect(Date.now() - started).toBeLessThan(5000)
+})
+
+/** A MANINA_INSTALL_DIR whose folder for this computer already holds `files`. */
+function installDir(files: Record<string, string>): string {
+  const home = mkdtempSync(join(dir, "install-"))
+  mkdirSync(join(home, name), { recursive: true })
+  for (const [file, text] of Object.entries(files)) {
+    writeFileSync(join(home, name, file), text)
+    chmodSync(join(home, name, file), 0o755)
+  }
+  return home
+}
+
+test.skipIf(skip)("the launcher never takes away what it did not put there", async () => {
+  // The review of 26ad83b: a notes.txt beside an unfinished program, in a MANINA_INSTALL_DIR, was deleted with it.
+  const pkg = installed()
+  const home = installDir({ "notes.txt": "mine" })
+  const ran = await node_(join(pkg, "bin", "manina.js"), ["version"], { HOME: join(dir, "home-5"), MANINA_INSTALL_DIR: home, MANINA_RELEASE_URL: server.url.href.replace(/\/$/, "") })
+  expect(ran).toMatchObject({ code: 0, stdout: `program version from ${pkg}\n` })
+  expect(readFileSync(join(home, name, "notes.txt"), "utf8")).toBe("mine")
+})
+
+test.skipIf(skip)("a MANINA_INSTALL_DIR holding another version's program: the launcher fetches its own", async () => {
+  // The review of 26ad83b: the 9.9.9 launcher ran the 0.2.0 program it found there.
+  const pkg = installed()
+  for (const files of [{ manina: "#!/bin/sh\necho old\n" }, { manina: "#!/bin/sh\necho old\n", ".manina-version": "0.2.0\n", "notes.txt": "mine" }] as Record<string, string>[]) {
+    const home = installDir(files)
+    requests = []
+    const env = { HOME: join(dir, "home-6"), MANINA_INSTALL_DIR: home, MANINA_RELEASE_URL: server.url.href.replace(/\/$/, "") }
+    expect((await node_(join(pkg, "bin", "manina.js"), ["version"], env)).stdout).toBe(`program version from ${pkg}\n`)
+    expect(requests.sort()).toEqual(["SHA256SUMS", archive].sort())
+    if ("notes.txt" in files) expect(readFileSync(join(home, name, "notes.txt"), "utf8")).toBe("mine")
+    // Its own is used from then on.
+    requests = []
+    expect((await node_(join(pkg, "bin", "manina.js"), ["version"], env)).stdout).toBe(`program version from ${pkg}\n`)
+    expect(requests).toEqual([])
+  }
+})
+
+test.skipIf(skip)("two fetches at once both end with the whole program", async () => {
+  const pkg = installed()
+  for (const files of [undefined, { "notes.txt": "mine" }]) {
+    const home = files ? installDir(files) : join(mkdtempSync(join(dir, "install-")), "fresh")
+    const env = { HOME: join(dir, "home-7"), MANINA_INSTALL_DIR: home, MANINA_RELEASE_URL: server.url.href.replace(/\/$/, "") }
+    const both = await Promise.all([1, 2, 3].map(() => node_(join(pkg, "bin", "manina.js"), ["version"], env)))
+    for (const ran of both) expect(ran).toMatchObject({ code: 0, stdout: `program version from ${pkg}\n` })
+    expect(readdirSync(home).filter((f) => f.startsWith(".fetching-"))).toEqual([])
+  }
 })

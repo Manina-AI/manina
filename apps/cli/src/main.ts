@@ -75,9 +75,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
-  update [--check] [--force]       install the newest version, with the package manager that installed this one (npm,
-                                   pnpm, bun); --check only says which is the newest. A task going on is not ended
-                                   unless --force
+  update [--check] [--force]       install the newest version, with the package manager that installed this one
+                                   globally (npm, pnpm, bun), and check that it runs; --check only says which is the
+                                   newest. Not while a task may be going on, unless --force. It stops no server: one
+                                   running stays at this version until the next command starts the new one
   version
 
   --json on any command prints JSON.

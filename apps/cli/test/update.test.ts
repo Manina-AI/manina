@@ -1,12 +1,12 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
 import type { LiveRun } from "@manina/contracts"
 import { Output } from "../src/output.ts"
 import { MARK, SKILL } from "../src/skill.ts"
-import { compareVersions, howInstalled, managerOf, newestFor, noticeWanted, update, updateCommand, updateNotice, type Going, type UpdateDeps } from "../src/update.ts"
+import { archiveName, compareVersions, howInstalled, managerOf, newestFor, noticeWanted, npmGlobal, update, updateCommand, updateNotice, type Going, type UpdateDeps } from "../src/update.ts"
 
 const [major] = VERSION.split(".").map(Number) as [number]
 const NEWER = `${major + 1}.0.0`
@@ -45,50 +45,62 @@ test("the install command is the package manager's that installed the launcher, 
   expect(managerOf("/Users/a/.bun/install/global/node_modules/manina")).toBe("bun")
   expect(managerOf("C:\\Users\\a\\.bun\\install\\global\\node_modules\\manina")).toBe("bun")
   expect(managerOf("/home/a/.config/yarn/global/node_modules/manina")).toBe("yarn")
+  // A project's copy with pnpm is not pnpm's global one: whether it is npm's global one is asked of npm.
+  expect(managerOf("/Users/a/app/node_modules/.pnpm/manina@0.2.0/node_modules/manina")).toBe("npm")
+  expect(npmGlobal("/Users/a/app/node_modules/manina", "/usr/local/lib/node_modules")).toBe(false)
+  expect(npmGlobal("/usr/local/lib/node_modules/manina", "/usr/local/lib/node_modules")).toBe(true)
+  expect(npmGlobal("/usr/local/lib/node_modules/manina", undefined)).toBe(false)
   expect(updateCommand("npm", "0.3.0", {})).toBe("npm install -g manina@0.3.0")
   expect(updateCommand("pnpm", "0.3.0", {})).toBe("pnpm add -g manina@0.3.0")
   expect(updateCommand("bun", "0.3.0", {})).toBe("bun add -g manina@0.3.0")
   expect(updateCommand("npm", "0.3.0", { MANINA_UPDATE_COMMAND: "sudo npm i -g {package} # {version}" })).toBe("sudo npm i -g manina@0.3.0 # 0.3.0")
   // How it was installed: the launcher says so as it starts the program.
   const launched = { MANINA_NPM_LAUNCHER: "/p/bin/manina", MANINA_NPM_PACKAGE: "/p/lib/node_modules/manina", MANINA_NPM_NODE: "/p/bin/node" }
-  expect(howInstalled(launched, true)).toEqual({ kind: "npm", manager: "npm", launcher: "/p/bin/manina", node: "/p/bin/node" })
+  expect(howInstalled(launched, true)).toEqual({ kind: "npm", manager: "npm", launcher: "/p/bin/manina", node: "/p/bin/node", package: "/p/lib/node_modules/manina" })
   expect(howInstalled({}, true)).toEqual({ kind: "archive" })
   expect(howInstalled(launched, false)).toEqual({ kind: "source" })
 })
 
 const run = (id: string, goal: string): LiveRun => ({ id, at: "", goal, phone: "iPhone", steps: 3 })
+const SUMS = `${"a".repeat(64)}  ${archiveName()}\n`
 
-/** An npm install, a registry, a server, a package manager and a new program, all made up; what each was asked. */
-function fake(o: { tags?: object; going?: Going; shell?: number; stopFails?: boolean; newVersion?: string; skill?: string; env?: Record<string, string> } = {}) {
+/**
+ * A global npm install, a registry, a release, a server, a package manager and the new launcher, all made up in a
+ * folder of the test's own; what each was asked. The package manager, when it succeeds, writes `installs` into the
+ * launcher's package.json, as npm would; the new launcher's program says it is `runs`.
+ */
+function fake(o: { tags?: object; sums?: string; root?: string | null; going?: Going; shell?: number; installs?: string; runs?: string; skill?: (agent: string) => object; env?: Record<string, string> } = {}) {
   const dir = temp()
   // The agents' skills are looked for here, never in this computer's own.
   process.env.CLAUDE_CONFIG_DIR = join(dir, "claude")
   process.env.CODEX_HOME = join(dir, "codex")
-  const launcher = join(dir, "manina.js")
+  const pkg = join(dir, "lib", "node_modules", "manina")
+  const launcher = join(pkg, "bin", "manina.js")
+  mkdirSync(join(pkg, "bin"), { recursive: true })
   writeFileSync(launcher, "")
-  const did = { tags: 0, going: 0, stopped: 0, shell: [] as string[], capture: [] as string[][] }
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "manina", version: VERSION }))
+  const did = { tags: 0, going: 0, shell: [] as string[], capture: [] as string[][] }
   const deps: UpdateDeps = {
-    env: { MANINA_NPM_LAUNCHER: launcher, MANINA_NPM_PACKAGE: join(dir, "lib/node_modules/manina"), MANINA_NPM_NODE: "node", ...o.env },
+    env: { MANINA_NPM_LAUNCHER: launcher, MANINA_NPM_PACKAGE: pkg, MANINA_NPM_NODE: "node", ...o.env },
     compiled: true,
     tags: async () => (did.tags++, (o.tags ?? { latest: NEWER }) as never),
-    going: async () => (did.going++, o.going ?? { runs: [], server: false, service: false }),
-    stopServer: async () => {
-      did.stopped++
-      if (o.stopFails) throw new Error("the manina server did not end (pid 1)")
-      return true
+    sums: async () => o.sums ?? SUMS,
+    npmRoot: async () => (o.root === null ? undefined : (o.root ?? join(dir, "lib", "node_modules"))),
+    going: async () => (did.going++, o.going ?? { server: false }),
+    shell: async (line) => {
+      did.shell.push(line)
+      if ((o.shell ?? 0) === 0) writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "manina", version: o.installs ?? line.split("@").pop() }))
+      return o.shell ?? 0
     },
-    shell: async (line) => (did.shell.push(line), o.shell ?? 0),
     capture: async (argv) => {
       did.capture.push(argv)
-      if (argv.includes("version")) return { code: 0, stdout: JSON.stringify({ status: "ok", data: { version: o.newVersion ?? NEWER } }) }
-      return { code: 0, stdout: o.skill ?? JSON.stringify({ status: "ok", data: {} }) }
+      if (argv.includes("version")) return { code: 0, stdout: JSON.stringify({ status: "ok", data: { version: o.runs ?? JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version } }) }
+      return { code: 0, stdout: JSON.stringify(o.skill?.(argv.at(-2)!) ?? { status: "ok", data: {} }) }
     },
-    which: () => undefined,
-    versions: join(dir, "versions"),
     checkFile: join(dir, "update-check.json"),
     now: () => 0,
   }
-  return { deps, did, dir }
+  return { deps, did, dir, launcher }
 }
 
 /** What `update` printed as JSON, and its exit code. */
@@ -116,33 +128,69 @@ test("already the newest: nothing is installed; --force installs it anyway", asy
   expect(did.shell).toEqual([`npm install -g manina@${VERSION}`])
 })
 
-test("a task going on is not ended: update stops before installing, and says which", async () => {
-  const going = { runs: [run("1234abcd-0000", "Open Settings")], server: true, service: false }
+test("a task going on, or a server that does not say, holds the update back; no server is ever stopped", async () => {
+  const going = { server: true as const, runs: [run("1234abcd-0000", "Open Settings")] }
   const { deps, did } = fake({ going })
   const refused = await updated(deps)
   expect(refused).toMatchObject({ code: 1, status: "error", data: { updated: false, runs: ["1234abcd-0000"] } })
   expect(refused.error).toContain("1234abcd  iPhone  3 steps  Open Settings")
   expect(refused.error).toContain("manina stop")
-  expect([did.shell, did.stopped]).toEqual([[], 0])
-  // --force updates, and the server stopped says which task it ended.
+  expect(did.shell).toEqual([])
+  // The review of 26ad83b: a /runs that failed (an older server's 404, no answer in time) was taken for no task.
+  const silent = fake({ going: { server: true } })
+  const unsure = await updated(silent.deps)
+  expect(unsure).toMatchObject({ code: 1, data: { updated: false } })
+  expect(unsure.error).toContain("did not say whether a task is going on")
+  expect(unsure.error).toContain("manina serve --stop")
+  expect(silent.did.shell).toEqual([])
+  // --force updates; the server is left as it is, and said to stay at this version until the next command.
   const forced = await updated(deps, ["--force"])
-  expect(forced).toMatchObject({ code: 0, data: { updated: true, server: "stopped" } })
-  expect([did.shell.length, did.stopped]).toEqual([1, 1])
+  expect(forced).toMatchObject({ code: 0, data: { updated: true, server: true } })
+  expect(forced.data).not.toHaveProperty("removed")
+  // An idle server: the update goes on, and stops nothing.
+  const idle = fake({ going: { server: true, runs: [] } })
+  expect(await updated(idle.deps)).toMatchObject({ code: 0, data: { updated: true, server: true } })
+  expect(Object.keys(idle.deps)).not.toContain("stopServer")
 })
 
-test("without a task, the server is stopped after the install; the login service's is left for the next command", async () => {
-  const stopped = fake({ going: { runs: [], server: true, service: false } })
-  expect(await updated(stopped.deps)).toMatchObject({ code: 0, data: { server: "stopped" } })
-  expect(stopped.did.stopped).toBe(1)
-  const service = fake({ going: { runs: [], server: true, service: true } })
-  expect(await updated(service.deps)).toMatchObject({ code: 0, data: { server: "left" } })
-  expect(service.did.stopped).toBe(0)
-  // A failed install stops nothing, and says the command to run.
-  const failed = fake({ going: { runs: [], server: true, service: false }, shell: 243 })
-  const said = await updated(failed.deps)
-  expect(said).toMatchObject({ code: 1, data: { updated: false, command: `npm install -g manina@${NEWER}` } })
-  expect(said.error).toContain(`\`npm install -g manina@${NEWER}\``)
-  expect(failed.did.stopped).toBe(0)
+test("a release with no program for this computer is not installed", async () => {
+  for (const sums of [`${"a".repeat(64)}  manina-plan9-mips.tar.gz\n`, "https://…/SHA256SUMS: HTTP 404"]) {
+    const { deps, did } = fake({ sums })
+    const said = await updated(deps)
+    expect(said).toMatchObject({ code: 1, data: { updated: false } })
+    expect(said.error).toContain(`has no ${archiveName()}`)
+    expect(said.error).toContain("nothing was changed")
+    expect(did.shell).toEqual([])
+  }
+})
+
+test("a failed install says the command to run; one that updated another copy, or whose program does not start, is not success", async () => {
+  const failed = await updated(fake({ shell: 243 }).deps)
+  expect(failed).toMatchObject({ code: 1, data: { updated: false, command: `npm install -g manina@${NEWER}` } })
+  expect(failed.error).toContain(`\`npm install -g manina@${NEWER}\``)
+  // The review of 26ad83b: `npm install -g` succeeded for another prefix, and this launcher stayed at its version.
+  const elsewhere = fake({ installs: VERSION })
+  const other = await updated(elsewhere.deps)
+  expect(other).toMatchObject({ code: 1, data: { updated: false, package: VERSION } })
+  expect(other.error).toContain("updated another copy")
+  // The package is the new one, but its program says the old version (or does not start).
+  const stale = await updated(fake({ runs: VERSION }).deps)
+  expect(stale).toMatchObject({ code: 1, data: { updated: false, package: NEWER } })
+  expect(stale.error).toContain(`says it is ${VERSION}`)
+})
+
+test("only a global install is updated: a project's copy is left to the project", async () => {
+  // The review of 26ad83b: a launcher in a project's node_modules got `npm install -g`.
+  const project = fake({ root: "/usr/local/lib/node_modules" })
+  const said = await updated(project.deps)
+  expect(said).toMatchObject({ code: 1, data: { updated: false } })
+  expect(said.error).toContain("that project's package manager")
+  expect(project.did.shell).toEqual([])
+  expect((await updated(fake({ root: null }).deps)).code).toBe(1)
+  // A command of the person's own is theirs: it is run, and what it did is checked as ever.
+  const own = fake({ root: "/usr/local/lib/node_modules", env: { MANINA_UPDATE_COMMAND: "npm i -g --prefix /mine {package}" } })
+  expect(await updated(own.deps)).toMatchObject({ code: 0, data: { updated: true } })
+  expect(own.did.shell).toEqual([`npm i -g --prefix /mine manina@${NEWER}`])
 })
 
 test("pnpm's and bun's global installs are updated with pnpm and bun", async () => {
@@ -170,41 +218,26 @@ test("an archive or a run from source is not updated, and says where the newest 
   expect(source.did.shell).toEqual([])
 })
 
-test("after an install, the skill Manina installed is the new version's, and other versions' programs go", async () => {
-  const marked = (dir: string) => {
-    mkdirSync(join(dir, "claude", "skills", SKILL), { recursive: true })
-    writeFileSync(join(dir, "claude", "skills", SKILL, MARK), "{}")
+test("after an install, the new version installs its skill for each agent Manina installed it for, one at a time", async () => {
+  const marked = (dir: string, agent: string) => {
+    mkdirSync(join(dir, agent, "skills", SKILL), { recursive: true })
+    writeFileSync(join(dir, agent, "skills", SKILL, MARK), "{}")
   }
-  const { deps, did, dir } = fake()
-  marked(dir)
-  // Codex has a phone skill of its own, not Manina's: it is not touched.
-  mkdirSync(join(dir, "codex", "skills", SKILL), { recursive: true })
-  for (const version of ["0.1.0", VERSION, NEWER, "not-a-version"]) mkdirSync(join(deps.versions, version), { recursive: true })
+  // The review of 26ad83b: Claude Code's skill was changed by someone, and Codex's, untouched, stayed at the old version.
+  const { deps, did, dir, launcher } = fake({ skill: (agent) => (agent === "claude" ? { status: "error", error: "it was changed since Manina installed it" } : { status: "ok", data: {} }) })
+  marked(dir, "claude")
+  marked(dir, "codex")
   const said = await updated(deps)
-  expect(said).toMatchObject({ code: 0, data: { updated: true, skill: { agents: ["claude"], ok: true }, removed: expect.arrayContaining(["0.1.0", VERSION]) } })
+  expect(said).toMatchObject({ code: 0, data: { updated: true, skills: [{ agent: "claude", ok: false, said: "it was changed since Manina installed it" }, { agent: "codex", ok: true }] } })
   expect(did.capture).toEqual([
-    ["node", deps.env.MANINA_NPM_LAUNCHER!, "version", "--json"],
-    ["node", deps.env.MANINA_NPM_LAUNCHER!, "skill", "install", "claude", "--json"],
+    ["node", launcher, "version", "--json"],
+    ["node", launcher, "skill", "install", "claude", "--json"],
+    ["node", launcher, "skill", "install", "codex", "--json"],
   ])
-  expect(readdirSync(deps.versions).sort()).toEqual([NEWER, "not-a-version"].sort())
-  // A skill someone changed is left as skill install leaves it, and said so.
-  const changed = fake({ skill: JSON.stringify({ status: "error", error: "it was changed since Manina installed it" }) })
-  marked(changed.dir)
-  expect(await updated(changed.deps)).toMatchObject({ code: 0, data: { skill: { ok: false, said: "it was changed since Manina installed it" } } })
-})
-
-test("nothing is removed from a MANINA_INSTALL_DIR, nor when the new program does not answer as the new version", async () => {
-  for (const o of [{ env: { MANINA_INSTALL_DIR: "/elsewhere" } }, { newVersion: VERSION }]) {
-    const { deps } = fake(o)
-    mkdirSync(join(deps.versions, "0.1.0"), { recursive: true })
-    expect(await updated(deps)).toMatchObject({ code: 0, data: { removed: [] } })
-    expect(existsSync(join(deps.versions, "0.1.0"))).toBe(true)
-  }
-  // A server that did not stop runs on from this version's folder, with its helpers: it stays.
-  const { deps } = fake({ going: { runs: [], server: true, service: false }, stopFails: true })
-  for (const version of ["0.1.0", VERSION]) mkdirSync(join(deps.versions, version), { recursive: true })
-  expect(await updated(deps)).toMatchObject({ code: 0, data: { server: "none", removed: ["0.1.0"] } })
-  expect(existsSync(join(deps.versions, VERSION))).toBe(true)
+  // A phone skill that is not Manina's is not touched.
+  const plain = fake()
+  mkdirSync(join(plain.dir, "codex", "skills", SKILL), { recursive: true })
+  expect(await updated(plain.deps)).toMatchObject({ code: 0, data: { skills: [] } })
 })
 
 test("the line about a newer version: only at a terminal, not with --json, in CI, from source, when turned off or after update, serve, version, help", () => {
@@ -224,7 +257,8 @@ test("the registry is asked at most once a day, in the background, and the line 
   const file = join(temp(), "update-check.json")
   let asked = 0
   const said: string[] = []
-  const after = (now: number, o: { tty?: boolean } = {}) => updateNotice(["devices"], false, { env: {}, tty: o.tty ?? true, compiled: true, now, file, ask: () => asked++, say: (line) => said.push(line) })
+  const npm = { MANINA_NPM_LAUNCHER: "/p/bin/manina", MANINA_NPM_PACKAGE: "/p/lib/node_modules/manina", MANINA_NPM_NODE: "/p/bin/node" }
+  const after = (now: number, o: { tty?: boolean } = {}) => updateNotice(["devices"], false, { env: npm, tty: o.tty ?? true, compiled: true, now, file, ask: () => asked++, say: (line) => said.push(line) })
   const day = 86_400_000
   after(1000, { tty: false })
   expect([asked, said]).toEqual([0, []])
@@ -246,4 +280,20 @@ test("the registry is asked at most once a day, in the background, and the line 
   writeFileSync(file, JSON.stringify({ checked: 5 * day, tags: { latest: VERSION } }))
   after(5 * day + 1)
   expect(said.length).toBe(2)
+})
+
+test("when the time of asking cannot be noted, the registry is not asked; an archive's line names the releases page", () => {
+  // The review of 26ad83b: an unwritable config dir asked the registry after every command.
+  const locked = temp()
+  chmodSync(locked, 0o500)
+  let asked = 0
+  for (const now of [1, 2, 3]) updateNotice(["devices"], false, { env: {}, tty: true, compiled: true, now, file: join(locked, "update-check.json"), ask: () => asked++, say: () => {} })
+  chmodSync(locked, 0o700)
+  expect(asked).toBe(process.getuid?.() === 0 ? 1 : 0)
+  // Unpacked from an archive, `manina update` cannot do it: the line says where the new one is.
+  const file = join(temp(), "update-check.json")
+  writeFileSync(file, JSON.stringify({ checked: 1, tags: { latest: NEWER } }))
+  const said: string[] = []
+  updateNotice(["devices"], false, { env: {}, tty: true, compiled: true, now: 2, file, ask: () => {}, say: (line) => said.push(line) })
+  expect(said).toEqual([`manina ${NEWER} is out (you have ${VERSION}): https://github.com/Manina-AI/manina/releases`])
 })

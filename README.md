@@ -57,7 +57,7 @@ version (Node.js 18+):
 
 ```sh
 npm i -g manina   # fetches the program for this computer from the release, checked against its SHA256SUMS
-manina update     # later: installs the newest version the same way (with pnpm or bun when they installed it)
+manina update     # later: installs the newest version the same way (with pnpm or bun when they installed it globally)
 ```
 
 Or unpack its [release archive](https://github.com/Manina-AI/manina/releases). `manina help` lists the commands in
@@ -372,7 +372,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed). `serve --ensure` prints its address and access token for a client |
-| `update [--check] [--force]` | installs the newest version with the package manager that installed this one (`npm install -g`, `pnpm add -g` or `bun add -g`; `MANINA_UPDATE_COMMAND` replaces that command, with `{version}` and `{package}` filled in). It then stops the server so the next command starts the new one, installs the new version's skill where Manina installed it before, and removes other versions' programs from `~/.manina/versions`. A task going on stops it, unless `--force`. `--check` only says which version is the newest, the one on `latest`, or for a prerelease the newer of `latest` and `next`. An unpacked archive or a checkout is not updated: it says where the newest is |
+| `update [--check] [--force]` | installs the newest version with the package manager that installed this one globally (`npm install -g`, `pnpm add -g` or `bun add -g`; `MANINA_UPDATE_COMMAND` replaces that command, with `{version}` and `{package}` filled in), after checking that the version's release has a program for this computer. It says it updated only when this `manina` then is the new version and its program starts. Then, for each agent whose skill Manina installed in the agent's own skill folder, the new version installs its skill (one put elsewhere with `skill install --to DIR` is not found). While a task is going on, or the server does not say whether one is, it does nothing unless `--force`. It stops no server: one that is running stays at the old version until the next command starts the new one in its place. It removes nothing: older versions' programs stay in `~/.manina/versions`. A copy in a project's `node_modules`, an unpacked archive or a checkout is not updated: it says how. `--check` only says which version is the newest, the one on `latest`, or for a prerelease the newer of `latest` and `next` |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |

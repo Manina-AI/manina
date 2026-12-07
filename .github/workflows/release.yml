@@ -185,8 +185,8 @@ jobs:
           "$manina" serve --stop
           rm -rf try
 
-      # The launcher fetches the archive from a release: here, from this directory. Installed by npm, its postinstall
-      # fetches it, and the first run needs no release.
+      # The launcher fetches the archive from a release: here, from this directory. Installed globally by npm, its
+      # postinstall fetches it (outside CI: CI is unset for it), and the first run needs no release.
       - name: Try the npm launcher
         env:
           MANINA_RELEASE_URL: http://127.0.0.1:8765
@@ -198,7 +198,7 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then
             export MANINA_INSTALL_DIR="$RUNNER_TEMP/manina-postinstall"
             package="$(cd npm && npm pack --silent --pack-destination "$RUNNER_TEMP")"
-            npm install -g --prefix "$RUNNER_TEMP/npm-prefix" "$RUNNER_TEMP/$package"
+            env -u CI npm install -g --prefix "$RUNNER_TEMP/npm-prefix" "$RUNNER_TEMP/$package"
             MANINA_RELEASE_URL=http://127.0.0.1:9 "$RUNNER_TEMP/npm-prefix/bin/manina" version
           fi
           kill %1 || true
