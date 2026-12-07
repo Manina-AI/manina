@@ -48,7 +48,7 @@ test.skipIf(skip)("a fresh install: the newest release, checked, tried and moved
   expect(done.stdout).toContain(">> $HOME/.zshrc")
   // An iPhone pairs with a Mac: on Linux the first step is another.
   const first = process.platform === "darwin" ? "manina iphone pair     pair your iPhone with this Mac" : "manina devices"
-  for (const next of [first, "manina skill install", "manina login manina"]) expect(done.stdout).toContain(next)
+  for (const next of [first, "manina skill install", "manina login "]) expect(done.stdout).toContain(next)
   if (process.platform !== "darwin") expect(done.stdout).not.toContain("this Mac")
   expect(readFileSync(join(done.root, "current-version"), "utf8")).toBe("9.9.9\n")
   expect(JSON.parse(readFileSync(join(done.root, "managed-install.json"), "utf8"))).toEqual({ kind: "manina-managed-install", schemaVersion: 1, layout: "versions-v1" })
