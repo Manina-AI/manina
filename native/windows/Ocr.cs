@@ -18,10 +18,13 @@ static class Ocr
             using var stream = await file.OpenReadAsync();
             var decoder = await BitmapDecoder.CreateAsync(stream);
             // Windows reads the small text of a mirrored phone screen better at twice the size (and no slower).
+            // Twice the size reads small text better, up to the largest picture Windows' OCR takes (it reads nothing
+            // in a larger one).
+            var scale = Math.Min(2.0, (double)OcrEngine.MaxImageDimension / Math.Max(decoder.PixelWidth, decoder.PixelHeight));
             var transform = new BitmapTransform
             {
-                ScaledWidth = decoder.PixelWidth * 2,
-                ScaledHeight = decoder.PixelHeight * 2,
+                ScaledWidth = (uint)(decoder.PixelWidth * scale),
+                ScaledHeight = (uint)(decoder.PixelHeight * scale),
                 InterpolationMode = BitmapInterpolationMode.Fant,
             };
             using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
@@ -61,6 +64,7 @@ static class Ocr
         var box = default(Windows.Foundation.Rect);
         foreach (var w in line.Words)
         {
+            if (string.IsNullOrEmpty(w.Text)) continue;
             var r = w.BoundingRect;
             if (text != null && (Cjk(text[^1]) || Cjk(w.Text[0])) && r.X - (box.X + box.Width) < Math.Max(box.Height, r.Height))
             {

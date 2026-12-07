@@ -23,7 +23,8 @@ static class Video
         Decoder? decoder = null;
         while (await Fill(input, header))
         {
-            var length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(1));
+            var length = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(1));
+            if (length > 16 << 20) { Program.Log($"video: a message of {length} bytes, not from Manina"); break; } // as Video.swift
             var payload = new byte[length];
             if (length > 0 && !await Fill(input, payload)) break;
             switch ((char)header[0])
@@ -103,7 +104,7 @@ unsafe sealed class Decoder : IDisposable
     static readonly Guid MFMediaType_Video = new("73646976-0000-0010-8000-00AA00389B71");
     static readonly Guid MFVideoFormat_H264 = new("34363248-0000-0010-8000-00AA00389B71");
     static readonly Guid MFVideoFormat_NV12 = new("3231564E-0000-0010-8000-00AA00389B71");
-    const int NEED_MORE_INPUT = unchecked((int)0xC00D6D72), STREAM_CHANGE = unchecked((int)0xC00D6D61);
+    const int NEED_MORE_INPUT = unchecked((int)0xC00D6D72), STREAM_CHANGE = unchecked((int)0xC00D6D61), NOT_ACCEPTING = unchecked((int)0xC00D36B5);
 
     [DllImport("mfplat.dll")] static extern int MFStartup(uint version, uint flags);
     [DllImport("mfplat.dll")] static extern int MFCreateMediaType(out nint type);
@@ -129,7 +130,7 @@ unsafe sealed class Decoder : IDisposable
     [StructLayout(LayoutKind.Sequential)] struct OutputInfo { public uint Flags, Size, Alignment; }
     [StructLayout(LayoutKind.Sequential)] struct OutputBuffer { public uint StreamId; public nint Sample; public uint Status; public nint Events; }
 
-    readonly nint mft;
+    nint mft;
     readonly object gate = new();
     // Two output samples: the decoder writes into one while the other holds the latest picture.
     nint latest, spare;
@@ -200,12 +201,14 @@ unsafe sealed class Decoder : IDisposable
             cw = BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(area + 8, 4));
             ch = BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(area + 12, 4));
         }
-        OutputInfo info;
-        ((delegate* unmanaged[Stdcall]<nint, uint, OutputInfo*, int>)Slot(mft, 7))(mft, 0, &info);
+        OutputInfo info = default;
+        if (((delegate* unmanaged[Stdcall]<nint, uint, OutputInfo*, int>)Slot(mft, 7))(mft, 0, &info) < 0) return;
         if (Environment.GetEnvironmentVariable("MANINA_VIDEO_DEBUG") == "1")
             Program.Log($"video: format {w}x{h} stride {s} crop {x},{y} {cw}x{ch} buffer {info.Size} flags 0x{info.Flags:X}");
         lock (gate)
         {
+            // A new shape: the picture held is of the old one (a phone turned sideways has the same buffer size).
+            if ((width, height, stride, cropX, cropY, cropW, cropH) != (w, h, s, x, y, cw, ch)) hasPicture = false;
             (width, height, stride, cropX, cropY, cropW, cropH) = (w, h, s, x, y, cw, ch);
             if (info.Size != outputSize)
             {
@@ -240,21 +243,27 @@ unsafe sealed class Decoder : IDisposable
     {
         unit = H264.WithoutReordering(unit);
         Check(MFCreateMemoryBuffer((uint)unit.Length, out var buffer), "buffer");
-        byte* p;
-        ((delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(buffer, 3))(buffer, &p, null, null);
+        byte* p = null;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(buffer, 3))(buffer, &p, null, null);
+        if (hr < 0) { Release(buffer); Check(hr, "buffer lock"); }
         Marshal.Copy(unit, 0, (nint)p, unit.Length);
         ((delegate* unmanaged[Stdcall]<nint, int>)Slot(buffer, 4))(buffer);
         ((delegate* unmanaged[Stdcall]<nint, uint, int>)Slot(buffer, 6))(buffer, (uint)unit.Length);
-        Check(MFCreateSample(out var sample), "sample");
+        hr = MFCreateSample(out var sample);
+        if (hr < 0) { Release(buffer); Check(hr, "sample"); }
         ((delegate* unmanaged[Stdcall]<nint, nint, int>)Slot(sample, 42))(sample, buffer);
         Release(buffer);
         ((delegate* unmanaged[Stdcall]<nint, long, int>)Slot(sample, 36))(sample, time); // SetSampleTime, 100 ns
         time += 166_667;
-        var hr = ((delegate* unmanaged[Stdcall]<nint, uint, nint, uint, int>)Slot(mft, 24))(mft, 0, sample, 0);
+        hr = ProcessInput(sample);
+        // Full: take what it has ready, then it takes this unit (dropped, every picture until the next keyframe breaks).
+        if (hr == NOT_ACCEPTING) { Drain(); hr = ProcessInput(sample); }
         Release(sample);
         if (hr < 0) Program.Log($"video: input 0x{hr:X8}");
         Drain();
     }
+
+    int ProcessInput(nint sample) => ((delegate* unmanaged[Stdcall]<nint, uint, nint, uint, int>)Slot(mft, 24))(mft, 0, sample, 0);
 
     /// Takes every picture the decoder has ready; the newest becomes the current one.
     void Drain()
@@ -292,9 +301,9 @@ unsafe sealed class Decoder : IDisposable
             if (!hasPicture || latest == 0) return null;
             nint buffer;
             if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(latest, 41))(latest, &buffer) < 0) return null; // ConvertToContiguousBuffer
-            byte* p;
-            uint length;
-            ((delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(buffer, 3))(buffer, &p, null, &length);
+            byte* p = null;
+            uint length = 0;
+            if (((delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(buffer, 3))(buffer, &p, null, &length) < 0) { Release(buffer); return null; }
             try { return Bgra(p, length); }
             finally
             {
@@ -308,7 +317,7 @@ unsafe sealed class Decoder : IDisposable
     SoftwareBitmap? Bgra(byte* nv12, uint length)
     {
         int w = cropW, h = cropH, x0 = cropX, y0 = cropY, s = stride, frameH = height;
-        if (w <= 0 || h <= 0 || (long)s * frameH * 3 / 2 > length) return null;
+        if (w <= 0 || h <= 0 || s <= 0 || x0 < 0 || y0 < 0 || x0 + w > s || y0 + h > frameH || (long)s * frameH * 3 / 2 > length) return null;
         var pixels = new byte[w * h * 4];
         nint src = (nint)nv12;
         Parallel.For(0, h, row =>
@@ -342,6 +351,7 @@ unsafe sealed class Decoder : IDisposable
             Release(latest); Release(spare);
             latest = spare = 0;
             Release(mft);
+            mft = 0;
         }
     }
 }

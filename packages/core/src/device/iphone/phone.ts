@@ -772,8 +772,9 @@ export class IPhone implements Device {
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
       // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
-      // 11 thousandths across and 5 down, about half a line of text.
-      if (Math.abs(dx) < Math.min(6, (11 * width) / 1000) && Math.abs(dy) < Math.min(6, (5 * height) / 1000)) return { frame, at: seen }
+      // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
+      const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
+      if (near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)) return { frame, at: seen }
       if (round === 2) return undefined
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
@@ -933,6 +934,7 @@ export class IPhone implements Device {
     let before: { travel: Travel; off: number[] } | undefined
     const fail = (why: string) => coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input")
     let travel = [...this.travel()] as Travel
+    const first = travel
     const samples: Sample[] = []
     let aimedAt = 0
     // A place where the pointer did not show (over an icon, say) is left out of the rounds after.
@@ -964,7 +966,7 @@ export class IPhone implements Device {
         this.measureNote = `measured on this iPhone in ${seconds} s`
         return { travel, seconds, off: offs(byPlace), before: before! }
       }
-      before ??= { travel, off: offs(byPlace) }
+      before ??= { travel: first, off: offs(byPlace) }
       samples.push(...aimed.samples.filter((s): s is Sample => Boolean(s)))
       const fit = fitAmong(samples)
       if (!fit) throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)

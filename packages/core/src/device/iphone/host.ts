@@ -42,7 +42,7 @@ export const THIS_COMPUTER = process.platform === "win32" ? "this PC" : "this Ma
  * The name an iPhone lists this computer under in Settings > Bluetooth: Manina from a Mac; Windows advertises the
  * PC's own name, which the helper cannot change.
  */
-export const BLUETOOTH_NAME = process.platform === "win32" ? (process.env.COMPUTERNAME ?? "this PC's name") : "Manina"
+export const BLUETOOTH_NAME = process.platform === "win32" ? (process.env.COMPUTERNAME || "this PC's name") : "Manina"
 
 const HOSTS: Partial<Record<NodeJS.Platform, Host>> = { darwin: macos, win32: windows }
 

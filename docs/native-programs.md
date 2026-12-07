@@ -155,7 +155,7 @@ one entry as on a Mac. The picture is read at twice its size, which reads a mirr
 The AirPlay mirroring receiver, one for each iPhone: the first is `Manina` with `airplay.pem`, another `Manina
 NAME` with `airplay-NAME.pem`, each with its own identity. `NAME` is shown under Screen Mirroring; `IDENTITY` is a
 MAC-like `02:xx:xx:xx:xx:xx` stable for that phone on this computer; `KEYFILE` is where it keeps its key; with `LAN_IPV4` it is announced on that interface
-only. Among IPv4 senders it admits one, its owner, and none from the network until told; senders with a link-local
+only (on a Mac; on Windows the responder chooses). Among IPv4 senders it admits one, its owner, and none from the network until told; senders with a link-local
 IPv6 address are admitted apart from that (see the end of this section). H.264 only; audio is dropped.
 
 On a Mac it is announced through Bonjour. On Windows it uses UxPlay's own mDNS responder (`lib/mdnsd`), so nothing

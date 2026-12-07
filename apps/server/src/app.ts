@@ -414,9 +414,15 @@ export function createApp(options: AppOptions) {
     await device.tapConfirmed(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
       const last = await read(frame)
       // Windows' text recognition misreads a word the pointer only touches ("Bat!Éry"), or loses it: when it is read
-      // nowhere and what is read in its place, if anything, is at most half its letters off, the label is still the one
-      // read if nothing but the pointer changed since that last look.
-      const smudged = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => edits(piece.text.trim(), wanted) <= Math.ceil(wanted.length / 2))
+      // nowhere and what is read at its middle, if anything, is at most half its letters off (and never all of them: a
+      // one-letter label is never taken for another letter), the label is still the one read if nothing but the
+      // pointer changed since that last look. Only its middle: the pointer's disc joins the text beside it into
+      // pieces that reach over the label's box ("圈B" from an icon and the B of Bluetooth).
+      const near = (text: string) => {
+        const n = edits(text.normalize("NFC").trim(), wanted)
+        return n <= Math.ceil(wanted.length / 2) && n < wanted.length
+      }
+      const smudged = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => near(piece.text))
       const hidden = !last.hits.length && smudged && (await onlyPointerMoved(final.frame, frame))
       const label = hidden ? hit : stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
       const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]

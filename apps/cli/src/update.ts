@@ -98,7 +98,9 @@ const real = (at: string) => {
     return resolve(at)
   }
 }
-const inside = (at: string, dir: string) => real(at).startsWith(real(dir) + sep)
+// Windows' paths are the same in any case (C:\Users and c:\users).
+const folded = (at: string) => (WINDOWS ? real(at).toLowerCase() : real(at))
+const inside = (at: string, dir: string) => folded(at).startsWith(folded(dir) + sep)
 
 /**
  * How this program came here. Managed: by install.sh, whose command says where the install is
@@ -219,13 +221,13 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
   const stage = mkdtempSync(join(root, "staging", "update-"))
   try {
     writeFileSync(join(stage, ARCHIVE), bytes)
-    const unpacked = await exec([TAR, "-xf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
+    const unpacked = await exec([TAR, WINDOWS ? "-xf" : "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
     rmSync(join(stage, ARCHIVE))
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
     await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
     try {
-      renameSync(stage, dir)
+      rename(stage, dir)
     } catch (error) {
       if (!existsSync(dir)) throw error
       await tryIt(program, version) // the installer put it there at the same moment
@@ -278,12 +280,28 @@ function cleanStaging(root: string): void {
   } catch {}
 }
 
+/**
+ * A rename that waits out Windows holding the file a moment (an antivirus scanning the new program, another manina
+ * reading current-version): up to 3 s, then the error as it is.
+ */
+function rename(from: string, to: string): void {
+  for (let tries = 0; ; tries++) {
+    try {
+      return renameSync(from, to)
+    } catch (error) {
+      const busy = ["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")
+      if (!WINDOWS || !busy || tries >= 30) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
+  }
+}
+
 /** Name `version` in current-version, in one rename. */
 function activate(root: string, version: string): void {
   const temp = join(root, `current-version.${process.pid}`)
   try {
     writeFileSync(temp, `${version}\n`)
-    renameSync(temp, join(root, "current-version"))
+    rename(temp, join(root, "current-version"))
   } finally {
     rmSync(temp, { force: true })
   }

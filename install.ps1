@@ -13,14 +13,15 @@
 #
 # MANINA_VERSION=X installs that version; MANINA_HOME another folder than %USERPROFILE%\.manina; MANINA_RELEASE_URL
 # where the archives are ({version} is filled in).
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
-
-# A throw, not exit: run through `irm | iex`, exit would close the PowerShell window it was typed in.
-function Fail($message) { throw "manina: $message" }
-
+# Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
+# typed in.
 & {
-    if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
+    # A throw, not exit: exit would close that window.
+    function Fail($message) { throw "manina: $message" }
+
+    if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
         Fail 'there is a build of Manina for Windows on x64 only'
     }
     $name = 'manina-windows-x64'
@@ -48,24 +49,34 @@ function Fail($message) { throw "manina: $message" }
         if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
         Remove-Item "$stage\$archive"
         $env:MANINA_TELEMETRY = '0'; $env:MANINA_NO_UPDATE_CHECK = '1'
-        $said = "$(& "$stage\$name\manina.exe" version 2>$null)".Trim()
+        try { $said = "$(& "$stage\$name\manina.exe" version 2>$null)".Trim() }
+        finally { Remove-Item Env:MANINA_TELEMETRY, Env:MANINA_NO_UPDATE_CHECK -ErrorAction SilentlyContinue }
         if ($LASTEXITCODE -ne 0 -or $said -notmatch '^manina (\d[0-9A-Za-z.+-]*)$') { Fail "the downloaded program did not run on this computer ($said)" }
         $version = $Matches[1]
         if ($wanted -and $version -ne $wanted) { Fail "the release v$wanted holds manina $version" }
 
+        # One move of a folder holding the program, so a failed move leaves no half-made version behind.
         $target = Join-Path $home_ "versions\$version"
-        if (Test-Path $target) { Remove-Item -Recurse -Force "$stage\$name" }
-        else { New-Item -ItemType Directory $target | Out-Null; Move-Item "$stage\$name" $target }
-        Set-Content (Join-Path $home_ 'current-version') $version -Encoding ascii -NoNewline
+        if (-not (Test-Path "$target\$name\manina.exe")) {
+            Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory "$stage\version" | Out-Null
+            Move-Item "$stage\$name" "$stage\version"
+            Move-Item "$stage\version" $target
+        }
+        Set-Content "$home_\current-version.$PID" $version -Encoding ascii -NoNewline
+        Move-Item -Force "$home_\current-version.$PID" (Join-Path $home_ 'current-version')
         Set-Content (Join-Path $home_ 'managed-install.json') '{"kind":"manina-managed-install","schemaVersion":1,"layout":"versions-v1"}' -Encoding ascii
     } finally { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
 
-    # The command: runs the version current-version names, so an update needs no new command.
+    # The command: runs the version current-version names, so an update needs no new command, and says where the
+    # install is (MANINA_MANAGED_INSTALL_ROOT), which is how `manina update` knows it may update it.
     $bin = Join-Path $home_ 'bin'
     Set-Content (Join-Path $bin 'manina.cmd') -Encoding ascii -Value @"
 @echo off
-set /p MANINA_V=<"%~dp0..\current-version"
-"%~dp0..\versions\%MANINA_V%\$name\manina.exe" %*
+setlocal
+for %%I in ("%~dp0..") do set "MANINA_MANAGED_INSTALL_ROOT=%%~fI"
+set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
+"%MANINA_MANAGED_INSTALL_ROOT%\versions\%MANINA_V%\$name\manina.exe" %*
 "@
     $path = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (-not (($path -split ';') -contains $bin)) {
@@ -77,10 +88,14 @@ set /p MANINA_V=<"%~dp0..\current-version"
     # The firewall rule for the receiver, made by an administrator: Windows asks once.
     $receiver = Join-Path $target "$name\native\receiver.exe"
     $rule = "Manina AirPlay receiver $version"
-    $make = "New-NetFirewallRule -DisplayName '$rule' -Direction Inbound -Program '$receiver' -Action Allow -Profile Any | Out-Null"
+    # Only from this network (the phone is on it), on any network profile: Windows marks many home networks Public.
+    # Quoted for PowerShell and passed encoded, so no folder name changes the command run as administrator.
+    $quote = { "'" + ($args[0] -replace "'", "''") + "'" }
+    $make = "New-NetFirewallRule -DisplayName $(& $quote $rule) -Direction Inbound -Program $(& $quote $receiver) -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($make))
     if (-not (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue)) {
         Write-Host 'Windows asks for an administrator once, to let the iPhone''s screen in through the firewall.'
-        try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $make }
+        try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $encoded }
         catch { Write-Host 'No firewall rule was made: Windows asks again the first time the iPhone mirrors (choose Allow).' }
     }
 

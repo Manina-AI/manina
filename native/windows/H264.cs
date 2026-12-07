@@ -43,7 +43,7 @@ static class H264
         {
             var end = k + 1 < starts.Count ? starts[k + 1] - 3 : b.Length;
             while (end > starts[k] && b[end - 1] == 0) end--; // a four-byte start code's leading zero
-            nals.Add((starts[k], end));
+            if (end > starts[k]) nals.Add((starts[k], end));
         }
         return nals;
     }

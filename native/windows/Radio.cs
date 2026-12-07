@@ -56,7 +56,11 @@ sealed class Radio
     readonly HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, (int count, DateTime last)> asked = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> sending = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> pairing = new(StringComparer.OrdinalIgnoreCase);
     string? lastReady;
+    /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
+    Windows.Devices.Radios.Radio? radio;
+    bool published;
 
     public async Task Run()
     {
@@ -70,9 +74,22 @@ sealed class Radio
 
     void Stop()
     {
-        foreach (var p in providers) try { p.StopAdvertising(); } catch { }
-        foreach (var s in sessions.Values) s.Dispose();
+        lock (gate)
+        {
+            foreach (var p in providers) try { p.StopAdvertising(); } catch { }
+            foreach (var s in sessions.Values) s?.Dispose();
+        }
         Environment.Exit(0);
+    }
+
+    /// The links kept to phones that are no longer owners are let go: Windows would keep reconnecting them.
+    void LetGo()
+    {
+        foreach (var id in sessions.Keys.Where(id => !owners.Contains(id)).ToList())
+        {
+            sessions[id]?.Dispose();
+            sessions.Remove(id);
+        }
     }
 
     static void Setup(string stage) => Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = stage });
@@ -173,8 +190,12 @@ sealed class Radio
                     var d = await Device(id);
                     if (d == null) { lock (gate) sessions.Remove(id); return; }
                     var s = await GattSession.FromDeviceIdAsync(d.BluetoothDeviceId);
-                    s.MaintainConnection = true;
-                    lock (gate) sessions[id] = s;
+                    lock (gate)
+                    {
+                        if (!owners.Contains(id)) { s.Dispose(); sessions.Remove(id); return; } // let go meanwhile
+                        s.MaintainConnection = true;
+                        sessions[id] = s;
+                    }
                     Setup("reaching the iPhone");
                 }
                 catch (Exception e)
@@ -193,9 +214,15 @@ sealed class Radio
         seen.Add(id);
         if (!accepting || !Allowed(id)) return;
         var (count, last) = asked.GetValueOrDefault(id);
-        if (count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return;
+        if (pairing.Contains(id) || count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return;
         asked[id] = (count + 1, DateTime.UtcNow);
-        _ = Task.Run(() => Pair(id));
+        pairing.Add(id);
+        _ = Task.Run(async () =>
+        {
+            try { await Pair(id); }
+            catch (Exception e) { Setup($"Bluetooth pairing failed: {e.Message}"); }
+            finally { lock (gate) pairing.Remove(id); }
+        });
     }
 
     async Task Pair(string id)
@@ -233,6 +260,7 @@ sealed class Radio
             {
                 if (owners.Contains(id)) return;
                 owners = new(StringComparer.OrdinalIgnoreCase) { id };
+                LetGo();
             }
             else
             {
@@ -262,24 +290,47 @@ sealed class Radio
             Program.Emit(new JsonObject { ["event"] = "error", ["message"] = "this PC has no Bluetooth adapter" });
             return false;
         }
-        var radio = await adapter.GetRadioAsync();
-        int State() => radio?.State switch
-        {
-            RadioState.On => 5,
-            RadioState.Off => 4,
-            RadioState.Disabled => 4,
-            _ => 0,
-        };
-        if (radio != null) radio.StateChanged += (_, _) => Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
         if (!adapter.IsLowEnergySupported || !adapter.IsPeripheralRoleSupported)
         {
             Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = 2 });
             Program.Emit(new JsonObject { ["event"] = "error", ["message"] = "this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)" });
             return false;
         }
+        radio = await adapter.GetRadioAsync();
+        // Bluetooth turned on later (or again): the services are published then, or advertised again.
+        if (radio != null) radio.StateChanged += (_, _) =>
+        {
+            Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+            if (State() == 5) _ = Task.Run(Resume);
+        };
         Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
-        if (State() != 5) return false;
+        return State() == 5 && await Publish();
+    }
 
+    int State() => radio?.State switch
+    {
+        RadioState.On => 5,
+        RadioState.Off => 4,
+        RadioState.Disabled => 4,
+        _ => 0,
+    };
+
+    async Task Resume()
+    {
+        try
+        {
+            if (!published) { if (await Publish()) lock (gate) { ReachPhones(); ReportState(always: true); } return; }
+            foreach (var p in providers)
+                if (p.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
+                    p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hidProvider });
+        }
+        catch (Exception e) { Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise again: {e.Message}" }); }
+    }
+
+    /// The GATT database and its advertising; once.
+    async Task<bool> Publish()
+    {
+        lock (gate) { if (published) return true; published = true; }
         var enc = GattProtectionLevel.EncryptionRequired;
         var hid = await Provider(Sig(0x1812));
         hidProvider = hid;
@@ -297,6 +348,7 @@ sealed class Radio
             {
                 CharacteristicProperties = GattCharacteristicProperties.Read | GattCharacteristicProperties.Notify,
                 ReadProtectionLevel = enc,
+                WriteProtectionLevel = enc, // subscribing too (its descriptor is written), as the Mac's notifyEncryptionRequired
             });
             await Reference(ch, shape.wire, 1, enc);
             var empty = new byte[shape.length];
@@ -335,6 +387,7 @@ sealed class Radio
                 everStarted = true;
                 started.TrySetResult(true);
             }
+            // An Aborted before Started is passing (Windows reports one while it sets advertising up): wait it out.
             else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted)
                 Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
         };
@@ -342,7 +395,8 @@ sealed class Radio
         hid.StartAdvertising(parameters);
         foreach (var p in providers.Where(p => p != hid))
             try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = false }); } catch { }
-        if (await Task.WhenAny(started.Task, Task.Delay(10000)) != started.Task && hid.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
+        await Task.WhenAny(started.Task, Task.Delay(10000));
+        if (hid.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
         {
             Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise: {hid.AdvertisementStatus}" });
             return false;
@@ -392,16 +446,21 @@ sealed class Radio
     {
         ch.ReadRequested += async (_, args) =>
         {
-            using var deferral = args.GetDeferral();
-            var id = args.Session.DeviceId.Id;
-            var request = await args.GetRequestAsync();
-            if (request == null) return;
-            byte[] bytes;
-            lock (gate) bytes = own.GetValueOrDefault(id)?.GetValueOrDefault(ch) ?? initial;
-            var offset = (int)request.Offset;
-            if (offset > bytes.Length) request.RespondWithProtocolError(GattProtocolError.InvalidOffset);
-            else request.RespondWithValue(CryptographicBuffer.CreateFromByteArray(bytes[offset..]));
-            Seen(id);
+            // A phone gone mid-request throws here; an async void handler's exception would end the program.
+            try
+            {
+                using var deferral = args.GetDeferral();
+                var id = args.Session.DeviceId.Id;
+                var request = await args.GetRequestAsync();
+                if (request == null) return;
+                byte[] bytes;
+                lock (gate) bytes = own.GetValueOrDefault(id)?.GetValueOrDefault(ch) ?? initial;
+                var offset = (int)request.Offset;
+                if (offset > bytes.Length) request.RespondWithProtocolError(GattProtocolError.InvalidOffset);
+                else request.RespondWithValue(CryptographicBuffer.CreateFromByteArray(bytes[offset..]));
+                Seen(id);
+            }
+            catch (Exception e) { Program.Log($"read: {e.Message}"); }
         };
     }
 
@@ -414,20 +473,24 @@ sealed class Radio
         if (initial != null) Serve(ch, initial);
         ch.WriteRequested += async (_, args) =>
         {
-            using var deferral = args.GetDeferral();
-            var id = args.Session.DeviceId.Id;
-            var request = await args.GetRequestAsync();
-            if (request == null) return;
-            CryptographicBuffer.CopyToByteArray(request.Value, out byte[] v);
-            v ??= [];
-            if (v.Length == 1)
-                lock (gate)
-                {
-                    if (written != null) written(id, v);
-                    else (own.TryGetValue(id, out var mine) ? mine : own[id] = [])[ch] = v;
-                    ReportState();
-                }
-            if (request.Option == GattWriteOption.WriteWithResponse) request.Respond();
+            try
+            {
+                using var deferral = args.GetDeferral();
+                var id = args.Session.DeviceId.Id;
+                var request = await args.GetRequestAsync();
+                if (request == null) return;
+                CryptographicBuffer.CopyToByteArray(request.Value, out byte[] v);
+                v ??= [];
+                if (v.Length == 1)
+                    lock (gate)
+                    {
+                        if (written != null) written(id, v);
+                        else (own.TryGetValue(id, out var mine) ? mine : own[id] = [])[ch] = v;
+                        ReportState();
+                    }
+                if (request.Option == GattWriteOption.WriteWithResponse) request.Respond();
+            }
+            catch (Exception e) { Program.Log($"write: {e.Message}"); }
         };
         return ch;
     }
@@ -480,6 +543,7 @@ sealed class Radio
                 lock (gate)
                 {
                     owners = new(m["ids"]!.AsArray().Select(n => (string)n!), StringComparer.OrdinalIgnoreCase);
+                    LetGo();
                     Dropped();
                     ReachPhones();
                 }
@@ -488,7 +552,7 @@ sealed class Radio
                 lock (gate)
                 {
                     accepting = (bool?)m["on"] == true;
-                    if (accepting) offered.Clear();
+                    if (accepting) { offered.Clear(); asked.Clear(); }
                     Adopt();
                     Dropped();
                     if (accepting) foreach (var id in seen.ToList()) RequestPairing(id);
@@ -501,6 +565,7 @@ sealed class Radio
                     if (id == null) return;
                     denied.Add(id);
                     owners.Remove(id);
+                    LetGo();
                     ReportState(always: true);
                 }
                 break;
@@ -518,7 +583,7 @@ sealed class Radio
                 Stop();
                 break;
             case "hid":
-                await Hid(m);
+                await Hid(m); // in order, each sent before the next is read (sent from beside this loop, the pointer went astray)
                 break;
         }
     }
@@ -535,7 +600,8 @@ sealed class Radio
         {
             to = single ? SinglePhone() : (string?)m["to"];
             ch = reports.GetValueOrDefault((int?)m["report"] ?? 0);
-            data = Convert.FromBase64String((string?)m["data"] ?? "");
+            try { data = Convert.FromBase64String((string?)m["data"] ?? ""); }
+            catch (FormatException) { Ack(ticket.Value, false); return; }
             client = ch?.SubscribedClients.FirstOrDefault(c => to != null && Same(c.Session.DeviceId.Id, to));
             if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length)
             {
