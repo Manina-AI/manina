@@ -892,6 +892,13 @@ export class IPhone implements Device {
       const before = await this.gray(shown, true)
       await this.input("key cmd+space")
       await Bun.sleep(1200)
+      const after = await this.frame()
+      if (differs(before, await this.gray(after, true))) break
+      // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
+      const button = searchButton(await this.textOn(after, signal))
+      if (!button) continue
+      await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
+      await Bun.sleep(1200)
       if (differs(before, await this.gray(await this.frame(), true))) break
     }
     await this.input("type " + keysFor(app))

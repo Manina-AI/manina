@@ -112,7 +112,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   `back` swipes from the left edge, and where that changed nothing taps the back button read at the top left, then
   tries Cmd+[ (iOS 16 takes no swipe from a screen edge from a pointer). The way that worked is kept for each iPhone.
   When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
-- **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space, types the app's name (for
+- **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
+  Search button when that does nothing), types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
   taps the icon if it can locate it, otherwise pressing Return.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the

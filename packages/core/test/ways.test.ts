@@ -34,7 +34,7 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
  * A phone on `screen` that takes `key` (the consumer key Menu: Home), `flick` (the flick up from the home bar),
  * `edge` (the swipe back from the left edge) and `arrow` (a tap on the back button), as `takes` says.
  */
-function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean }) {
+function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean }) {
   const { phones: _, ...first } = JSON.parse(readFileSync(file(), "utf8"))
   const fake = Object.create(IPhone.prototype) as IPhone & Record<string, any>
   const log = { input: [] as string[], taps: [] as [number, number][], reads: 0 }
@@ -48,12 +48,13 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
       if (line === "flick 0 -1000 40" && takes.flick && screen !== "spotlight") screen = homeFrom(screen)
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "general") screen = "settings"
       if (line === "key cmd+[" && screen === "general") screen = "settings"
-      if (line === "key cmd+space" && screen === "home") screen = "spotlight"
+      if (line === "key cmd+space" && screen === "home" && takes.spotlight !== false) screen = "spotlight"
     },
     point: async () => {},
     tapAt: async (x: number, y: number) => {
       log.taps.push([x, y])
       if (takes.arrow && screen === "general") screen = "settings"
+      if (screen === "home" && y > 800) screen = "spotlight" // the Search button
     },
     frame: async () => Uint8Array.of(SHADE[screen]),
     gray: async (frame: Uint8Array) => ({ width: 90, height: 195, data: new Uint8Array(90 * 195).fill(frame[0]!) }),
@@ -131,6 +132,12 @@ test("open types the app's name in the language of the phone's Home Screen when 
   chinese.fake["textOn"] = async (frame: Uint8Array) => (await read(frame)).map((t) => (t.text === "Search" ? { ...t, text: "搜索" } : t))
   await chinese.fake.open("Calculator")
   expect(chinese.log.input.filter((line) => line.startsWith("type "))).toEqual(["type jisuanqi"])
+}, 20_000)
+
+test("open taps the Home Screen's Search button when Cmd+Space does not bring Spotlight up", async () => {
+  const p = phone("app", { key: true, spotlight: false })
+  await p.fake.open("Clock")
+  expect([p.log.taps, p.log.input.filter((line) => line.startsWith("type "))]).toEqual([[[505, 835]], ["type Clock"]])
 }, 20_000)
 
 test("the Home Screen, its language and the back button, as read off the screen", () => {

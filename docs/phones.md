@@ -78,7 +78,9 @@ Search button read above the Dock) is not a failure.
   status bar, whose "◀ App" goes to another app), then Cmd+[ (*tried*: goes back in Settings on both; other apps
   not tried). A run's own `locate` finds an arrow first, as before.
 - `open` types the app's name in the language the Home Screen is in when Manina knows it in both (`IOS_APPS`): on
-  the English iPhone X, Spotlight did not find 设置 from "shezhi" and offered a Siri shortcut first.
+  the English iPhone X, Spotlight did not find 设置 from "shezhi" and offered a Siri shortcut first. When Cmd+Space
+  brings no Spotlight up (*tried*: on the iOS 26 phone it did nothing for a while after a server restart, typing
+  still worked), it taps the Home Screen's Search button.
 
 ## The plan
 
