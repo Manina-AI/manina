@@ -45,7 +45,8 @@ const words = (line: string) => [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) =
 /**
  * Run a command line through the program's own `main`, with a stand-in for the server that notes the one request
  * and answers none: no server is started and no phone is touched. What the program did before asking the server
- * is all real, its argument parsing above all.
+ * is all real, its argument parsing above all. It runs in a home of its own, which is also its working directory
+ * and holds the one file an example may read: steps.txt.
  */
 async function dryRun(line: string): Promise<{ code: number; asked: { method: string; path: string; body?: unknown }[]; said: string }> {
   const refused = notForStandIn(line)
@@ -62,7 +63,10 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
   // A settings folder and home of its own, whatever this process was started with or an earlier test file left.
   const env = { MANINA_CONFIG_DIR: process.env.MANINA_CONFIG_DIR, HOME: process.env.HOME }
   const own = mkdtempSync(join(tmpdir(), "manina-skill-run-"))
+  writeFileSync(join(own, "steps.txt"), STEPS)
+  const cwd = process.cwd()
   Object.assign(process.env, { MANINA_CONFIG_DIR: join(own, "manina"), HOME: own })
+  process.chdir(own)
   console.log = console.error = (...parts: unknown[]) => void said.push(parts.join(" "))
   process.stdout.write = ((text: string) => (said.push(String(text)), true)) as typeof process.stdout.write
   try {
@@ -70,6 +74,7 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
     return { code, asked, said: said.join("\n") }
   } finally {
     ;[console.log, console.error, process.stdout.write] = [log, error, write]
+    process.chdir(cwd)
     for (const [name, value] of Object.entries(env)) value === undefined ? delete process.env[name] : (process.env[name] = value)
     rmSync(own, { recursive: true, force: true })
   }
@@ -85,11 +90,19 @@ const PRINTS_ONLY = new Set(["help"])
 /** Not commands: `main` says so before anything else (the misspellings checked below). */
 const NOT_COMMANDS = new Set(["screens", "open"])
 
+const STEPS = "Open Settings\nTap General\nTap About\n"
+
 /** Why a command line is not run against the stand-in, or undefined when it may be. */
 function notForStandIn(line: string): string | undefined {
-  const [program, command = ""] = words(line)
-  if (program === "manina" && (STAND_IN.has(command) || PRINTS_ONLY.has(command) || NOT_COMMANDS.has(command))) return undefined
-  return `"${line}" is not run here: \`${command}\` may act on this computer without asking the server. Add it to the test only with a check of its own`
+  const [program, command = "", ...rest] = words(line)
+  if (!(program === "manina" && (STAND_IN.has(command) || PRINTS_ONLY.has(command) || NOT_COMMANDS.has(command)))) {
+    return `"${line}" is not run here: \`${command}\` may act on this computer without asking the server. Add it to the test only with a check of its own`
+  }
+  // `--steps` is read before the server is asked: only a file in the run's own home, never stdin (`-`) or elsewhere.
+  const steps = rest.flatMap((word, i) => (word === "--steps" ? [rest[i + 1] ?? ""] : word.startsWith("--steps=") ? [word.slice(8)] : []))
+  const outside = steps.find((file) => file === "-" || file.startsWith("/") || file.startsWith("~") || file.split(/[\\/]/).includes(".."))
+  if (outside !== undefined) return `"${line}" is not run here: --steps ${outside} would be read from outside the run's own home (use steps.txt)`
+  return undefined
 }
 
 /** Every line is looked at before any is run: one the stand-in cannot take fails the test, and nothing has run. */
@@ -112,15 +125,28 @@ test("a skill example the stand-in cannot take fails the test without being run"
   expect(await dryRunAll(["manina devices", "manina help"], run)).toHaveLength(2)
 })
 
+test("an example that would read steps from stdin or from outside its own home is not run", async () => {
+  let runs = 0
+  const run = async () => (runs++, { code: 0, asked: [], said: "" })
+  for (const line of ["manina run go --steps -", "manina run go --steps=-", "manina run go --steps /etc/hosts", "manina run go --steps ~/notes.txt", "manina intents add a go --steps ../steps.txt", "manina run go --steps=sub/../../x"]) {
+    await expect(dryRunAll([line], run)).rejects.toThrow("would be read from outside the run's own home")
+  }
+  expect(runs).toBe(0)
+})
+
+test("an example runs in a home of its own: its working directory, its settings, and the one steps file there", async () => {
+  const [cwd, config] = [process.cwd(), process.env.MANINA_CONFIG_DIR]
+  const ran = await dryRun('manina run "Show the iOS version in Settings" --steps steps.txt')
+  expect(ran.asked[0]).toMatchObject({ path: "/runs", body: { steps: STEPS } })
+  // and everything is as it was afterwards
+  expect([process.cwd(), process.env.MANINA_CONFIG_DIR]).toEqual([cwd, config])
+})
+
 test("every manina command line the skill shows is taken as written by the program's own argument parsing", async () => {
   const shown = examples()
   expect(shown.length).toBeGreaterThan(12)
-  const dir = mkdtempSync(join(tmpdir(), "manina-skill-"))
-  const picture = join(dir, "phone.jpg")
-  const steps = join(dir, "steps.txt")
-  writeFileSync(steps, "Open Settings\nTap General\nTap About\n")
-  // What the skill leaves for the agent to fill in, filled in.
-  const lines = shown.map((example) => example.replace("/tmp/phone.jpg", picture).replace("FILE", steps).replace("X Y", "100 200").replace("TO_X TO_Y", "300 400"))
+  // What the skill leaves for the agent to fill in, filled in: files are in the run's own home.
+  const lines = shown.map((example) => example.replace("/tmp/phone.jpg", "phone.jpg").replace("FILE", "steps.txt").replace("X Y", "100 200").replace("TO_X TO_Y", "300 400"))
   for (const { line, ...ran } of await dryRunAll(lines)) {
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
@@ -132,9 +158,9 @@ test("every manina command line the skill shows is taken as written by the progr
   const named = new Set(shown.map((line) => words(line)[1]))
   for (const command of PHONE_COMMANDS) expect(named).toContain(command)
   expect((await dryRun("manina press 100 200 --for 800")).asked[0]!.body).toEqual({ op: "press", x: 100, y: 200, ms: 800, phone: undefined })
-  expect((await dryRun(`manina screen ${picture} --text --phone iphone`)).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
+  expect((await dryRun("manina screen phone.jpg --text --phone iphone")).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
   expect((await dryRun("manina drag 100 200 300 400 --hold 800")).asked[0]!.body).toEqual({ op: "drag", x: 100, y: 200, toX: 300, toY: 400, hold: 800, phone: undefined })
-  expect((await dryRun(`manina run "Show the iOS version in Settings" --steps ${steps}`)).asked[0]).toMatchObject({ path: "/runs", body: { steps: "Open Settings\nTap General\nTap About\n" } })
+  expect((await dryRun('manina run "Show the iOS version in Settings" --steps steps.txt')).asked[0]).toMatchObject({ path: "/runs", body: { steps: STEPS } })
   expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/phones/act", body: { op: "tap", text: "Done", phone: undefined } }])
   // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
   // `open` is not a command (yet): the skill must not lead the agent to it.
