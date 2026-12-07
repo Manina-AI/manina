@@ -25,7 +25,7 @@ const saved = () => {
  * The phone `name` as iphone.json has it, with no phone behind it: Bluetooth device `owner` listens, the receiver
  * says a session began from `sender`, and the pointer never shows on the picture (`moves`: it does).
  */
-function phone(name: string, sender: string | undefined, { moves = false, pairing = false } = {}) {
+function phone(name: string, sender: string | undefined, { moves = false, pairing = false, fresh = pairing }: { moves?: boolean; pairing?: boolean; fresh?: boolean } = {}) {
   const me = saved().find((p: { name: string }) => p.name === name)
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
   const denied: string[] = []
@@ -37,6 +37,8 @@ function phone(name: string, sender: string | undefined, { moves = false, pairin
     session: 1,
     checkNote: "",
     pairingUntil: pairing ? Date.now() + 60_000 : 0,
+    // `fresh`: its device paired in a window opened while this server runs, so a check may turn it away.
+    fresh: fresh ? me.owner : undefined,
     radio: { status: { ready: true, phone: me.owner, radio: "powered on", advertising: true, stage: "" }, deny: (id: string) => denied.push(id), owners: () => {} },
     input: async () => {},
     point: async () => {},
@@ -82,20 +84,24 @@ test("with several phones, a pointer not seen on a picture from a phone not know
   expect(early.denied).toEqual([])
 }, 20_000)
 
-test("a picture from this phone's own id: turned away when the pointer does not show, as with one phone; seen, its id is kept", async () => {
+test("a picture from this phone's own id: a device new in this pairing is turned away when the pointer does not show, as with one phone; one paired before is not; seen, its id is kept", async () => {
   two(["M1"], ["T1"])
-  const own = phone_("twelve", "T1")
+  const own = phone_("twelve", "T1", { fresh: true })
   expect(await own.phone.verify()).toBe(false)
   expect(own.denied).toEqual(["B"])
+  two(["M1"], ["T1"])
+  const before = phone_("twelve", "T1")
+  await expect(before.phone.verify()).rejects.toThrow("the pairing is kept")
+  expect([before.denied, saved()[1].owner]).toEqual([[], "B"])
   two(["M1"], [])
   const seen = phone_("twelve", "T2", { moves: true })
   expect(await seen.phone.verify()).toBe(true)
   expect(saved()[1].mirrors).toEqual(["T2"])
 }, 20_000)
 
-test("one phone alone is turned away as before, whatever the receiver says", async () => {
+test("one phone alone, its device new in this pairing, is turned away as before, whatever the receiver says", async () => {
   writeFileSync(file(), JSON.stringify({ phones: [{ name: "main", identity: "02:00:00:00:00:01", owner: "A", phoneIp: "192.168.1.9" }] }))
-  const { phone, denied } = phone_("main", undefined)
+  const { phone, denied } = phone_("main", undefined, { fresh: true })
   expect(await phone.verify()).toBe(false)
   expect(denied).toEqual(["A"])
 }, 20_000)

@@ -22,7 +22,8 @@ run on one does not wait for one on another. `iphone:any` is refused here (`oneM
 a place on a picture is one phone's; only a run takes it. `wait` is the CLI
   reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
   server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
-  away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
+  away for a failed pointer check (`pointerRefused` in `doctor.ts`), and a phone paired before whose pointer was
+  hidden (`pointer_unseen`: nothing was turned away) as what to close on the screen; when the check runs and what it remembers is
   `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` (or `iphone:NAME` among several) limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead and how to plan what it hands over

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { IPhone, iphoneNames, pairedIphones } from "../src/device/iphone/phone.ts"
+import { codeOf } from "../src/stats.ts"
 
 // Pairing beside phones that are already paired, forgetting one of several, and iphone.json as an older Manina reads
 // it. No phone and no native program: an IPhone's radio, receiver and looks are stand-ins.
@@ -175,11 +176,39 @@ test("another of this Mac's phones that takes the receiver in the window (its ad
   ;(twelve.fake as any).closeWindow()
 })
 
-test("at first use, a pointer that does not show turns the device away at once, as before", async () => {
+test("a phone paired before this server started is never turned away by a check: the command is refused saying what was seen, and the pairing stays", async () => {
+  // As twelve after a restart, with its Screen Mirroring list still open: the pointer does not show.
+  write({ ...MAIN, mirrors: ["M1"], phones: [{ ...TWELVE, mirrors: ["T1"] }] })
+  const file = readFileSync(join(process.env.MANINA_CONFIG_DIR!, "iphone.json"), "utf8")
+  const twelve = phone("twelve")
+  ;(twelve.fake as any).sender = "T1"
+  const refused = await twelve.fake.verify().catch((error: Error & { code?: string }) => error)
+  expect(refused).toBeInstanceOf(Error)
+  expect([codeOf(refused), (refused as Error).message]).toEqual([{ code: "pointer_unseen", stage: "phones.ready" }, expect.stringContaining("Nothing was done, and the pairing is kept")])
+  expect((refused as Error).message).toContain("the picture did not change where the pointer went")
+  expect([twelve.log.denied, readFileSync(join(process.env.MANINA_CONFIG_DIR!, "iphone.json"), "utf8")]).toEqual([[], file])
+  expect(twelve.fake.status()).toMatchObject({ paired: true, stage: expect.stringContaining("the pointer of iphone:twelve did not show") })
+  // The same with one phone, the screen moving meanwhile: said so, and nothing turned away either.
   write(MAIN)
   const main = phone("main")
+  // Nothing changes where the pointer went, and the screen is another when it comes back home.
+  let looks = 0
+  ;(main.fake as any).gray = async () => ({ width: 100, height: 200, data: new Uint8Array(100 * 200).fill(looks++ % 3 === 2 ? 200 : 0) })
+  const moving = await main.fake.verify().catch((error: Error) => error)
+  expect([main.log.denied, raw().owner]).toEqual([[], "A"])
+  expect(String(moving)).toContain("the screen changed by itself meanwhile")
+}, 20_000)
+
+test("at first use, a device that paired in this window is turned away at once when its pointer does not show, and the phone gets its own back", async () => {
+  write(MAIN)
+  const main = phone("main", { listening: null })
+  main.fake.pair()
+  ;(main.fake as any).offered("X")
+  main.listen("X")
   expect(await main.fake.verify()).toBe(false)
-  expect(main.log.denied).toEqual(["A"])
+  expect(main.log.denied).toEqual(["X"])
+  expect(raw()).toMatchObject({ owner: "A", denied: ["X"] })
+  ;(main.fake as any).closeWindow()
 }, 20_000)
 
 test("a name that nothing paired as is let go when its window closes; the first phone's is kept", () => {

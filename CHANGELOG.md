@@ -23,7 +23,11 @@
 - `manina iphone pair` on an iPhone that is already paired and working no longer costs it its pairing: the
   device it has keeps its place while it listens, mirroring from its own address is not cut off, and the pointer
   check during pairing looks only at a device that is new, twice before turning it away, and waits for any task or
-  command on the phone. The phone's own device is checked at its first use, as before.
+  command on the phone. The phone's own device is checked at its first use, and is never turned away by a check:
+  only a device that paired in a window opened while the server runs can be. Before, a check after a server
+  restart with the Screen Mirroring list still open on the iPhone took its pairing away; now the command says the
+  pointer was hidden, what it saw and what to close, and the pairing stays. The check also finds the pointer
+  anywhere on the picture, so another model's pointer travel no longer fails it.
 - `manina run "GOAL" --phone iphone:any` runs on the first paired iPhone, in the order they were paired, that is
   connected, mirroring and not busy, and says which: `iphone:work · iPhone (…) · GOAL` when it starts, `… · on
   iphone:work` when it ends, and `chosen` in `--json`. Two runs asking at the same moment never get the same phone.

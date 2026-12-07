@@ -72,7 +72,9 @@ For three minutes a phone may pair, and the first one that starts mirroring beco
 3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows. When Manina cannot see the
    Bluetooth pointer and turns the phone away, `manina doctor` says so and lists what to check: AssistiveTouch
    first, then a still screen, then another device on the same Apple Account. To let the phone in again:
-   `manina iphone forget`, `manina serve --stop`, then `manina iphone pair`.
+   `manina iphone forget`, `manina serve --stop`, then `manina iphone pair`. Only a phone pairing now can be turned
+   away: one paired before keeps its pairing when its pointer is hidden (a menu or sheet over the screen, a moving
+   picture), and the command says what it saw and what to close.
 4. On the same page, under **Pointer Devices**, turn **Always Show Menu** off (recommended). The floating
    AssistiveTouch button then stays hidden while Manina is connected, so it cannot cover a control in an app, and
    the pointer still works. It shows again while Manina is not connected.

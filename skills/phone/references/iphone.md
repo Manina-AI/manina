@@ -16,7 +16,9 @@ When `doctor` fails on `pointer`, Manina could not see the Bluetooth pointer and
 person to check, in this order: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch: an iPhone
 shows no pointer without it); a still screen (a playing video or a game can hide the pointer); no other device on
 their Apple Account holding the Manina keyboard. Then follow the rest of what `doctor` says (pairing again needs the
-person, as above) and run it again. When taps land nowhere and no pointer shows in the picture, ask the person
+person, as above) and run it again. A command that says `the pointer of iphone:NAME did not show ... the pairing
+is kept` turned nothing away: look with `manina iphone shot FILE`, close what is over the screen (a menu, a sheet,
+Control Centre) or wait for a still screen, and try again. When taps land nowhere and no pointer shows in the picture, ask the person
 whether AssistiveTouch is on, whatever `doctor` says.
 
 ## What the screen may be when you first look

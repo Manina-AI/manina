@@ -247,7 +247,14 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
   under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
   (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
-  it had. A check at first use still turns a device away at once, as before. While the window is open, a sender
+  it had. A check at first use turns a device new in this window away at once. Only such a device (`fresh`: paired
+  in a window opened while this server runs, its pointer not yet seen) is ever turned away by a check: the device a
+  phone had before, read from iphone.json when the server started, keeps its place whatever a check sees. Its
+  pointer not showing (a sheet over the screen, a screen that moves, mirroring just started) refuses the command
+  with `pointer_unseen`, saying what was seen and what to do, and the next command checks again. (Before, a check
+  after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
+  open.) The check finds the pointer near the place aimed at, or as the one pointer-sized disc anywhere on the
+  picture (`pointerAnywhere`), so a travel that is another model's does not fail it. While the window is open, a sender
   that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
   IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session

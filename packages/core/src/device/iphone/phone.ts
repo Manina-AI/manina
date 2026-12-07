@@ -12,7 +12,7 @@ import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
-import { changedNear, changedShare, differs, pointerAt } from "./pointing.ts"
+import { changedNear, changedShare, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { coded } from "../../stats.ts"
@@ -122,6 +122,20 @@ const NOT_ENGLISH =
 const NOT_PINYIN =
   "the keyboard could not be brought to Simplified Pinyin: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
   "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
+/**
+ * Said when the pointer of a phone paired before this pairing attempt did not show: nothing is turned away for it,
+ * and what was seen is said. `moving`: the screen changed by itself while the pointer was away.
+ */
+function pointerHidden(name: string, moving: boolean): string {
+  const phone = `--phone iphone:${name}`
+  return (
+    `the pointer of iphone:${name} did not show on the mirrored picture: ` +
+    (moving ? "the screen changed by itself meanwhile (a video, an animation, a list still searching). " : "the picture did not change where the pointer went. ") +
+    "Nothing was done, and the pairing is kept. A menu or sheet over the screen, a moving picture or mirroring that just started can hide the pointer: " +
+    `look with \`manina iphone shot FILE ${phone}\`, close what is in the way (on the phone, or the Home button: \`manina iphone input ${phone} consumer 64\`), then try again. ` +
+    "If it stays so, check that AssistiveTouch is on (Settings > Accessibility > Touch)"
+  )
+}
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
   "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
@@ -279,6 +293,11 @@ export class IPhone implements Device {
   private keyboardNow?: string
   /** The language of this phone's Home Screen, once read (`named`). */
   private language?: "en" | "zh"
+  /**
+   * The device that paired as this phone in a window opened while this server runs, until its pointer is seen: the
+   * only one a check may turn away. A device that was this phone's before is never turned away by a check.
+   */
+  private fresh?: string
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -375,6 +394,7 @@ export class IPhone implements Device {
     }
     const owner = this.saved.owner
     if (owner && (this.radio.status.ready || this.checked === `${owner}|${this.session}`)) return
+    this.fresh = id
     this.save({ owner: id })
   }
 
@@ -474,7 +494,7 @@ export class IPhone implements Device {
     this.pairingUntil = 0
     this.kept = this.tried = undefined
     clearInterval(this.pairingCheck)
-    this.checked = undefined
+    this.checked = this.fresh = undefined
     this.checkNote = ""
     const others = loadAll().some((p) => p.name !== this.saved.name && p.owner)
     const owner = this.saved.owner
@@ -621,11 +641,13 @@ export class IPhone implements Device {
   /**
    * Whether the keyboard and pointer reach the phone that mirrors, checked once per Bluetooth device and
    * mirroring session: the pointer goes to a place and back, and the mirrored picture must change there both
-   * times. Nothing is clicked or typed before that. A device that fails is turned away for good.
+   * times. Nothing is clicked or typed before that. Only a device that paired as this phone while this server runs
+   * (`fresh`) is turned away when it fails; one that was this phone's before keeps its place, and the command is
+   * refused saying what was seen.
    *
    * `timed`: the check this phone makes by itself while a new device pairs. The first frames after a device bonds
    * may not show its pointer yet, so a miss there is only "not seen yet": the device is turned away when a second
-   * timed check misses it too. A check at first use, as before, turns it away at once.
+   * timed check misses it too. A check at first use turns a new device away at once.
    */
   verify(timed = false): Promise<boolean> {
     this.checking ??= this.check(timed).finally(() => (this.checking = undefined))
@@ -645,6 +667,7 @@ export class IPhone implements Device {
       this.tried = { key, n }
     }
     const sender = this.sender
+    let moving = false
     for (const [x, y] of [[500, 450], [300, 700]] as const) {
       await this.input("home")
       await Bun.sleep(500)
@@ -657,10 +680,14 @@ export class IPhone implements Device {
       const back = await this.gray(await this.frame())
       const { width } = away
       const disc = (width * 0.02) ** 2
-      if (changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) {
+      // The pointer near the place, or (with a travel that is not this phone's) one pointer anywhere on the picture.
+      const found = pointerAnywhere(away, there).at
+      moving ||= movedShare(away, back) > 0.02
+      if ((changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) || (found && changedNear(there, back, ...found) >= disc)) {
         this.checked = key
         this.checkNote = ""
         this.tried = undefined
+        if (this.fresh === device) this.fresh = undefined
         // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
         if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
           this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
@@ -674,11 +701,17 @@ export class IPhone implements Device {
       this.checkNote = `the pointer of iphone:${this.saved.name} did not show on the picture on "${this.receiver}": if that is another iPhone's screen, choose ${this.receiver} on this one and the right name on the other; else turn on AssistiveTouch (Settings > Accessibility > Touch) so the pointer shows`
       throw coded(new InputError(this.checkNote), "other_device", "phones.ready")
     }
+    if (this.radio.status.phone === device && device !== this.fresh) {
+      // This phone's before this pairing attempt (paired before the server started, say): its pairing is kept.
+      this.checkNote = pointerHidden(this.saved.name, moving)
+      throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
+    }
     if (this.radio.status.phone === device && timed && this.tried?.n === 1) {
       this.checkNote = `the pointer of Bluetooth device ${device.slice(0, 8)} did not show on the picture yet: looking again`
       return false
     }
     if (this.radio.status.phone === device) {
+      this.fresh = undefined
       this.radio.deny(device)
       // A device new in this window gives its place back to the one this phone had before, if any.
       const before = this.kept && this.kept !== device ? this.kept : undefined

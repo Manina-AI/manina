@@ -149,6 +149,11 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
         checks.push({ name: "pointer", ok: false, saw: `${phone}: ${said}`, next: "the person checks that each iPhone mirrors to its own name (Screen Mirroring > Manina NAME) and that AssistiveTouch is on; then `manina doctor` again" })
         continue
       }
+      // A phone paired before: its pointer was hidden (a sheet, a moving screen), and its pairing is kept.
+      if (d.platform === "iphone" && error instanceof ServerError && error.code === "pointer_unseen" && said.startsWith("the pointer of iphone:")) {
+        checks.push({ name: "pointer", ok: false, saw: `${phone}: ${said}`, next: "close what is over the iPhone's screen (or go to the Home Screen) and run `manina doctor` again; still so: the person checks that AssistiveTouch is on" })
+        continue
+      }
       const readerMissing = error instanceof ServerError && error.stage === "iphone.ocr" && (error.code === "unsupported" || error.code === "helper_missing")
       checks.push({
         name: "screen",

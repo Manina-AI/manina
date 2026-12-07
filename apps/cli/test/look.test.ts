@@ -276,6 +276,15 @@ test("a phone turned away for its pointer while doctor looks: AssistiveTouch fir
   expect([human.code, human.err.split("\n")[0]]).toEqual([1, "ok    server     running"])
 })
 
+test("a phone paired before whose pointer was hidden: doctor says what to close, and never to forget the pairing", async () => {
+  iphone = { mirroring: true }
+  readFailure = { code: "pointer_unseen", stage: "phones.ready", error: "the pointer of iphone:main did not show on the mirrored picture: the picture did not change where the pointer went. Nothing was done, and the pairing is kept." }
+  const [code, checks] = await doctorChecks()
+  expect(code).toBe(1)
+  expect(checks.find((c) => c.name === "pointer")).toMatchObject({ ok: false, next: expect.stringContaining("close what is over the iPhone's screen") })
+  expect(JSON.stringify(checks)).not.toContain("forget")
+})
+
 test("a failed pointer check that turned nothing away keeps main's next step, and never says to forget the pairing", async () => {
   // The Bluetooth device changed while the check looked: `other_device`, but no refusal and the pairing kept.
   iphone = { mirroring: true }
