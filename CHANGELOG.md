@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A one-line installer for macOS and Linux, needing neither Node.js nor npm: `curl -fsSL
+  https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh` fetches the newest release (or the one
+  `MANINA_VERSION` names) for the computer, checks it against the release's SHA256SUMS, tries it, and puts it in
+  `~/.manina` with the command `~/.local/bin/manina`. Run again, it updates or repairs the same install.
+- `manina update` brings an install made by the installer to the newest release, the way pi updates itself: the
+  new version is fetched, checked, tried and moved in beside the one in use, and only then made the one `manina`
+  runs; a failure on the way leaves the version in use as it was. `manina update VERSION` installs that release (a
+  prerelease, or an older one). It does nothing while a task is going on, or while the server does not say whether
+  one is, unless `--force`. It stops no server: one that is running is replaced by the next command that uses it.
+  Afterwards it keeps that version and the one before, installs the new version's skill for each agent Manina
+  installed it for, and says so. `manina update --check` only says which release is the newest. An install from
+  npm, an unpacked archive or a checkout is not updated: it says how.
+- After a command in a terminal, about once a day, a line says when a newer release is out. GitHub is asked in the
+  background, with nothing about you; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is off in CI and with `--json`.
 - With Manina's own actor, a busy model no longer ends the run as `error` at once. When Manina answers the actor's
   request for a step with 502, 503 or 504, the run waits (the seconds of `Retry-After`, or else about 1, 2 and 4
   seconds; no ask is started later than 20 seconds after the first busy answer), then asks the actor again about the

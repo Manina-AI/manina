@@ -37,6 +37,17 @@ Start a new Claude Code or Codex session from that shell and ask, “Open Settin
 
 ### 1. Install
 
+On macOS or Linux, one line, with no Node.js or npm needed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
+```
+
+It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
+release vX instead). Later, `manina update` brings it to the newest release. The same releases are on npm (`npm i -g
+manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on the
+[releases page](https://github.com/Manina-AI/manina/releases); on Windows, use one of those two.
+
 The phone skill and direct commands are on `main`. Published versions through `0.2.1-rc.4` predate them.
 Building this version requires access to the repository.
 To build the Mac package, install [Bun](https://bun.sh) 1.4 or later, Xcode Command Line Tools and the Homebrew
@@ -52,9 +63,8 @@ tar -xzf dist/*/"manina-$target.tar.gz" -C .build
 export PATH="$PWD/.build/manina-$target:$PATH"
 ```
 
-Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. For a released
-version, use `npm i -g manina` (Node.js 18+) or unpack its [release archive](https://github.com/Manina-AI/manina/releases).
-`manina help` lists the commands in your installed version.
+Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. `manina help` lists
+the commands in your installed version.
 
 ### 2. Pair the iPhone
 
@@ -395,6 +405,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed). `serve --ensure` prints its address and access token for a client |
+| `update [VERSION] [--check] [--force]` | for an install made by the installer: fetches the newest release (or release VERSION, a prerelease or an older one), checks it against the release's SHA256SUMS, tries it beside the version in use, and only then makes it the one `manina` runs; a failure on the way leaves the version in use as it was. It keeps that version and the one before, and for each agent whose skill Manina installed in the agent's own skill folder, installs the new version's skill (one put elsewhere with `skill install --to DIR` is not found). While a task is going on, or the server does not say whether one is, it does nothing unless `--force`. It stops no server: one that is running is replaced by the next command that uses the server. `--check` only says which release is the newest, for any install. An install from npm (`npm i -g manina@latest`), an unpacked archive or a checkout is not updated: it says how |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
@@ -402,6 +413,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
+| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |
 
 ## Your data
 
@@ -428,6 +440,10 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
+- **A newer release:** about once a day, after a command in a terminal, a release build asks github.com which
+  release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the background, and says so
+  when one is out; `manina update` asks it too, and downloads from GitHub. The request carries nothing about you: no
+  account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
   `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
   Manina's models or run history, including the text passed to `type`.
@@ -618,8 +634,11 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
+[`install.sh`](install.sh) is read from `main` by everyone who installs with it, and fetches the newest release (or
+the one asked for): it has to keep installing every release from 0.2.1 on.
+
 CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
-the release workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` also builds and runs the Linux x64
+the release workflow, `scripts/`, `native/`, `npm/`, `install.sh` or `third-party-licenses/` also builds and runs the Linux x64
 program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
 
 `gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a
