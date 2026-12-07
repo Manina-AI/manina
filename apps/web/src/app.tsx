@@ -470,7 +470,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               {setup && !setup.connected ? (
                 <span className="kv login">
                   <span className="l">Models</span>
-                  <span className="mono" title="No model is connected. Run manina auth login in a terminal.">manina auth login in a terminal</span>
+                  <span className="mono" title="No model is connected. Run manina login in a terminal.">manina login in a terminal</span>
                 </span>
               ) : (
                 <>
