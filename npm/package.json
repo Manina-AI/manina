@@ -6,6 +6,9 @@
   "bin": {
     "manina": "bin/manina.js"
   },
+  "scripts": {
+    "postinstall": "node bin/postinstall.js"
+  },
   "files": [
     "bin/",
     "README.md",

@@ -1,0 +1,350 @@
+// `manina update`: the newest published version, from the npm registry, installed the way this one was. And the
+// line that says, at most once a day, that there is one.
+//
+// What asks the registry carries nothing but the package's name and a user agent that says "manina": no account,
+// device or use. The daily check is off with MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
+
+import { spawn } from "node:child_process"
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { configDir, VERSION, writePrivate } from "@manina/core"
+import { Connection } from "@manina/client"
+import type { LiveRun, LiveRuns } from "@manina/contracts"
+import { compiled, running, servicePid, statsHeaders, stopServer } from "@manina/server"
+import { parse, UsageError } from "./args.ts"
+import type { Output } from "./output.ts"
+import { AGENTS, MARK, SKILL } from "./skill.ts"
+
+const RELEASES = "https://github.com/Manina-AI/manina/releases"
+const DAY_MS = 86_400_000
+
+/** The hidden command that asks the registry in the background and notes the answer, for the line after a command. */
+export const CHECK = "__check-update"
+
+type Env = Record<string, string | undefined>
+/** The registry's dist-tags: `latest` for X.Y.Z, `next` for a prerelease. */
+export type Tags = { latest?: string; next?: string }
+
+const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
+
+/** -1, 0 or 1 as `a` is older than, the same as or newer than `b`, by semver; undefined when either is not a version. */
+export function compareVersions(a: string, b: string): number | undefined {
+  const x = SEMVER.exec(a)
+  const y = SEMVER.exec(b)
+  if (!x || !y) return undefined
+  for (const i of [1, 2, 3]) {
+    const d = Number(x[i]) - Number(y[i])
+    if (d) return Math.sign(d)
+  }
+  const p = x[4]?.split(".") ?? []
+  const q = y[4]?.split(".") ?? []
+  // A release is newer than its prereleases.
+  if (!p.length || !q.length) return Math.sign(q.length - p.length)
+  for (let i = 0; i < Math.min(p.length, q.length); i++) {
+    const [s, t] = [p[i]!, q[i]!]
+    const [m, n] = [/^\d+$/.test(s), /^\d+$/.test(t)]
+    if (m && n && Number(s) !== Number(t)) return Math.sign(Number(s) - Number(t))
+    if (m !== n) return m ? -1 : 1
+    if (!m && s !== t) return s < t ? -1 : 1
+  }
+  return Math.sign(p.length - q.length)
+}
+
+const isVersion = (v: unknown): v is string => typeof v === "string" && compareVersions(v, v) === 0
+
+/**
+ * The newest version for someone on `current`: a release follows `latest`; a prerelease follows whichever of
+ * `latest` and `next` is newer, so it comes back to releases when one passes it.
+ */
+export function newestFor(current: string, tags: Tags): string | undefined {
+  const prerelease = SEMVER.exec(current)?.[4] !== undefined
+  const channel = (prerelease ? [tags.latest, tags.next] : [tags.latest]).filter(isVersion)
+  return channel.reduce<string | undefined>((best, v) => (best === undefined || compareVersions(v, best)! > 0 ? v : best), undefined)
+}
+
+const registry = (env: Env) => (env.MANINA_REGISTRY_URL || "https://registry.npmjs.org").replace(/\/+$/, "")
+
+/** The dist-tags of the package manina. */
+export async function distTags(env: Env = process.env, timeout = 10_000): Promise<Tags> {
+  const res = await fetch(`${registry(env)}/-/package/manina/dist-tags`, { headers: { "User-Agent": "manina", Accept: "application/json" }, signal: AbortSignal.timeout(timeout) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const body = (await res.json()) as Record<string, unknown> | null
+  return { ...(isVersion(body?.latest) ? { latest: body.latest } : {}), ...(isVersion(body?.next) ? { next: body.next } : {}) }
+}
+
+type Manager = "npm" | "pnpm" | "bun" | "yarn"
+/** How this program came here: through the npm package's launcher (which says so as it starts it), an archive, or source. */
+export type Install = { kind: "npm"; manager: Manager; launcher: string; node: string } | { kind: "archive" } | { kind: "source" }
+
+export function howInstalled(env: Env, isCompiled: boolean): Install {
+  if (!isCompiled) return { kind: "source" }
+  const { MANINA_NPM_LAUNCHER: launcher, MANINA_NPM_PACKAGE: pkg, MANINA_NPM_NODE: node } = env
+  if (!launcher || !pkg || !node) return { kind: "archive" }
+  return { kind: "npm", manager: managerOf(pkg), launcher, node }
+}
+
+/** Which package manager installed the package, from where its global packages are kept; npm when none says otherwise. */
+export function managerOf(dir: string): Manager {
+  const at = dir.replace(/\\/g, "/").toLowerCase() + "/"
+  if (/\/\.pnpm\/|\/global\/\d+\/node_modules\//.test(at)) return "pnpm"
+  if (/\/install\/global\/node_modules\//.test(at)) return "bun"
+  if (/\/yarn\/(data\/)?global\/node_modules\//.test(at)) return "yarn"
+  return "npm"
+}
+
+const INSTALL: Record<Manager, string> = { npm: "npm install -g {package}", pnpm: "pnpm add -g {package}", bun: "bun add -g {package}", yarn: "yarn global add {package}" }
+
+/** The command that installs `version` globally: MANINA_UPDATE_COMMAND's when set, with {version} and {package} (manina@VERSION) filled in. */
+export function updateCommand(manager: Manager, version: string, env: Env): string {
+  return (env.MANINA_UPDATE_COMMAND || INSTALL[manager]).replaceAll("{package}", `manina@${version}`).replaceAll("{version}", version)
+}
+
+/** The tasks going on in this config dir's server, and whether that server is the login service's. */
+export type Going = { runs: LiveRun[]; server: boolean; service: boolean }
+
+/** As `manina runs` shows a task. */
+const task = (r: LiveRun) => `${r.id.slice(0, 8)}  ${r.phone}  ${r.steps} steps  ${r.goal}`
+
+export interface UpdateDeps {
+  env: Env
+  compiled: boolean
+  tags: () => Promise<Tags>
+  going: () => Promise<Going>
+  stopServer: () => Promise<boolean>
+  /** Run a command line in the shell, its output passed through (to stderr when `toStderr`); its exit code. */
+  shell: (line: string, toStderr: boolean) => Promise<number>
+  /** Run a program, its output kept, what it writes on stderr passed through. */
+  capture: (argv: string[]) => Promise<{ code: number; stdout: string }>
+  which: (name: string) => string | undefined
+  /** Where the launcher keeps each version's program (~/.manina/versions). */
+  versions: string
+  /** What the last check of the registry found, for the line after a command. */
+  checkFile: string
+  now: () => number
+}
+
+/** The tasks going on: the server is asked once, briefly, and one that does not answer has none. */
+async function going(): Promise<Going> {
+  const info = await running().catch(() => undefined)
+  if (!info) return { runs: [], server: false, service: false }
+  const api = new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token }, statsHeaders())
+  const runs = await api.get<LiveRuns>("/runs", AbortSignal.timeout(2000)).then((r) => r.runs ?? [], () => [])
+  return { runs, server: true, service: Boolean(info.schedules) && servicePid() === info.pid }
+}
+
+const shellOf = (line: string) => (process.platform === "win32" ? ["cmd.exe", "/d", "/s", "/c", line] : ["sh", "-c", line])
+
+function exec(argv: string[], stdout: "inherit" | "pipe" | 2): Promise<{ code: number; stdout: string }> {
+  return new Promise((done) => {
+    const child = spawn(argv[0]!, argv.slice(1), { stdio: ["inherit", stdout, "inherit"] })
+    let out = ""
+    child.stdout?.on("data", (chunk) => (out += chunk))
+    child.once("error", () => done({ code: 127, stdout: out }))
+    child.once("close", (code) => done({ code: code ?? 1, stdout: out }))
+  })
+}
+
+export const realDeps = (): UpdateDeps => ({
+  env: process.env,
+  compiled,
+  tags: () => distTags(),
+  going,
+  stopServer,
+  shell: async (line, toStderr) => (await exec(shellOf(line), toStderr ? 2 : "inherit")).code,
+  capture: (argv) => exec(argv, "pipe"),
+  which: (name) => Bun.which(name) ?? undefined,
+  versions: join(homedir(), ".manina", "versions"),
+  checkFile: join(configDir(), "update-check.json"),
+  now: Date.now,
+})
+
+const USAGE = "manina update [--check] [--force]   install the newest version (--check: only say which it is; --force: even when this is it, or a task is going on)"
+
+export async function update(out: Output, args: string[], deps: UpdateDeps = realDeps()): Promise<number> {
+  const a = parse(args, { check: true, force: true }, USAGE)
+  if (a.rest.length) throw new UsageError(USAGE)
+  const force = a.flag("force")
+  const install = howInstalled(deps.env, deps.compiled)
+  const current = VERSION
+  if (a.flag("check")) {
+    const { newest, behind } = await ask(deps)
+    const next = install.kind === "npm" ? "manina update" : install.kind === "source" ? "git pull" : RELEASES
+    out.print({ current, newest, behind, install: install.kind }, behind ? `manina ${newest} is out (you have ${current}): ${next}` : `manina ${current} is the newest.`)
+    return 0
+  }
+  if (install.kind !== "npm") {
+    const where = install.kind === "source" ? "this is manina run from source: `git pull` (then `bun install`) brings it up to date" : `this manina was not installed with npm, so it cannot update itself: the newest release is at ${RELEASES}`
+    return out.fail(new Error(where), { current, install: install.kind })
+  }
+  const { newest, behind } = await ask(deps)
+  if (!behind && !force) {
+    out.print({ current, newest, updated: false }, `manina ${current} is the newest.`)
+    return 0
+  }
+
+  // A task going on is not ended without a word: the server it runs in is stopped after the update.
+  const now = await deps.going()
+  if (now.runs.length && !force) {
+    const list = now.runs.map(task).join("\n  ")
+    return out.fail(
+      new Error(`a task is going on, and updating would end it:\n  ${list}\nLet it finish or end it with \`manina stop\`, then run \`manina update\` again (\`manina update --force\` updates now and ends it).`),
+      { current, newest, updated: false, runs: now.runs.map((r) => r.id) },
+    )
+  }
+
+  const line = updateCommand(install.manager, newest, deps.env)
+  out.say(`Updating manina ${current} to ${newest}: ${line}`)
+  const code = await deps.shell(line, out.json)
+  if (code !== 0) {
+    return out.fail(new Error(`\`${line}\` did not succeed (exit ${code}), and manina is still ${current}. Run it yourself, as it is, to update.`), { current, newest, updated: false, command: line })
+  }
+
+  const notes: string[] = []
+  // The server of this version is stopped, so the next command starts the new one's. One the login service runs
+  // is left to the next command, which starts the new one in the service's place.
+  let server: "stopped" | "left" | "none" = "none"
+  if (now.server && now.service) {
+    server = "left"
+    notes.push(`The background schedules keep running on ${current} until the next manina command moves them to ${newest}.`)
+  } else if (now.server) {
+    try {
+      await deps.stopServer()
+      server = "stopped"
+      notes.push(now.runs.length ? `The server was stopped, and with it ${now.runs.map((r) => r.id.slice(0, 8)).join(", ")}.` : "The server was stopped: the next command starts the new one.")
+    } catch (error) {
+      notes.push(`The server could not be stopped (${error instanceof Error ? error.message : error}): \`manina serve --stop\` stops it.`)
+    }
+  }
+
+  // The new program, as the person runs it: through this launcher, else the manina on the PATH.
+  const candidates = [existsSync(install.launcher) ? [install.node, install.launcher] : undefined, ((at) => (at ? [at] : undefined))(deps.which("manina"))].filter((c) => c !== undefined)
+  let program: string[] | undefined
+  for (const c of candidates) {
+    const said = await deps.capture([...c, "version", "--json"])
+    if (said.code === 0 && parsed(said.stdout)?.data?.version === newest) {
+      program = c
+      break
+    }
+  }
+
+  let skill: { agents: string[]; ok: boolean; said?: string } | null = null
+  const removed: string[] = []
+  if (!program) notes.push(`${newest} is installed, but \`manina version\` does not say so yet: open a new terminal and run it.`)
+  else {
+    // The skill text is in each version: where Manina installed it before, the new version installs its own.
+    const agents = Object.keys(AGENTS).filter((agent) => existsSync(join(AGENTS[agent]!.skills(), SKILL, MARK)))
+    if (agents.length) {
+      const said = await deps.capture([...program, "skill", "install", ...agents, "--json"])
+      const result = parsed(said.stdout)
+      const names = agents.map((agent) => AGENTS[agent]!.name).join(" and ")
+      skill = { agents, ok: result?.status === "ok", ...(result?.error ? { said: result.error } : {}) }
+      notes.push(skill.ok ? `The phone skill for ${names} is now ${newest}'s.` : `The phone skill for ${names} was left as it is: ${result?.error ?? "manina skill install failed"}.`)
+    }
+    // The programs of other versions, kept by the launcher, are taken away (only from its own place: one
+    // MANINA_INSTALL_DIR names is not its to clear). This version's stays while its server runs on, which starts
+    // the helpers beside it; any that cannot go, such as a program still running on Windows, stays too.
+    if (!deps.env.MANINA_INSTALL_DIR) {
+      const keep = new Set([newest, ...(now.server && server !== "stopped" ? [current] : [])])
+      let found: string[] = []
+      try {
+        found = readdirSync(deps.versions)
+      } catch {}
+      for (const version of found.filter((v) => isVersion(v) && !keep.has(v))) {
+        try {
+          rmSync(join(deps.versions, version), { recursive: true, force: true })
+          removed.push(version)
+        } catch {}
+      }
+    }
+  }
+  out.print({ current, newest, updated: true, command: line, server, skill, removed }, [`manina is now ${newest} (was ${current}).`, ...notes].join("\n"))
+  return 0
+}
+
+/** The newest version for this one, from the registry, and whether this one is behind it. */
+async function ask(deps: UpdateDeps): Promise<{ newest: string; behind: boolean }> {
+  let tags: Tags
+  try {
+    tags = await deps.tags()
+  } catch (error) {
+    throw new Error(`could not ask the npm registry (${registry(deps.env)}) for the newest version: ${error instanceof Error ? error.message : error}`)
+  }
+  noteCheck(deps.checkFile, { checked: deps.now(), tags })
+  const newest = newestFor(VERSION, tags)
+  if (!newest) throw new Error(`the npm registry (${registry(deps.env)}) names no version of manina`)
+  return { newest, behind: compareVersions(newest, VERSION)! > 0 }
+}
+
+function parsed(text: string): { status?: string; error?: string; data?: any } | undefined {
+  try {
+    return JSON.parse(text.trim().split("\n").pop() ?? "")
+  } catch {
+    return undefined
+  }
+}
+
+/** update-check.json in the config dir: when the registry was last asked, what it said, and when the line was last shown. */
+type Check = { checked?: number; tags?: Tags; told?: number }
+
+function readCheck(file: string): Check {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8"))
+    return raw && typeof raw === "object" ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+function noteCheck(file: string, change: Check): void {
+  try {
+    writePrivate(file, JSON.stringify({ ...readCheck(file), ...change }))
+  } catch {}
+}
+
+/**
+ * Whether a command is followed by the line about a newer version: only for a person at a terminal, not with
+ * --json, in CI, for a run from source or when MANINA_NO_UPDATE_CHECK is set, and not after the commands that
+ * say the version themselves, or the server.
+ */
+export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
+  const off = o.env.MANINA_NO_UPDATE_CHECK
+  if (!o.tty || o.json || o.env.CI || (off && off !== "0") || !o.compiled) return false
+  return !["update", "serve", "version", "--version", "help", "-h", "--help", CHECK].includes(args[0] ?? "")
+}
+
+/**
+ * After a command: the line saying a newer version is out, from what the registry said when it was last asked,
+ * shown at most once a day; and when it was last asked over a day ago, it is asked again by a process of its own,
+ * so this command neither waits for it nor fails with it. Its answer is for the next command.
+ */
+export function updateNotice(args: string[], json: boolean, o: { env?: Env; tty?: boolean; compiled?: boolean; now?: number; file?: string; ask?: () => void; say?: (line: string) => void } = {}): void {
+  try {
+    const env = o.env ?? process.env
+    if (!noticeWanted(args, { json, env, tty: o.tty ?? Boolean(process.stderr.isTTY), compiled: o.compiled ?? compiled })) return
+    const file = o.file ?? join(configDir(), "update-check.json")
+    const now = o.now ?? Date.now()
+    const state = readCheck(file)
+    const within = (at: unknown) => typeof at === "number" && at <= now && now - at < DAY_MS
+    if (!within(state.checked)) {
+      noteCheck(file, { checked: now })
+      ;(o.ask ?? askInBackground)()
+    }
+    const newest = state.tags && newestFor(VERSION, state.tags)
+    if (newest && compareVersions(newest, VERSION)! > 0 && !within(state.told)) {
+      noteCheck(file, { told: now })
+      ;(o.say ?? ((line) => process.stderr.write(line + "\n")))(`manina ${newest} is out (you have ${VERSION}): manina update`)
+    }
+  } catch {}
+}
+
+function askInBackground(): void {
+  spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true }).unref()
+}
+
+/** The hidden command: ask the registry, and note what it says. */
+export async function checkInBackground(): Promise<void> {
+  try {
+    noteCheck(join(configDir(), "update-check.json"), { tags: await distTags(process.env, 10_000) })
+  } catch {}
+}

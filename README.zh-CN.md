@@ -49,7 +49,14 @@ tar -xzf dist/*/"manina-$target.tar.gz" -C .build
 export PATH="$PWD/.build/manina-$target:$PATH"
 ```
 
-请把解压出的目录保留在 agent 的 `PATH` 中，让 `manina` 和驱动 iPhone 的辅助程序保持相邻。需要已发布的版本时，可用 `npm i -g manina`（Node.js 18 或更新版本），也可解压对应的[发布包](https://github.com/Manina-AI/manina/releases)。用 `manina help` 可查看已安装版本支持的命令。
+请把解压出的目录保留在 agent 的 `PATH` 中，让 `manina` 和驱动 iPhone 的辅助程序保持相邻。需要已发布的版本时（Node.js 18 或更新版本）：
+
+```sh
+npm i -g manina   # 从 release 下载这台电脑用的程序，并用 SHA256SUMS 校验
+manina update     # 以后：用同样的方式装上最新版本（当初用 pnpm 或 bun 装的就用它们）
+```
+
+也可解压对应的[发布包](https://github.com/Manina-AI/manina/releases)。用 `manina help` 可查看已安装版本支持的命令。
 
 ### 2. 配对 iPhone
 
@@ -234,6 +241,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动）；`serve --ensure` 打印供客户端使用的地址和访问令牌 |
+| `update [--check] [--force]` | 用当初安装它的包管理器装上最新版本（`npm install -g`、`pnpm add -g` 或 `bun add -g`；设了 `MANINA_UPDATE_COMMAND` 就用它代替，其中的 `{version}` 和 `{package}` 会被填上）。装好后停掉服务进程，下一个命令会启动新版本的；在 Manina 装过 skill 的地方装上新版本的 skill；删掉 `~/.manina/versions` 里其他版本的程序。有任务正在进行时不更新，除非加 `--force`。`--check` 只说最新版本是哪个：`latest` 上的，预发布版本则取 `latest` 和 `next` 中较新的。解压的发布包和源码不会自己更新，只说去哪里拿最新的 |
 | `help`<br>`version` | 命令列表（文本）；版本号 |
 
 | 设置 | |
@@ -241,6 +249,8 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `--json` | 让命令把结果以 JSON 输出（`help` 始终是文本，`serve` 运行时的提示也是） |
 | `MANINA_CONFIG_DIR` | 指定配置目录（凭据、历史、意图） |
 | `MANINA_DEBUG=目录` | 把每一步发给模型的图片存到该目录 |
+| `MANINA_NO_UPDATE_CHECK=1` | 不再每天检查有没有新版本，也不提示 |
+| `MANINA_REGISTRY_URL` | `update` 和每天的检查所问的 npm registry（默认 `https://registry.npmjs.org`） |
 
 ## 你的数据
 
@@ -249,6 +259,9 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 - **一次运行的记录**包括目标、计划和每一步，某一步键入的文字，以及运行中你发的消息（包括来得太晚、运行没来得及处理的）。它保存在配置目录的 `runs.jsonl` 里。
 - **登录后**，CLI 也会尝试把运行同步到账号的历史记录。发送的内容包括目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
 - 将 `MANINA_DEBUG` 设为本地目录，可以保存运行时的调试截图。
+- **新版本：** 正式发布的版本在终端里运行命令后，最多每天一次在后台问 npm registry（registry.npmjs.org）manina
+  的最新版本是哪个，有新版本时提示一行；`manina update` 也会问。请求里只有包名：没有账号、设备或使用情况，user agent
+  只写 `manina`。设 `MANINA_NO_UPDATE_CHECK=1` 可关闭，在 CI 中也不会检查。
 - **`manina screen`** 把截图写到你指定的位置，否则写到临时目录里的同一个文件（下一次 `screen` 会覆盖它），只有你能读。它和其它直接操作手机的命令不会把内容发给 Manina 的模型或写入运行历史，包括用 `type` 输入的文字。
 
 ### 使用统计
@@ -408,7 +421,7 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
   `receiver-source/` 里的源码和编进它的组件的许可声明），并就地运行构建出的程序；
 - 把压缩包和 `SHA256SUMS` 发布为 GitHub release，附上接收端的源码（`manina-receiver-source-X.Y.Z.tar.gz`：tag
   里的文件和它们构建用的 UxPlay 压缩包），并在 release 页面写明源码在哪、每个 Mac 压缩包链接的 libplist 和 OpenSSL 版本；
-- 发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
+- 发布 npm 包：它是一个启动器，安装时（安装脚本没有运行时则在第一次运行时）从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
 
 CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。改动了发布流程文件、`scripts/`、`native/`、`npm/` 或
 `third-party-licenses/` 的 PR 还会构建并运行 Linux x64 程序。改了 `native/` 或 `scripts/` 时，再加上 Apple Silicon Mac。PR 不会发布。

@@ -196,7 +196,8 @@ jobs:
           "$manina" serve --stop
           rm -rf try
 
-      # The launcher fetches the archive from a release: here, from this directory.
+      # The launcher fetches the archive from a release: here, from this directory. Installed by npm, its postinstall
+      # fetches it, and the first run needs no release.
       - name: Try the npm launcher
         env:
           MANINA_RELEASE_URL: http://127.0.0.1:8765
@@ -205,6 +206,12 @@ jobs:
           (cd "dist/${{ needs.preflight.outputs.version }}" && exec python3 -m http.server 8765 --bind 127.0.0.1) &
           for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/SHA256SUMS && break; sleep 1; done
           node npm/bin/manina.js version
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            export MANINA_INSTALL_DIR="$RUNNER_TEMP/manina-postinstall"
+            package="$(cd npm && npm pack --silent --pack-destination "$RUNNER_TEMP")"
+            npm install -g --prefix "$RUNNER_TEMP/npm-prefix" "$RUNNER_TEMP/$package"
+            MANINA_RELEASE_URL=http://127.0.0.1:9 "$RUNNER_TEMP/npm-prefix/bin/manina" version
+          fi
           kill %1 || true
 
       - uses: actions/upload-artifact@v4

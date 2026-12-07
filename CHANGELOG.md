@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `npm i -g manina` fetches the program for the computer while it installs, so the first `manina` runs at once. When
+  it cannot (offline, or pnpm and bun, which run no install scripts unless told to), the first run fetches it as
+  before, and the install still succeeds.
+- `manina update` installs the newest version with the package manager that installed this one (npm, pnpm or bun;
+  `MANINA_UPDATE_COMMAND` replaces the command). A release follows `latest`, a prerelease the newer of `latest` and
+  `next`. It does not end a task going on unless `--force`; afterwards it stops the server, so the next command
+  starts the new one, installs the new version's skill where Manina installed it, and removes other versions'
+  programs. `manina update --check` only says which version is the newest. An unpacked archive or a checkout is not
+  updated: it says where the newest is.
+- After a command in a terminal, at most once a day, a line says when a newer version is out. The npm registry is
+  asked in the background, with nothing but the package's name; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is
+  off in CI and with `--json`.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth

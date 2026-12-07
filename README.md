@@ -53,8 +53,15 @@ export PATH="$PWD/.build/manina-$target:$PATH"
 ```
 
 Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. For a released
-version, use `npm i -g manina` (Node.js 18+) or unpack its [release archive](https://github.com/Manina-AI/manina/releases).
-`manina help` lists the commands in your installed version.
+version (Node.js 18+):
+
+```sh
+npm i -g manina   # fetches the program for this computer from the release, checked against its SHA256SUMS
+manina update     # later: installs the newest version the same way (with pnpm or bun when they installed it)
+```
+
+Or unpack its [release archive](https://github.com/Manina-AI/manina/releases). `manina help` lists the commands in
+your installed version.
 
 ### 2. Pair the iPhone
 
@@ -365,6 +372,7 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed). `serve --ensure` prints its address and access token for a client |
+| `update [--check] [--force]` | installs the newest version with the package manager that installed this one (`npm install -g`, `pnpm add -g` or `bun add -g`; `MANINA_UPDATE_COMMAND` replaces that command, with `{version}` and `{package}` filled in). It then stops the server so the next command starts the new one, installs the new version's skill where Manina installed it before, and removes other versions' programs from `~/.manina/versions`. A task going on stops it, unless `--force`. `--check` only says which version is the newest, the one on `latest`, or for a prerelease the newer of `latest` and `next`. An unpacked archive or a checkout is not updated: it says where the newest is |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
@@ -372,6 +380,8 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
+| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer version, and no line about one |
+| `MANINA_REGISTRY_URL` | the npm registry that `update` and the daily check ask (default `https://registry.npmjs.org`) |
 
 ## Your data
 
@@ -385,6 +395,10 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
+- **A newer version:** at most once a day, after a command in a terminal, a release build asks the npm registry
+  (registry.npmjs.org) which version of manina is the newest, in the background, and says so when one is out;
+  `manina update` asks it too. The request names the package and nothing else: no account, device or use, and a
+  user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
   `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
   Manina's models or run history, including the text passed to `type`.
@@ -577,8 +591,8 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source
   (`manina-receiver-source-X.Y.Z.tar.gz`: the tag's files and the UxPlay archive they build) and, on the release's
   page, where that source is and which libplist and OpenSSL each Mac archive links;
-- publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
-  `SHA256SUMS`.
+- publishes the npm package: a launcher that fetches its version's archive from the release when it is installed
+  (or on its first run, when install scripts did not run) and checks it against `SHA256SUMS`.
 
 CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
 the release workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` also builds and runs the Linux x64
