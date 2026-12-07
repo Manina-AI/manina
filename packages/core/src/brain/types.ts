@@ -6,12 +6,27 @@ import { coded, httpCode } from "../stats.ts"
 export type { Ask, Located }
 
 /**
- * What one model call's answer said it cost: the Manina account's planner says its price, a model of your own its
- * tokens (as pi-ai reports them). Told to the run, which keeps the totals in its record.
+ * What one model call's answer said of itself, for the run's record: the Manina account's act answer its id and the
+ * balance and free credit after it, the account's planner its price, a model of your own its tokens and their cost
+ * (as pi-ai reports them). Values are as they came: the run keeps only those that pass its check (see run.ts).
  */
 export interface Spent {
-  microUsd?: number
-  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; usd: number; fromProvider: boolean }
+  actId?: unknown
+  balanceMicroUsd?: unknown
+  freeCreditMicroUsd?: unknown
+  microUsd?: unknown
+  tokens?: { input: unknown; output: unknown; cacheRead: unknown; cacheWrite: unknown; usd: unknown; fromProvider: unknown }
+}
+
+/**
+ * Tell `spent` what `read` finds in an answer. Called once the call's own handling of the answer is over (in a
+ * `finally`): nothing `read` or `spent` does or throws reaches the call, its result or its error.
+ */
+export function tell(spent: ((spent: Spent) => void) | undefined, read: () => Spent): void {
+  if (!spent) return
+  try {
+    spent(read())
+  } catch {}
 }
 
 /** Writes the numbered plan, and the text to type or the app to open for one step. "" when it has no answer. */

@@ -91,7 +91,7 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
         runs.set(runId, (state = { plan, goal, due: 0 }))
       }
       const result = (fields: Partial<ActResult> & { op: string; opProb: number; step: string }): ActResult => ({
-        id: null, stepProb: null, stepText: null, box: null, point: null, presentProb: null, confidence: fields.opProb,
+        stepProb: null, stepText: null, box: null, point: null, presentProb: null, confidence: fields.opProb,
         latencyMs: Date.now() - started, plan: null, balanceMicroUsd: null, freeCreditMicroUsd: null, ...fields,
       })
       // Every step of the plan was carried out.

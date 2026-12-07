@@ -10,8 +10,6 @@ export interface Point {
 
 /** One /act answer. Pixels are those of the image that was sent. */
 export interface ActResult {
-  /** The answer's own id ("act_…"), from the Manina account: a bad answer can be reported by it. */
-  id: string | null
   op: string
   opProb: number
   step: string
@@ -50,7 +48,6 @@ export function readAct(body: string | object): ActResult {
   if (r.box != null && !(Array.isArray(r.box) && r.box.length === 4)) throw new InvalidAnswerError()
   if (!prob(r.present_prob) || !prob(r.confidence) || !prob(r.step_prob)) throw new InvalidAnswerError()
   return {
-    id: typeof r.id === "string" ? r.id : null,
     op: r.op,
     opProb: r.op_prob,
     step,

@@ -414,7 +414,70 @@ const WHY_KIND: Record<string, FailureCode> = { unsure: "unsure", offscreen: "of
 /** Run the task to its end. */
 export async function run(brain: Brain, device: Device, options: RunOptions): Promise<RunResult> {
   const loop = new Loop(brain, device, options)
-  return loop.run()
+  meters.set(device, loop.meter)
+  try {
+    return await loop.run()
+  } finally {
+    if (meters.get(device) === loop.meter) meters.delete(device)
+  }
+}
+
+/** Told of model calls made for a phone outside the run's own (an iPhone's lookups), while a run holds it. */
+export interface Meter {
+  /** A model call is being made for it. */
+  call(): void
+  /** What its answer said (see Spent): tokens and cost, kept with the actor's. */
+  spent(spent: Spent): void
+}
+const meters = new WeakMap<Device, Meter>()
+
+/** The meter of the run that holds this phone now, if one does. */
+export function meterOf(device: Device): Meter | undefined {
+  return meters.get(device)
+}
+
+/** An amount kept in the record: a finite number, not negative; anything else is not kept, nor made into one. */
+const amount = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined)
+/** The id of a Manina act answer, as the service makes it ("act_" and 16 hex digits); anything else is not kept. */
+const ACT_ID = /^act_[0-9a-f]{16}$/
+/** A sum of dollars as written: rounded once, to 12 significant digits, so that adding fractions leaves no noise. */
+const dollars = (value: number) => Number(value.toPrecision(12))
+
+/** One role's tokens and cost so far, unrounded, from the calls whose answers said them in full. */
+class Usage {
+  input = 0
+  output = 0
+  cacheRead = 0
+  cacheWrite = 0
+  usd = 0
+  /** Calls whose answers said their usage, and of them those whose cost the provider billed. */
+  told = 0
+  billed = 0
+
+  add(tokens: Spent["tokens"]): void {
+    if (!tokens) return
+    // Everything is read before anything is added: a usage that cannot be read whole adds nothing.
+    const said = [tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite, tokens.usd].map(amount)
+    const provider = tokens.fromProvider === true
+    // A usage with any value that is not an amount is not kept at all: the call counts as one without usage.
+    if (said.some((value) => value === undefined)) return
+    const [input, output, cacheRead, cacheWrite, usd] = said as number[]
+    this.input += input!
+    this.output += output!
+    this.cacheRead += cacheRead!
+    this.cacheWrite += cacheWrite!
+    this.usd += usd!
+    this.told++
+    if (provider) this.billed++
+  }
+
+  /** As the record has it, for `calls` calls in all; none when no answer said its usage. */
+  written(calls: number): Tokens | undefined {
+    if (this.told === 0) return undefined
+    const without = Math.max(0, calls - this.told)
+    const from = without > 0 ? "partial" : this.billed === this.told ? "provider" : this.billed === 0 ? "catalog" : "mixed"
+    return { input: this.input, output: this.output, cache_read: this.cacheRead, cache_write: this.cacheWrite, usd: dollars(this.usd), usd_from: from, without_usage: without }
+  }
 }
 
 class Loop {
@@ -476,12 +539,14 @@ class Loop {
   }
   private planned = false
   /**
-   * The model calls made and what they cost, for the run's record (never the usage stats). Counted here, once per
-   * call the run makes, however many times the call is sent; tokens by whose they were, and how many of their costs
-   * the provider billed, of how many.
+   * The model calls made and what their answers said they cost, for the run's record (never the usage stats).
+   * Counted here, once per call the run makes, however many times the call is sent; tokens by whose they were.
    */
   private calls: RunCalls = { act: 0, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0, act_ids: [] }
-  private billed = { planner: { provider: 0, all: 0 }, actor: { provider: 0, all: 0 } }
+  private usage = { planner: new Usage(), actor: new Usage() }
+  private plannerMicroUsd?: number
+  /** For the phone's own lookups: each is counted, and its usage kept with the actor's. */
+  readonly meter: Meter = { call: () => void this.calls.locate++, spent: (spent) => this.spent("actor", spent) }
   /** The step it is at, the kind of action it is on, and the plan step the model chose before this one, and how often in a row. */
   private at = 0
   private kind: ActionKind = "none"
@@ -502,7 +567,6 @@ class Loop {
           const started = Date.now()
           this.kind = String(key) as ActionKind
           const aim = target.aim && { ...target.aim }
-          const looked = target.locates
           try {
             return await value.apply(target, args)
           } finally {
@@ -511,7 +575,6 @@ class Loop {
               this.counts.pointer_not_found += target.aim.notFound - aim.notFound
               this.counts.pointer_gave_up += target.aim.gaveUp - aim.gaveUp
             }
-            if (looked !== undefined && target.locates !== undefined) this.calls.locate += target.locates - looked
           }
         }
       },
@@ -631,42 +694,44 @@ class Loop {
         last_step_ms: ms(c.last_step_ms),
       })
     }
-    this.result.calls = this.calls
+    this.result.calls = this.written()
     this.emit({ type: "end", result: this.result })
     return this.result
   }
 
-  /** What one model call's answer said it cost, added to the run's totals. */
+  /**
+   * What one model call's answer said of itself, into the run's totals: the one way into them. Values that are not
+   * amounts, and ids not in the service's form, are left out; nothing here throws into the run.
+   */
   private spent(by: "planner" | "actor", spent: Spent) {
-    const c = this.calls
-    // Only the account's planner says a price: its act answers say the balance instead (see answered).
-    if (by === "planner" && spent.microUsd !== undefined && Number.isFinite(spent.microUsd)) c.planner_micro_usd = (c.planner_micro_usd ?? 0) + spent.microUsd
-    const t = spent.tokens
-    if (!t) return
-    const key = by === "planner" ? "planner_tokens" : "actor_tokens"
-    const sum: Tokens = c[key] ?? { input: 0, output: 0, cache_read: 0, cache_write: 0, usd: 0, usd_from: "catalog" }
-    const billed = this.billed[by]
-    if (t.fromProvider) billed.provider++
-    billed.all++
-    c[key] = {
-      input: sum.input + (t.input || 0),
-      output: sum.output + (t.output || 0),
-      cache_read: sum.cache_read + (t.cacheRead || 0),
-      cache_write: sum.cache_write + (t.cacheWrite || 0),
-      // To a billionth of a dollar: sums of small fractions are not exact.
-      usd: Math.round((sum.usd + (t.usd || 0)) * 1e9) / 1e9,
-      usd_from: billed.provider === billed.all ? "provider" : billed.provider === 0 ? "catalog" : "mixed",
-    }
+    try {
+      this.usage[by].add(spent.tokens)
+      if (by === "planner") {
+        const price = amount(spent.microUsd)
+        if (price !== undefined) this.plannerMicroUsd = (this.plannerMicroUsd ?? 0) + price
+        return
+      }
+      const c = this.calls
+      if (typeof spent.actId === "string" && ACT_ID.test(spent.actId)) c.act_ids.push(spent.actId)
+      const balance = amount(spent.balanceMicroUsd)
+      if (balance !== undefined) c.balance_micro_usd = { first: c.balance_micro_usd?.first ?? balance, last: balance }
+      const free = amount(spent.freeCreditMicroUsd)
+      if (free !== undefined) c.free_credit_micro_usd = { first: c.free_credit_micro_usd?.first ?? free, last: free }
+    } catch {}
   }
 
-  /** What an act answer says of itself for the run's record: its id, and the account's balance after it. */
-  private answered(answer: ActResult) {
+  /** The record's `calls`: the counts and what was kept, the sums rounded once. */
+  private written(): RunCalls {
     const c = this.calls
-    if (answer.id) c.act_ids.push(answer.id)
-    const balance = answer.balanceMicroUsd
-    if (typeof balance === "number") c.balance_micro_usd = { first: c.balance_micro_usd?.first ?? balance, last: balance }
-    const free = answer.freeCreditMicroUsd
-    if (typeof free === "number") c.free_credit_micro_usd = { first: c.free_credit_micro_usd?.first ?? free, last: free }
+    const planner = this.usage.planner.written(c.plan + c.replan + c.check + c.type + c.open)
+    const actor = this.usage.actor.written(c.act + c.locate)
+    return {
+      ...c,
+      act_ids: [...c.act_ids],
+      ...(this.plannerMicroUsd !== undefined ? { planner_micro_usd: dollars(this.plannerMicroUsd) } : {}),
+      ...(planner ? { planner_tokens: planner } : {}),
+      ...(actor ? { actor_tokens: actor } : {}),
+    }
   }
 
   /**
@@ -804,7 +869,6 @@ class Loop {
         signal: this.o.signal,
         spent: (spent) => this.spent("actor", spent),
       })
-      this.answered(answer)
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }

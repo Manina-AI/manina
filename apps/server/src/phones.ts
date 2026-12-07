@@ -1,4 +1,4 @@
-import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, InputError, makeShot, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
+import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, InputError, makeShot, meterOf, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -111,6 +111,22 @@ export class IPhoneWatch {
   }
 }
 
+/**
+ * How an iPhone finds apps' icons and back arrows: by whichever provider looks at the screen. The run that holds the
+ * phone counts each lookup that reaches the model, and keeps what its answer said with the actor's usage.
+ */
+export function locator(phone: Device, resolveBrain: () => Brain | Promise<Brain>): Locator {
+  return async (frame, text) => {
+    const shot = await makeShot(frame)
+    const actor = (await resolveBrain()).actor
+    const meter = meterOf(phone)
+    meter?.call()
+    const hit = await actor.locate({ shot, text, spent: meter?.spent })
+    if (!hit.on_screen || hit.present_prob < 0.5) return undefined
+    return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
+  }
+}
+
 /** The phones this server reaches: Android phones over adb, and the iPhone it holds where this computer can host one. */
 export class Phones {
   private held?: IPhone
@@ -122,13 +138,7 @@ export class Phones {
   iphone(): IPhone {
     if (!this.held) {
       this.held = new IPhone()
-      // Apps' icons and back arrows are found by whichever provider looks at the screen.
-      this.held.locate = async (frame, text) => {
-        const shot = await makeShot(frame)
-        const hit = await (await this.resolveBrain()).actor.locate({ shot, text })
-        if (!hit.on_screen || hit.present_prob < 0.5) return undefined
-        return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
-      }
+      this.held.locate = locator(this.held, this.resolveBrain)
       const phone = this.held
       this.watch = new IPhoneWatch(() => phone.status())
       this.watch.start()

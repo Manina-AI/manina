@@ -21,8 +21,6 @@ export interface Device {
    * found on the screen to be corrected, and was still off when correcting gave up.
    */
   readonly aim?: { readonly corrections: number; readonly notFound: number; readonly gaveUp: number }
-  /** iPhone, since the phone was started: times it asked a model to find something on its screen (a back arrow, an app's icon). */
-  readonly locates?: number
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>

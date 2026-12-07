@@ -113,7 +113,7 @@ test("a pi-ai model is asked with the picture, and its text is the answer", asyn
   expect(await sayWith(collection, faux.getModel())("system", "user", shot.base64)).toBe("1. Tap OK")
 })
 
-test("the tokens a pi-ai model used and their cost are told, also when the call failed after using some", async () => {
+test("the tokens a pi-ai model used and their cost are told as they came, after the answer is read, also when the call failed after using some", async () => {
   const faux = fauxProvider()
   const usage = (total: number, totalFromProvider?: boolean) => ({ input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, totalTokens: 1540, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total, ...(totalFromProvider === undefined ? {} : { totalFromProvider }) } })
   const replies = [
@@ -127,7 +127,7 @@ test("the tokens a pi-ai model used and their cost are told, also when the call 
   await expect(say("system", "user", undefined, undefined, (spent) => told.push(spent))).rejects.toThrow("the provider broke")
   expect(told).toEqual([
     { tokens: { input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, usd: 0.00042, fromProvider: true } },
-    { tokens: { input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, usd: 0.0001, fromProvider: false } },
+    { tokens: { input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, usd: 0.0001, fromProvider: undefined } },
   ])
 })
 

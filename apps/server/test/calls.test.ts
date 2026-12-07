@@ -5,8 +5,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { listRuns, readAct, setStatsSink, type Actor, type Brain, type Device, type Planner, type RunRecord, type RunResult } from "@manina/core"
+import { listRuns, readAct, run, setStatsSink, type Actor, type Brain, type Device, type Planner, type RunRecord, type RunResult } from "@manina/core"
 import { runRecord } from "../src/index.ts"
+import { locator } from "../src/phones.ts"
 import { Runs } from "../src/runs.ts"
 import { png } from "../../../packages/core/test/png.ts"
 
@@ -22,26 +23,31 @@ afterAll(() => {
   delete process.env.MANINA_CONFIG_DIR
 })
 
-/** An iPhone whose screen changes with each action, and that asks to find the back arrow and the app's icon. */
-function iphone(): Device {
+/**
+ * An iPhone whose screen changes with each action. Back and Open find the back arrow and the app's icon as an
+ * IPhone does: with the locator the server hands it (phones.ts), which asks the actor `resolve` gives.
+ */
+function iphone(resolve: () => Brain, frame = async () => png(390, 844, () => 0)): Device {
   let screen = 0
-  const device = {
+  const device: Device = {
     name: "test iPhone",
     id: "iphone",
     source: "iphone",
-    locates: 0,
     frame: async () => png(390, 844, (_, y) => (y > 100 && y < 100 + 30 * ((screen % 20) + 1) ? 255 : 0)),
     tap: async () => void screen++,
     press: async () => void screen++,
     drag: async () => void screen++,
     swipe: async () => void screen++,
-    back: async () => void (screen++, device.locates++),
+    back: async () => void (screen++, await look(await frame(), "the back arrow")),
     home: async () => void screen++,
     type: async () => void screen++,
-    open: async () => void (screen++, device.locates++),
+    open: async () => void (screen++, await look(await frame(), "the app icon")),
   }
+  const look = locator(device, resolve)
   return device
 }
+
+const id = (n: number) => "act_" + n.toString(16).padStart(16, "0")
 
 /** The same run's models, saying what they cost (`told`) or not, as main's fakes did; `fails` ends it at the third act. */
 function brain(told: boolean, fails = false): Brain {
@@ -57,10 +63,14 @@ function brain(told: boolean, fails = false): Brain {
     act: async ({ spent }) => {
       n++
       if (fails && n === 3) throw new Error("the model went away")
-      if (told) spent?.({ tokens: { input: 900, output: 30, cacheRead: 0, cacheWrite: 0, usd: 0.0002, fromProvider: true } })
-      return readAct({ op_prob: 0.95, latency_ms: 1, ...script.shift(), ...(told ? { id: `act_${n}`, balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0 } : {}) })
+      if (told) spent?.({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0, tokens: { input: 900, output: 30, cacheRead: 0, cacheWrite: 0, usd: 0.0002, fromProvider: true } })
+      return readAct({ op_prob: 0.95, latency_ms: 1, ...script.shift() })
     },
-    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+    // A lookup: its usage goes with the actor's.
+    locate: async ({ spent }) => {
+      if (told) spent?.({ tokens: { input: 50, output: 5, cacheRead: 10, cacheWrite: 0, usd: 0.0005, fromProvider: true } })
+      return { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }
+    },
   }
   const planner: Planner = {
     id: "manina",
@@ -75,7 +85,7 @@ function brain(told: boolean, fails = false): Brain {
 
 async function once(told: boolean, fails = false): Promise<{ result: RunResult; stats: Record<string, unknown> }> {
   const from = sent.length
-  const runs = new Runs({ pickDevice: async () => iphone(), resolveBrain: () => brain(told, fails), pauses: { settle: 0, wait: 0 } })
+  const runs = new Runs({ pickDevice: async () => iphone(() => brain(told, fails)), resolveBrain: () => brain(told, fails), pauses: { settle: 0, wait: 0 } })
   const live = await runs.start({ goal: "g", mode: "always" }, { way: "run", agent: "none" })
   const result = await live.finished
   const ended = sent.slice(from).filter(([event]) => event === "run_ended")
@@ -110,10 +120,11 @@ test("the usage stats for a run are the same whether or not its models say what 
   expect(timeless(told.stats)).toEqual(DONE)
   // The record here has them all.
   expect(told.result.calls).toEqual({
-    act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: ["act_1", "act_2", "act_3", "act_4"],
+    act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: [id(1), id(2), id(3), id(4)],
     balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 }, planner_micro_usd: 2400,
-    planner_tokens: { input: 400, output: 40, cache_read: 0, cache_write: 0, usd: 0.0004, usd_from: "catalog" },
-    actor_tokens: { input: 3600, output: 120, cache_read: 0, cache_write: 0, usd: 0.0008, usd_from: "provider" },
+    planner_tokens: { input: 400, output: 40, cache_read: 0, cache_write: 0, usd: 0.0004, usd_from: "catalog", without_usage: 0 },
+    // Four acts and the two lookups (Open's icon, Back's arrow), which the server's locator asked the model for.
+    actor_tokens: { input: 3700, output: 130, cache_read: 20, cache_write: 0, usd: 0.0018, usd_from: "provider", without_usage: 0 },
   })
   expect(listRuns()[0]!.calls).toEqual(told.result.calls)
   // The account's History gets what it got before: no calls, no costs.
@@ -131,5 +142,21 @@ test("a run that ends in an error sends the same stats too, and keeps the calls 
   for (const key of TIMES) expect(typeof told.stats[key]).toBe("number")
   expect(timeless(told.stats)).toEqual(timeless(quiet.stats))
   expect(timeless(told.stats)).toEqual(ERROR)
-  expect(told.result.calls).toMatchObject({ act: 3, locate: 1, plan: 1, type: 1, open: 1, act_ids: ["act_1", "act_2"], balance_micro_usd: { first: 4700, last: 4400 } })
+  expect(told.result.calls).toMatchObject({ act: 3, locate: 1, plan: 1, type: 1, open: 1, act_ids: [id(1), id(2)], balance_micro_usd: { first: 4700, last: 4400 } })
 }, 20_000)
+
+test("an iPhone's lookup is counted where the model is asked, and only then", async () => {
+  // The screen could not be read for Open's and Back's lookups: no model was asked.
+  const blind = iphone(() => brain(true), async () => Promise.reject(new Error("no frame")))
+  const failed = await run(brain(true), blind, { goal: "g", mode: "always", pauses: { settle: 0, wait: 0 } })
+  expect(failed.status).toBe("error")
+  expect(failed.calls).toMatchObject({ act: 3, open: 1, locate: 0 })
+  // Nor when the model to ask could not be had.
+  const unresolved = iphone(() => { throw new Error("nothing is connected") })
+  const none = await run(brain(true), unresolved, { goal: "g", mode: "always", pauses: { settle: 0, wait: 0 } })
+  expect(none.calls).toMatchObject({ act: 3, open: 1, locate: 0 })
+  expect(none.calls?.actor_tokens?.input).toBe(2700)
+  // With no run holding the phone, a lookup still works, and nothing is kept.
+  const free = iphone(() => brain(true))
+  await free.back()
+})

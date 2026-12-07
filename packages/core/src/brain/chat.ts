@@ -1,7 +1,7 @@
 import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
 import { coded, httpCode, httpStatus } from "../stats.ts"
-import { ProviderError, type Actor, type Planner, type Spent } from "./types.ts"
+import { ProviderError, tell, type Actor, type Planner, type Spent } from "./types.ts"
 
 /**
  * A sign-in that could not be renewed fails the call with what the provider answered, which can hold tokens: of
@@ -12,7 +12,7 @@ const scrubSecrets = (message: string) => (/token|oauth|credential|sign.?in/i.te
 
 /**
  * One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. `spent` is
- * told the tokens it used and their cost, also when it failed after using some.
+ * told the tokens it used and their cost, once the answer has been read as before, also when it failed after using some.
  */
 export type Say = (system: string, user: string, image?: string, signal?: AbortSignal, spent?: (spent: Spent) => void) => Promise<string>
 
@@ -31,21 +31,23 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
       { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(key ? { apiKey: key } : {}) },
     )
-    const used = out.usage
-    if (used && spent) {
-      const tokens = { input: used.input, output: used.output, cacheRead: used.cacheRead, cacheWrite: used.cacheWrite, usd: used.cost?.total ?? 0, fromProvider: used.cost?.totalFromProvider === true }
-      spent({ tokens })
+    try {
+      if (out.stopReason === "error" || out.stopReason === "aborted") {
+        const late = timeout.aborted && !signal?.aborted
+        const error = new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`, late)
+        // The status the provider answered with: from the start of the message its SDK made ("429 …"), else a code
+        // pi-ai noted of the error, taken only when it is a whole number an HTTP status can be.
+        const said = httpStatus(Number(/^(?:Error: )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1]))
+        const status = said ?? out.diagnostics?.map((d) => httpStatus(d.error?.code)).find((code) => code !== undefined)
+        throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", status ? { status } : {})
+      }
+      return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
+    } finally {
+      tell(spent, () => {
+        const used = out.usage
+        return used ? { tokens: { input: used.input, output: used.output, cacheRead: used.cacheRead, cacheWrite: used.cacheWrite, usd: used.cost?.total, fromProvider: used.cost?.totalFromProvider } } : {}
+      })
     }
-    if (out.stopReason === "error" || out.stopReason === "aborted") {
-      const late = timeout.aborted && !signal?.aborted
-      const error = new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`, late)
-      // The status the provider answered with: from the start of the message its SDK made ("429 …"), else a code
-      // pi-ai noted of the error, taken only when it is a whole number an HTTP status can be.
-      const said = httpStatus(Number(/^(?:Error: )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1]))
-      const status = said ?? out.diagnostics?.map((d) => httpStatus(d.error?.code)).find((code) => code !== undefined)
-      throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", status ? { status } : {})
-    }
-    return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
   }
 }
 

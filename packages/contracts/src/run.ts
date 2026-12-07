@@ -47,13 +47,14 @@ export interface RunResult {
 }
 
 /**
- * A run's model calls, each counted once when it is made (answered or not, however many times it was sent), and
- * what the answers said they cost. Numbers and the act answers' ids only: nothing of the goal or the screen.
+ * A run's model calls, each counted once when it is made (answered or not, however many times it is sent), and what
+ * their answers said of themselves. Only values that pass a check are kept: amounts that are finite numbers and not
+ * negative, and act ids in the service's own form.
  */
 export interface RunCalls {
   /** Calls to the actor for the next action. */
   act: number
-  /** Calls to find one thing on the screen: an iPhone's back arrow, or an app's icon in Spotlight. */
+  /** Calls to a model to find one thing on an iPhone's screen: its back arrow, or an app's icon in Spotlight. */
   locate: number
   /** Calls to the planner, by kind: the first plan, a new one, a check before done, the text to type, the app to open. */
   plan: number
@@ -61,30 +62,36 @@ export interface RunCalls {
   check: number
   type: number
   open: number
-  /** The id of each act answer that had one (the Manina account's, "act_…"), in order. */
+  /** The id of each act answer that had one (the Manina account's, "act_" and 16 hex digits), in order. */
   act_ids: string[]
   /**
    * The Manina account's balance and its free credit, in millionths of a US dollar, as the first and the last act
-   * answer that said them: after each was paid for, and after whatever the planner was paid in between.
+   * answer that said them. Each was read after that answer was paid for.
    */
   balance_micro_usd?: { first: number; last: number }
   free_credit_micro_usd?: { first: number; last: number }
   /** What the Manina account's planner said its answers cost, in all, in millionths of a US dollar. */
   planner_micro_usd?: number
-  /** A model of your own as the planner or the actor: its tokens and cost in all, as pi-ai reported them. */
+  /** A model of your own as the planner, or as the actor (its iPhone lookups included): tokens and cost, as pi-ai reported them. */
   planner_tokens?: Tokens
   actor_tokens?: Tokens
 }
 
-/** Tokens a model of your own used, and what they cost in US dollars. */
+/** Tokens a model of your own used, and what they cost in US dollars, from the calls whose answers said so. */
 export interface Tokens {
   input: number
   output: number
   cache_read: number
   cache_write: number
   usd: number
-  /** "provider": every call's cost was the one the provider billed; "catalog": none was, it is pi-ai's catalog price; "mixed": some were. */
-  usd_from: "provider" | "catalog" | "mixed"
+  /**
+   * "provider": every call said its cost, as the provider billed it; "catalog": every call said its cost, none as
+   * billed (pi-ai's catalog price); "mixed": every call said its cost, some as billed; "partial": some calls said
+   * nothing usable (`without_usage`), so the sums leave them out.
+   */
+  usd_from: "provider" | "catalog" | "mixed" | "partial"
+  /** Calls of this model whose answers said no usage, or one that was not all amounts: not in the sums. */
+  without_usage: number
 }
 
 /** What happens during a run, as it happens: for the terminal, and for any other client of the server. */

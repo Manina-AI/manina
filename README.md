@@ -381,12 +381,18 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
   provider of your own is said under [Advanced](#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
   while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
-- **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to find something on an
-  iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`); the id of each
-  of Manina's answers (`act_ids`); the account's balance and free credit after the first and the last answer, in
-  millionths of a dollar; what Manina's planner charged (`planner_micro_usd`); and a model of your own's tokens and
-  cost (`planner_tokens`, `actor_tokens`). `manina history show ID` prints them. They stay on this computer: the
-  account's History and the usage stats do not get them.
+- **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
+  something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`);
+  the id of each of Manina's answers (`act_ids`); the account's balance and free credit after the first and the last
+  answer, in millionths of a dollar; what Manina's planner charged (`planner_micro_usd`); and a model of your own's
+  tokens and cost (`planner_tokens`, and `actor_tokens` with the iPhone's lookups), from the calls that said them:
+  `without_usage` counts the others, and `usd_from` is then `partial`. `manina history show ID` prints them. They
+  stay on this computer: the account's History and the usage stats do not get them.
+- `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
+  readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the
+  planner calls, lookups and any other use of the account in between. For the exact cost of one run, read the
+  balance and free credit with `manina auth list --json` (`account.balanceMicroUsd`, `account.freeCredit`) before and
+  after it while nothing else uses the account.
 - **Signed in,** the CLI also tries to sync the run to the account's History. It sends the goal, the plan and what each
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.

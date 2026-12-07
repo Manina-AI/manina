@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, isDonePlan, readAct, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
+import { ApiError, CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, isDonePlan, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
 
 const seen: { method: string; path: string; auth: string | null; body: any }[] = []
 const server = Bun.serve({
@@ -10,8 +10,8 @@ const server = Bun.serve({
   async fetch(req) {
     const path = new URL(req.url).pathname
     seen.push({ method: req.method, path, auth: req.headers.get("authorization"), body: await req.json().catch(() => null) })
-    if (path === "/api/playground/plan") return Response.json({ plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings", priceMicroUsd: 612, balanceMicroUsd: 4000 })
-    if (path === "/api/playground/act") return Response.json({ id: "act_0123456789abcdef", op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5, balanceMicroUsd: 3700, freeCreditMicroUsd: 0 })
+    if (path === "/api/playground/plan") return Response.json({ plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings" })
+    if (path === "/api/playground/act") return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5 })
     if (path === "/api/account") return new Response("", { status: 402 })
     if (path.startsWith("/api/intents/")) return Response.json({ intent: { ...seen.at(-1)!.body, id: path.split("/").pop() } })
     return Response.json({})
@@ -44,16 +44,9 @@ test("a check is a replan to the account's planner, with the check as the last o
   expect(["1. DONE\n2. Tap A", "Tap Done", "点\"完成\""].some(isDonePlan)).toBe(false)
 })
 
-test("an action is read, with its id and the balance after it", async () => {
-  expect(await client.act("goal", "img", "", "", "run1")).toMatchObject({ op: "BACK", id: "act_0123456789abcdef", balanceMicroUsd: 3700, freeCreditMicroUsd: 0 })
+test("an action is read", async () => {
+  expect((await client.act("goal", "img", "", "", "run1")).op).toBe("BACK")
   expect(seen.at(-1)!.body).toMatchObject({ plan: null, history: null })
-  expect(readAct({ op: "DONE", op_prob: 1, step: "done" }).id).toBeNull()
-})
-
-test("what the account's planner charged is told, for every kind of question", async () => {
-  const prices: number[] = []
-  for (const kind of ["plan", "replan", "check", "type", "open"] as const) await client.plan("goal", "img", "run1", { kind, plan: "1. x" }, undefined, (spent) => prices.push(spent.microUsd))
-  expect(prices).toEqual([612, 612, 612, 612, 612])
 })
 
 test("a refusal says what to do", async () => {
