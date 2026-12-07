@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ApiError, asksFirst, chatPlanner, Client, coded, credential, InvalidAnswerError, maninaBrain, removeCredential, saveCredential, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type ActResult, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats, chatActor, type RunOptions, typesafeActor } from "../src/index.ts"
+import { keep } from "../src/calls.ts"
 import { png } from "./png.ts"
 import { runs } from "../src/device/iphone/pinyin.ts"
 
@@ -2972,4 +2973,135 @@ test("calls: an actor that tries its own HTTP request again inside one ask is on
   }
   const result = await run({ actor }, screens().device, { goal: "g", busy: clock().busy })
   expect([result.status, requests, result.calls?.act]).toEqual(["done", 2, 1])
+})
+
+// The review of #110 (round 9): the first ask went through the wrapper even when it answered, which added microtasks
+// before the step went on, and a message that came just after the answer was taken (main: too late, "done"). The
+// first ask is main's own awaited call again; this sweeps a message over the microtasks after the actor's answer and
+// holds every outcome to main's (the table below was produced by this same code on main, c21367c).
+async function messageAt(k: number, maxSteps: number, kind: "actor" | "client") {
+  const queue: string[] = []
+  const hop = (n: number, then: () => void): void => (n === 0 ? then() : queueMicrotask(() => hop(n - 1, then)))
+  const send = () => hop(k, () => queue.push("follow up"))
+  let acts = 0
+  const real = globalThis.fetch
+  let actor: Actor
+  if (kind === "actor") {
+    actor = {
+      id: "manina",
+      act: () => {
+        acts++
+        const answered = Promise.resolve(answer({ op: "DONE", step: "done" }))
+        void answered.then(send)
+        return answered
+      },
+      locate: nowhere,
+    }
+  } else {
+    // Manina's own client, its HTTP answer coming at once; the message k microtasks after the response is given.
+    globalThis.fetch = (async () => {
+      acts++
+      const response = Response.json({ op: "DONE", op_prob: 1, step: "done", id: "act_0000000000000001" })
+      void Promise.resolve().then(send)
+      return response
+    }) as unknown as typeof fetch
+    actor = maninaBrain(new Client(Session.fake("http://127.0.0.1:9")))
+  }
+  try {
+    const events: string[] = []
+    const result = await run({ actor }, screens("iphone").device, {
+      goal: "g", steps: "Do it", maxSteps, messages: () => queue.splice(0), onEvent: (e) => events.push(e.type), busy: clock().busy,
+    })
+    // A message that comes after the run ended is left too (the server answers it 409).
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    return `${result.status} steps=${result.steps.length} acts=${acts} taken=${(result.messages ?? []).length} left=${queue.length} ${events.filter((e) => e === "step" || e === "message").join(",")}`
+  } finally {
+    globalThis.fetch = real
+  }
+}
+const SWEEP = 24
+
+test("a message just after the actor's first answer is taken, or left, exactly as on main: every microtask offset", async () => {
+  const got: Record<string, string[]> = {}
+  for (const kind of ["actor", "client"] as const) for (const max of [1, 2]) {
+    const key = `${kind} --max-steps ${max}`
+    got[key] = []
+    for (let k = 0; k < SWEEP; k++) got[key]!.push(await messageAt(k, max, kind))
+  }
+  if (process.env.SWEEP_PRINT) console.log("SWEEP " + JSON.stringify(got))
+  expect(got).toEqual(MAIN_SWEEP)
+})
+/** main's outcomes at c21367c, by the offset from which each holds, up to SWEEP. */
+const from = (...spans: [number, string][]) => Array.from({ length: SWEEP }, (_, k) => spans.filter(([at]) => at <= k).at(-1)![1])
+const MAIN_SWEEP: Record<string, string[]> = {
+  "actor --max-steps 1": from([0, "max_steps steps=1 acts=1 taken=1 left=0 message,step"], [1, "done steps=1 acts=1 taken=0 left=1 step"]),
+  "actor --max-steps 2": from([0, "max_steps steps=2 acts=2 taken=2 left=0 message,step,message,step"], [1, "done steps=1 acts=1 taken=0 left=1 step"]),
+  "client --max-steps 1": from([0, "max_steps steps=1 acts=1 taken=1 left=0 message,step"], [4, "done steps=1 acts=1 taken=0 left=1 step"]),
+  "client --max-steps 2": from([0, "max_steps steps=2 acts=2 taken=2 left=0 message,step,message,step"], [4, "done steps=1 acts=1 taken=0 left=1 step"]),
+}
+
+// A run that does get a busy answer and recovers: a message that comes during the wait, or just after, is taken at the
+// next step's start, as a message that comes during any step is on main.
+test("a message during or just after a busy answer's wait is taken at the next step's start", async () => {
+  for (let k = 0; k < 12; k++) {
+    const queue: string[] = []
+    const hop = (n: number, then: () => void): void => (n === 0 ? then() : queueMicrotask(() => hop(n - 1, then)))
+    let acts = 0
+    const actor: Actor = {
+      id: "manina",
+      act: async () => {
+        acts++
+        if (acts === 1) throw busyError("1")
+        return acts === 2 ? tapThere() : answer({ op: "DONE", step: "done" })
+      },
+      locate: nowhere,
+    }
+    const { busy } = clock()
+    const wait = async (ms: number) => (await busy.wait(ms), hop(k, () => queue.push("follow up")))
+    const events: string[] = []
+    const { device, did } = screens()
+    const result = await run({ actor }, device, { goal: "g", maxSteps: 3, messages: () => queue.splice(0), onEvent: (e) => events.push(e.type), busy: { ...busy, wait } })
+    expect([k, result.status, acts, did, result.messages, events.filter((e) => e === "step" || e === "message")]).toEqual([
+      k, "done", 3, ["tap 15 25"], ["follow up"], ["step", "message", "step"],
+    ])
+  }
+})
+
+// The review of #110 (round 9): only the error finally thrown, or the answer finally given back, is looked up for its
+// receipt; never one of the busy answers before it.
+test("calls: after a 502 then a 503 and a screen that changed or a screenshot held, the 503 is thrown and only it is looked up", async () => {
+  const receipt = <T extends object>(made: T, id: string): T => (keep(made, () => ({ id, balanceMicroUsd: 500 })), made)
+  for (const ending of ["changed", "held", "answered"] as const) {
+    const { device, screen } = screens()
+    const frame = device.frame
+    let frames = 0
+    const guarded: Device = { ...device, frame: (signal) => (++frames === 3 && ending === "held" ? new Promise<Uint8Array>(() => {}) : frame(signal)) }
+    let acts = 0
+    const actor: Actor = {
+      id: "manina",
+      act: async () => {
+        acts++
+        if (acts === 1) throw receipt(busyError("1", 502), "act_0000000000000001")
+        if (acts === 2 && ending !== "answered") throw receipt(busyError("1", 503), "act_0000000000000002")
+        return receipt(answer({ op: "DONE", step: "done" }), "act_0000000000000003")
+      },
+      locate: nowhere,
+    }
+    const { busy } = clock()
+    // The screen changes during the second wait.
+    let waits = 0
+    const wait = async (ms: number) => (await busy.wait(ms), void (++waits === 2 && ending === "changed" && (screen.now = 1)))
+    let stats: RunStats | undefined
+    // The time left runs out only for the held screenshot.
+    const bound = (ms: number, signal: AbortSignal) =>
+      frames === 3 && ending === "held" ? Promise.resolve() : new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }))
+    const result = await run({ actor }, guarded, { goal: "g", onStats: (s) => (stats = s), busy: { ...busy, wait, bound } })
+    if (ending === "answered") {
+      expect([ending, result.status, acts, result.calls?.act, result.calls?.act_ids]).toEqual([ending, "done", 2, 2, ["act_0000000000000003"]])
+    } else {
+      expect([ending, result.status, result.text, stats?.http_status, acts, result.calls?.act, result.calls?.act_ids]).toEqual([
+        ending, "error", "Manina is unavailable right now (503)", 503, 2, 2, ["act_0000000000000002"],
+      ])
+    }
+  }
 })

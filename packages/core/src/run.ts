@@ -718,43 +718,37 @@ class Loop {
     }
   }
 
+  /** The actor's call failed because Manina's own model was busy (see `afterBusy`), and the run is not stopped. */
+  private askAgain(error: unknown): error is ApiError & { answer: { retryAfter: string | null } } {
+    return this.brain.actor.id === "manina" && isBusy(error) && !this.stopped
+  }
+
   /**
-   * The actor's answer for this step, from `ask` (which sends the step's own screenshot, `shot`). When Manina's own
-   * actor (id "manina") gets 502, 503 or 504 as the direct answer to its request (`isBusy`), wait, then take a
-   * screenshot only to see whether the screen still looks the same as `shot` (the same size, and not
-   * `screenChanged`); if it does, ask again, about `shot` again: up to 3 more times, and no ask started later than
-   * 20 s after the first busy answer (a monotonic clock). That screenshot is used for nothing else, and is waited for
-   * only within those 20 s and until Stop; its own signal then ends it. Ends with the busy
-   * answer's error, as when nothing is asked again, when the limit is reached or the screen does not look the same.
-   * Only what `ask` itself throws is looked at. Stop is looked at before and after each wait, after the screenshot and
-   * after an answer asked again, which is then dropped; from that last look to the return there is no await.
+   * After the actor's first ask got `first`, a 502, 503 or 504 that was the direct answer to Manina's own actor's
+   * request (`askAgain`): wait, then take a screenshot only to see whether the screen still looks the same as `shot`
+   * (the same size, and not `screenChanged`); if it does, `ask` again, about `shot` again. Up to 3 more asks, none
+   * started later than 20 s after the first busy answer (a monotonic clock). The answer finally given back, or the
+   * busy error that ended it: the last one, as when nothing is asked again, when the limit is reached or the screen
+   * does not look the same. Only what `ask` itself throws is looked at. The screenshot to compare is used for nothing
+   * else, is waited for only within those 20 s and until Stop, and has its own signal, aborted once it is not waited
+   * for. Stop is looked at before and after each wait, after that screenshot and after an answer asked again, which
+   * is then dropped; from that last look to the return there is no await. Entered only from a busy first ask: a first
+   * ask that answers goes on exactly as on main.
    */
-  private async whenBusy(shot: Shot, ask: () => Promise<ActResult>): Promise<ActResult> {
+  private async afterBusy(first: ApiError & { answer: { retryAfter: string | null } }, shot: Shot, ask: () => Promise<ActResult>): Promise<ActResult> {
     const { wait = sleep, now = () => performance.now(), random = Math.random, bound = sleep } = this.o.busy ?? {}
-    const hosted = this.brain.actor.id === "manina"
     const stopped = () => this.o.signal?.reason ?? new Error("stopped")
-    let since: number | undefined
+    const since = now()
+    let busy = first
     for (let repeats = 0; ; repeats++) {
-      const tried = await ask().then(
-        (answer) => ({ answer }),
-        (error: unknown) => ({ error }),
-      )
-      if ("answer" in tried) {
-        if (repeats > 0 && this.stopped) throw stopped()
-        return tried.answer
-      }
-      const busy = tried.error
-      if (!hosted || !isBusy(busy) || this.stopped) throw busy
-      since ??= now()
       const ms = busyWait(busy, repeats, random)
       if (repeats >= LOOKS_AGAIN || now() - since + ms > BUSY_WAIT_MS) throw busy
       await wait(ms, this.o.signal)
       if (this.stopped) throw stopped()
       if (now() - since > BUSY_WAIT_MS) throw busy
-      // The screenshot to compare, within what is left of the 20 s and until Stop. One that has not come back by then
-      // is left: nothing reads it, and what it fails with goes nowhere.
-      // Its own signal ends it (an Android screencap) once it is not waited for; a picture that comes back after that
-      // is not even read. Thrown or rejected, a failure to look ends the step on the actor's 503.
+      // The screenshot to compare, within what is left of the 20 s and until Stop. Its own signal ends it (an Android
+      // screencap) once it is not waited for; a picture that comes back after that is not even read. Thrown or
+      // rejected, a failure to look ends the step on the busy answer.
       const left = Math.max(0, BUSY_WAIT_MS - (now() - since))
       const settled = new AbortController()
       const signal = this.o.signal ? AbortSignal.any([this.o.signal, settled.signal]) : settled.signal
@@ -777,6 +771,16 @@ class Loop {
       if (!same || screenChanged(shot, look)) throw busy
       // No ask is started later than 20 s after the first busy answer: the last thing before the ask.
       if (now() - since > BUSY_WAIT_MS) throw busy
+      const tried = await ask().then(
+        (answer) => ({ answer }),
+        (error: unknown) => ({ error }),
+      )
+      if ("answer" in tried) {
+        if (this.stopped) throw stopped()
+        return tried.answer
+      }
+      if (!this.askAgain(tried.error)) throw tried.error
+      busy = tried.error
     }
   }
 
@@ -853,24 +857,42 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
-      // Each ask of the actor is counted, each ask again too (never the screenshot taken to compare), and what Manina's
-      // client kept for the answer finally given back (or the error finally thrown) is recorded: that very object,
-      // whoever made it and whenever.
-      answer = await this.whenBusy(shot, () => {
-        this.tally.count("act")
-        return this.brain.actor.act({
-          goal: this.goal,
-          shot,
-          plan: shown.plan,
-          history: historyText(this.history, this.actorFrom),
-          runId: this.result.id,
-          signal: this.o.signal,
-        })
+      // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
+      // recorded: that very object, whoever made it and whenever.
+      this.tally.count("act")
+      answer = await this.brain.actor.act({
+        goal: this.goal,
+        shot,
+        plan: shown.plan,
+        history: historyText(this.history, this.actorFrom),
+        runId: this.result.id,
+        signal: this.o.signal,
       })
       this.tally.answered(answer)
     } catch (error) {
-      this.tally.answered(error)
-      throw error
+      if (!this.askAgain(error)) {
+        this.tally.answered(error)
+        throw error
+      }
+      // Manina's model was busy: ask again about the same screenshot (afterBusy), each ask counted; only the answer
+      // finally given back, or the error finally thrown, is recorded.
+      try {
+        answer = await this.afterBusy(error, shot, () => {
+          this.tally.count("act")
+          return this.brain.actor.act({
+            goal: this.goal,
+            shot,
+            plan: shown.plan,
+            history: historyText(this.history, this.actorFrom),
+            runId: this.result.id,
+            signal: this.o.signal,
+          })
+        })
+      } catch (last) {
+        this.tally.answered(last)
+        throw last
+      }
+      this.tally.answered(answer)
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }
