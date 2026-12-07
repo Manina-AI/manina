@@ -272,7 +272,7 @@ const service = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   fetch: async (req) => {
-    const body = await req.json().catch(() => ({}))
+    const body = (await req.json().catch(() => ({}))) as object
     const made = (r: Reply) => (typeof r === "function" ? (r as (b: object) => unknown)(body) : r)
     if (new URL(req.url).pathname === "/api/playground/plan") return Response.json(made(reply.plan))
     return reply.raw !== undefined ? new Response(reply.raw) : Response.json(made(reply.act))
@@ -422,7 +422,10 @@ test("two hosted runs at once each keep their own ids and readings", async () =>
 test("an actor and a planner shared by two runs, with a worker that serves B before A: each run keeps its own", async () => {
   reply = { plan: (body: { run_id?: string }) => ({ plan: [body.run_id === "run-a" ? "Tap A" : "Tap B"], priceMicroUsd: body.run_id === "run-a" ? 10 : 20 }), act: byRun }
   const hostedBrain = maninaBrain(client())
-  /** A queue whose worker starts once both runs have asked, and serves them last first. */
+  /**
+   * A queue whose worker starts once both runs have asked, serves them last first (B, then A), and only then hands
+   * each run its answer: when B gets its answer, A's was the last one made.
+   */
   function queued<I, O>(serve: (input: I) => Promise<O>) {
     const waiting: { input: I; resolve: (o: O) => void; reject: (e: unknown) => void }[] = []
     return (input: I) =>
@@ -430,7 +433,10 @@ test("an actor and a planner shared by two runs, with a worker that serves B bef
         waiting.push({ input, resolve, reject })
         if (waiting.length < 2) return
         void (async () => {
-          for (const job of waiting.splice(0).reverse()) await serve(job.input).then(job.resolve, job.reject)
+          const jobs = waiting.splice(0)
+          const served: { job: (typeof jobs)[number]; out: PromiseSettledResult<O> }[] = []
+          for (const job of [...jobs].reverse()) served.push({ job, out: (await Promise.allSettled([serve(job.input)]))[0]! })
+          for (const { job, out } of served.reverse()) out.status === "fulfilled" ? job.resolve(out.value) : job.reject(out.reason)
         })()
       })
   }
