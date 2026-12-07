@@ -189,17 +189,18 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
 With your own steps, the run can type a step that is only the text to type: `type "TEXT"`, `type: TEXT` (the rest
-of the line, trimmed) or `输入：TEXT` (also `输入"TEXT"`, `输入「TEXT」`). When the run types, the text comes from your
-line if all of these hold:
+of the line, trimmed) or `输入：TEXT` (also `输入"TEXT"`, `输入「TEXT」`). When the run types for such a step, it takes
+the text from your line if all of these hold:
 
 - the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
   from your line);
 - it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due);
-- that number is a line of your steps file, and that line is only the text to type.
+- that number is a line of your steps file, and that line is only the text to type;
+- so far in the run, nothing else has tried to type, no line with that text was typed this way, and you have not
+  been asked anything.
 
-The run types each such line at most once, and not at all once you did it when asked. The text goes into the field
-that has the focus: put the tap on the field in a step of its own before it. Otherwise the run behaves as it did
-before.
+The text goes into the field that has the focus: put the tap on the field in a step of its own before it.
+Everything else is as without this feature.
 
 A message changes the task from the run's next step on; the step in flight finishes first. A plan that a planner
 wrote is written again with it. When it is not (your own `--steps`, no planner, or a planner that cannot answer) the

@@ -1661,7 +1661,7 @@ const doneAnswer = () => answer({ op: "DONE", step: "done" })
 const typeTheText = "Needs you: type the text (type into the field). Do it on the phone, then continue?"
 
 // Round 4 of #104: main's quoted-text fallback wrote tea, the check found Next not tapped, and a sure TYPE for the
-// same line typed it again (teatea). A line of the person's file is written at most once a run, by any path.
+// same line typed it again (teatea). Once anything else tried to type, the run takes no text from the person's lines.
 test("own steps: a line the run already wrote is not typed again after a check finds the goal not done", async () => {
   const steps = 'type "tea"\nTap Next'
   for (const attended of [false, true]) {
@@ -1683,52 +1683,139 @@ test("own steps: a line the run already wrote is not typed again after a check f
   }
 })
 
-test("own steps: around a check, each line of the file is typed at most once, whatever wrote it", async () => {
-  const steps = 'type "tea"\nTap Next'
-  const go = async (script: ReturnType<typeof answer>[], attended: boolean) => {
+// Typed from its line, then the same TYPE again after the check: no text a second time, so it is handed back, as main
+// hands back every such TYPE.
+test("own steps: a line typed from the file is not typed from it again after a check finds the goal not done", async () => {
+  for (const attended of [false, true]) {
     const p = previewing()
+    const script = [sureType(1), doneAnswer(), sureType(1), answer(tapNext), doneAnswer()]
     const questions: string[] = []
     const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere }, planner: p.planner }, p.device, {
       goal: "Preview the word tea",
-      steps,
+      steps: 'type "tea"\nTap Next',
       ...(attended ? { ask: async (q: string) => (questions.push(q), q.startsWith("Needs you")) } : {}),
     })
-    return [result.status, p.typed, questions, p.checks.length]
-  }
-  for (const attended of [false, true]) {
-    // Typed by its own TYPE, then the same TYPE again after the check: handed back, as main hands back every such TYPE.
-    expect(await go([sureType(1), doneAnswer(), sureType(1), answer(tapNext), doneAnswer()], attended)).toEqual(attended ? ["done", ["tea"], [typeTheText], 2] : ["needs", ["tea"], [], 1])
-    // Typed by its own TYPE, then an unsure tap said as `type "tea"` for that line: not written again, and not asked.
-    expect(await go([sureType(1), doneAnswer(), unsureTap(1, 'type "tea"'), answer(tapNext), doneAnswer()], attended)).toEqual(["done", ["tea"], [], 2])
+    expect([result.status, p.typed, questions, p.checks.length]).toEqual(attended ? ["done", ["tea"], [typeTheText], 2] : ["needs", ["tea"], [], 1])
   }
 })
 
-test("own steps: lines with the same text are each typed once; a write that failed or a step the person did counts as main counts it", async () => {
-  const go = async (steps: string, script: ReturnType<typeof answer>[], o: { fail?: number; ask?: boolean; mode?: Mode } = {}) => {
-    const m = mail()
-    let fails = o.fail ?? 0
-    const device: Device = { ...m.device, type: async (text) => (fails-- > 0 ? Promise.reject(new Error("no keyboard")) : m.device.type(text)) }
-    const questions: string[] = []
-    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, device, {
-      goal: "g",
-      steps,
-      ...(o.mode ? { mode: o.mode } : {}),
-      ...(o.ask ? { ask: async (q: string) => (questions.push(q), true) } : {}),
-    })
-    return [result.status, m.typed, questions]
+/**
+ * Round 5 of #104. Fields Subject (y 300), Body (y 600) and Copy (y 750); typing goes into the focused one. `clear`:
+ * the editor reloads after the first write and clears it before the next frame. `landThenFail`: the first write
+ * lands, then the read-back fails, as on the iPhone when the text check fails after the keys went in. The planner
+ * sees the screen and confirms only `want`.
+ */
+type Field = "subject" | "body" | "copy"
+const FIELD_Y: Record<Field, number> = { subject: 300, body: 600, copy: 750 }
+function form(focus: Field | null, want: Partial<Record<Field, string>>, o: { clear?: boolean; landThenFail?: boolean } = {}) {
+  const fields: Record<Field, string> = { subject: "", body: "", copy: "" }
+  let writes = 0
+  let cleared = false
+  const device: Device = {
+    ...phone(false, "iphone").device,
+    frame: async () => {
+      if (o.clear && writes === 1 && !cleared) ((cleared = true), focus && (fields[focus] = ""))
+      const h = [...JSON.stringify([fields, focus])].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7)
+      return png(540, 1170, (x, y) => (y > 100 && y < 140 + h && x < 200 ? 255 : 0))
+    },
+    tap: async (_, y) => {
+      for (const f of Object.keys(FIELD_Y) as Field[]) if (Math.abs(y - FIELD_Y[f]) < 50) focus = f
+    },
+    type: async (text) => {
+      writes++
+      if (focus) fields[focus] += text
+      if (o.landThenFail && writes === 1) throw new Error("the field does not show the text")
+    },
   }
-  // Two lines with the same text: each typed once, by its TYPE or by main's fallback; a third TYPE is handed back.
-  expect(await go('type "a"\ntype "a"', [sureType(1), sureType(2), sureType(1), doneAnswer()])).toEqual(["needs", ["a", "a"], []])
-  expect(await go('type "a"\ntype "a"', [unsureTap(1, 'type "a"'), sureType(2), sureType(1), doneAnswer()])).toEqual(["needs", ["a", "a"], []])
-  // Main's fallback wrote line 2's text for step 1: line 2 is written, and its TYPE is handed back as on main.
-  expect(await go('Tap the Body field\ntype "tea"', [unsureTap(1, 'type "tea"'), sureType(2), doneAnswer()])).toEqual(["needs", ["tea"], []])
-  // A line that says more than what to type is typed as on main: each text its unsure steps quote.
-  expect(await go('Tap Search, type "milk", then type "eggs"', [unsureTap(1, 'type "milk"'), unsureTap(1, 'type "eggs"'), doneAnswer()])).toEqual(["done", ["milk", "eggs"], []])
-  // A fallback write that failed wrote nothing: the line's sure TYPE then types it.
-  expect(await go('type "tea"', [unsureTap(1, 'type "tea"'), sureType(1), doneAnswer()], { fail: 1, mode: "auto" })).toEqual(["done", ["tea"], []])
-  // The person did the line when its unsure TYPE was handed back: a sure TYPE for it is handed back too, as on main.
-  const unsureType = answer({ op: "TYPE", step: "step 1", op_prob: 0.5, step_text: "type into the field" })
-  expect(await go('type "tea"', [unsureType, sureType(1), doneAnswer()], { ask: true })).toEqual(["done", [], [typeTheText, typeTheText]])
+  let checks = 0
+  const done = () => (Object.keys(fields) as Field[]).every((f) => fields[f] === (want[f] ?? ""))
+  const planner: Planner = { id: "p", sees: true, plan: async () => (checks++, done() ? "DONE" : "1. Fix the fields") }
+  return { device, planner, fields, checks: () => checks, focus: (f: Field) => (focus = f), put: (f: Field, text: string) => (fields[f] += text) }
+}
+
+const weakTap = (no: number, text: string) => answer({ op: "TAP", step: `step ${no}`, op_prob: 0.4, step_text: text, point: { x: 270, y: FIELD_Y.body }, present_prob: 0.9 })
+const tapField = (no: number, field: Field) => answer({ step: `step ${no}`, step_text: `Tap ${field}`, point: { x: 270, y: FIELD_Y[field] }, present_prob: 0.9 })
+/** The person continues when asked to do a step, and declines everything else (after a check finds the form not done, the actor says done again). */
+const continues = (q: string) => q.startsWith("Needs you") || q.startsWith("Manina isn't sure")
+const fieldsWith = (fields: Partial<Record<Field, string>>) => ({ subject: "", body: "", copy: "", ...fields })
+async function fill(steps: string, script: ReturnType<typeof answer>[], f: ReturnType<typeof form>, ask?: (q: string) => boolean, messages?: () => string[], mode?: Mode) {
+  const questions: string[] = []
+  const result = await run({ actor: { id: "a", act: async () => script.shift() ?? doneAnswer(), locate: nowhere }, planner: f.planner }, f.device, {
+    goal: "Fill in the form",
+    steps,
+    maxSteps: 12,
+    ...(ask ? { ask: async (q: string) => (questions.push(q), ask(q)) } : {}),
+    ...(messages ? { messages } : {}),
+    ...(mode ? { mode } : {}),
+  })
+  return { status: result.status, fields: { ...f.fields }, questions: questions.length, checks: f.checks() }
+}
+
+// Round 5 of #104: where main's own paths typed, or the person may have, the run takes no text from the person's
+// lines. Each outcome below is main's (c3a12f5), as replayed on an export of it; 70beaca's is in the comment.
+
+// 1. The editor clears main's first fallback write; main's fallback writes it again (70beaca: Body empty, needs).
+test("own steps, round 5: main's fallback writes a cleared line again, as on main", async () => {
+  for (const ask of [undefined, continues]) {
+    expect(await fill('type "tea"', [weakTap(1, 'type "tea"'), weakTap(1, 'type "tea"')], form("body", { body: "tea" }, { clear: true }), ask)).toEqual({ status: "done", fields: fieldsWith({ body: "tea" }), questions: 0, checks: 1 })
+  }
+})
+
+// 2. A compound line and two pure lines with the same text, in three fields (70beaca: Body empty, needs).
+test("own steps, round 5: a compound line and pure lines with its text fill three fields, as on main", async () => {
+  const steps = 'Tap Subject and type "tea"\nTap Body\ntype "tea"\nTap Copy\ntype "tea"'
+  const script = [weakTap(1, 'Tap Subject and type "tea"'), tapField(2, "body"), weakTap(3, 'type "tea"'), tapField(4, "copy"), weakTap(5, 'type "tea"')]
+  expect(await fill(steps, script, form("subject", { subject: "tea", body: "tea", copy: "tea" }))).toEqual({ status: "done", fields: fieldsWith({ subject: "tea", body: "tea", copy: "tea" }), questions: 0, checks: 1 })
+})
+
+// 3. A step naming line 1 and quoting line 3's text (70beaca: Subject empty, needs).
+test("own steps, round 5: a step quoting another line's text leaves both lines to main, as on main", async () => {
+  const script = [weakTap(1, 'type "coffee"'), tapField(2, "subject"), weakTap(1, 'type "tea"')]
+  expect(await fill('type "tea"\nTap Subject\ntype "coffee"\nReview form', script, form("body", { body: "coffee", subject: "tea" }))).toEqual({ status: "done", fields: fieldsWith({ body: "coffee", subject: "tea" }), questions: 0, checks: 1 })
+})
+
+// 4. The person opens the editor at the OPEN prompt and focuses Body, then main's fallback types (70beaca: Body empty).
+test("own steps, round 5: after the person opens the app at the prompt, main's fallback types, as on main", async () => {
+  for (const step of ["step 1", "step 99"]) {
+    const f = form(null, { body: "tea" })
+    const script = [answer({ op: "OPEN", step, op_prob: 0.98, step_text: 'type "tea"' }), weakTap(1, 'type "tea"')]
+    expect(await fill('type "tea"', script, f, (q) => (q.startsWith("Needs you: open") && f.focus("body"), continues(q)))).toEqual({ status: "done", fields: fieldsWith({ body: "tea" }), questions: 1, checks: 1 })
+  }
+})
+
+// 5. The person types tea at a prompt: one a message comes in while it is open, or one for `other`. Then a sure TYPE
+// for the line is handed back (70beaca: teatea).
+test("own steps, round 5: after the person typed at a prompt, a sure TYPE is handed back, as on main", async () => {
+  for (const first of [answer({ op: "TYPE", step: "step 1", op_prob: 0.1, step_text: "type into the field" }), answer({ op: "TYPE", step: "other", op_prob: 0.98, step_text: "type into the field" })]) {
+    const f = form("subject", { subject: "tea" })
+    const pending: string[] = []
+    let typing = true
+    const ask = (q: string) => {
+      if (q.startsWith("Needs you") && typing) {
+        typing = false
+        f.put("subject", "tea")
+        if (first.step === "step 1") pending.push("Keep exactly this value in Subject.")
+      }
+      return continues(q)
+    }
+    expect(await fill('type "tea"', [first, sureType(1)], f, ask, () => pending.splice(0))).toEqual({ status: "done", fields: fieldsWith({ subject: "tea" }), questions: 2, checks: 1 })
+  }
+})
+
+// 6. Main's fallback types 茶, which lands, then the read-back fails; the person agrees to the unsure tap, and the sure
+// TYPE is handed back (70beaca: 茶茶).
+test("own steps, round 5: a fallback write that landed and then failed counts, as on main", async () => {
+  expect(await fill("输入「茶」", [weakTap(1, "输入「茶」"), sureType(1)], form("body", { body: "茶" }, { landThenFail: true }), continues)).toEqual({ status: "done", fields: fieldsWith({ body: "茶" }), questions: 2, checks: 1 })
+  // In auto, with nobody asked: main taps for the unsure step, then hands the TYPE back and ends.
+  expect(await fill("输入「茶」", [weakTap(1, "输入「茶」"), sureType(1)], form("body", { body: "茶" }, { landThenFail: true }), undefined, undefined, "auto")).toEqual({ status: "needs", fields: fieldsWith({ body: "茶" }), questions: 0, checks: 0 })
+})
+
+test("own steps, round 5: a sure TYPE on a line nothing touched, with nobody asked, types it once", async () => {
+  // Main: needs, nothing typed.
+  expect(await fill('Tap Body\ntype "tea"', [tapField(1, "body"), sureType(2)], form("subject", { body: "tea" }))).toEqual({ status: "done", fields: fieldsWith({ body: "tea" }), questions: 0, checks: 1 })
+  // Two lines with the same text: the first typed from its line; the second could be that text again, so its TYPE
+  // goes as on main and is handed back. Main: needs, nothing typed.
+  expect(await fill('type "a"\nTap Body\ntype "a"', [sureType(1), tapField(2, "body"), sureType(3)], form("subject", { subject: "a", body: "a" }))).toEqual({ status: "needs", fields: fieldsWith({ subject: "a" }), questions: 0, checks: 0 })
 })
 
 // Round 8 of #103: a TYPE for step 2 of a one-line file took line 1's text, as the loop reads a number past the end
