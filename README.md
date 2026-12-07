@@ -429,6 +429,11 @@ A local server holds the phones and does the runs. Commands that need it start i
 - A run's events (plan, steps, questions, end) are a server-sent event stream, so another client can follow and
   answer it.
 - `manina serve --stop` ends the server.
+- `manina schedule install`, `uninstall` and `run` stop the server of their config dir. First they ask it which
+  tasks are going on: in a terminal they wait for those to end and say which (Ctrl-C cancels the command and
+  changes nothing); from a script or with `--json` they do not wait, and say which tasks they ended. A task that
+  starts after that question can still be ended, and a server of a released version (0.2.0 or a 0.2.1 prerelease)
+  cannot say whether a task is going on, so it is stopped as before.
 - The same server serves the page and its files under `/web/` without a token. The address `manina web` opens
   carries the token after the `#`. The browser omits this part when it requests the page. The page keeps the token
   for the tab and uses it for API requests. Whoever has that address can use the server until it restarts.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `manina schedule install`, `uninstall` and `run` no longer end a task going on in the server of their config dir
+  without a word. In a terminal they wait for it to end first, saying which task (and when it waits for an
+  answer); Ctrl-C while they wait changes nothing. From a script or with `--json` they do as before and say which
+  tasks they ended (`ended` in the JSON). Without a clear answer from the server (none running, a released version
+  without `GET /runs`, no answer within a second) they do exactly as before.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
