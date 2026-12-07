@@ -156,11 +156,9 @@ plan before it hands over: one specific goal per run, a bigger task split into s
 (`--steps`) when it knows the way, and a look at the screen when a run ends.
 
 <p align="center">
-  <img src="assets/terminal.png" alt="The terminal interface, waiting for a code before a step that sends" width="38%">
-  &nbsp;
-  <img src="assets/web.png" alt="The page in a browser on the same task, with the phone's screen beside it" width="59%">
+  <img src="assets/terminal.gif" width="100%" alt="A real run, sped up three times: the terminal interface opens on its rainbow Manina title with the version and the phone, the goal “Work out 12 × 34 on the calculator” is typed in the input box at the bottom, the plan appears, each tap comes as a card, and the run ends DONE after 7 steps, while the iPhone's mirrored screen beside it shows 12×34 = 408">
 </p>
-<p align="center"><sub>The terminal interface (<code>manina</code>) and the page in a browser (<code>manina web</code>), on the same task: goal, plan, one line per action, and a four-digit code before a step that sends. The task and the phone screen in these two pictures are made up.</sub></p>
+<p align="center"><sub>A real run on an iPhone 15 Pro Max, sped up three times.</sub></p>
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come. While it runs, what you type is a message that

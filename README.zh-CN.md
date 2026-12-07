@@ -128,11 +128,9 @@ manina run "打开设置，进入 WLAN"
 之后由 Manina 自己的模型接手：**规划器**写计划，**执行器**根据当前屏幕选下一个动作，手机执行。运行结束时，它打印结束状态（`done`、`needs` 等）、用了多少步和多长时间；`--json` 打印完整结果，供 agent 读取。这些步骤不占用 agent 自己的轮次。这种方式用的是 [Manina 账号](#4-登录-manina)。skill 会让 agent 交出去之前先规划：每次运行一个具体的目标，大任务拆成几次运行，知道路径时用自己的步骤（`--steps`），运行结束后自己看屏幕。
 
 <p align="center">
-  <img src="assets/terminal.png" alt="终端界面：发送前等待输入确认码" width="38%">
-  &nbsp;
-  <img src="assets/web.png" alt="浏览器页面里的同一个任务，旁边是手机画面" width="59%">
+  <img src="assets/terminal.gif" width="100%" alt="一次真实运行，三倍速：终端界面打开时是彩虹色的 Manina 标题，带版本号和手机；在底部的输入框里输入目标 “Work out 12 × 34 on the calculator”，计划出现，每次点击是一张卡片，7 步后以 DONE 结束；旁边是 iPhone 的镜像画面，显示 12×34 = 408">
 </p>
-<p align="center"><sub>终端界面（<code>manina</code>）和浏览器页面（<code>manina web</code>）里的同一个任务：目标、计划、每个动作一行，发送前要输入四位确认码。图中的任务和手机画面是示意。</sub></p>
+<p align="center"><sub>在 iPhone 15 Pro Max 上的一次真实运行，三倍速播放。</sub></p>
 
 你自己也可以发起和跟随运行。在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/model`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；打开时如果只有一个任务在运行，它会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
 
