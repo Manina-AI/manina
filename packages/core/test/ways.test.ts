@@ -140,6 +140,13 @@ test("open taps the Home Screen's Search button when Cmd+Space does not bring Sp
   expect([p.log.taps, p.log.input.filter((line) => line.startsWith("type "))]).toEqual([[[505, 835]], ["type Clock"]])
 }, 20_000)
 
+test("open clears what Spotlight kept from the last search before it types the name", async () => {
+  const p = phone("app", { key: true })
+  await p.fake.open("Clock")
+  const typed = p.log.input.indexOf("type Clock")
+  expect(p.log.input.slice(typed - 2, typed)).toEqual(["key cmd+a", "key backspace"])
+}, 20_000)
+
 test("the Home Screen, its language and the back button, as read off the screen", () => {
   expect(homeScreen(TEXT.home!)).toBe(true)
   // Spotlight's own field and its keyboard's search key are not the Home Screen's button.

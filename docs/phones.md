@@ -80,7 +80,9 @@ Search button read above the Dock) is not a failure.
 - `open` types the app's name in the language the Home Screen is in when Manina knows it in both (`IOS_APPS`): on
   the English iPhone X, Spotlight did not find 设置 from "shezhi" and offered a Siri shortcut first. When Cmd+Space
   brings no Spotlight up (*tried*: on the iOS 26 phone it did nothing for a while after a server restart, typing
-  still worked), it taps the Home Screen's Search button.
+  still worked), it taps the Home Screen's Search button. Before typing it clears the field with Cmd+A and Backspace
+  (*tried* on the iPhone X): iOS 16 keeps the last query when Spotlight comes up again soon after, so a second
+  `open Calculator` typed "CalculatorCalculator", found no app, and Return searched the web.
 
 ## The plan
 

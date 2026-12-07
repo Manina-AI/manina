@@ -1124,6 +1124,10 @@ export class IPhone implements Device {
       await Bun.sleep(1200)
       if (differs(before, await this.gray(await this.frame(), true))) break
     }
+    // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
+    // the web. What is in the field goes first (nothing happens in an empty one).
+    await this.input("key cmd+a")
+    await this.input("key backspace")
     await this.input("type " + keysFor(app))
     await Bun.sleep(1800)
     const spot = await this.locate?.(await this.frame(), `the app icon of "${app}" in the search results`)

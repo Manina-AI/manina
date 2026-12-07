@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Opening an app on an iPhone clears what Spotlight kept from the last search before typing the name: on iOS 16 a
+  second open of the same app typed it twice and searched the web instead.
 - One Mac can hold several iPhones, each with a name, each used on its own and at the same time as the others:
   `manina iphone pair work` pairs a second iPhone called `work`, which mirrors to its own receiver
   (**Screen Mirroring > Manina work**), and `--phone iphone:work` uses it (`run`, `screen`, `tap` and the rest,
