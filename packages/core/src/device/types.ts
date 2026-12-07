@@ -8,6 +8,17 @@ export class UnsupportedError extends Error {
   }
 }
 
+/**
+ * The phone was told to do it, and the screen showed that nothing came of it: a run hands the step back, and a
+ * direct command says so instead of ok.
+ */
+export class NoEffectError extends UnsupportedError {
+  constructor(message: string) {
+    super()
+    this.message = message
+  }
+}
+
 /** The phone a task runs on. Coordinates are the frame's own pixels. */
 export interface Device {
   readonly name: string

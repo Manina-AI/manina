@@ -13,6 +13,11 @@ export interface Health {
   schedules: boolean
   /** The tasks going on, from when each takes its phone until its end has been told; absent from older servers. */
   tasks?: number
+  /**
+   * The server holds several iPhones, each by its name (`--phone iphone:NAME`). Absent from an older server, which
+   * drives one and takes any `iphone:NAME` for that one.
+   */
+  iphones?: boolean
 }
 
 /** A refusal, with any status that is not 2xx. */
@@ -76,6 +81,11 @@ export interface RunStarted {
   id: string
   /** The phone's name. */
   phone: string
+  /**
+   * The --phone value of the iPhone it runs on: for `--phone iphone:any`, the one the server chose (`iphone`, or
+   * `iphone:NAME`); with several iPhones paired, also the one named (`iphone:NAME`).
+   */
+  chosen?: string
 }
 
 /** POST /runs/:id/answer: yes or no to the question with this id. */
@@ -107,6 +117,8 @@ export interface LiveRun {
   goal: string
   /** The phone's name. */
   phone: string
+  /** Which of this Mac's iPhones, as --phone takes it ("iphone:NAME"), when it is not the only one: for this computer alone. */
+  local?: string
   /** How many steps it has done. */
   steps: number
   /** The question it waits on, if any. */
@@ -234,13 +246,48 @@ export interface AndroidStatus {
 }
 
 // GET /iphone/screen returns image/jpeg from the iPhone already mirroring here, or 404 if no picture is
-// available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers.
+// available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers. Every /iphone request
+// is for the iPhone its `phone` names ("iphone:NAME"; in the query of a GET, in the body of a POST), else for the
+// only one: with several, it is refused (409, `several_phones`). GET /iphones is the status of each.
+
+/** POST /iphone/pair and /iphone/forget: which iPhone ("iphone:NAME"); pair takes a new name too. */
+export const phoneBody = z.object({ phone: z.string().optional() })
+
+/**
+ * POST /iphone/rename: the iPhone `phone` names ("iphone:NAME"; with none, the only one) is called `name` from now on.
+ * Refused (409, `busy`) while a run or a command has it, and (422) for a name that cannot be given or is taken.
+ * Answered with its status: `receiver` is still the one it mirrors to.
+ */
+export const renameBody = z.object({ phone: z.string().optional(), name: z.string() })
 
 /**
  * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
  * it: while a run or a direct command has the iPhone, it is refused with 409 and code `busy`, and nothing is sent.
  */
-export const inputBody = z.object({ line: z.string().min(1) })
+export const inputBody = z.object({ line: z.string().min(1), phone: z.string().optional() })
+
+/**
+ * POST /iphone/pointer: set an iPhone's pointer travel by hand ("x0 width height" in `move` units, as MANINA_POINTER
+ * takes it); with null drop that and the measured one, so that it is measured again at the next command; with
+ * "measure", measure it now (the phone is held as for any command, and only its pointer moves). Answered with the
+ * phone's status, and for "measure" with `measured` (`PointerMeasured`), or 422 saying why nothing was saved.
+ */
+export const pointerBody = z.object({
+  phone: z.string().optional(),
+  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure")]).nullable(),
+})
+
+/**
+ * What measuring a pointer's travel came to: the travel saved, the seconds it took, and how far off (in `move` units)
+ * the first aim landed at the four test places (a quarter in from each side) with the travel before and after; -1
+ * where the pointer was not seen.
+ */
+export interface PointerMeasured {
+  travel: [number, number, number]
+  seconds: number
+  off: number[]
+  before: { travel: [number, number, number]; off: number[] }
+}
 
 /**
  * GET /phones/screen: the phone's screen now, for whoever looks at it and decides themselves. No model sees it.

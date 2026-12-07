@@ -66,23 +66,27 @@ manina iphone pair
 
 1. iPhone **「设置 → 蓝牙」**：选择 **Manina**（可能显示为这台 Mac 的名称），点「配对」。运行命令的终端有「辅助功能」权限时，Mac 自己弹出的请求会自动确认；否则请手动点「连接」。
 2. **「控制中心 → 屏幕镜像」**：选择 **Manina**。
-3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。Manina 看不到蓝牙指针并因此拒绝这部手机时，`manina doctor` 会说明，并列出要查的：先查辅助触控，再看屏幕是否静止，再查同一 Apple 账户的其他设备。要让手机重新连上：依次运行 `manina iphone forget`、`manina serve --stop`、`manina iphone pair`。
+3. **「设置 → 辅助功能 → 触控 → 辅助触控」**：打开，这样指针才会显示。Manina 看不到蓝牙指针并因此拒绝这部手机时，`manina doctor` 会说明，并列出要查的：先查辅助触控，再看屏幕是否静止，再查同一 Apple 账户的其他设备。要让手机重新连上：依次运行 `manina iphone forget`、`manina serve --stop`、`manina iphone pair`。只有正在配对的手机会被拒绝：之前已配对的手机，指针被挡住时（屏幕上盖着菜单或面板、画面在动）配对会保留，命令会说明看到了什么、要关掉什么。
 4. 同一页的「指针设备」下，关掉 **「始终显示菜单」**（推荐）。这样连着 Manina 时辅助触控的悬浮按钮会隐藏，不会挡住 App 里的按钮，指针照常可用；没连 Manina 时按钮会重新显示。
 
 配对只需一次。之后手机会自行重连，只要它在镜像，Manina 就能用它。
+
+**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`；还没有配对任何 iPhone 时，`manina iphone pair 名字` 会把第一部叫这个名字，镜像时仍选 **Manina**）。`manina iphone rename 旧名 新名` 给一部改名，第一部也可以：配对和设置都保留，镜像的接收端也不变（`manina iphone status` 会说明选哪个），不用在手机上重新选；这部 iPhone 正在执行任务或命令时会被拒绝。各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。`manina run "目标" --phone iphone:any` 按配对的先后，取第一部已连接、正在镜像、没在忙的 iPhone，并说出取的是哪一部（`iphone:名字`，`--json` 里是 `chosen`）；一部都没有时会被拒绝，并说明每部在做什么。`any` 和 `all` 不能用作名字。同一时间只能有一部在配对，一台 Mac 最多四部。每部 iPhone 的指针行程由 Manina 在第一个移动指针的命令之前自己测量（见下）。已在 iPhone 15 Pro Max（iOS 26）和 iPhone X（iOS 16.7）上一起试过：每个按键和指针报告只到达它的那部手机，两个同时用 `--phone iphone:any` 的任务各取一部且都以 `done` 结束；两个账号之间的测试（一部发消息、另一部收到）还没有试过。技能会教 coding agent 怎样用两部手机测试，比如一部发出的消息在另一部上收到。
 
 | 命令 | |
 |---|---|
 | `manina devices` | 这台电脑能连到的手机 |
 | `manina doctor` | 检查服务进程、蓝牙、镜像、读屏文字和账户，手机因看不到指针而被拒绝时也会说明，每项失败都给出下一步 |
-| `manina iphone status` | 说明还缺什么 |
+| `manina iphone status [名字]` | 说明每部 iPhone 还缺什么 |
 | `manina iphone shot 文件` | 保存当前屏幕 |
-| `manina iphone forget` | 之后不再接受任何手机，直到下一次 `pair` |
+| `manina iphone forget [名字]` | 之后不再接受这部手机，直到它重新 `pair` |
+| `manina iphone rename 旧名 新名` | 之后叫它新名（`--phone iphone:新名`）；配对、设置和接收端都保留 |
+| `manina iphone pointer [名字] [measure]` | 每部 iPhone 的指针行程和来源；`measure` 重新测量 |
 
 <details>
 <summary>iPhone 是怎么被操作的</summary>
 
-- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。`tap X Y` 和任务里的点击在没看到指针时仍会点；`tap --text` 不会，并说明原因。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）。
+- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。`tap X Y` 和任务里的点击在没看到指针时仍会点；`tap --text` 不会，并说明原因。指针行程因机型和跟踪速度而不同：Manina 在每部 iPhone 上第一个移动指针的命令之前自己测量（约十二秒，`screen` 和 `wait` 不会触发；只移动指针，不点也不打字），并为那部 iPhone 记住；画面在动或指针被挡住时，保留原来的数值，之后的命令再试。`manina iphone pointer` 显示每部的数值和来源；`manina iphone pointer 名字 measure` 重新测量（比如改了跟踪速度之后），`manina iphone pointer 名字 X0 宽 高` 手动设置（优先于测得的），`default` 恢复为测量。环境变量 `MANINA_POINTER="x0 宽 高"`，或只给多台中的一台用的 `MANINA_POINTER_名字`（`iphone:work` 就是 `MANINA_POINTER_WORK`），优先于两者。
 - **打开 App：** 在 `manina run` 里，从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称；能定位到图标就点它，否则按回车。
 - **文字**可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
 - **网络：** 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。
@@ -209,6 +213,7 @@ manina run "打开设置，进入 WLAN"
 
 手机和 Mac 需要满足：
 
+- iPhone 没有 Home 键（iPhone X 及以后、面容 ID 的机型）：带 Home 键的 iPhone 不支持。
 - iPhone 和 Mac 连接同一个 Wi-Fi。Apple 芯片 Mac 已用真机验证；Intel Mac 的发布包也包含相同的辅助程序，尚未用真 iPhone 验证。
 - iPhone 正在镜像到 Mac（**屏幕镜像 → Manina**）。每次 Manina 服务进程重启后都要重新选一次；没在镜像时 `manina doctor` 会说明。
 - 打开辅助触控，这样指针才会显示；并在辅助触控设置里关掉「始终显示菜单」，这样连着 Manina 时悬浮按钮会隐藏。这个开关开着时，悬浮按钮可能挡住某个按钮，agent 会用 `manina drag` 把它拖开。
@@ -226,7 +231,7 @@ manina run "打开设置，进入 WLAN"
 
 **Android** 通过 macOS、Linux 或 Windows 上的 `adb` 连接。安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机（Wi-Fi：先 `manina android pair 地址:端口 配对码`，再 `manina android connect 地址:端口`）。在 Mac 上屏幕以视频流传回（[scrcpy](https://github.com/Genymobile/scrcpy) 的服务端，经 adb 在手机上运行），每帧约 40 ms，截图则要 400 到 1400 ms；其他系统用截图。手机允许时，点按来自手机自己的触摸屏（UHID），而不是注入事件。Android 7 及以上任何语言的文字都用粘贴输入；Android 6 及以下输入中文需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。小米手机还要打开 开发者选项 > USB 调试（安全设置）；`manina android` 会说明手机怎么被驱动、缺什么。Android 模拟器用法相同。
 
-**iOS 模拟器**：Mac 上装了 Xcode 时，已启动的模拟器也算一台手机（`--phone simulator[:UDID]`），没有手机也能试 Manina。连着多种手机时，用 `--phone android[:序列号]`、`--phone iphone` 或 `--phone simulator[:UDID]` 指定。
+**iOS 模拟器**：Mac 上装了 Xcode 时，已启动的模拟器也算一台手机（`--phone simulator[:UDID]`），没有手机也能试 Manina。连着多种手机时，用 `--phone android[:序列号]`、`--phone iphone` 或 `--phone simulator[:UDID]` 指定（有多部 iPhone 时用 `iphone:名字`）。
 
 ## 命令
 
@@ -235,16 +240,16 @@ manina run "打开设置，进入 WLAN"
 | `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
 | `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
-| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone[:名字]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0。`iphone:any`：第一部准备好且空闲的 iPhone（`intents run` 和意图的 `--platform` 也可用），开始和结束时都会说出是哪一部（`--json` 里是 `chosen`） |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它（它已经结束或已在停止时退出码为 1，什么都没停）；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
-| `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
-| `doctor [--phone iphone\|android:SERIAL\|simulator:UDID]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、Android 手机拒绝输入或只能截图、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
+| `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写，`iphone:any` 会被拒绝（屏幕上的位置只属于一部手机）。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
+| `doctor [--phone iphone[:名字]\|iphone:any\|android:SERIAL\|simulator:UDID]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、Android 手机拒绝输入或只能截图、读屏文字、Manina 账户；每项失败都给出下一步；`iphone:any` 检查每一部 iPhone。手机用不了时退出码为 1 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录；列表每行以运行的 ID 开头，`show` 只需给出 ID 的开头 |
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
-| `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上）。任务或其他命令正在使用 iPhone 时，`iphone input` 会因手机忙而被拒绝 |
+| `iphone pair\|status\|forget [名字]`<br>`iphone rename 旧名 新名`<br>`iphone shot 文件 [--phone iphone:名字]`<br>`iphone input [--phone iphone:名字] 命令` | iPhone（在 Mac 上）；有多部时用名字指定。任务或其他命令正在使用这部 iPhone 时，`iphone input` 会因手机忙而被拒绝 |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to 目录 [--force]`<br>`skill show` | [把手机交给 coding agent](#3-把手机交给-coding-agent)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。指定目录时，用 `--to 目录` 代替 agent 名称。强制安装可以覆盖已有的 skill；卸载只移除 Manina 安装的文件 |
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |

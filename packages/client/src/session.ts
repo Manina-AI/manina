@@ -95,7 +95,7 @@ export const HELP = `Type a goal and press Enter to start a task on the phone.
 While it runs:  type a message to change it · ? QUESTION to ask about it · ? alone for how far it is
                 y or n answers its questions (a step that sends, pays, publishes or deletes: the code shown)
                 Esc or /stop stops it
-/phone [android[:SERIAL]|iphone|auto]   the phones, or which one the next task uses
+/phone [android[:SERIAL]|iphone[:NAME]|auto]   the phones, or which one the next task uses
 /mode [ask|auto|always]                 how much a task does without asking
 /model [actor|planner MODEL]  /model list [PROVIDER]   which model looks at the screen or plans; the models
 /auth  /login [PROVIDER]                what is connected; sign in to Manina, or connect a provider
@@ -381,7 +381,7 @@ export class Session {
         return this.stop()
       case "phone": {
         if (rest) {
-          if (!/^(auto|iphone|android(:\S+)?)$/.test(rest)) return this.say("problem", "/phone android[:SERIAL] | iphone | auto")
+          if (!/^(auto|iphone(:\S+)?|android(:\S+)?)$/.test(rest)) return this.say("problem", "/phone android[:SERIAL] | iphone[:NAME] | auto")
           this.phone = rest === "auto" ? "" : rest
           this.say("info", this.phone ? `the next task uses ${this.phone}` : "the next task uses the Android phone, else the paired iPhone")
           return this.refresh()

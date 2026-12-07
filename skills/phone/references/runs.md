@@ -15,8 +15,8 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
 - **Your own steps**, when you already know the path: one per line in a file, then
   `manina run "Show the iOS version in Settings" --steps FILE` (`--steps -` reads them from stdin). They are a
   plan the actor gets: it may still pick another step or finish early, and a message sent to it does not rewrite
-  them. Such a run starts where the phone is, so get it to where your first step begins (`manina home` only when
-  that is the Home Screen: on an iPhone already there it can open the app switcher). Its end is checked as any run's
+  them. Such a run starts where the phone is, so get it to where your first step begins (`manina home` when
+  that is the Home Screen). Its end is checked as any run's
   is (above), and your steps are never rewritten. A line that is only `type "TEXT"` (or `输入「TEXT」`) can be typed
   from the line itself; put the tap on the field in the step before it. `Type TEXT` or the text alone is not.
 - **When it ends other than `done`**, read the line it prints. `stopped` that the person asked for (Ctrl-C, their

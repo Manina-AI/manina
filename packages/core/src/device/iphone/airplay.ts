@@ -7,6 +7,8 @@ export type AirPlayEvent =
   | { type: "connected" }
   /** While any sender is admitted, this one became the owner. */
   | { type: "owner"; ip: string }
+  /** A session begins: the sender's own id (its AirPlay deviceID), the same on every receiver it chooses. */
+  | { type: "sender"; id: string }
   | { type: "model"; model: string }
   | { type: "mirror"; on: boolean }
   /** One H.264 access unit, Annex B. */
@@ -64,7 +66,10 @@ export class AirPlay {
         if (type === "R") onEvent({ type: "ready", port: number })
         else if (type === "C") onEvent({ type: "connected" })
         else if (type === "P") onEvent({ type: "owner", ip: data.toString("ascii") })
-        else if (type === "M") onEvent({ type: "model", model: data.toString("ascii") })
+        else if (type === "D") {
+          const id = data.toString("ascii")
+          if (/^[\x21-\x7e]{1,64}$/.test(id)) onEvent({ type: "sender", id })
+        } else if (type === "M") onEvent({ type: "model", model: data.toString("ascii") })
         else if (type === "B" || type === "E") onEvent({ type: "mirror", on: type === "B" })
         else if (type === "V") onEvent({ type: "video", data: new Uint8Array(data) })
       }

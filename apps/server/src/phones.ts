@@ -1,7 +1,35 @@
-import { androidDevices, closeAndroid, closeSimulators, coded, openSimulator, simulators, IPhone, iphoneHost, iphonePaired, InputError, makeShot, meterOf, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, simulators, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
+
+/**
+ * The iPhone a --phone value (or the `phone` of an /iphone request) names: undefined for "iphone" or nothing
+ * (the only one), the name for "iphone:NAME".
+ */
+export function iphoneOf(spec?: string): string | undefined {
+  if (spec === undefined || spec === "iphone") return undefined
+  const [kind, name] = phoneSpec(spec)
+  if (kind !== "iphone") throw coded(new InputError(`not an iPhone: "${spec}" (iphone, or iphone:NAME)`), "no_phone", "phones.pick")
+  // `iphone:any` and `iphone:all` are refused here as names (iphoneName): they stand for a choice among the iPhones.
+  return iphoneName(name)
+}
+
+/** Whether a --phone value is `iphone:any`: for a run, the first iPhone that is ready and free. */
+export const isAny = (spec?: string): boolean => spec?.toLowerCase() === "iphone:any"
+
+/**
+ * A --phone value that stands for a choice among the iPhones, where one phone is meant: refused. (A run takes
+ * `iphone:any` before it gets here: Runs.start.)
+ */
+function oneMeant(spec: string): void {
+  const [kind, id] = phoneSpec(spec)
+  if (kind !== "iphone" || !IPHONE_CHOICES.includes(id.toLowerCase())) return
+  const why = id.toLowerCase() === "any"
+    ? "iphone:any is for `manina run` only: a place on the screen belongs to the phone it was read from, so name the phone"
+    : "iphone:all is not built yet: name each phone"
+  throw coded(new InputError(`${why} (\`manina devices\` lists them)`), "input_invalid", "phones.pick")
+}
 
 /**
  * A --phone value as its kind and id. A phone reached over Wi-Fi has a serial with a colon in it
@@ -85,6 +113,13 @@ export class IPhoneWatch {
     this.endPairing("forgotten", missing(this.status()))
   }
 
+  /** Stops following without a word of the links: the phone is no longer one of this computer's (forgotten). */
+  drop(): void {
+    clearInterval(this.timer)
+    this.timer = undefined
+    this.stopped = true
+  }
+
   private endPairing(result: "succeeded" | "timed_out" | "forgotten", lacking: Missing) {
     if (this.pairing === undefined) return
     stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing) })
@@ -128,55 +163,197 @@ export function locator(phone: Device, resolveBrain: () => Brain | Promise<Brain
   }
 }
 
-/** The phones this server reaches: Android phones over adb, and the iPhone it holds where this computer can host one. */
+/**
+ * The phones this server reaches: Android phones over adb, and the iPhones it holds where this computer can host
+ * them. Each iPhone has its own receiver and is held on its own (`Device.id`); they share one Bluetooth radio.
+ */
 export class Phones {
-  private held?: IPhone
-  private watch?: IPhoneWatch
+  /** The iPhones held, by name, each with what follows it for the usage stats. */
+  private held = new Map<string, { phone: IPhone; watch: IPhoneWatch }>()
 
   constructor(private resolveBrain: () => Brain | Promise<Brain>) {}
 
-  /** The iPhone, started when first wanted: its Bluetooth and its AirPlay receiver stay up with the server. */
-  iphone(): IPhone {
-    if (!this.held) {
-      this.held = new IPhone()
-      // Apps' icons and back arrows are found by whichever provider looks at the screen.
-      this.held.locate = locator(this.held, () => this.resolveBrain())
-      const phone = this.held
-      this.watch = new IPhoneWatch(() => phone.status())
-      this.watch.start()
+  /**
+   * Set by whoever does the runs: how a check an iPhone makes by itself (while it pairs) takes the phone, as any
+   * use of it does, so that it waits for nothing and moves no pointer under a task or a command.
+   */
+  holdFor?: (device: Pick<Device, "id" | "verify">) => Promise<Disposable>
+
+  /**
+   * The name of the iPhone meant: `name` when given (one of this Mac's, or the first when there is none yet), else
+   * the only paired one (the first when none has paired). Between several, none is guessed. A name that has not
+   * paired (one being paired, or left over) is never among those counted.
+   */
+  named(name?: string): string {
+    const known = iphoneNames()
+    const paired = pairedIphones()
+    if (name !== undefined) {
+      if (known.includes(name) || (!known.length && name === MAIN_IPHONE)) return name
+      const listed = paired.length ? `this Mac's iPhones: ${paired.map((n) => "iphone:" + n).join(", ")}` : "no iPhone has paired with this Mac"
+      throw coded(new InputError(`unknown phone "iphone:${name}" (${listed})`), "no_phone", "phones.pick")
     }
-    return this.held
+    if (paired.length > 1) throw new SeveralError(paired.map((n) => "iphone:" + n))
+    return paired[0] ?? known[0] ?? MAIN_IPHONE
   }
 
-  /** Let an iPhone pair for a few minutes. */
-  pair(): IPhoneStatus {
-    this.iphone().pair()
-    this.watch?.paired()
-    return this.iphone().status()
+  /** The iPhone `name` means (see `named`), started when first wanted: its receiver and the Bluetooth radio stay up with the server. */
+  iphone(name?: string): IPhone {
+    return this.hold(this.named(name))
   }
 
-  /** Forget the iPhone: none is let in until the next pairing. */
-  forget(): IPhoneStatus {
-    this.watch?.forgotten()
-    this.iphone().forget()
-    return this.iphone().status()
+  private hold(name: string): IPhone {
+    const held = this.held.get(name)
+    if (held) return held.phone
+    const phone = new IPhone(name)
+    // Apps' icons and back arrows are found by whichever provider looks at the screen.
+    phone.locate = locator(phone, () => this.resolveBrain())
+    phone.exclusive = async (verify) => {
+      if (!this.holdFor) return verify()
+      using held = await this.holdFor({ id: phone.id, verify })
+    }
+    phone.gone = () => void this.release(name, phone)
+    const watch = new IPhoneWatch(() => phone.status())
+    watch.start()
+    this.held.set(name, { phone, watch })
+    return phone
+  }
+
+  /** An iPhone that is no longer one of this computer's: its receiver stops, and it is made afresh if it pairs again. */
+  private async release(name: string, phone: IPhone): Promise<void> {
+    const held = this.held.get(name)
+    if (held?.phone !== phone) return
+    this.held.delete(name)
+    held.watch.drop()
+    await phone.stop()
+  }
+
+  /** Whether an iPhone held here has its pairing window open now. */
+  private pairing(name: string): boolean {
+    return (this.held.get(name)?.phone.status().pairingSeconds ?? 0) > 0
+  }
+
+  /** The iPhones to show: the paired ones and any pairing now, in the order they were added. */
+  private shown(): string[] {
+    const paired = pairedIphones()
+    return iphoneNames().filter((n) => paired.includes(n) || this.pairing(n))
+  }
+
+  /** Several iPhones and a command for one of them that names none: it is refused with their names. */
+  private whichOne(command: string): never {
+    throw coded(new InputError(`several iPhones: say which, \`manina iphone ${command} NAME\` (${pairedIphones().join(", ")})`), "several_phones", "phones.pick")
+  }
+
+  /** The iPhone `pair` with `name` is for: that name, else the only paired one (the first, when none has). */
+  pairTarget(name?: string): string {
+    const paired = pairedIphones()
+    if (name === undefined && paired.length > 1) this.whichOne("pair")
+    return name ?? paired[0] ?? iphoneNames()[0] ?? MAIN_IPHONE
+  }
+
+  /** The iPhone `forget` with `name` is for: that one, else the only paired one. */
+  forgetTarget(name?: string): string {
+    if (name === undefined && pairedIphones().length > 1) this.whichOne("forget")
+    return this.named(name)
   }
 
   /**
-   * The picture of the iPhone's screen now, for a client that only shows it; nothing unless this server already
-   * holds an iPhone that is mirroring. Looking never starts one: no Bluetooth, no receiver.
+   * Let an iPhone pair for a few minutes: `name`, a new one or one to pair again; with none, the only paired one
+   * (the first, when none has). One window at a time, and MAX_IPHONES at most.
    */
-  async screen(): Promise<Uint8Array | undefined> {
-    return this.held?.mirroredFrame()
+  pair(name?: string): IPhoneStatus {
+    const paired = pairedIphones()
+    const chosen = this.pairTarget(name)
+    if (!paired.includes(chosen) && paired.length >= MAX_IPHONES) {
+      throw coded(new InputError(`this Mac drives ${MAX_IPHONES} iPhones at most (${paired.join(", ")}): forget one first, \`manina iphone forget NAME\``), "input_invalid", "phones.pick")
+    }
+    for (const [other, { phone }] of this.held) {
+      if (other !== chosen && phone.status().pairingSeconds > 0) {
+        throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (three minutes at most)`), "busy", "phones.pick")
+      }
+    }
+    const known = iphoneNames()
+    if (!known.includes(chosen)) {
+      const taken = iphoneNameTaken(chosen)
+      if (taken) throw coded(new InputError(taken), "input_invalid", "phones.pick")
+    }
+    // No iPhone paired yet, and a name for it: the first phone (its identity, and its receiver "Manina") gets that
+    // name, so that it is not left behind as an unpaired "main" beside it.
+    // The devices forgotten under the old name stay under it: the phone forgotten there is not taken as the new one.
+    if (name !== undefined && !paired.length && !known.includes(name) && known.length === 1) this.renameHeld(known[0]!, name, true)
+    const phone = this.hold(chosen)
+    phone.pair()
+    this.held.get(chosen)?.watch.paired()
+    return phone.status()
   }
 
-  /** Hold the iPhone from the start when one has paired: it reconnects by itself. */
+  /**
+   * Call the iPhone `from` (with none, the only one) `to` from now on: refused for a name that cannot be given or is
+   * taken. Whoever calls it holds the phone (no run or command on it meanwhile). Its receiver keeps its name.
+   */
+  rename(from: string | undefined, to: string): IPhoneStatus {
+    const old = this.named(from)
+    const name = iphoneName(to)
+    if (name !== old) {
+      const taken = iphoneNameTaken(name, old)
+      if (taken) throw coded(new InputError(taken), "input_invalid", "phones.pick")
+    }
+    return this.renameHeld(old, name).status()
+  }
+
+  /** The iPhone held as `from` is held as `to` from now on, its usage stats following it. */
+  private renameHeld(from: string, to: string, keepFormer = false): IPhone {
+    const phone = this.hold(from)
+    phone.rename(to, keepFormer)
+    const held = this.held.get(from)
+    if (held) {
+      this.held.delete(from)
+      this.held.set(to, held)
+      phone.gone = () => void this.release(to, phone)
+    }
+    return phone
+  }
+
+  /** Forget an iPhone: it is not let in until it pairs again. With several, the one named. */
+  forget(name?: string): IPhoneStatus {
+    if (name === undefined && pairedIphones().length > 1) this.whichOne("forget")
+    const chosen = this.named(name)
+    const phone = this.hold(chosen)
+    this.held.get(chosen)?.watch.forgotten()
+    phone.forget()
+    return phone.status()
+  }
+
+  /** Set an iPhone's pointer travel by hand, or with null drop that and the measured one (it is measured again). */
+  pointer(name: string | undefined, travel: [number, number, number] | null): IPhoneStatus {
+    const phone = this.iphone(name)
+    phone.setPointer(travel ?? undefined)
+    return phone.status()
+  }
+
+  /** The status of every iPhone of this Mac's (the first, when none has paired): each is held from then on. */
+  statuses(): IPhoneStatus[] {
+    const shown = this.shown()
+    return (shown.length ? shown : [this.named()]).map((name) => this.hold(name).status())
+  }
+
+  /**
+   * The picture of an iPhone's screen now, for a client that only shows it; nothing unless this server already
+   * holds that iPhone and it is mirroring. Looking never starts one: no Bluetooth, no receiver.
+   */
+  async screen(name?: string): Promise<Uint8Array | undefined> {
+    // Several iPhones and none named, or a name that is none of them: refused as such (409, 422), not "no picture".
+    return this.held.get(this.named(name))?.phone.mirroredFrame()
+  }
+
+  /** Hold the paired iPhones from the start: they reconnect by themselves. */
   startPaired(): void {
     if (!hostsIphone()) return
-    try {
-      this.iphone()
-    } catch (error) {
-      console.error("iphone: " + (error as Error).message)
+    for (const name of pairedIphones()) {
+      try {
+        this.hold(name)
+      } catch (error) {
+        console.error(`iphone:${name}: ` + (error as Error).message)
+      }
     }
   }
 
@@ -187,28 +364,64 @@ export class Phones {
       return [] as DeviceInfo[]
     })
     devices.push(...(await simulators()))
-    if (this.held || hostsIphone()) {
+    if (iphoneHost()) {
+      // Each by what --phone takes for it: "iphone" for the one that means, "iphone:NAME" for the others.
+      let only: string | undefined
       try {
-        const status = this.iphone().status()
-        const state = !status.keyboard ? "not connected" : !status.mirroring ? "not mirroring" : "device"
-        devices.push({ id: "iphone", platform: "iphone", name: status.model || undefined, state })
-      } catch (error) {
-        problems.push("iphone: " + (error as Error).message)
+        only = this.named()
+      } catch {}
+      const shown = this.shown()
+      // None paired: the one being looked at already (`manina iphone status`), as before.
+      if (!shown.length && this.held.has(this.named())) shown.push(this.named())
+      for (const name of shown) {
+        const id = name === only ? "iphone" : `iphone:${name}`
+        try {
+          const status = this.hold(name).status()
+          const state = !status.keyboard ? "not connected" : !status.mirroring ? "not mirroring" : "device"
+          devices.push({ id, platform: "iphone", name: status.model || undefined, state })
+        } catch (error) {
+          problems.push(`${id}: ` + (error as Error).message)
+        }
       }
     }
     return { devices, problems }
   }
 
   /**
-   * Pick the phone: "android[:SERIAL]", "iphone", "simulator[:UDID]", or "" for the only Android phone, else the
-   * paired iPhone, else the only booted iOS Simulator.
+   * For `--phone iphone:any`: this Mac's paired iPhones in the order they were added, each by the --phone value
+   * `manina devices` lists it under; with `device` when it is connected and mirroring, else `why` not. Which of
+   * them is free is the caller's to say (Runs.start holds the one it takes in the same step).
+   */
+  anyIphones(): { phone: string; device?: Device; why?: string }[] {
+    const paired = iphoneHost() ? pairedIphones() : []
+    if (!paired.length) throw new NotReadyError("not_paired", "no iPhone has paired with this Mac: run `manina iphone pair`")
+    return paired.map((name) => {
+      const phone = paired.length === 1 ? "iphone" : `iphone:${name}`
+      try {
+        const device = this.hold(name)
+        const status = device.status()
+        if (status.bluetooth === HELPER_OUTDATED) return { phone, why: HELPER_OUTDATED }
+        if (!status.keyboard) return { phone, why: "not connected over Bluetooth" }
+        if (status.otherPicture) return { phone, why: `showing the picture of iphone:${status.otherPicture}` }
+        if (!status.mirroring) return { phone, why: "not mirroring" }
+        return { phone, device }
+      } catch (error) {
+        return { phone, why: (error as Error).message }
+      }
+    })
+  }
+
+  /**
+   * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the only Android phone, else
+   * the paired iPhone, else the only booted iOS Simulator.
    */
   async pick(spec = ""): Promise<Device> {
+    oneMeant(spec)
     const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
-    if (kind === "iphone") return this.ready()
+    if (kind === "iphone") return this.ready(id ? iphoneName(id) : undefined)
     if (kind === "simulator") return openSimulator(id)
-    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone or simulator[:UDID]`), "no_phone", "phones.pick")
+    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
     if (android.some((phone) => phone.state === "device")) return openAndroid("")
     if (!hostsIphone() && (await simulators()).length) return openSimulator("")
@@ -221,37 +434,41 @@ export class Phones {
    * several, none is guessed. The client chooses every action.
    */
   async one(spec?: string): Promise<{ phone: string; device: DirectDevice }> {
+    if (spec !== undefined) oneMeant(spec)
     let chosen = spec
     if (chosen === undefined) {
       const { devices, problems } = await this.list()
-      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? "iphone" : `${d.platform}:${d.id}`))
+      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
       if (names.length > 1) throw new SeveralError(names)
       if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
       chosen = names[0]!
     }
-    if (chosen === "iphone") {
-      if (!this.held && !hostsIphone()) throw new NotReadyError("not_paired", "no paired iPhone: see `manina devices`")
-      return { phone: chosen, device: this.ready().unaided() }
+    const [kind, id] = phoneSpec(chosen)
+    if (kind === "iphone") {
+      const name = this.named(id ? iphoneName(id) : undefined)
+      if (!this.held.has(name) && !(iphoneHost() && pairedIphones().includes(name))) throw new NotReadyError("not_paired", "no paired iPhone: see `manina devices`")
+      return { phone: chosen, device: this.ready(name).unaided() }
     }
-    const kind = phoneSpec(chosen)[0]
-    if (kind !== "android" && kind !== "simulator") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL], iphone or simulator[:UDID]`), "no_phone", "phones.pick")
+    if (kind !== "android" && kind !== "simulator") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
     const device = await this.pick(chosen)
     return { phone: device.id.replace(/^(android|simulator)-/, `${kind}:`), device }
   }
 
-  private ready(): IPhone {
-    const phone = this.iphone()
+  private ready(name?: string): IPhone {
+    const phone = this.iphone(name)
     const status = phone.status()
-    if (!status.paired) throw new NotReadyError("not_paired", "no iPhone has paired with this Mac: run `manina iphone pair`")
+    const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
+    if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with this Mac: run \`${pair}\``)
+    if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
     if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
-    if (!status.mirroring) throw new NotReadyError("not_mirroring", "the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > Manina")
+    if (!status.mirroring) throw new NotReadyError("not_mirroring", `the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > ${status.receiver}`)
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
     return phone
   }
 
   async stop(): Promise<void> {
-    this.watch?.stop()
-    await Promise.all([this.held?.stop(), closeAndroid(), closeSimulators()])
+    for (const { watch } of this.held.values()) watch.stop()
+    await Promise.all([...[...this.held.values()].map(({ phone }) => phone.stop()), closeAndroid(), closeSimulators()])
   }
 }

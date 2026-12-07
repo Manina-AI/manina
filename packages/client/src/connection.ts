@@ -33,11 +33,37 @@ export interface Endpoint {
  */
 export const STATS_HEADERS = { way: "X-Manina-Way", agent: "X-Manina-Agent", off: "X-Manina-Stats-Off" } as const
 
-/** A connection to a server; `headers` go with every request, and `note` with every refusal. */
+/** Said when a request names an iPhone and the server running drives one only (`onePhone`). */
+export const ONE_PHONE_SERVER =
+  "the Manina server running is older and drives one iPhone only, whatever name is given: nothing was sent. It is replaced once its task ends, or run `manina serve --stop` and try again"
+
+/**
+ * Whether a request names an iPhone (`iphone:NAME`, `iphone:any`) in its query or its JSON body: what a server
+ * that drives one iPhone would take for that one.
+ */
+function namesIphone(path: string, body?: unknown): boolean {
+  const named = (value: unknown) => typeof value === "string" && /^iphone:/i.test(value.trim())
+  const query = path.indexOf("?")
+  if (query >= 0 && new URLSearchParams(path.slice(query + 1)).getAll("phone").some(named)) return true
+  if (typeof body !== "string") return false
+  try {
+    const parsed = JSON.parse(body)
+    return Boolean(parsed && typeof parsed === "object" && (named(parsed.phone) || named(parsed.platform)))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A connection to a server; `headers` go with every request, and `note` with every refusal. `onePhone`: the server
+ * drives one iPhone only (an older one, kept while its task goes on): a request naming an iPhone is refused here,
+ * before it could reach that phone.
+ */
 export class Connection {
-  constructor(private endpoint: Endpoint, private headers: Record<string, string> = {}, private note?: string) {}
+  constructor(private endpoint: Endpoint, private headers: Record<string, string> = {}, private note?: string, private onePhone = false) {}
 
   private async fetch(path: string, init: RequestInit = {}) {
+    if (this.onePhone && namesIphone(path, init.body)) throw new ServerError(ONE_PHONE_SERVER, 409, "server_outdated")
     const res = await fetch(this.endpoint.url + path, {
       ...init,
       headers: { ...this.headers, Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },

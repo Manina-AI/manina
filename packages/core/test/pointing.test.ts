@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
-import { changedNear, differs, pointerAt } from "../src/device/iphone/pointing.ts"
+import { changedNear, differs, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
 
 /** A 480 x 1040 screen of one gray, with discs drawn on it: [x, y, diameter] in pixels. */
 function screen(discs: [number, number, number][] = [], level = 40): Gray {
@@ -29,6 +29,22 @@ test("what is not a pointer-sized disc is not taken for the pointer", () => {
   expect(pointerAt(screen([HOME]), screen([[240, 520, 60]]), 500, 500)).toBeUndefined() // the screen changed
   expect(pointerAt(screen([HOME]), screen([[62, 20, 21]]), 130, 20)).toBeUndefined() // the corner itself is ignored
   expect(pointerAt(screen(), { ...screen(), width: 240 }, 500, 500)).toBeUndefined()
+})
+
+test("the pointer is found anywhere below the top: one disc of its size, and nothing else moving much", () => {
+  // Far from any place aimed at (a travel that is another phone's): found all the same.
+  const seen = pointerAnywhere(screen([HOME]), screen([[400, 900, 21]])).at!
+  expect(Math.abs(seen[0] - (400 / 480) * 1000)).toBeLessThan(3)
+  expect(Math.abs(seen[1] - (900 / 1040) * 1000)).toBeLessThan(3)
+  // The pointer at home, at the top, is left out; so is a disc of another size (the AssistiveTouch button lighting up).
+  expect(pointerAnywhere(screen(), screen([HOME, [100, 600, 70]]))).toEqual({ moving: false })
+  expect(pointerAnywhere(screen(), screen([[100, 600, 70], [300, 300, 21]])).at).toBeDefined()
+  // Two pointer-sized discs: which one is the pointer is not known.
+  expect(pointerAnywhere(screen(), screen([[100, 600, 21], [300, 300, 21]]))).toEqual({ moving: false })
+  // Much of the screen changed: moving, whatever discs there are.
+  expect(pointerAnywhere(screen(), screen([[300, 300, 21]], 120))).toEqual({ moving: true })
+  expect(movedShare(screen(), screen([], 120))).toBeGreaterThan(0.9)
+  expect(movedShare(screen([HOME]), screen([HOME]))).toBe(0)
 })
 
 test("two screens differ when more than a pointer and a clock moved", () => {

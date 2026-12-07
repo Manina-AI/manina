@@ -6,6 +6,7 @@ four routes:
 | Route | State | What is left |
 |---|---|---|
 | Mac → iPhone | Works. Tried on an iPhone 15 Pro Max. | — |
+| Mac → several iPhones at once | Works. Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together. Not tried: a test across two accounts, and more than two phones. | [What is left](#several-iphones-from-one-mac) |
 | Mac → Android | Works. Tried on a Redmi Note 11 (Android 13), a Mi Note (Android 6) and the Android emulator. | — |
 | Windows → Android | The same code; the screen comes as screenshots (no video decoder there yet). **Not tried.** | [Try it](#1-android-from-windows) |
 | Windows → iPhone | Not written. | [Two native programs and one file](#2-iphone-from-windows) |
@@ -67,6 +68,32 @@ The rules that keep it this way:
 
 So a new route costs: for Android, nothing; for an iPhone from another system, its native programs, one file
 beside `macos.ts`, and one line in `HOSTS` in `host.ts`.
+
+## Home and back on an iPhone
+
+A pointer cannot press the Home button, and gestures from a screen edge depend on the iOS version. What `home` and
+`back` do (`home`, `goBack` in `phone.ts`): each way in turn until the mirrored picture changes (more than 3% of a
+thumbnail: the pointer and the AssistiveTouch button lighting up are about 1%), and the way that worked is kept per
+phone (`ways` in iphone.json) and tried first next time. Nothing changed: `NoEffectError` (`no_effect`), which a
+direct command reports instead of ok and a run hands back; a `home` that changed nothing on the Home Screen (its
+Search button read above the Dock) is not a failure.
+
+- `home`: the consumer key Menu (usage 0x40, `consumer 64` in `manina iphone input`), then the flick up from the
+  home bar. *Tried* 2026-12-07 on an iPhone 15 Pro Max (iOS 26.7.3) and an iPhone X (iOS 16.7.16): the key goes
+  home from an app on both and closes Spotlight with its keyboard up; on the Home Screen it does nothing. Did
+  nothing: AC Home (0x223), AC Back (0x224), the pointer's buttons 2 to 5 (iOS 26 only), Cmd+H (iOS 16). The flick
+  works on iOS 26 only; on iOS 16 no gesture from a screen edge does anything from the pointer, whatever its shape.
+  The AssistiveTouch menu's Home also works on iOS 16 when its button shows; not used.
+- `back`: the swipe from the left edge (iOS 26), then a tap on the back button read at the top left (below the
+  status bar, whose "◀ App" goes to another app), only when it looks like one: text that begins with a chevron, Back
+  or 返回, or a word with a chevron drawn left of it (`chevronLeft`), never "New" or "Edit"; then Cmd+[ (*tried*: goes back in Settings on both; other apps
+  not tried). A run's own `locate` finds an arrow first, as before.
+- `open` types the app's name in the language the Home Screen is in when Manina knows it in both (`IOS_APPS`): on
+  the English iPhone X, Spotlight did not find 设置 from "shezhi" and offered a Siri shortcut first. When Cmd+Space
+  brings no Spotlight up (*tried*: on the iOS 26 phone it did nothing for a while after a server restart, typing
+  still worked), it taps the Home Screen's Search button. Before typing it clears the field with Cmd+A and Backspace
+  (*tried* on the iPhone X): iOS 16 keeps the last query when Spotlight comes up again soon after, so a second
+  `open Calculator` typed "CalculatorCalculator", found no app, and Return searched the web.
 
 ## The plan
 
@@ -174,6 +201,153 @@ In order of preference:
    Bluetooth to keep alive. `iphone-control-windows` is GPL-3.0: read it for the method, do not copy from it.
 3. **WebDriverAgent.** Needs an app signed and installed on the phone, renewed every seven days without a paid
    developer account. Last resort.
+
+### Several iPhones from one Mac
+
+*Tried* with two phones, an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7): pointer reports reached only the
+phone named, 6 of 6 each way, and typing went into each one's own field; one look at the screen took about 0.3 s per
+phone, 0.4 s with both at once; two runs at once with `--phone iphone:any` took one phone each and both ended `done`,
+and a third was refused at once with what each was doing; pairings were kept across server restarts, and renames
+kept mirroring. Not tried: a test across two accounts (a message from one to the other), three or four phones. One
+Mac holds several iPhones, each with a name (`manina iphone pair NAME`, then
+`--phone iphone:NAME`; the first is `main` unless it was paired or renamed under another, still plain `iphone` while
+it is the only one), each held on its own (`Device.id`: `iphone` for the first whatever its name, `iphone:NAME`), so
+runs on two phones go at once and two on one phone do not.
+
+- **Bluetooth: one helper for all.** A Mac has one Bluetooth address and one GATT database, so two `radio`
+  processes cannot both be a keyboard. The one helper serves every phone that paired (`owners`), and each report
+  names the phone it goes to (`"to"`); `hid` says which phones listen. `radio.ts` is one `Radio` for the computer
+  and a `RadioView` for each phone. What a phone reads back of a report is what was sent to it, never another's.
+- **Old and new side by side**, for while an update leaves one of them behind: a server from before (it sends
+  `owner`, no `owners`) gets from the new helper what it knew, one phone, and its reports, which name none, go to
+  that phone. The new server with a helper from before drives one iPhone as before; with a second, the helper is
+  said to be out of date (rebuild it, restart the server) and no report goes through it.
+- **Names**: 1 to 20 letters, digits and `-`, beginning with a letter or a digit (never taken for an option, and
+  one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Four iPhones at most (`MAX_IPHONES`):
+  each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at 5 frames a
+  second each), and a Bluetooth link to the one helper. Four is a guess at what a Mac's Bluetooth controller holds
+  beside its own keyboard, mouse and headphones; only two were meant to be tried.
+- **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
+  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
+- **Naming and renaming.** With no phone paired, `pair NAME` makes NAME the first phone (in an empty file it is
+  made so; an unpaired first phone `iphone status` left there, `main`, is renamed to it); `pair` alone still gives
+  `main`. `rename OLD NEW` (`IPhone.rename`, `POST /iphone/rename`) changes the name and nothing else: pairing,
+  address, pointer travel and its source, `ways`, `mirrors` and the `former` entries under OLD go with it, and the
+  phone is reached as `iphone:NEW` (the first, still as plain `iphone`). It is held for it, so a run or a command on
+  it refuses it (409 `busy`, saying the phone is not renamed). The receiver keeps its name and key: another phone's
+  `Manina OLD` and `airplay-OLD.pem` are kept as `receiver` and `key` in its entry (dropped again when it is named
+  OLD again), so its mirroring goes on and nothing is chosen on the phone; `iphone status` names the receiver when
+  it is not `Manina NAME`. While it is kept, OLD is taken for a new phone (`iphoneNameTaken`). The first phone's
+  receiver is `Manina` whatever its name. `MANINA_POINTER_NAME` follows the name: one set for OLD is not read for NEW.
+- **iphone.json** keeps the first phone as the file's own fields, exactly the one-phone file from before
+  (`{identity, owner, phoneIp, denied}`), with `name` beside them only when it is not `main`, so that an older
+  Manina reads it (it ignores `name` and takes that phone for `main`); the other phones are beside them in
+  `phones` (`[{name, identity, owner, ...}]`), and `former` keeps the Bluetooth device of each phone forgotten
+  under the name it had. With one phone the file is the old one. **Going back** to an older Manina after a second
+  phone was added: it reads and drives the first phone alone, as `main`, keeps the rest of the file as it found it
+  (this version reads back whatever it changed in the first phone), and the other phones are not driven until this
+  version runs again. If the first phone was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
+  (`{"phones": [{"name": "main", ...}]}`) is read too.
+- **Leftovers and forgetting**: a name nothing paired as is let go when its window closes (a mistyped `pair wrok`
+  leaves nothing behind); one not paired is never among the phones `--phone iphone` or `pair`/`forget` without a
+  name choose from. `forget NAME` beside other paired phones stops that phone's receiver at once (it leaves Screen
+  Mirroring) and takes it out of the file (the first phone keeps its identity there); its Bluetooth device, still bonded with
+  the Mac, is never taken as another name's in a later pairing (it is said to pair it again under its old name).
+- **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
+  NAME's window is open (one window at a time), the new Bluetooth device that pairs is NAME's, unless it is already
+  another phone's; the first new IPv4 sender on NAME's receiver is NAME's address, unless it is another phone's
+  (that one is dropped and the next waited for); and `verify` (the pointer moved on that device, looked for on
+  NAME's picture) turns the device away if they are not one phone, as with one phone. A device turned away gives
+  way to the one that paired before it in the same window.
+- **Pairing a phone that is already paired** (`pair NAME` again, `pair` with one phone) changes nothing that works,
+  and here this version differs from the one before on purpose: the device the phone has keeps its place while it
+  listens (before, any device that paired in the window took it); a phone mirroring from its own address keeps it
+  (before, the receiver was opened to any sender, which also cut off the picture); the timed check every two seconds
+  looks only at a device new in this window, never at the one the phone had (that one is checked at its first use,
+  as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
+  under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
+  (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
+  it had. A check at first use turns a new device away at once. A new device is kept as `pending` beside the
+  `owner`, in iphone.json too, until its pointer is seen: only then is it the owner. Reports go to it only for its own
+  check (or when the phone has no other), so what a run holds never starts going to it. Only a pending device is
+  ever turned away by a check, also after the window closed or a restart; the owner keeps its place whatever a
+  check sees. Pairing again, forgetting and renaming a phone that a run or a command holds are refused, naming it. Its
+  pointer not showing (a sheet over the screen, a screen that moves, mirroring just started) refuses the command
+  with `pointer_unseen`, saying what was seen and what to do, and the next command checks again. (Before, a check
+  after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
+  open.) The check finds the pointer near the place aimed at, or as the one pointer-sized disc anywhere on the
+  picture (`pointerAnywhere`), so a travel that is another model's does not fail it. While the window is open, a sender
+  that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
+- **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
+  IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
+  begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
+  `verify`. A session from another phone's AirPlay id is not this phone's picture: it is not mirroring, and the
+  person is told which name to choose. The keyboard is turned away for the pointer not showing only when the
+  session is surely this phone's: the only phone, or its own AirPlay id, or (pairing for the first time) every other
+  phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
+- **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
+  `MANINA_POINTER`, else what was set by hand with `manina iphone pointer NAME X0 WIDTH HEIGHT` (`pointer` in
+  iphone.json), else what Manina measured on that phone (`measured`), else the 15 Pro Max's. Swipes (`FLICKS`),
+  the edge swipe back and drags scale with it. `manina iphone pointer` shows each phone's and where it comes from.
+- **Measuring the travel** (`measure` in `phone.ts`, the arithmetic in `travel.ts`): before the first move that aims
+  with it (`point`: a tap, a swipe, a drag) on a phone that is mirroring with nothing set, measured or in the
+  environment, once its check passed. Never for a command that only looks (`screen`, `wait`). Only
+  the pointer moves. Each look sends the pointer from home to one of four places (`AIM`: a quarter in from each
+  side) in one move, as a tap's first aim does, and finds it anywhere on the picture (`pointerAnywhere`, once two
+  looks 150 ms apart agree: the picture comes up to 370 ms after the move ends). The first round aims with the
+  travel in use; a straight line through every look so far (x0, width, height; y through home; `fitAmong` leaves
+  out the look farthest off while more than four are left) gives the next travel, and the next round aims with it,
+  at three of the places seen (two across, one down: a place less to go to). A round with three places seen, all
+  within 6 units, is saved (`landed`: over an icon the pointer is no disc); three rounds at most. It takes about
+  12 s (*tried*: 12.0–12.3 s on the 15 Pro Max and the iPhone X, seven places at ~1.7 s each: `home` ~0.33 s, the
+  rest, a move of 0.3–0.9 s at the speed the travel holds for, and two looks once the picture caught up). It came
+  to `-72 552 1189` / `-71 551 1189` on the 15 Pro Max (first aim 2–3 units off; with the default 4–10) and
+  `-50 480 1036` on the iPhone X (1–3 units; with the default 39–119; by hand `-50 481 1034`). The pointer rests 100 ms at home before each move
+  (`HOME_REST`, in `point` too): sent at once, the move after `home` lost up to 8 units now and then on the iPhone X
+  (*tried*). (*Tried*: four moves one after another from home, the first way written, failed three times on the 15
+  Pro Max as "not on a line"; the single move from home is how the travel was measured by hand on both phones.)
+  Nothing is saved from a screen that moves by itself (two looks before must agree, and no look may change more
+  than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
+  still off; the command goes on with what it had, and the next command tries again, three times at most while the
+  server runs (the note is in `manina iphone pointer`). `manina iphone pointer
+  NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
+  measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
+  or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
+  table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
+- **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
+  synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
+  of a run says the model of phone, not its name.
+- **The web page** shows one iPhone: `/iphone/screen` without a name is refused with several (409, `several_phones`),
+  not said to be missing. It still needs a choice of iPhone (`?phone=iphone:NAME` on `/iphone/screen`, the phone
+  for a run), the list from `/iphones`, and the name on each run.
+- **`--phone iphone:any`**, for a run only: `Phones.anyIphones` offers the paired iPhones in the order they were
+  added (connected and mirroring, or why not), and `Runs.holdAny` takes the first one nothing holds, holding it in
+  the same step it sees it free, so two runs asking at once get two phones. None free: refused with what each is
+  doing; nothing waits. The run says which it took (`chosen`); a run on
+  an iPhone named with `--phone` says its name too, when several are paired. `any` and `all` cannot name a phone (`iphoneName`). It offers only paired phones (a name being paired, left over or forgotten is none of them).
+
+To do, with two phones in hand:
+
+- [ ] One phone alone, on the changed helper: pairing, a run, `screen`/`tap`, reconnecting after the server starts
+      again, as before.
+- [ ] `manina iphone pair work` with the first phone connected and mirroring: the second pairs and mirrors to
+      **Manina work**; the first is not disturbed.
+- [ ] A run on each at once (`--phone iphone:main`, `--phone iphone:work`): each pointer moves its own phone only.
+- [ ] The first phone choosing **Manina work** by mistake, after each has mirrored once: `work` says the picture is
+      `main`'s, and nothing is turned away.
+- [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, and on Wi-Fi and on a cable.
+- [ ] Both on one Apple Account (each bonds with the Mac by itself).
+- [ ] `manina iphone pair` on the first phone while it works: nothing about it changes, and it is not turned away.
+- [ ] `manina iphone forget work`: **Manina work** leaves Screen Mirroring at once; then `pair third` with work still
+      in range: work's device is not taken.
+- [ ] Both dragging or swiping at once: does one phone's traffic change how far the other's pointer goes (iOS
+      accelerates by the pace of the reports)? Cut one phone's Bluetooth mid-drag: is a button left down after it
+      comes back?
+- [ ] A server from main with this helper, and this server with main's helper, one phone each: as on main.
+- [ ] The skill's two-phone test (`skills/phone/references/two-phones.md`): a message from one test account shows a
+      banner on the other phone, `wait` sees it (note how long one read takes) and a tap at its place opens it;
+      a missed banner is found by the drag down from the top edge; the same with the receiving phone locked.
+- [ ] Two `run --phone iphone:any` at once on two free phones: each takes its own and says which.
 
 ### 3. Worth trying on the Mac first: touches instead of a pointer
 

@@ -7,10 +7,10 @@ import { Output } from "../src/output.ts"
 test("doctor colors the mark of each check in a terminal, and nothing else", async () => {
   const answers: Record<string, unknown> = {
     "/devices": { devices: [{ platform: "iphone", id: "phone" }], problems: [] },
-    "/iphone": { bluetooth: "powered on", paired: true, keyboard: true, mirroring: false, stage: "" },
+    "/iphone": { name: "main", receiver: "Manina", bluetooth: "powered on", paired: true, keyboard: true, mirroring: false, stage: "" },
     "/auth": { providers: [] },
   }
-  const api = { get: async (path: string) => answers[path] } as unknown as Connection
+  const api = { get: async (path: string) => answers[path.split("?")[0]!] } as unknown as Connection
   const [error, tty, noColor] = [console.error, process.stderr.isTTY, process.env.NO_COLOR]
   const said: string[] = []
   console.error = (text: string) => void said.push(text)

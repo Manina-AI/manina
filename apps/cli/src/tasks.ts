@@ -54,10 +54,12 @@ export const runFailure = () => ended
  * the run is asking, and else a message that changes the task from its next step on. The rules for answers are
  * the client package's: the interface and the page in a browser go by the same ones.
  */
-export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<RunResult> {
+export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<Followed> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, ...typing }
-  const { id, phone } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
-  out.say(`${phone} · ${task.goal}`)
+  const { id, phone, chosen } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
+  // The iPhone it runs on, as --phone names it (the one iphone:any took, or among several the one named): what the
+  // next commands for that phone are given.
+  out.say(`${chosen ? chosen + " · " : ""}${phone} · ${task.goal}`)
   if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
@@ -158,7 +160,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         if (silent) answer(asking, false, 3)
       } else if (event.type === "end") {
         ended = event.failure
-        return event.result
+        return chosen ? { ...event.result, chosen } : event.result
       }
     }
   } finally {
@@ -174,7 +176,8 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
 /** The runs going on now. */
 export async function runs(api: Connection, out: Output): Promise<void> {
   const { runs: going } = await api.get<LiveRuns>("/runs")
-  const lines = going.map((r) => `${r.id.slice(0, 8)}  ${r.phone.padEnd(16)} ${String(r.steps).padStart(2)} steps  ${r.goal}${r.asking ? `\n          asking: ${r.asking.question}` : ""}`)
+  // With several iPhones, each by the name it has here: two of one model look alike otherwise.
+  const lines = going.map((r) => `${r.id.slice(0, 8)}  ${(r.local ? `${r.local} ${r.phone}` : r.phone).padEnd(16)} ${String(r.steps).padStart(2)} steps  ${r.goal}${r.asking ? `\n          asking: ${r.asking.question}` : ""}`)
   out.print(going, lines.join("\n") || "No run is going on.")
 }
 
@@ -234,9 +237,13 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
   out.print({ run: run.id, goal: run.goal }, `Stopped ${short} (${run.goal}).`)
 }
 
+/** How a followed run ended; `chosen` (iphone:any, or one of several iPhones): the --phone value of the iPhone it ran on. */
+export type Followed = RunResult & { chosen?: string }
+
 /** Print how a run ended; the exit code is 0 only for "done". */
-export function report(out: Output, result: RunResult): number {
+export function report(out: Output, result: Followed): number {
   let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
+  if (result.chosen) text += " · on " + result.chosen
   if (result.text && result.text !== result.status) text += " · " + result.text
   out.print(result, text)
   return result.status === "done" ? 0 : 1
@@ -295,7 +302,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
   const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
+    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.local ? `[${r.local}] ` : ""}${r.goal}`)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")
@@ -314,7 +321,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 }
 
 const INTENTS_USAGE = `manina intents [list]
-manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone] [--off]
+manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
 manina intents run NAME|ID [--phone P] [--mode ask|auto|always]
 manina intents rm NAME|ID`
 
@@ -338,7 +345,9 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     // scheduled intent with a phone that is not one would fail at each of its runs, unseen.
     const goal = goalFrom(a.rest.slice(1))
     const platform = a.value("platform") ?? "any"
-    if (!/^(any|iphone|android(:.+)?)$/.test(platform)) throw new UsageError(`--platform takes any, android, android:SERIAL or iphone, not "${platform}"`)
+    if (!/^(any|iphone(:[A-Za-z0-9_-]+)?|android(:.+)?)$/.test(platform) || /^iphone:all$/i.test(platform)) {
+      throw new UsageError(`--platform takes any, android, android:SERIAL, iphone, iphone:NAME or iphone:any, not "${platform}"`)
+    }
     // One kind of schedule: given several, all but one would be dropped without a word.
     const when = { every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }
     if (Object.values(when).filter(Boolean).length > 1) throw new UsageError("give one schedule: --every, --daily or --weekly")

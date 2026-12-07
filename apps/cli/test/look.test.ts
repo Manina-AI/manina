@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
-import { VERSION } from "@manina/core"
+import { HELPER_OUTDATED, VERSION } from "@manina/core"
 import type { DeviceInfo, IPhoneStatus } from "@manina/contracts"
 import { iphoneChecks } from "../src/doctor.ts"
 import { Output } from "../src/output.ts"
@@ -33,7 +33,7 @@ let server: ReturnType<typeof Bun.serve>
 beforeAll(() => {
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url)
-    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (url.pathname === "/phones/screen") {
       reads.push(url.searchParams.get("phone"))
       if (readFailure) {
@@ -52,7 +52,7 @@ beforeAll(() => {
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
     if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
-    if (url.pathname === "/iphone") return Response.json({ bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
+    if (url.pathname === "/iphone") return Response.json({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/android") return Response.json({ phone: "android:test", name: "test", sdk: 33, input: true, screen: "stream", touchscreen: true })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
     if (url.pathname === "/account") return Response.json({ env: "live", balanceMicroUsd: 0, freeCredit: { remainingMicroUsd: 760_000 } })
@@ -203,6 +203,15 @@ test("doctor checks only the named phone and reports an absent phone or unreadab
   expect([empty.code, JSON.parse(empty.out).data.ready]).toEqual([1, false])
 })
 
+test("doctor --phone iphone:any checks every iPhone, the ones it chooses from, and no other phone", async () => {
+  iphone = { mirroring: true }
+  devices = [{ id: "iphone:main", platform: "iphone", state: "device" }, { id: "test", platform: "android", state: "device" }, { id: "iphone:twelve", platform: "iphone", state: "device" }]
+  const checked = await manina("doctor", "--phone", "iphone:any", "--json")
+  expect(checked.code).toBe(0)
+  expect(reads).toEqual(["iphone:main", "iphone:twelve"])
+  expect(JSON.parse(checked.out).data.checks.filter((c: { name: string }) => c.name === "screen").map((c: { saw: string }) => c.saw.split(":").slice(0, 2).join(":"))).toEqual(["iphone:main", "iphone:twelve"])
+})
+
 test("a busy phone refuses OCR commands, while a missing OCR helper still permits coordinate control", async () => {
   iphone = { mirroring: true }
   readFailure = { code: "busy", stage: "server", error: "another run is using this phone" }
@@ -220,12 +229,20 @@ test("a busy phone refuses OCR commands, while a missing OCR helper still permit
 })
 
 test("each way the iPhone can be not ready has its own next step", () => {
-  const base: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  const base: IPhoneStatus = { name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
   const failing = (s: Partial<IPhoneStatus>) => iphoneChecks({ ...base, ...s }).filter((c) => !c.ok).map((c) => [c.name, c.next])
   expect(failing({})).toEqual([])
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("wait ten seconds")])
+  // Several iPhones: what to choose on each, by its own name.
+  expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring > Manina twelve")]])
+  expect(iphoneChecks({ ...base, name: "twelve", receiver: "Manina twelve", mirroring: false, otherPicture: "main" }).find((c) => c.name === "mirroring")).toMatchObject({
+    ok: false,
+    saw: 'the picture on "Manina twelve" is the iPhone "main"',
+    next: 'ask the person to choose, under Screen Mirroring, Manina on the iPhone "main" and Manina twelve on this one',
+  })
+  expect(failing({ bluetooth: HELPER_OUTDATED, keyboard: false })[0]).toEqual(["bluetooth", "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"])
 })
 
 
@@ -258,6 +275,15 @@ test("a phone turned away for its pointer while doctor looks: AssistiveTouch fir
   expect(human.out + human.err).toContain("FAIL  pointer    the Bluetooth pointer did not show on the mirrored picture when it was checked")
   // The report is the checks as they are, the first one too: not "manina: ok    server".
   expect([human.code, human.err.split("\n")[0]]).toEqual([1, "ok    server     running"])
+})
+
+test("a phone paired before whose pointer was hidden: doctor says what to close, and never to forget the pairing", async () => {
+  iphone = { mirroring: true }
+  readFailure = { code: "pointer_unseen", stage: "phones.ready", error: "the pointer of iphone:main did not show on the mirrored picture: the picture did not change where the pointer went. Nothing was done, and the pairing is kept." }
+  const [code, checks] = await doctorChecks()
+  expect(code).toBe(1)
+  expect(checks.find((c) => c.name === "pointer")).toMatchObject({ ok: false, next: expect.stringContaining("close what is over the iPhone's screen") })
+  expect(JSON.stringify(checks)).not.toContain("forget")
 })
 
 test("a failed pointer check that turned nothing away keeps main's next step, and never says to forget the pairing", async () => {
@@ -302,7 +328,7 @@ test("doctor claims only a failed check the server reports: a screen read that a
 })
 
 test("doctor names AssistiveTouch only for a phone turned away for its pointer, not when unpaired, unconnected or not mirroring", () => {
-  const base: IPhoneStatus = { bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  const base: IPhoneStatus = { name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
   const failing = (s: Partial<IPhoneStatus>) => iphoneChecks({ ...base, ...s }).filter((c) => !c.ok)
   // The refused phone's pairing is dropped with it: the pointer, not pairing, is the first thing to see to.
   for (const s of [{ paired: false, keyboard: false, stage: AWAY }, { paired: false, stage: AWAY }]) {
