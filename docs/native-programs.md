@@ -103,7 +103,9 @@ access unit the decoder is told to give out what it holds; without that the pict
 **Out:** only the answers to `F`, in order.
 
 `packages/core/test/video.test.ts` tests exactly this against whatever helper is built. On Windows the decoder is
-Windows' own (Media Foundation's H.264 decoder, in low-latency mode, in the helper's process).
+Windows' own (Media Foundation's H.264 decoder, in low-latency mode, in the helper's process). That decoder holds
+pictures back for reordering unless the stream's SPS says there is none, which an iPhone's does not, so the helper
+rewrites each SPS to say so (`native/windows/H264.cs`): no frame of a mirrored screen is shown out of order.
 
 ### `manina-helper sim UDID`
 
