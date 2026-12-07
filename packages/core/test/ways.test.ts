@@ -1,0 +1,144 @@
+import { afterAll, beforeEach, expect, test } from "bun:test"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { backButton, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
+import { NoEffectError } from "../src/device/types.ts"
+import type { Token } from "../src/device/view.ts"
+
+// How `home` and `back` find a way that works on a phone, say when none did, and keep the one that did. No phone:
+// a screen that is one of a few states, changed by the inputs the phone takes.
+const before = process.env.MANINA_CONFIG_DIR
+beforeEach(() => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-ways-"))
+  writeFileSync(file(), JSON.stringify({ identity: "02:00:00:00:00:01", owner: "A", phoneIp: "192.168.1.9" }))
+})
+afterAll(() => {
+  if (before === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = before
+})
+const file = () => join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
+const ways = () => JSON.parse(readFileSync(file(), "utf8")).ways
+
+type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet"
+const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240 }
+const token = (text: string, left: number, top: number, right: number, bottom: number): Token => ({ text, left, top, right, bottom })
+const TEXT: Partial<Record<Screen, Token[]>> = {
+  home: [token("FaceTime", 0.08, 0.17, 0.22, 0.19), token("Search", 0.45, 0.82, 0.56, 0.85)],
+  // "◀ Search" in the status bar goes to another app: never taken for the back button.
+  general: [token("Search", 0.08, 0.035, 0.18, 0.05), token("<", 0.03, 0.075, 0.06, 0.087), token("Settings", 0.1, 0.075, 0.23, 0.087), token("General", 0.44, 0.075, 0.57, 0.087)],
+  spotlight: [token("Search", 0.7, 0.85, 0.82, 0.9)],
+}
+
+/**
+ * A phone on `screen` that takes `key` (the consumer key Menu: Home), `flick` (the flick up from the home bar),
+ * `edge` (the swipe back from the left edge) and `arrow` (a tap on the back button), as `takes` says.
+ */
+function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean }) {
+  const { phones: _, ...first } = JSON.parse(readFileSync(file(), "utf8"))
+  const fake = Object.create(IPhone.prototype) as IPhone & Record<string, any>
+  const log = { input: [] as string[], taps: [] as [number, number][], reads: 0 }
+  const homeFrom = (s: Screen) => (s === "app" || s === "spotlight" || s === "general" || s === "settings" ? "home" : s)
+  Object.assign(fake, {
+    saved: { ...first, name: "main" },
+    radio: { owners: () => {} },
+    input: async (line: string) => {
+      log.input.push(line)
+      if (line === "consumer 64" && takes.key) screen = homeFrom(screen)
+      if (line === "flick 0 -1000 40" && takes.flick && screen !== "spotlight") screen = homeFrom(screen)
+      if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "general") screen = "settings"
+      if (line === "key cmd+[" && screen === "general") screen = "settings"
+      if (line === "key cmd+space" && screen === "home") screen = "spotlight"
+    },
+    point: async () => {},
+    tapAt: async (x: number, y: number) => {
+      log.taps.push([x, y])
+      if (takes.arrow && screen === "general") screen = "settings"
+    },
+    frame: async () => Uint8Array.of(SHADE[screen]),
+    gray: async (frame: Uint8Array) => ({ width: 90, height: 195, data: new Uint8Array(90 * 195).fill(frame[0]!) }),
+    textOn: async (frame: Uint8Array) => {
+      log.reads++
+      return TEXT[(Object.keys(SHADE) as Screen[]).find((s) => SHADE[s] === frame[0])!] ?? []
+    },
+  })
+  return { fake, log, screen: () => screen }
+}
+
+test("home with the consumer key, as on iOS 26: from an app and from Spotlight, and kept for the phone", async () => {
+  const p = phone("app", { key: true, flick: true })
+  await p.fake.home()
+  expect([p.screen(), p.log.input, ways()]).toEqual(["home", ["consumer 64"], { home: "key" }])
+  // From Spotlight with its keyboard up, where the flick does nothing.
+  const spot = phone("spotlight", { key: true, flick: true })
+  await spot.fake.home()
+  expect([spot.screen(), spot.log.input]).toEqual(["home", ["consumer 64"]])
+})
+
+test("a phone where the key does nothing goes home with the flick, and the flick is kept and tried first afterwards", async () => {
+  const first = phone("app", { flick: true })
+  await first.fake.home()
+  expect([first.screen(), first.log.input.filter((line) => line !== "move 0 120 10"), ways()]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"], { home: "flick" }])
+  const next = phone("app", { flick: true })
+  await next.fake.home()
+  expect([next.screen(), next.log.input]).toEqual(["home", ["move 0 120 10", "flick 0 -1000 40"]])
+}, 10_000)
+
+test("home on the Home Screen already: nothing changes, the Search button is read there, and it is not a failure", async () => {
+  const p = phone("home", { key: true })
+  await p.fake.home()
+  expect([p.screen(), p.log.input, p.log.reads, ways()]).toEqual(["home", ["consumer 64"], 1, undefined])
+})
+
+test("home that changes nothing anywhere else says so instead of ok", async () => {
+  const p = phone("sheet", { key: true, flick: true })
+  const tried = p.fake.home()
+  await expect(tried).rejects.toBeInstanceOf(NoEffectError)
+  await expect(tried).rejects.toThrow("the screen did not change")
+  expect(p.log.input.filter((line) => line !== "move 0 120 10")).toEqual(["consumer 64", "flick 0 -1000 40"])
+}, 10_000)
+
+test("back with the edge swipe where it works, kept for the phone", async () => {
+  const p = phone("general", { edge: true, arrow: true })
+  await p.fake.back()
+  expect([p.screen(), p.log.taps, ways()]).toEqual(["settings", [], { back: "edge" }])
+})
+
+test("back on a phone that takes no edge swipe, as on iOS 16: the back button read at the top left, then that first", async () => {
+  const p = phone("general", { arrow: true })
+  await p.fake.back()
+  // The tap is on the leftmost piece of the button, the chevron, not on "◀ Search" in the status bar.
+  expect([p.screen(), p.log.taps, ways()]).toEqual(["settings", [[45, 81]], { back: "arrow" }])
+  const next = phone("general", { arrow: true })
+  await next.fake.back()
+  expect([next.screen(), next.log.input.some((line) => line.startsWith("flick")), next.log.taps.length]).toEqual(["settings", false, 1])
+}, 10_000)
+
+test("back where neither the swipe nor the arrow does anything tries Cmd+[, and with nothing to go back to it says so", async () => {
+  const keys = phone("general", {})
+  await keys.fake.back()
+  expect([keys.screen(), keys.log.input.at(-1), ways()]).toEqual(["settings", "key cmd+[", undefined])
+  const top = phone("settings", { edge: true, arrow: true })
+  await expect(top.fake.back()).rejects.toThrow("nothing went back")
+}, 20_000)
+
+test("open types the app's name in the language of the phone's Home Screen when both names are known", async () => {
+  const english = phone("app", { key: true })
+  await english.fake.open("设置")
+  expect(english.log.input.filter((line) => line.startsWith("type "))).toEqual(["type Settings"])
+  const chinese = phone("app", { key: true })
+  const read = chinese.fake["textOn"] as (frame: Uint8Array) => Promise<Token[]>
+  chinese.fake["textOn"] = async (frame: Uint8Array) => (await read(frame)).map((t) => (t.text === "Search" ? { ...t, text: "搜索" } : t))
+  await chinese.fake.open("Calculator")
+  expect(chinese.log.input.filter((line) => line.startsWith("type "))).toEqual(["type jisuanqi"])
+}, 20_000)
+
+test("the Home Screen, its language and the back button, as read off the screen", () => {
+  expect(homeScreen(TEXT.home!)).toBe(true)
+  // Spotlight's own field and its keyboard's search key are not the Home Screen's button.
+  expect(homeScreen(TEXT.spotlight!)).toBe(false)
+  expect(homeScreen([token("search", 0.83, 0.86, 0.92, 0.89), token("Search", 0.7, 0.42, 0.8, 0.45)])).toBe(false)
+  expect([homeLanguage(TEXT.home!), homeLanguage([token("搜索", 0.48, 0.82, 0.55, 0.84)]), homeLanguage([])]).toEqual(["en", "zh", undefined])
+  expect(backButton([token("14:32", 0.05, 0.02, 0.15, 0.035), token("Edit", 0.04, 0.08, 0.1, 0.095)])).toBeUndefined()
+  expect(backButton([token("Settings", 0.1, 0.075, 0.23, 0.087), token("<", 0.03, 0.075, 0.06, 0.087)])).toEqual([45, 81])
+})

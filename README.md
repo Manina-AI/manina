@@ -106,8 +106,14 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   `manina iphone pointer [NAME] X0 WIDTH HEIGHT` (in pointer units; `default` goes back), which is kept for that
   iPhone; `MANINA_POINTER="x0 width height"`, or for one of several iPhones `MANINA_POINTER_NAME`
   (`MANINA_POINTER_WORK` for `iphone:work`), comes before it.
-- **Opening an app**, in a `manina run`, goes home with a swipe up from the home bar, brings up Spotlight with
-  Cmd+Space, types the app's name and taps the icon if it can locate it, otherwise pressing Return.
+- **Home and back** are checked on the mirrored picture. `home` sends the keyboard's Menu key, which iOS takes for
+  the Home button (tried on iOS 26 and iOS 16), and the swipe up from the home bar where that changed nothing;
+  `back` swipes from the left edge, and where that changed nothing taps the back button read at the top left, then
+  tries Cmd+[ (iOS 16 takes no swipe from a screen edge from a pointer). The way that worked is kept for each iPhone.
+  When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
+- **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space, types the app's name (for
+  an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
+  taps the icon if it can locate it, otherwise pressing Return.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
@@ -325,8 +331,8 @@ On an iPhone (an Android run does none of what follows):
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Your own
   steps (`--steps`) start where the phone is.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
-  same, the run does not go on repeating: when the step goes back it goes back the phone's own way (the edge
-  swipe on an iPhone), else it plans again from the screen, else it asks you (with nobody to ask it ends as
+  same, the run does not go on repeating: when the step goes back it goes back the phone's own way (on an iPhone,
+  `back` as above), else it plans again from the screen, else it asks you (with nobody to ask it ends as
   `needs`, stuck).
 - Where it alternates between two pages over five screens (A → B → A → B → A), or
   it has done the plan's last step and goes back to an earlier one, the planner is asked whether the screen shows
@@ -363,7 +369,8 @@ When using the phone:
   in the last look before the tap, or, on iPhone, when the screen turns or the pointer is not seen inside the
   label on the picture that shows both. On iPhone, `drag` moves at one fixed speed.
 - On iPhone every actual newline in `type` presses Return and can send a message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters.
-- `home` on the Home Screen can open the app switcher instead; a tap on an empty place closes it.
+- On iOS 16, `back` has no gesture: it taps the back button it reads at the top left. Where there is none with
+  text (an icon alone), it says nothing went back; tap the way back you see.
 - Passcode, password, Face ID and verification-code screens are yours to get past: the skill tells the agent to
   stop there and ask you.
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server

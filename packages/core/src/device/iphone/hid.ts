@@ -121,6 +121,7 @@ export class Pointer {
    *   move DX DY [STEP] · click · press · press_for MS · release · flick DX DY [STEP] (a drag)
    *   home [GAP [UP]] (the pointer to the top left corner) · scroll WHEEL [PAN]
    *   key COMBO (cmd+space, enter, a, …; "eject" shows or hides the on-screen keyboard) · type TEXT (ASCII)
+   *   consumer USAGE (a consumer key: 64, Menu, is Home on iOS)
    *   reset (everything released)
    */
   async run(command: string, arg = ""): Promise<void> {
@@ -160,6 +161,11 @@ export class Pointer {
       const [wheel = 0, pan = 0] = numbers(arg, 1, 2)
       const clamp = (value: number) => Math.max(-127, Math.min(value, 127))
       await this.mouse(0, 0, clamp(wheel), clamp(pan))
+    } else if (command === "consumer") {
+      // A consumer key by its usage (0 to 1023), little-endian as the report map has it.
+      const [usage = -1] = numbers(arg, 1, 1)
+      if (usage < 0 || usage > 0x3ff) throw new InputError("usage must be 0..1023")
+      await this.stroke(3, Uint8Array.of(usage & 0xff, usage >> 8), 40)
     } else if (command === "key" && arg === "eject") await this.stroke(3, Uint8Array.of(0xb8, 0), 40)
     else if (command === "key") await this.stroke(1, keyboardReport(arg), 30)
     else if (command === "type") {

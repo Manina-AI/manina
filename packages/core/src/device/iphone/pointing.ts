@@ -49,6 +49,17 @@ export function differs(before: Gray, after: Gray): boolean {
 }
 
 /**
+ * The share of a thumbnail's pixels (0 to 1) that differ between two screens: 1 when their sizes differ. Going home
+ * or back changes 13% to 90% of it; the pointer, the clock and the AssistiveTouch button lighting up about 1%.
+ */
+export function changedShare(before: Gray, after: Gray): number {
+  if (before.data.length !== after.data.length) return 1
+  let moved = 0
+  for (let i = 0; i < before.data.length; i++) if (Math.abs(before.data[i]! - after.data[i]!) > 24) moved++
+  return moved / before.data.length
+}
+
+/**
  * Pixels that differ near (x, y), in thousandths of the screen, within the reach `pointerAt` searches: the
  * pointer arriving there, or leaving, shows as about a disc's worth.
  */

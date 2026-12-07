@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, coded, describeFailure, InputError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -107,7 +107,7 @@ export function createApp(options: AppOptions) {
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
-    const status = error instanceof NoRunError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof TooLongError ? 422 : 500
+    const status = error instanceof NoRunError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof NoEffectError || error instanceof TooLongError ? 422 : 500
     return c.json({ error: error.message, code, stage }, status)
   })
 

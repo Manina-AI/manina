@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { Client, coded, goalWith, InputError, IPhone, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { Client, coded, goalWith, InputError, IPhone, NoEffectError, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
@@ -247,6 +247,24 @@ test("cancelling a screen request stops capture and releases the phone", async (
   expect(await stopped.json()).toMatchObject({ error: expect.stringMatching(/abort/i) })
   const next = await app.request("/phones/act", { method: "POST", headers, body: JSON.stringify({ op: "home" }) })
   expect(next.status).toBe(200)
+})
+
+test("home or back that the phone saw change nothing is refused with what to do, not answered ok", async () => {
+  const still: Device = {
+    ...device,
+    home: async () => {
+      throw coded(new NoEffectError("the screen did not change and the Home Screen was not seen"), "no_effect", "iphone.input")
+    },
+    back: async () => {
+      throw coded(new NoEffectError("nothing went back"), "no_effect", "iphone.input")
+    },
+  }
+  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone:twelve", device: still }) })
+  const headers = { Authorization: "Bearer test" }
+  for (const [op, said] of [["home", "the screen did not change"], ["back", "nothing went back"]] as const) {
+    const answer = await app.request("/phones/act", { method: "POST", headers, body: JSON.stringify({ op, phone: "iphone:twelve" }) })
+    expect([answer.status, await answer.json()]).toEqual([422, { error: expect.stringContaining(said), code: "no_effect", stage: "iphone.input" }])
+  }
 })
 
 test("a phone a run is driving is not acted on by hand", async () => {

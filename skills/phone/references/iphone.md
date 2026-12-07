@@ -28,9 +28,11 @@ whether AssistiveTouch is on, whatever `doctor` says.
 
 ## Ways around
 
-- **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
-- **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
-  top left.
+- **`home`** leaves an app, and closes Spotlight. It does **not** close Control Centre or Notification Centre: tap
+  an empty place. When it says the screen did not change, look: something is in the way.
+- **`back`** is a swipe from the left edge, or on a phone that takes none (iOS 16) a tap on the back button read at
+  the top left. When it says nothing went back, or where a page turns instead (photos), tap the back arrow or
+  Close you see.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
   the App Library. Only type after you see the intended field focused and the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.

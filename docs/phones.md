@@ -59,6 +59,27 @@ The rules that keep it this way:
 So a new route costs: for Android, nothing; for an iPhone from another system, its native programs, one file
 beside `macos.ts`, and one line in `HOSTS` in `host.ts`.
 
+## Home and back on an iPhone
+
+A pointer cannot press the Home button, and gestures from a screen edge depend on the iOS version. What `home` and
+`back` do (`home`, `goBack` in `phone.ts`): each way in turn until the mirrored picture changes (more than 3% of a
+thumbnail: the pointer and the AssistiveTouch button lighting up are about 1%), and the way that worked is kept per
+phone (`ways` in iphone.json) and tried first next time. Nothing changed: `NoEffectError` (`no_effect`), which a
+direct command reports instead of ok and a run hands back; a `home` that changed nothing on the Home Screen (its
+Search button read above the Dock) is not a failure.
+
+- `home`: the consumer key Menu (usage 0x40, `consumer 64` in `manina iphone input`), then the flick up from the
+  home bar. *Tried* 2026-12-07 on an iPhone 15 Pro Max (iOS 26.7.3) and an iPhone X (iOS 16.7.16): the key goes
+  home from an app on both and closes Spotlight with its keyboard up; on the Home Screen it does nothing. Did
+  nothing: AC Home (0x223), AC Back (0x224), the pointer's buttons 2 to 5 (iOS 26 only), Cmd+H (iOS 16). The flick
+  works on iOS 26 only; on iOS 16 no gesture from a screen edge does anything from the pointer, whatever its shape.
+  The AssistiveTouch menu's Home also works on iOS 16 when its button shows; not used.
+- `back`: the swipe from the left edge (iOS 26), then a tap on the back button read at the top left (below the
+  status bar, whose "◀ App" goes to another app), then Cmd+[ (*tried*: goes back in Settings on both; other apps
+  not tried). A run's own `locate` finds an arrow first, as before.
+- `open` types the app's name in the language the Home Screen is in when Manina knows it in both (`IOS_APPS`): on
+  the English iPhone X, Spotlight did not find 设置 from "shezhi" and offered a Siri shortcut first.
+
 ## The plan
 
 In the order it should be done. Each step says how to know it is finished.

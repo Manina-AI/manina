@@ -1,13 +1,12 @@
 # Agent notes: what has gone wrong before
 
-Seen on an iPhone 15 Pro Max (iOS 26) driven this way in December 2026.
+Seen on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16) driven this way in December 2026.
 
 - **The floating AssistiveTouch button** (a grey round button, near an edge) comes with the pointer and can sit
   on top of a control, such as Maps' close button. A tap there opens its menu, or nothing happens where the
   control should react. Close the menu by tapping an empty place, then move the button aside:
   `manina drag X Y 360 1000` from the button's middle (it settles at the nearest edge), look, and tap the
   control. Or tap the part of the control it does not cover.
-- **`home` on the Home Screen** can open the app switcher (big app cards). Tap an empty place below the cards.
 - **A tap on an app's label** on the Home Screen does nothing: tap the icon above it.
 - **A tap took no notice** (a dialog button, a list button). Look again; if nothing changed, tap once more.
   Twice is the limit: then try another way (a swipe down closes a card or a sheet) or stop and say so.

@@ -3,15 +3,16 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import type { Device, DirectDevice } from "../types.ts"
+import { NoEffectError, type Device, type DirectDevice } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
+import { IOS_APPS } from "../../apps.ts"
 import { configDir } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AirPlay } from "./airplay.ts"
 import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
-import { changedNear, differs, pointerAt } from "./pointing.ts"
+import { changedNear, changedShare, differs, pointerAt } from "./pointing.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { coded } from "../../stats.ts"
@@ -39,7 +40,29 @@ interface Saved {
   mirrors?: string[]
   /** The pointer's travel on this phone, as POINTER, when set with `manina iphone pointer`. */
   pointer?: [number, number, number]
+  /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
+  ways?: { home?: HomeWay; back?: BackWay }
 }
+
+/**
+ * How `home` reaches the Home Screen: `key`, the consumer key Menu, which iOS takes for the Home button (seen on
+ * iOS 26: from an app, and from Spotlight with its keyboard up); `flick`, a fast flick up from the home bar (iOS 26
+ * takes it from the pointer, iOS 16 does not).
+ */
+export type HomeWay = "key" | "flick"
+/**
+ * How `back` goes back: `edge`, the swipe from the left edge (iOS 16 does not take it from the pointer); `arrow`, a
+ * tap on the back button read at the top left; `keys`, Cmd+[, which some apps take for back (Settings, Safari). Only
+ * `edge` or `arrow` is kept for a phone: `arrow` once the swipe did nothing where the arrow then went back.
+ */
+export type BackWay = "edge" | "arrow" | "keys"
+const HOME_WAYS: readonly HomeWay[] = ["key", "flick"]
+/** The consumer key Menu (usage 0x40) in the report map's consumer keys. */
+const MENU_KEY = 0x40
+/** How long a way is given to change the screen before it is taken to have done nothing, in ms. */
+const CHANGE_MS = 1200
+/** The share of the screen a way must change to have done something (`changedShare`). */
+const CHANGED = 0.03
 
 /** What iphone.json holds: the phones, and the Bluetooth devices of phones forgotten, by the name they had. */
 interface Stored {
@@ -87,6 +110,10 @@ export function pointerTravel(name: string, saved?: readonly number[]): { travel
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const POINTER_UNSEEN =
   "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
+const NO_HOME =
+  "the screen did not change and the Home Screen was not seen (its Search button above the Dock): look with `manina screen FILE`; close what is in the way (tap an empty place), then `manina home` again"
+const NO_BACK =
+  "nothing went back: the screen did not change (swipe from the left edge, back button read at the top left, Cmd+[). Look with `manina screen FILE` and tap the way back you see (an arrow, Cancel, Close)"
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
 const NOT_ENGLISH =
@@ -250,6 +277,8 @@ export class IPhone implements Device {
   /** Presses of Ctrl+Space that went from one keyboard to another, learned while typing; "now": the one in use. */
   private hops = new Map<string, number>()
   private keyboardNow?: string
+  /** The language of this phone's Home Screen, once read (`named`). */
+  private language?: "en" | "zh"
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -523,7 +552,12 @@ export class IPhone implements Device {
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
-    return ocr(this.helper, await this.frame())
+    return this.textOn(await this.frame())
+  }
+
+  /** The text on a picture of the screen (`read`). */
+  private textOn(frame: Uint8Array, signal?: AbortSignal): Promise<Token[]> {
+    return ocr(this.helper, frame, { signal })
   }
 
   /** A place on the frame now, in its pixels, as thousandths of the screen. */
@@ -702,7 +736,7 @@ export class IPhone implements Device {
     await this.input("click")
   }
 
-  /** The phone for a client that chooses its own actions. Back uses the edge swipe. */
+  /** The phone for a client that chooses its own actions. Back finds no arrow with a model (`goBack`). */
   unaided(): DirectDevice {
     return {
       name: this.name,
@@ -715,8 +749,8 @@ export class IPhone implements Device {
       press: (x, y, ms) => this.press(x, y, ms),
       drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
       swipe: (direction) => this.swipe(direction),
-      back: () => this.goBack(),
-      home: () => this.home(),
+      back: (signal) => this.goBack(undefined, signal),
+      home: (signal) => this.home(signal),
       type: (text) => this.type(text),
     }
   }
@@ -751,46 +785,133 @@ export class IPhone implements Device {
     await this.input(`flick ${this.scaled(dx, dy).join(" ")} 10`)
   }
 
-  /** A fast flick up from the home bar: iOS ignores the Home key and Cmd+H from a Bluetooth keyboard. */
-  async home(): Promise<void> {
-    await this.point(500, 1000, { correct: false })
-    await this.input("move 0 120 10") // into the bottom edge, where the bar takes the press
-    await this.input("flick 0 -1000 40")
+  /** This phone's ways that worked, kept in iphone.json. */
+  private remember(ways: Saved["ways"]) {
+    this.save({ ways: { ...this.saved.ways, ...ways } })
   }
 
-  back(): Promise<void> {
-    return this.goBack(this.locate)
+  /** The screen now, as the picture and its thumbnail. */
+  private async look(): Promise<{ frame: Uint8Array; thumb: Gray }> {
+    const frame = await this.frame()
+    return { frame, thumb: await this.gray(frame, true) }
   }
 
-  private async goBack(locate?: Locator): Promise<void> {
-    // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
-    const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
+  /**
+   * Whether the screen comes to differ from `before` within CHANGE_MS, in more than CHANGED of its thumbnail (more
+   * than the pointer, the clock and the AssistiveTouch button), looked at about ten times a second; and the last
+   * picture looked at.
+   */
+  private async changes(before: Gray, signal?: AbortSignal): Promise<{ changed: boolean; frame: Uint8Array }> {
+    const end = Date.now() + CHANGE_MS
+    for (;;) {
+      await Bun.sleep(100)
+      signal?.throwIfAborted()
+      const now = await this.look()
+      if (changedShare(before, now.thumb) > CHANGED) return { changed: true, frame: now.frame }
+      if (Date.now() >= end) return { changed: false, frame: now.frame }
+    }
+  }
+
+  /**
+   * To the Home Screen, the way that last worked on this phone first (`HomeWay`), and the next one when the screen
+   * did not change. A way that changed it is the one kept. A screen that did not change is the Home Screen already
+   * when its Search button is read there; otherwise nothing came of any way, and it says so (NoEffectError).
+   */
+  async home(signal?: AbortSignal): Promise<void> {
+    const known = this.saved.ways?.home
+    const ways = known ? [known, ...HOME_WAYS.filter((way) => way !== known)] : HOME_WAYS
+    let before = (await this.look()).thumb
+    for (const way of ways) {
+      signal?.throwIfAborted()
+      if (way === "key") await this.input(`consumer ${MENU_KEY}`)
+      else {
+        await this.point(500, 1000, { correct: false })
+        await this.input("move 0 120 10") // into the bottom edge, where the bar takes the press
+        await this.input("flick 0 -1000 40")
+      }
+      const seen = await this.changes(before, signal)
+      if (seen.changed) {
+        if (way !== known) this.remember({ home: way })
+        return
+      }
+      if (homeScreen(await this.textOn(seen.frame, signal))) return
+      before = await this.gray(seen.frame, true)
+    }
+    throw coded(new NoEffectError(NO_HOME), "no_effect", "iphone.input")
+  }
+
+  back(signal?: AbortSignal): Promise<void> {
+    return this.goBack(this.locate, signal)
+  }
+
+  /**
+   * Back. The back arrow `locate` finds (a run's), when it finds one, is tapped: in a pager (a photo preview) the
+   * edge swipe turns the page instead. Else the ways of `BackWay` in turn until the screen changes: the edge swipe
+   * first, unless this phone was seen not to take it. Nothing changed: NoEffectError.
+   */
+  private async goBack(locate?: Locator, signal?: AbortSignal): Promise<void> {
+    const first = await this.look()
+    const spot = await locate?.(first.frame, "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
-    await this.point(0, 500, { correct: false })
-    await this.input(`flick ${this.scaled(400, 0).join(" ")} 20`) // the edge swipe that goes back
+    const known = this.saved.ways?.back
+    let { frame, thumb: before } = first
+    let swiped = false
+    for (const way of known === "arrow" ? (["arrow", "keys"] as const) : (["edge", "arrow", "keys"] as const)) {
+      signal?.throwIfAborted()
+      if (way === "edge") {
+        await this.point(0, 500, { correct: false })
+        await this.input(`flick ${this.scaled(400, 0).join(" ")} 20`) // the edge swipe that goes back
+        swiped = true
+      } else if (way === "arrow") {
+        const arrow = backButton(await this.textOn(frame, signal))
+        if (!arrow) continue
+        await this.tapAt(...arrow)
+      } else await this.input("key cmd+[")
+      const seen = await this.changes(before, signal)
+      if (seen.changed) {
+        if (way === "edge" && known !== "edge") this.remember({ back: "edge" })
+        if (way === "arrow" && swiped && known !== "arrow") this.remember({ back: "arrow" })
+        return
+      }
+      frame = seen.frame
+      before = await this.gray(frame, true)
+    }
+    throw coded(new NoEffectError(NO_BACK), "no_effect", "iphone.input")
   }
 
   /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
-  async open(app: string): Promise<void> {
-    // Spotlight takes Latin letters from the keyboard: a name in Latin letters as it is, a Chinese one as its
-    // pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
-    const name = /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
-    if (!name) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
-    // Cmd+Space brings Spotlight up on the Home Screen only, and one flick may just close a sheet.
+  async open(app: string, signal?: AbortSignal): Promise<void> {
+    if (!keysFor(app)) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
+    // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
     for (let attempt = 0; ; attempt++) {
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
-      await this.home()
+      await this.home(signal)
       await Bun.sleep(1200)
-      const before = await this.gray(await this.frame(), true)
+      const shown = await this.frame()
+      if (attempt === 0) app = await this.named(app, shown, signal)
+      const before = await this.gray(shown, true)
       await this.input("key cmd+space")
       await Bun.sleep(1200)
       if (differs(before, await this.gray(await this.frame(), true))) break
     }
-    await this.input("type " + name)
+    await this.input("type " + keysFor(app))
     await Bun.sleep(1800)
     const spot = await this.locate?.(await this.frame(), `the app icon of "${app}" in the search results`)
     if (spot) await this.tapAt(...spot)
     else await this.input("key enter")
+  }
+
+  /**
+   * `app` as the phone names it: for an app Manina knows by both names (IOS_APPS), the one in the language of the
+   * Home Screen on `frame` (its Search button: Search or 搜索). Spotlight on a phone in English does not find 设置
+   * from "shezhi"; its first suggestion there was a Siri shortcut instead.
+   */
+  private async named(app: string, frame: Uint8Array, signal?: AbortSignal): Promise<string> {
+    const english = IOS_APPS[app]
+    const chinese = english ? undefined : Object.keys(IOS_APPS).find((name) => IOS_APPS[name]!.toLowerCase() === app.toLowerCase())
+    if (!english && !chinese) return app
+    this.language ??= homeLanguage(await this.textOn(frame, signal))
+    return this.language === "en" && english ? english : this.language === "zh" && chinese ? chinese : app
   }
 
   /**
@@ -979,4 +1100,47 @@ function untypeable(chars: string[]): string {
     `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
     "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
   )
+}
+
+/**
+ * Whether text read off a screen is the Home Screen's: its Search button (Search, 搜索) in the middle, above the
+ * Dock, as iOS 16 and later show it. Spotlight's own field is higher up, or at the top.
+ */
+export function homeScreen(tokens: Token[]): boolean {
+  return Boolean(searchButton(tokens))
+}
+
+function searchButton(tokens: Token[]): Token | undefined {
+  return tokens.find((t) => {
+    const [x, y] = [(t.left + t.right) / 2, (t.top + t.bottom) / 2]
+    return /^(?:[Qq]\s*)?(?:Search|搜索)$/.test(t.text.trim()) && Math.abs(x - 0.5) < 0.12 && y > 0.72 && y < 0.9
+  })
+}
+
+/** The language of the Home Screen read off it, by its Search button; undefined when it is not seen. */
+export function homeLanguage(tokens: Token[]): "en" | "zh" | undefined {
+  const button = searchButton(tokens)
+  return button && (button.text.includes("搜索") ? "zh" : "en")
+}
+
+/**
+ * The keys that type an app's name in Spotlight, which takes Latin letters from the keyboard: a name in Latin
+ * letters as it is, a Chinese one as its pinyin (Spotlight finds 备忘录 from "beiwanglu" on either keyboard).
+ */
+function keysFor(app: string): string {
+  return /^[\x20-\x7e]+$/.test(app) ? app : letters(app).replace(/[^A-Za-z0-9 ]/g, "")
+}
+
+/**
+ * The back button at the top left, read off the screen ("< Settings", or the name of the page before), in
+ * thousandths: below the status bar (where "◀ Search" goes back to another app), in the left part of the bar. Never
+ * the time, nor Edit.
+ */
+export function backButton(tokens: Token[]): [number, number] | undefined {
+  const near = tokens.filter((t) => {
+    const y = (t.top + t.bottom) / 2
+    return y > 0.055 && y < 0.115 && t.left < 0.2 && (t.left + t.right) / 2 < 0.4 && !/^\d{1,2}[:：.]\d{2}/.test(t.text) && !/^(Edit|编辑)$/i.test(t.text.trim())
+  })
+  const t = near.sort((a, b) => a.left - b.left)[0]
+  return t && [Math.round(500 * (t.left + t.right)), Math.round(500 * (t.top + t.bottom))]
 }
