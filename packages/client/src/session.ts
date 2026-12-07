@@ -158,6 +158,14 @@ export class Session {
     }
   }
 
+  /** Change the mode from a button: the button shows it, so nothing is said in the lines. */
+  setMode(mode: Mode): Promise<void> {
+    return this.attempt(async () => {
+      await this.api.put("/config", { mode })
+      await this.refresh()
+    })
+  }
+
   /** What is connected and which task is going on, when the interface opens. */
   async open(): Promise<void> {
     this.say("info", `manina ${this.options.version} · type a goal, or /help`, { opening: true })
