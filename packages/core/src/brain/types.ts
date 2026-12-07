@@ -5,6 +5,15 @@ import { coded, httpCode } from "../stats.ts"
 
 export type { Ask, Located }
 
+/**
+ * What one model call's answer said it cost: the Manina account's planner says its price, a model of your own its
+ * tokens (as pi-ai reports them). Told to the run, which keeps the totals in its record.
+ */
+export interface Spent {
+  microUsd?: number
+  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; usd: number; fromProvider: boolean }
+}
+
 /** Writes the numbered plan, and the text to type or the app to open for one step. "" when it has no answer. */
 export interface Planner {
   readonly id: string
@@ -13,14 +22,14 @@ export interface Planner {
    * that answers from text alone is never asked to check: the actor's word stands, as it did before checks.
    */
   readonly sees?: boolean
-  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal }): Promise<string>
+  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<string>
 }
 
 /** Looks at the screen: the next action for a goal, and where one named thing is. */
 export interface Actor {
   readonly id: string
-  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
-  locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<ActResult>
+  locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<Located>
 }
 
 /** What a run thinks with. */

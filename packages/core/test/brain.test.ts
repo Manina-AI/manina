@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai"
 import { json } from "../src/brain/chat.ts"
-import { answerAbout, chatActor, chatPlanner, credential, credentialStore, findModel, forget, listModels, listProviders, makeShot, models, readConfig, resolveBrain, saveCredential, saveKey, sayWith, scrub, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { answerAbout, chatActor, chatPlanner, credential, credentialStore, findModel, forget, listModels, listProviders, makeShot, models, readConfig, resolveBrain, saveCredential, saveKey, sayWith, scrub, splitModel, typesafeActor, writeConfig, type Say, type Spent } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -111,6 +111,24 @@ test("a pi-ai model is asked with the picture, and its text is the answer", asyn
   collection.setProvider(faux.provider)
   faux.setResponses([fauxAssistantMessage([fauxText(" 1. Tap OK \n")])])
   expect(await sayWith(collection, faux.getModel())("system", "user", shot.base64)).toBe("1. Tap OK")
+})
+
+test("the tokens a pi-ai model used and their cost are told, also when the call failed after using some", async () => {
+  const faux = fauxProvider()
+  const usage = (total: number, totalFromProvider?: boolean) => ({ input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, totalTokens: 1540, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total, ...(totalFromProvider === undefined ? {} : { totalFromProvider }) } })
+  const replies = [
+    { ...fauxAssistantMessage("1. Tap OK"), usage: usage(0.00042, true) },
+    { ...fauxAssistantMessage("", { stopReason: "error", errorMessage: "500 the provider broke" }), usage: usage(0.0001) },
+  ]
+  const collection = { complete: async () => replies.shift()! } as unknown as ReturnType<typeof createModels>
+  const told: Spent[] = []
+  const say = sayWith(collection, faux.getModel())
+  expect(await say("system", "user", undefined, undefined, (spent) => told.push(spent))).toBe("1. Tap OK")
+  await expect(say("system", "user", undefined, undefined, (spent) => told.push(spent))).rejects.toThrow("the provider broke")
+  expect(told).toEqual([
+    { tokens: { input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, usd: 0.00042, fromProvider: true } },
+    { tokens: { input: 1200, output: 40, cacheRead: 300, cacheWrite: 0, usd: 0.0001, fromProvider: false } },
+  ])
 })
 
 test("providers and models are pi-ai's, as chosen here, and a provider of your own is added from manina.json", async () => {

@@ -4,10 +4,10 @@
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
+import type { RunCalls, RunEvent, RunResult, RunStatus, Step, Tokens } from "@manina/contracts"
 import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
-import type { Ask, Brain } from "./brain/types.ts"
+import type { Ask, Brain, Spent } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { describeFailure } from "./failure.ts"
@@ -26,7 +26,7 @@ const WAIT_MS = 1000
  */
 export const DEFAULT_MAX_STEPS = 100
 
-export type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
+export type { RunCalls, RunEvent, RunResult, RunStatus, Step, Tokens } from "@manina/contracts"
 
 export interface RunOptions {
   /** The run's id; one is made when absent. */
@@ -475,6 +475,13 @@ class Loop {
     taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
   }
   private planned = false
+  /**
+   * The model calls made and what they cost, for the run's record (never the usage stats). Counted here, once per
+   * call the run makes, however many times the call is sent; tokens by whose they were, and how many of their costs
+   * the provider billed, of how many.
+   */
+  private calls: RunCalls = { act: 0, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0, act_ids: [] }
+  private billed = { planner: { provider: 0, all: 0 }, actor: { provider: 0, all: 0 } }
   /** The step it is at, the kind of action it is on, and the plan step the model chose before this one, and how often in a row. */
   private at = 0
   private kind: ActionKind = "none"
@@ -495,6 +502,7 @@ class Loop {
           const started = Date.now()
           this.kind = String(key) as ActionKind
           const aim = target.aim && { ...target.aim }
+          const looked = target.locates
           try {
             return await value.apply(target, args)
           } finally {
@@ -503,6 +511,7 @@ class Loop {
               this.counts.pointer_not_found += target.aim.notFound - aim.notFound
               this.counts.pointer_gave_up += target.aim.gaveUp - aim.gaveUp
             }
+            if (looked !== undefined && target.locates !== undefined) this.calls.locate += target.locates - looked
           }
         }
       },
@@ -622,8 +631,42 @@ class Loop {
         last_step_ms: ms(c.last_step_ms),
       })
     }
+    this.result.calls = this.calls
     this.emit({ type: "end", result: this.result })
     return this.result
+  }
+
+  /** What one model call's answer said it cost, added to the run's totals. */
+  private spent(by: "planner" | "actor", spent: Spent) {
+    const c = this.calls
+    // Only the account's planner says a price: its act answers say the balance instead (see answered).
+    if (by === "planner" && spent.microUsd !== undefined && Number.isFinite(spent.microUsd)) c.planner_micro_usd = (c.planner_micro_usd ?? 0) + spent.microUsd
+    const t = spent.tokens
+    if (!t) return
+    const key = by === "planner" ? "planner_tokens" : "actor_tokens"
+    const sum: Tokens = c[key] ?? { input: 0, output: 0, cache_read: 0, cache_write: 0, usd: 0, usd_from: "catalog" }
+    const billed = this.billed[by]
+    if (t.fromProvider) billed.provider++
+    billed.all++
+    c[key] = {
+      input: sum.input + (t.input || 0),
+      output: sum.output + (t.output || 0),
+      cache_read: sum.cache_read + (t.cacheRead || 0),
+      cache_write: sum.cache_write + (t.cacheWrite || 0),
+      // To a billionth of a dollar: sums of small fractions are not exact.
+      usd: Math.round((sum.usd + (t.usd || 0)) * 1e9) / 1e9,
+      usd_from: billed.provider === billed.all ? "provider" : billed.provider === 0 ? "catalog" : "mixed",
+    }
+  }
+
+  /** What an act answer says of itself for the run's record: its id, and the account's balance after it. */
+  private answered(answer: ActResult) {
+    const c = this.calls
+    if (answer.id) c.act_ids.push(answer.id)
+    const balance = answer.balanceMicroUsd
+    if (typeof balance === "number") c.balance_micro_usd = { first: c.balance_micro_usd?.first ?? balance, last: balance }
+    const free = answer.freeCreditMicroUsd
+    if (typeof free === "number") c.free_credit_micro_usd = { first: c.free_credit_micro_usd?.first ?? free, last: free }
   }
 
   /**
@@ -657,8 +700,9 @@ class Loop {
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
+    this.calls[ask.kind]++
     try {
-      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, spent: (spent) => this.spent("planner", spent) })
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
@@ -749,6 +793,7 @@ class Loop {
     const shown = this.plan
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
+    this.calls.act++
     try {
       answer = await this.brain.actor.act({
         goal: this.goal,
@@ -757,7 +802,9 @@ class Loop {
         history: historyText(this.history, this.actorFrom),
         runId: this.result.id,
         signal: this.o.signal,
+        spent: (spent) => this.spent("actor", spent),
       })
+      this.answered(answer)
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }

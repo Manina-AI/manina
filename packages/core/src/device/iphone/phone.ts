@@ -92,6 +92,8 @@ export class IPhone implements Device {
    * pixels or more off, so the second and last was made (whether that one landed is not looked at).
    */
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
+  /** Times `locate` was asked something, since the phone was started: for a run's record of its model calls. */
+  locates = 0
 
   private saved = load()
   private helper: string
@@ -460,10 +462,17 @@ export class IPhone implements Device {
 
   private async goBack(locate?: Locator): Promise<void> {
     // The back arrow when one is seen: in a pager (a photo preview) the edge swipe turns the page instead.
-    const spot = await locate?.(await this.frame(), "the back arrow or close button at the top left corner")
+    const spot = await this.look(locate, "the back arrow or close button at the top left corner")
     if (spot) return this.tapAt(...spot)
     await this.point(0, 500, { correct: false })
     await this.input("flick 400 0 20") // the edge swipe that goes back
+  }
+
+  /** Where `locate` finds one thing on the screen now; undefined when it does not, or there is none to ask. */
+  private async look(locate: Locator | undefined, text: string): Promise<[x: number, y: number] | undefined> {
+    if (!locate) return undefined
+    this.locates++
+    return locate(await this.frame(), text)
   }
 
   /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
@@ -484,7 +493,7 @@ export class IPhone implements Device {
     }
     await this.input("type " + name)
     await Bun.sleep(1800)
-    const spot = await this.locate?.(await this.frame(), `the app icon of "${app}" in the search results`)
+    const spot = await this.look(this.locate, `the app icon of "${app}" in the search results`)
     if (spot) await this.tapAt(...spot)
     else await this.input("key enter")
   }

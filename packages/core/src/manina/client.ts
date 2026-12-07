@@ -128,14 +128,17 @@ export class Client {
   /**
    * Ask the planner: numbered steps for plan/replan/check, the text to type, or the app to open. The account's
    * planner has no question of its own for a check: it is a replan, with the check as the last of the actions.
+   * `spent` is told what the answer says it cost.
    */
-  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
+  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal, spent?: (spent: { microUsd: number }) => void): Promise<string> {
     const check = ask.kind === "check"
     const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
     const history = check ? [ask.history, ask.why === "bouncing" ? CHECK_BOUNCING : ask.why === "again" ? CHECK_AGAIN : CHECK].filter(Boolean).join("\n") : ask.history
     if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
+    // What this answer was charged, for the run's record.
+    if (typeof out.priceMicroUsd === "number") spent?.({ microUsd: out.priceMicroUsd })
     if (ask.kind === "type") return out.text ?? ""
     if (ask.kind === "open") return out.app ?? ""
     const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")

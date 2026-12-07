@@ -1,7 +1,7 @@
 import { formatPlan, planLines, readAct, type ActResult } from "../act.ts"
 import type { Api, ImageContent, Model, Models, TextContent } from "@earendil-works/pi-ai"
 import { coded, httpCode, httpStatus } from "../stats.ts"
-import { ProviderError, type Actor, type Planner } from "./types.ts"
+import { ProviderError, type Actor, type Planner, type Spent } from "./types.ts"
 
 /**
  * A sign-in that could not be renewed fails the call with what the provider answered, which can hold tokens: of
@@ -10,8 +10,11 @@ import { ProviderError, type Actor, type Planner } from "./types.ts"
  */
 const scrubSecrets = (message: string) => (/token|oauth|credential|sign.?in/i.test(message) ? message.split(":")[0]! + " (sign in again: manina auth login)" : message).replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
 
-/** One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. */
-export type Say = (system: string, user: string, image?: string, signal?: AbortSignal) => Promise<string>
+/**
+ * One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. `spent` is
+ * told the tokens it used and their cost, also when it failed after using some.
+ */
+export type Say = (system: string, user: string, image?: string, signal?: AbortSignal, spent?: (spent: Spent) => void) => Promise<string>
 
 /**
  * Ask a pi-ai chat model: the provider's own API and endpoint are pi-ai's business. With `key`, that key is
@@ -19,7 +22,7 @@ export type Say = (system: string, user: string, image?: string, signal?: AbortS
  * whatever is saved for the provider later.
  */
 export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
-  return async (system, user, image, signal) => {
+  return async (system, user, image, signal, spent) => {
     const timeout = AbortSignal.timeout(90_000)
     const content: (TextContent | ImageContent)[] = [{ type: "text", text: user }]
     if (image) content.push({ type: "image", data: image, mimeType: "image/jpeg" })
@@ -28,6 +31,11 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
       { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(key ? { apiKey: key } : {}) },
     )
+    const used = out.usage
+    if (used && spent) {
+      const tokens = { input: used.input, output: used.output, cacheRead: used.cacheRead, cacheWrite: used.cacheWrite, usd: used.cost?.total ?? 0, fromProvider: used.cost?.totalFromProvider === true }
+      spent({ tokens })
+    }
     if (out.stopReason === "error" || out.stopReason === "aborted") {
       const late = timeout.aborted && !signal?.aborted
       const error = new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason)}`, late)
@@ -87,12 +95,12 @@ export function chatPlanner(id: string, say: Say, sees = false): Planner {
   return {
     id,
     sees,
-    async plan({ goal, shot, ask, signal }) {
-      if (ask.kind === "plan") return formatPlan(planLines(await say(PLAN, goal, undefined, signal)).slice(0, 20))
+    async plan({ goal, shot, ask, signal, spent }) {
+      if (ask.kind === "plan") return formatPlan(planLines(await say(PLAN, goal, undefined, signal, spent)).slice(0, 20))
       const context = `Goal: ${goal}\nPlan:\n${ask.plan || "(none)"}\nRecent actions:\n${ask.history || "(none)"}`
       if (ask.kind === "replan") {
         const system = PLAN + "\nThe plan below did not work from where the phone is now. Write a new plan for what is left."
-        return formatPlan(planLines(await say(system, context, undefined, signal)).slice(0, 20))
+        return formatPlan(planLines(await say(system, context, undefined, signal, spent)).slice(0, 20))
       }
       if (ask.kind === "check") {
         // A check is a look at the screen: a planner that may not see it has nothing to check with.
@@ -103,10 +111,10 @@ export function chatPlanner(id: string, say: Say, sees = false): Planner {
           done: "The phone's executor says the goal is done.",
         }[ask.why ?? "done"]
         const system = PLAN + `\n${said} If the screen and the actions done show the whole goal done, answer with the one line DONE; otherwise write the plan for what is left.`
-        return formatPlan(planLines(await say(system, context, shot.base64, signal)).slice(0, 20))
+        return formatPlan(planLines(await say(system, context, shot.base64, signal, spent)).slice(0, 20))
       }
       const want = ask.kind === "type" ? "the exact text to type" : "the name of the app to open"
-      const answer = await say(`Answer with ${want} for the step, and nothing else: no quotes, no explanation.`, `${context}\nStep: ${ask.step ?? ""}`, undefined, signal)
+      const answer = await say(`Answer with ${want} for the step, and nothing else: no quotes, no explanation.`, `${context}\nStep: ${ask.step ?? ""}`, undefined, signal, spent)
       return answer.replace(/^["“「『']|["”」』']$/g, "")
     },
   }
@@ -116,10 +124,10 @@ export function chatPlanner(id: string, say: Say, sees = false): Planner {
 export function chatActor(id: string, say: Say): Actor {
   return {
     id,
-    async act({ goal, shot, plan, history, signal }): Promise<ActResult> {
+    async act({ goal, shot, plan, history, signal, spent }): Promise<ActResult> {
       const started = Date.now()
       const steps = planLines(plan)
-      const answer = json(await say(ACT, `Goal: ${goal}\nPlan:\n${plan || "(none)"}\nRecent actions:\n${history || "(none)"}`, shot.base64, signal))
+      const answer = json(await say(ACT, `Goal: ${goal}\nPlan:\n${plan || "(none)"}\nRecent actions:\n${history || "(none)"}`, shot.base64, signal, spent))
       const n = /^step (\d+)$/i.exec(String(answer.step ?? ""))
       const tap = answer.op === "TAP" && Number.isFinite(answer.x) && Number.isFinite(answer.y)
       const result = readAct({
@@ -133,8 +141,8 @@ export function chatActor(id: string, say: Say): Actor {
       })
       return { ...result, latencyMs: Date.now() - started }
     },
-    async locate({ shot, text, signal }) {
-      const answer = json(await say(LOCATE, text, shot.base64, signal))
+    async locate({ shot, text, signal, spent }) {
+      const answer = json(await say(LOCATE, text, shot.base64, signal, spent))
       const present = Math.min(1, Math.max(0, Number(answer.present_prob) || 0))
       return {
         point: { x: ((Number(answer.x) || 0) / 1000) * shot.width, y: ((Number(answer.y) || 0) / 1000) * shot.height },
