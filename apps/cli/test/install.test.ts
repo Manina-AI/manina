@@ -216,8 +216,13 @@ test.skipIf(skip)("under sh and dash, in the C and a UTF-8 locale, and with SHEL
   })
   const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
   expect(code).toBe(0)
-  expect(stdout).toContain("(in your shell's startup file)")
-})
+  // The explanation outside the line, and the line on its own, which dash runs (the review of 5b1ae27).
+  expect(stdout).toContain("put this line in your shell's startup file")
+  const lines = stdout.split("\n")
+  const line = lines[lines.findIndex((l) => l.includes("is not on your PATH")) + 1]!.trim()
+  expect(line).toBe('export PATH="$HOME/.local/bin:$PATH"')
+  if (Bun.which("dash")) expect(Bun.spawnSync(["dash", "-c", line], { env: { HOME: temp() } }).exitCode).toBe(0)
+}, 60_000)
 
 test.skipIf(skip)("no stable release yet: it says so, and how to install a published one by its tag", async () => {
   const done = await install({ env: { MANINA_RELEASE_URL: "", MANINA_LATEST_URL: `${releases.url}/no-stable` } })

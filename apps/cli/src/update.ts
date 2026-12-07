@@ -358,7 +358,9 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   const held = (going: Going): { error: string; data: object } | undefined => {
     if (!going.server || force) return undefined
     if (going.runs === undefined) {
-      return { error: "a Manina server is running and cannot tell whether a task is going on in it. `manina runs` lists them, and `manina serve --stop` ends the server (and any task in it); `manina update --force` updates now.", data: {} }
+      // Nothing that could start another server is suggested: one that does not answer would be replaced, its task
+      // left running out of reach.
+      return { error: "a Manina server is running and cannot tell whether a task is going on in it. Try again later, or `manina update --force` updates now.", data: {} }
     }
     if (going.runs.length) {
       return {

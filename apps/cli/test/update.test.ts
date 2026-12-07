@@ -248,7 +248,9 @@ test("a task going on, or a server that does not say, holds the update back; the
   const unsure = await updated(silent.deps)
   expect(unsure).toMatchObject({ code: 1, data: { updated: false } })
   expect(unsure.error).toContain("cannot tell whether a task is going on")
-  expect(unsure.error).toContain("manina serve --stop")
+  // Nothing that could start another server in place of one that does not answer (the review of 5b1ae27).
+  expect(unsure.error).toContain("Try again later, or `manina update --force` updates now.")
+  expect(unsure.error).not.toMatch(/manina (runs|serve|stop)/)
   expect(pointer(silent.root)).toBe(`${VERSION}\n`)
   const old = fake({ going: { ...going, version: "0.1.0" } })
   const forced = await updated(old.deps, ["--force"])

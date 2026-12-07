@@ -188,13 +188,17 @@ main() {
     *":$HOME/.local/bin:"*) ;;
     *)
       shell=${SHELL-}
+      how="To add it, run this, then open a new terminal:"
       case "${shell##*/}" in
         zsh) add="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> \$HOME/.zshrc" ;;
         bash) add="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> \$HOME/.bashrc" ;;
         fish) add="fish_add_path \$HOME/.local/bin" ;;
-        *) add="export PATH=\"\$HOME/.local/bin:\$PATH\"   (in your shell's startup file)" ;;
+        *)
+          how="To add it, put this line in your shell's startup file, then open a new terminal:"
+          add="export PATH=\"\$HOME/.local/bin:\$PATH\""
+          ;;
       esac
-      say "$HOME/.local/bin is not on your PATH. To add it, run this, then open a new terminal:"
+      say "$HOME/.local/bin is not on your PATH. $how"
       say "  $add"
       ;;
   esac
