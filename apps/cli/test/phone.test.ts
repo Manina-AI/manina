@@ -76,3 +76,49 @@ test("iphone pair: a phone already paired is said so without the steps; a window
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("iphone pointer: where each iPhone's numbers come from; default and measure are sent as such, and a measurement says what it came to", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-cli-pointer-"))
+  const base = { receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
+  const main = { ...base, name: "main", pointer: { travel: [-66, 550, 1207], from: "measured", note: "measured on this iPhone in 7.2 s" } }
+  const twelve = { ...base, name: "twelve", pointer: { travel: [-50, 481, 1034], from: "saved" } }
+  const sent: unknown[] = []
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/iphones") return Response.json({ phones: [main, twelve] })
+    if (url.pathname === "/iphone/pointer") {
+      const body = (await request.json()) as { travel: unknown }
+      sent.push(body)
+      if (body.travel === "measure") {
+        return Response.json({ ...twelve, measured: { travel: [-50, 482, 1035], seconds: 7.4, off: [1, 2, 0, 3], before: { travel: [-50, 481, 1034], off: [2, 1, 1, 3] } } })
+      }
+      return Response.json({ ...twelve, pointer: { travel: [-71, 543, 1177], from: "default", note: "the pointer travel was not measured: the screen moved by itself (a video, an animation, a list still searching) (tried again at a later command, 2 more times)" } })
+    }
+    return Response.json({ error: "no" }, { status: 404 })
+  } })
+  const run = async (...args: string[]) => {
+    const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), ...args], {
+      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+    })
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+    return { code, said: stdout + stderr }
+  }
+  try {
+    writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
+    expect(await run("iphone", "pointer")).toEqual({
+      code: 0,
+      said: "iphone:main  -66 550 1207  (measured on this iPhone)\niphone:twelve  -50 481 1034  (set by hand with manina iphone pointer)\n",
+    })
+    const back = await run("iphone", "pointer", "twelve", "default")
+    expect(back.said).toContain("iphone:twelve  -71 543 1177  (an iPhone 15 Pro Max's: not measured on this iPhone yet; the pointer travel was not measured: the screen moved by itself")
+    const measured = await run("iphone", "pointer", "twelve", "measure")
+    expect(measured.code).toBe(0)
+    expect(measured.said).toContain("measured in 7.4 s; first aim off by 1 2 0 3 units at the four test places (with -50 481 1034 before: 2 1 1 3)")
+    expect(measured.said).toContain("in use: set by hand with manina iphone pointer, which comes before what is measured")
+    expect(sent).toEqual([{ phone: "iphone:twelve", travel: null }, { phone: "iphone:twelve", travel: "measure" }])
+  } finally {
+    await server.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

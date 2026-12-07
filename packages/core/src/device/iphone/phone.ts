@@ -13,6 +13,7 @@ import { iphoneHost, nativePath } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, changedShare, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
+import { AIM, aimOff, FIT_UNITS, fitAmong, landed, plausible, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { coded } from "../../stats.ts"
@@ -38,8 +39,10 @@ interface Saved {
    * a mirroring session from one of them is this phone's, whichever receiver it chose.
    */
   mirrors?: string[]
-  /** The pointer's travel on this phone, as POINTER, when set with `manina iphone pointer`. */
+  /** The pointer's travel on this phone, as POINTER, when set by hand with `manina iphone pointer`: it comes first. */
   pointer?: [number, number, number]
+  /** The pointer's travel on this phone as Manina measured it on the picture (`measure`). */
+  measured?: [number, number, number]
   /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
   ways?: { home?: HomeWay; back?: BackWay }
 }
@@ -81,12 +84,28 @@ export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
 /**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
- * units, measured on an iPhone 15 Pro Max at the default tracking speed. Another phone or speed: `pointerTravel`.
+ * units, measured on an iPhone 15 Pro Max at the default tracking speed. Each phone's own is measured on its
+ * picture (`measure`); until then, and when that fails, this one: see `pointerTravel`.
  */
 const POINTER = [-71, 543, 1177] as const
 
-/** Where a phone's pointer travel comes from: its own environment key, MANINA_POINTER, its saved setting, or POINTER. */
-export type TravelFrom = "env" | "saved" | "default"
+/**
+ * Where a phone's pointer travel comes from: its own environment key or MANINA_POINTER (`env`), what was set by hand
+ * (`saved`), what Manina measured on it (`measured`), or POINTER (`default`).
+ */
+export type TravelFrom = "env" | "saved" | "measured" | "default"
+/**
+ * How long the pointer is let rest at home before it is sent on, in ms. Sent at once, the move after `home` lost up
+ * to 8 units now and then (iPhone X, 2 of 3); after 50 ms or more, never (8 of 8).
+ */
+const HOME_REST = 100
+/** How many times a phone's travel is measured by itself while the server runs, at most. */
+const MEASURE_TRIES = 3
+/** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
+const MEASURE_ROUNDS = 3
+/** Units the first aim may land off before a tap counts as far off; this many far off in a row measure it again. */
+const FAR_UNITS = 20
+const FAR_IN_A_ROW = 3
 
 /** Whether three numbers can be a pointer's travel: x0 within the width, and the width and height a screen's. */
 export function travelOk(t: readonly number[]): t is [number, number, number] {
@@ -95,15 +114,16 @@ export function travelOk(t: readonly number[]): t is [number, number, number] {
 
 /**
  * The pointer's travel for the phone called `name`, and where it comes from: MANINA_POINTER_NAME (the name in
- * capitals, - as _), else MANINA_POINTER, else what was set for that phone (`saved`), else POINTER. Each as
- * "x0 width height".
+ * capitals, - as _), else MANINA_POINTER, else what was set by hand for that phone (`saved`), else what Manina
+ * measured on it (`measured`), else POINTER. Each as "x0 width height".
  */
-export function pointerTravel(name: string, saved?: readonly number[]): { travel: readonly [number, number, number]; from: TravelFrom } {
+export function pointerTravel(name: string, saved?: readonly number[], measured?: readonly number[]): { travel: readonly [number, number, number]; from: TravelFrom } {
   for (const key of [`MANINA_POINTER_${name.toUpperCase().replace(/-/g, "_")}`, "MANINA_POINTER"]) {
     const custom = (process.env[key] ?? "").split(/\s+/).filter(Boolean).map(Number)
     if (custom.length === 3 && custom.every(Number.isFinite)) return { travel: custom as [number, number, number], from: "env" }
   }
   if (saved && travelOk(saved)) return { travel: [saved[0], saved[1], saved[2]], from: "saved" }
+  if (measured && travelOk(measured)) return { travel: [measured[0], measured[1], measured[2]], from: "measured" }
   return { travel: POINTER, from: "default" }
 }
 /** The swipes, in `move` units on the phone POINTER was measured on: another phone's travel scales them. */
@@ -136,6 +156,7 @@ function pointerHidden(name: string, moving: boolean): string {
     "If it stays so, check that AssistiveTouch is on (Settings > Accessibility > Touch)"
   )
 }
+const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
   "run `manina iphone pair` and pair the mirroring iPhone with Manina under Settings > Bluetooth"
@@ -298,6 +319,15 @@ export class IPhone implements Device {
    * only one a check may turn away. A device that was this phone's before is never turned away by a check.
    */
   private fresh?: string
+  /** Measurements of the pointer's travel made by themselves while this server runs (`measureIfDue`). */
+  private measureTries = 0
+  /** First aims in a row that landed FAR_UNITS or more off; `drifted` once FAR_IN_A_ROW did. */
+  private farAims = 0
+  private drifted = false
+  /** What the last measurement of the travel came to, for `manina iphone pointer`. */
+  private measureNote = ""
+  /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
+  private settle?: number
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -398,9 +428,13 @@ export class IPhone implements Device {
     this.save({ owner: id })
   }
 
-  /** The pointer's travel on this phone (`pointerTravel`). */
+  /** The pointer's travel on this phone, and where it comes from (`pointerTravel`). */
+  private travelNow(): ReturnType<typeof pointerTravel> {
+    return pointerTravel(this.saved?.name ?? MAIN_IPHONE, this.saved?.pointer, this.saved?.measured)
+  }
+
   private travel(): readonly [number, number, number] {
-    return pointerTravel(this.saved?.name ?? MAIN_IPHONE, this.saved?.pointer).travel
+    return this.travelNow().travel
   }
 
   /** A swipe of (dx, dy) in POINTER's units, as long on this phone's screen as it is on that one's. */
@@ -409,10 +443,17 @@ export class IPhone implements Device {
     return [Math.round((dx * width) / POINTER[1]), Math.round((dy * height) / POINTER[2])]
   }
 
-  /** Set this phone's pointer travel, or with undefined go back to the one every phone starts with. */
+  /**
+   * Set this phone's pointer travel by hand, or with undefined drop both that and the measured one: it is measured
+   * again at the next command.
+   */
   setPointer(travel: [number, number, number] | undefined): void {
     if (travel && !travelOk(travel)) throw coded(new InputError("a pointer travel is three whole numbers, X0 WIDTH HEIGHT: WIDTH 100 to 4000, HEIGHT 100 to 8000, X0 less than WIDTH either way"), "input_invalid", "iphone.input")
-    this.save({ pointer: travel })
+    if (travel) return this.save({ pointer: travel })
+    this.save({ pointer: undefined, measured: undefined })
+    this.measureTries = this.farAims = 0
+    this.drifted = false
+    this.measureNote = ""
   }
 
   status(): IPhoneStatus {
@@ -431,7 +472,7 @@ export class IPhone implements Device {
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: Math.max(0, Math.ceil((this.pairingUntil - Date.now()) / 1000)),
-      pointer: pointerTravel(this.saved.name, this.saved.pointer),
+      pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
     }
   }
 
@@ -607,6 +648,7 @@ export class IPhone implements Device {
     }
     signal?.throwIfAborted()
     await this.input("home")
+    await Bun.sleep(HOME_REST)
     const before = correct ? await look(await this.frame()) : undefined
     signal?.throwIfAborted()
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
@@ -618,7 +660,16 @@ export class IPhone implements Device {
       await Bun.sleep(300)
       signal?.throwIfAborted()
       const frame = await this.frame()
-      const seen = pointerAt(before, await look(frame), x, y)
+      const after = await look(frame)
+      const seen = pointerAt(before, after, x, y)
+      if (round === 0) {
+        // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
+        // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).
+        const first = seen ?? pointerAnywhere(before, after).at
+        const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= FAR_UNITS
+        this.farAims = far ? (this.farAims ?? 0) + 1 : 0
+        if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
+      }
       if (!seen) {
         if (round < 2) this.aim.notFound++
         return undefined
@@ -648,8 +699,16 @@ export class IPhone implements Device {
    * `timed`: the check this phone makes by itself while a new device pairs. The first frames after a device bonds
    * may not show its pointer yet, so a miss there is only "not seen yet": the device is turned away when a second
    * timed check misses it too. A check at first use turns a new device away at once.
+   *
+   * Once the check passes (not a timed one), the pointer's travel is measured when it is due (`measureIfDue`).
    */
-  verify(timed = false): Promise<boolean> {
+  async verify(timed = false): Promise<boolean> {
+    const ok = await this.confirmed(timed)
+    if (ok && !timed) await this.measureIfDue()
+    return ok
+  }
+
+  private confirmed(timed = false): Promise<boolean> {
     this.checking ??= this.check(timed).finally(() => (this.checking = undefined))
     return this.checking
   }
@@ -680,7 +739,7 @@ export class IPhone implements Device {
       const back = await this.gray(await this.frame())
       const { width } = away
       const disc = (width * 0.02) ** 2
-      // The pointer near the place, or (with a travel that is not this phone's) one pointer anywhere on the picture.
+      // The pointer near the place, or (with a travel that is not this phone's yet) one pointer anywhere on the picture.
       const found = pointerAnywhere(away, there).at
       moving ||= movedShare(away, back) > 0.02
       if ((changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) || (found && changedNear(there, back, ...found) >= disc)) {
@@ -722,6 +781,137 @@ export class IPhone implements Device {
       this.checkNote = `turned away Bluetooth device ${device.slice(0, 8)}: its pointer did not move the mirrored picture`
     }
     return false
+  }
+
+  /**
+   * Measure the pointer's travel when it is due: nothing set or measured for this phone (nor an environment key), or
+   * the measured or default one landing far off tap after tap (`drifted`). MEASURE_TRIES at most while the server
+   * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on as it would have.
+   */
+  private async measureIfDue(): Promise<void> {
+    const { from } = this.travelNow()
+    this.measureTries ??= 0
+    if (this.measureTries >= MEASURE_TRIES || !(from === "default" || (from === "measured" && this.drifted))) return
+    if (!this.mirroring || this.foreign) return
+    this.measureTries++
+    this.drifted = false
+    this.farAims = 0
+    try {
+      await this.measure()
+    } catch (error) {
+      const left = MEASURE_TRIES - this.measureTries
+      this.measureNote = `${(error as Error).message} (${left ? `tried again at a later command, ${left} more time${left === 1 ? "" : "s"}` : "not tried again until the server restarts"})`
+    }
+  }
+
+  /**
+   * Measure the pointer's travel now, on request (`manina iphone pointer NAME measure`): the keyboard is checked
+   * first, then it is measured and saved. What it came to (with how far off the first round aimed with the travel
+   * that was in use), or an InputError saying why nothing was saved.
+   */
+  async remeasure(): Promise<{ travel: Travel; seconds: number; before: { travel: Travel; off: number[] }; off: number[] }> {
+    if (!(await this.confirmed())) throw coded(new InputError(OTHER_DEVICE), "other_device", "phones.ready")
+    return this.measure()
+  }
+
+  /**
+   * The pointer's travel measured on the picture, and saved for this phone (`measured`). Only the pointer moves:
+   * nothing is pressed or keyed. Each look is the pointer sent from home to one of the four places of AIM in one move,
+   * as a tap's first aim is, and found anywhere on the picture. The first round aims with the travel in use; a
+   * straight line through every look so far (`fitAmong`: one look of something else may be left out) gives the next
+   * travel, and the next round aims with it. A round whose aims land within AIM_UNITS, three places seen at least
+   * (`landed`: the pointer over an icon may not show as a disc), is the travel saved; three rounds at most. Nothing is saved from
+   * a screen that moves by itself, looks off the line, a travel no iPhone has, or an aim still off; an InputError
+   * says which.
+   */
+  private async measure(): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+    const started = Date.now()
+    let before: { travel: Travel; off: number[] } | undefined
+    const fail = (why: string) => coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input")
+    let travel = [...this.travel()] as Travel
+    const samples: Sample[] = []
+    let aimedAt = 0
+    // A place where the pointer did not show (over an icon, say) is left out of the rounds after.
+    let places = AIM.map((_, i) => i)
+    // How far off each of the four places was aimed (-1: not seen, or not aimed at).
+    const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
+    for (let round = 0; round < MEASURE_ROUNDS; round++) {
+      const aimed = await this.sweep(places.map((i) => unitsTo(travel, AIM[i]!)), round === 0)
+      if (aimed.moving) throw fail(aimed.moving)
+      aimedAt += places.length
+      const off = aimed.samples.map((s, k) => (s ? aimOff(travel, AIM[places[k]!]!, s.seen) : Infinity))
+      const byPlace: (number | undefined)[] = []
+      places.forEach((i, k) => (byPlace[i] = Number.isFinite(off[k]!) ? Math.round(off[k]!) : -1))
+      // The travel in use at first is not taken as measured: it may be another phone's that happens to land close.
+      if (round > 0 && landed(off)) {
+        const seconds = Math.round((Date.now() - started) / 100) / 10
+        this.save({ measured: travel })
+        this.farAims = 0
+        this.drifted = false
+        this.measureNote = `measured on this iPhone in ${seconds} s`
+        return { travel, seconds, off: offs(byPlace), before: before! }
+      }
+      before ??= { travel, off: offs(byPlace) }
+      samples.push(...aimed.samples.filter((s): s is Sample => Boolean(s)))
+      const fit = fitAmong(samples)
+      if (!fit) throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
+      if (fit.off > FIT_UNITS) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
+      if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`)
+      if (round === MEASURE_ROUNDS - 1) {
+        const worst = Math.max(...off)
+        throw fail(Number.isFinite(worst) ? `aimed with ${travel.join(" ")}, the pointer landed up to ${Math.round(worst)} units off` : `aimed with ${travel.join(" ")}, the pointer was not seen at enough places`)
+      }
+      // The rounds after test the line at three places seen, two across and one down: a place less to go to.
+      const seen = places.filter((_, k) => aimed.samples[k])
+      if (seen.length >= 3) places = seen.slice(0, 3)
+      travel = fit.travel
+    }
+    throw fail("no round was made")
+  }
+
+  /**
+   * The pointer sent from home to each of `stops` (units from home) in one move, and a look after each that finds it
+   * anywhere: what was seen at each, or undefined where it was not or was at an edge (where it stops while the units
+   * go on). `still`: the screen is first looked at twice with the pointer at home, and must not change between.
+   * `moving` says why nothing seen is to be trusted.
+   */
+  private async sweep(stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
+    const settle = this.settle ?? 300
+    await this.input("home")
+    await Bun.sleep(settle)
+    const base = await this.gray(await this.frame())
+    if (base.width > base.height) return { samples: [], moving: "the screen is turned sideways" }
+    if (still) {
+      await Bun.sleep(settle)
+      if (movedShare(base, await this.gray(await this.frame())) > 0.015) return { samples: [], moving: MOVING }
+    }
+    // The picture comes a little after the pointer moved (at five frames a second, and late): a look is taken when
+    // it shows the pointer where the look before did, four more at most.
+    const settled = async () => {
+      let last = pointerAnywhere(base, await this.gray(await this.frame()))
+      for (let more = 0; more < 4 && !last.moving; more++) {
+        await Bun.sleep(settle / 2)
+        const now = pointerAnywhere(base, await this.gray(await this.frame()))
+        const same = now.at && last.at ? Math.abs(now.at[0] - last.at[0]) < 2 && Math.abs(now.at[1] - last.at[1]) < 2 : !now.at && !last.at
+        last = now
+        if (same) break
+      }
+      return last
+    }
+    const samples: (Sample | undefined)[] = []
+    for (const [i, units] of stops.entries()) {
+      // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
+      if (i) await this.input("home")
+      await Bun.sleep(HOME_REST)
+      await this.input(`move ${units[0]} ${units[1]} 10`)
+      // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
+      await Bun.sleep((settle * 7) / 6)
+      const found = await settled()
+      if (found.moving) return { samples, moving: MOVING }
+      const edge = found.at && (found.at[0] < 15 || found.at[0] > 985 || found.at[1] > 985)
+      samples.push(found.at && !edge ? { units, seen: found.at } : undefined)
+    }
+    return { samples }
   }
 
   /**

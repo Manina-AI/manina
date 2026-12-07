@@ -14,8 +14,12 @@
   iPhones at most on one Mac. Not yet tried with two phones.
   A picture on one phone's receiver that comes from another of them (chosen under the wrong name) is not taken
   for that phone's and never costs it its pairing: `manina iphone status` and `manina doctor` say which name to
-  choose. Each iPhone can have its own pointer travel, `manina iphone pointer NAME X0 WIDTH HEIGHT` (or
-  `MANINA_POINTER_WORK="x0 width height"` for `iphone:work`); swipes follow it. A forgotten iPhone leaves Screen
+  choose. Each iPhone has its own pointer travel, which Manina measures on it by itself at the first command
+  there (only the pointer moves; nothing is saved from a moving or covered screen, and it tries again later), and
+  measures again when the first aim keeps landing far off. `manina iphone pointer` shows where each iPhone's
+  numbers come from; `manina iphone pointer NAME measure` measures now, `NAME X0 WIDTH HEIGHT` sets them by hand
+  (before what is measured; `MANINA_POINTER_WORK="x0 width height"` for `iphone:work` before both), and `default`
+  goes back to measuring; swipes follow it. A forgotten iPhone leaves Screen
   Mirroring at once and its Bluetooth device is never taken as another iPhone's; a name nothing paired as is let
   go when its three minutes end. `manina runs` and `manina history` show which iPhone, by its name here (never
   sent to the account). A Bluetooth helper from before this drives one iPhone as before, and with more says to

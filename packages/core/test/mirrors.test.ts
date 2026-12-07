@@ -106,18 +106,21 @@ test("one phone alone, its device new in this pairing, is turned away as before,
   expect(denied).toEqual(["A"])
 }, 20_000)
 
-test("the pointer's travel: the phone's own MANINA_POINTER_NAME, else MANINA_POINTER, else its saved setting, else the 15 Pro Max's", () => {
+test("the pointer's travel: the phone's own MANINA_POINTER_NAME, else MANINA_POINTER, else set by hand, else measured, else the 15 Pro Max's", () => {
   const keep = { ...process.env }
   const travel = (name: string, saved?: number[]) => pointerTravel(name, saved).travel
   try {
     delete process.env.MANINA_POINTER
     delete process.env.MANINA_POINTER_TWELVE
     expect(pointerTravel("twelve")).toEqual({ travel: [-71, 543, 1177], from: "default" })
-    expect(pointerTravel("twelve", [-64, 493, 1066])).toEqual({ travel: [-64, 493, 1066], from: "saved" })
+    expect(pointerTravel("twelve", undefined, [-50, 481, 1034])).toEqual({ travel: [-50, 481, 1034], from: "measured" })
+    // Set by hand comes before measured.
+    expect(pointerTravel("twelve", [-64, 493, 1066], [-50, 481, 1034])).toEqual({ travel: [-64, 493, 1066], from: "saved" })
     // A saved value that cannot be a screen's is not used.
     expect(travel("twelve", [0, 0, 0])).toEqual([-71, 543, 1177])
+    expect(pointerTravel("twelve", [0, 0, 0], [-50, 481, 1034]).from).toBe("measured")
     process.env.MANINA_POINTER = "-70 540 1170"
-    expect(pointerTravel("twelve", [-64, 493, 1066])).toEqual({ travel: [-70, 540, 1170], from: "env" })
+    expect(pointerTravel("twelve", [-64, 493, 1066], [-50, 481, 1034])).toEqual({ travel: [-70, 540, 1170], from: "env" })
     process.env.MANINA_POINTER_TWELVE = "-64 493 1066"
     expect([travel("twelve"), travel("main")]).toEqual([[-64, 493, 1066], [-70, 540, 1170]])
     process.env.MANINA_POINTER_MY_PHONE = "-60 480 1000"

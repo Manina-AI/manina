@@ -224,7 +224,13 @@ export function createApp(options: AppOptions) {
   app.post("/iphone/forget", async (c) => c.json(phones.forget(await named(c))))
   app.post("/iphone/pointer", async (c) => {
     const { phone, travel } = pointerBody.parse(await c.req.json())
-    return c.json(phones.pointer(iphoneOf(phone), travel))
+    if (travel !== "measure") return c.json(phones.pointer(iphoneOf(phone), travel))
+    // Measured now: the pointer moves, so the phone is held as for any command (its keyboard is checked by it).
+    const name = phones.named(iphoneOf(phone))
+    using held = await runs.hold({ id: iphoneId(name) })
+    const iphone = phones.iphone(name)
+    const measured = await iphone.remeasure()
+    return c.json({ ...iphone.status(), measured })
   })
   app.get("/iphone/frame", async (c) => new Response(await phones.iphone(await named(c)).frame(), { headers: { "Content-Type": "image/jpeg" } }))
   // The same picture for a client that only shows it (the page in a browser): it never makes this server hold an iPhone.

@@ -263,7 +263,7 @@ export class Phones {
     return phone.status()
   }
 
-  /** Set an iPhone's pointer travel, or with null go back to the one it was measured with. */
+  /** Set an iPhone's pointer travel by hand, or with null drop that and the measured one (it is measured again). */
   pointer(name: string | undefined, travel: [number, number, number] | null): IPhoneStatus {
     const phone = this.iphone(name)
     phone.setPointer(travel ?? undefined)

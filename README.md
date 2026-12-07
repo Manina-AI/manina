@@ -88,8 +88,8 @@ is refused and the names are listed. `manina run "GOAL" --phone iphone:any` take
 they were paired, that is connected, mirroring and not busy, and says which (`iphone:NAME`, and `chosen` in
 `--json`; a run on an iPhone named with `--phone` says its name the same way); when none is, it is refused with
 what each one is doing. `any` and `all` cannot name a phone. One iPhone
-pairs at a time, four at most on one Mac. A model other than the 15 Pro Max needs its pointer travel: `manina
-iphone pointer NAME X0 WIDTH HEIGHT` (see below). Two iPhones at once are not yet tried on real phones. The skill
+pairs at a time, four at most on one Mac. Manina measures each iPhone's pointer travel by itself at the first
+command (see below). Two iPhones at once are not yet tried on real phones. The skill
 tells a coding agent how to test with two phones, such as a message sent on one arriving on the other.
 
 | Command | |
@@ -99,16 +99,21 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone status [NAME]` | says what is missing, for each iPhone |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again |
+| `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` measures it again |
 
 <details>
 <summary>How the iPhone is driven</summary>
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
   A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
-  Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
-  `manina iphone pointer [NAME] X0 WIDTH HEIGHT` (in pointer units; `default` goes back), which is kept for that
-  iPhone; `MANINA_POINTER="x0 width height"`, or for one of several iPhones `MANINA_POINTER_NAME`
-  (`MANINA_POINTER_WORK` for `iphone:work`), comes before it.
+  How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone at the first
+  command there (about twelve seconds; only the pointer moves, nothing is tapped or typed) and keeps it for that
+  iPhone; where the screen moves or something hides the pointer it keeps what it had and tries again at a later
+  command. `manina iphone pointer` shows each iPhone's numbers and where they come from; `manina iphone pointer
+  NAME measure` measures again (after the tracking speed was changed, say), `manina iphone pointer NAME X0 WIDTH
+  HEIGHT` sets them by hand (they come before what is measured), and `default` goes back to measuring.
+  `MANINA_POINTER="x0 width height"`, or for one of several iPhones `MANINA_POINTER_NAME` (`MANINA_POINTER_WORK`
+  for `iphone:work`), comes before both.
 - **Home and back** are checked on the mirrored picture. `home` sends the keyboard's Menu key, which iOS takes for
   the Home button (tried on iOS 26 and iOS 16), and the swipe up from the home bar where that changed nothing;
   `back` swipes from the left edge, and where that changed nothing taps the back button read at the top left, then

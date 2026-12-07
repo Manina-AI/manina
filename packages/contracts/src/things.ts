@@ -69,9 +69,10 @@ export interface IPhoneStatus {
   otherPicture?: string
   /**
    * The pointer's travel on this phone ("x0 width height" in `move` units) and where it comes from: an environment
-   * key, `manina iphone pointer`, or the iPhone 15 Pro Max's it was measured on.
+   * key, set by hand with `manina iphone pointer` (`saved`), measured by Manina on this phone, or the iPhone 15 Pro
+   * Max's (`default`, until it is measured). `note`: what the last measurement here came to.
    */
-  pointer?: { travel: readonly [number, number, number]; from: "env" | "saved" | "default" }
+  pointer?: { travel: readonly [number, number, number]; from: "env" | "saved" | "measured" | "default"; note?: string }
 }
 
 export interface ProviderInfo {

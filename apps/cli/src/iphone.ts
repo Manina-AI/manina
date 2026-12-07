@@ -1,7 +1,7 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { ServerError, type Connection } from "@manina/client"
 import { codingAgent, stat } from "@manina/core"
-import type { IPhoneStatus } from "@manina/contracts"
+import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -11,13 +11,25 @@ manina iphone status [NAME]   every iPhone, or the one named
 manina iphone shot FILE [--phone iphone:NAME]       the mirrored screen now, as a JPEG
 manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer command: click, move DX DY, home, key cmd+space, type TEXT, ...
 manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
-manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default]
-                              how far the pointer travels on that iPhone, in move units (see manina iphone status)`
+manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
+                              how far the pointer travels on each iPhone, and where that comes from (Manina measures
+                              it by itself); set it by hand, go back to measuring (default), or measure it now`
 
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
-const FROM = { env: "from the environment", saved: "set with manina iphone pointer", default: "measured on an iPhone 15 Pro Max" }
+const FROM: Record<string, string> = {
+  env: "from the environment",
+  saved: "set by hand with manina iphone pointer",
+  measured: "measured on this iPhone",
+  default: "an iPhone 15 Pro Max's: not measured on this iPhone yet",
+}
+
+/** Where a phone's pointer travel comes from, and what its last measurement came to when it says more. */
+function travelLine(p: NonNullable<IPhoneStatus["pointer"]>): string {
+  const note = p.note && !(p.from === "measured" && p.note.startsWith("measured")) ? `; ${p.note}` : ""
+  return `${p.travel.join(" ")}  (${FROM[p.from] ?? p.from}${note})`
+}
 
 function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.
@@ -28,7 +40,7 @@ function describe(s: IPhoneStatus): string {
     `Mirroring   ${mirroring}`,
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
-    ...(s.pointer && s.pointer.from !== "default" ? [`Travel      ${s.pointer.travel.join(" ")} (${FROM[s.pointer.from]})`] : []),
+    ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
 }
@@ -48,20 +60,37 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
   if (sub === "pointer") {
-    // NAME, then the three numbers (X0 is negative, so these are no options), or `default`; neither: what it is.
-    const withName = rest.length === 2 || rest.length === 4 || (rest.length === 1 && rest[0] !== "default")
+    // NAME, then the three numbers (X0 is negative, so these are no options), `default` or `measure`; neither: what it is.
+    const word = (value?: string) => value === "default" || value === "measure"
+    const withName = rest.length === 2 || rest.length === 4 || (rest.length === 1 && !word(rest[0]))
     const [name, values] = withName ? [rest[0], rest.slice(1)] : [undefined, rest]
-    if (values.length && values.length !== 3 && !(values.length === 1 && values[0] === "default")) throw new UsageError(USAGE)
+    if (values.length && values.length !== 3 && !(values.length === 1 && word(values[0]))) throw new UsageError(USAGE)
     const phone = named(name)
-    let status: IPhoneStatus
-    if (!values.length) status = await api.get<IPhoneStatus>("/iphone" + (phone ? "?" + new URLSearchParams({ phone }) : ""))
-    else {
-      const travel = values[0] === "default" ? null : values.map(Number)
-      if (travel && !travel.every(Number.isInteger)) throw new UsageError(USAGE)
-      status = await api.post<IPhoneStatus>("/iphone/pointer", { phone, travel })
+    const line = (s: IPhoneStatus) => (s.pointer ? `iphone:${s.name}  ${travelLine(s.pointer)}` : "unknown: the server is older than this command")
+    if (!values.length && !phone) {
+      // Every iPhone, each with where its numbers come from.
+      const { phones } = await api.get<{ phones: IPhoneStatus[] }>("/iphones")
+      if (phones.length === 1) return out.print(phones[0]!.pointer ?? {}, line(phones[0]!)), 0
+      return out.print({ phones: phones.map((s) => ({ name: s.name, pointer: s.pointer ?? null })) }, phones.map(line).join("\n")), 0
     }
-    const p = status.pointer
-    return out.print(p ?? {}, p ? `iphone:${status.name}  ${p.travel.join(" ")}  (${FROM[p.from]})` : "unknown: the server is older than this command"), 0
+    let status: IPhoneStatus & { measured?: PointerMeasured }
+    if (!values.length) status = await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: phone! }))
+    else {
+      const travel = values[0] === "default" ? null : values[0] === "measure" ? "measure" : values.map(Number)
+      if (Array.isArray(travel) && !travel.every(Number.isInteger)) throw new UsageError(USAGE)
+      status = await api.post<IPhoneStatus & { measured?: PointerMeasured }>("/iphone/pointer", { phone, travel })
+    }
+    const m = status.measured
+    if (m) {
+      const offs = (off: number[]) => off.map((units) => (units < 0 ? "unseen" : String(units))).join(" ")
+      const said = [
+        line(status),
+        `measured in ${m.seconds} s; first aim off by ${offs(m.off)} units at the four test places (with ${m.before.travel.join(" ")} before: ${offs(m.before.off)})`,
+        ...(status.pointer?.from !== "measured" ? [`in use: ${FROM[status.pointer?.from ?? ""] ?? "another"}, which comes before what is measured`] : []),
+      ]
+      return out.print({ ...(status.pointer ?? {}), measured: m }, said.join("\n")), 0
+    }
+    return out.print(status.pointer ?? {}, line(status)), 0
   }
   if (sub === "status") {
     if (rest.length) {

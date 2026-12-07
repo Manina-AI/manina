@@ -68,7 +68,7 @@ manina iphone pair
 
 配对只需一次。之后手机会自行重连，只要它在镜像，Manina 就能用它。
 
-**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`），各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。`manina run "目标" --phone iphone:any` 按配对的先后，取第一部已连接、正在镜像、没在忙的 iPhone，并说出取的是哪一部（`iphone:名字`，`--json` 里是 `chosen`）；一部都没有时会被拒绝，并说明每部在做什么。`any` 和 `all` 不能用作名字。同一时间只能有一部在配对，一台 Mac 最多四部。不是 15 Pro Max 的机型要设置指针行程：`manina iphone pointer 名字 X0 宽 高`（见下）。两部同时使用还没有在真机上试过。技能会教 coding agent 怎样用两部手机测试，比如一部发出的消息在另一部上收到。
+**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`），各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。`manina run "目标" --phone iphone:any` 按配对的先后，取第一部已连接、正在镜像、没在忙的 iPhone，并说出取的是哪一部（`iphone:名字`，`--json` 里是 `chosen`）；一部都没有时会被拒绝，并说明每部在做什么。`any` 和 `all` 不能用作名字。同一时间只能有一部在配对，一台 Mac 最多四部。每部 iPhone 的指针行程由 Manina 在第一个命令时自己测量（见下）。两部同时使用还没有在真机上试过。技能会教 coding agent 怎样用两部手机测试，比如一部发出的消息在另一部上收到。
 
 | 命令 | |
 |---|---|
@@ -77,11 +77,12 @@ manina iphone pair
 | `manina iphone status [名字]` | 说明每部 iPhone 还缺什么 |
 | `manina iphone shot 文件` | 保存当前屏幕 |
 | `manina iphone forget [名字]` | 之后不再接受这部手机，直到它重新 `pair` |
+| `manina iphone pointer [名字] [measure]` | 每部 iPhone 的指针行程和来源；`measure` 重新测量 |
 
 <details>
 <summary>iPhone 是怎么被操作的</summary>
 
-- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。`tap X Y` 和任务里的点击在没看到指针时仍会点；`tap --text` 不会，并说明原因。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度用 `manina iphone pointer [名字] X0 宽 高` 设置（指针单位，`default` 恢复），会为那部 iPhone 记住；环境变量 `MANINA_POINTER="x0 宽 高"`，或只给多台中的一台用的 `MANINA_POINTER_名字`（`iphone:work` 就是 `MANINA_POINTER_WORK`），优先于它。
+- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。`tap X Y` 和任务里的点击在没看到指针时仍会点；`tap --text` 不会，并说明原因。指针行程因机型和跟踪速度而不同：Manina 在每部 iPhone 上的第一个命令时自己测量（约十二秒；只移动指针，不点也不打字），并为那部 iPhone 记住；画面在动或指针被挡住时，保留原来的数值，之后的命令再试。`manina iphone pointer` 显示每部的数值和来源；`manina iphone pointer 名字 measure` 重新测量（比如改了跟踪速度之后），`manina iphone pointer 名字 X0 宽 高` 手动设置（优先于测得的），`default` 恢复为测量。环境变量 `MANINA_POINTER="x0 宽 高"`，或只给多台中的一台用的 `MANINA_POINTER_名字`（`iphone:work` 就是 `MANINA_POINTER_WORK`），优先于两者。
 - **打开 App：** 在 `manina run` 里，从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称；能定位到图标就点它，否则按回车。
 - **文字**可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
 - **网络：** 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。

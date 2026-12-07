@@ -235,10 +235,27 @@ export const phoneBody = z.object({ phone: z.string().optional() })
 export const inputBody = z.object({ line: z.string().min(1), phone: z.string().optional() })
 
 /**
- * POST /iphone/pointer: set an iPhone's pointer travel ("x0 width height" in `move` units, as MANINA_POINTER takes
- * it), or with null go back to the one it was measured with. Answered with the phone's status.
+ * POST /iphone/pointer: set an iPhone's pointer travel by hand ("x0 width height" in `move` units, as MANINA_POINTER
+ * takes it); with null drop that and the measured one, so that it is measured again at the next command; with
+ * "measure", measure it now (the phone is held as for any command, and only its pointer moves). Answered with the
+ * phone's status, and for "measure" with `measured` (`PointerMeasured`), or 422 saying why nothing was saved.
  */
-export const pointerBody = z.object({ phone: z.string().optional(), travel: z.tuple([z.number().int(), z.number().int(), z.number().int()]).nullable() })
+export const pointerBody = z.object({
+  phone: z.string().optional(),
+  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure")]).nullable(),
+})
+
+/**
+ * What measuring a pointer's travel came to: the travel saved, the seconds it took, and how far off (in `move` units)
+ * the first aim landed at the four test places (a quarter in from each side) with the travel before and after; -1
+ * where the pointer was not seen.
+ */
+export interface PointerMeasured {
+  travel: [number, number, number]
+  seconds: number
+  off: number[]
+  before: { travel: [number, number, number]; off: number[] }
+}
 
 /**
  * GET /phones/screen: the phone's screen now, for whoever looks at it and decides themselves. No model sees it.

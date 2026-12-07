@@ -264,9 +264,33 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   session is surely this phone's: the only phone, or its own AirPlay id, or (pairing for the first time) every other
   phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
 - **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
-  `MANINA_POINTER`, else what `manina iphone pointer NAME X0 WIDTH HEIGHT` kept for that phone (`pointer` in
-  iphone.json), else the 15 Pro Max's. Swipes (`FLICKS`), the edge swipe back and drags scale with it. An iPhone 12
-  should be about `-64 493 1066` (390×844 points against 430×932): read, not measured.
+  `MANINA_POINTER`, else what was set by hand with `manina iphone pointer NAME X0 WIDTH HEIGHT` (`pointer` in
+  iphone.json), else what Manina measured on that phone (`measured`), else the 15 Pro Max's. Swipes (`FLICKS`),
+  the edge swipe back and drags scale with it. `manina iphone pointer` shows each phone's and where it comes from.
+- **Measuring the travel** (`measure` in `phone.ts`, the arithmetic in `travel.ts`): at the first command on a
+  phone that is mirroring with nothing set, measured or in the environment, after the pointer check passes. Only
+  the pointer moves. Each look sends the pointer from home to one of four places (`AIM`: a quarter in from each
+  side) in one move, as a tap's first aim does, and finds it anywhere on the picture (`pointerAnywhere`, once two
+  looks 150 ms apart agree: the picture comes up to 370 ms after the move ends). The first round aims with the
+  travel in use; a straight line through every look so far (x0, width, height; y through home; `fitAmong` leaves
+  out the look farthest off while more than four are left) gives the next travel, and the next round aims with it,
+  at three of the places seen (two across, one down: a place less to go to). A round with three places seen, all
+  within 6 units, is saved (`landed`: over an icon the pointer is no disc); three rounds at most. It takes about
+  12 s (*tried*: 12.0–12.3 s on the 15 Pro Max and the iPhone X, seven places at ~1.7 s each: `home` ~0.33 s, the
+  rest, a move of 0.3–0.9 s at the speed the travel holds for, and two looks once the picture caught up). It came
+  to `-72 552 1189` / `-71 551 1189` on the 15 Pro Max (first aim 2–3 units off; with the default 4–10) and
+  `-50 480 1036` on the iPhone X (1–3 units; with the default 39–119; by hand `-50 481 1034`). The pointer rests 100 ms at home before each move
+  (`HOME_REST`, in `point` too): sent at once, the move after `home` lost up to 8 units now and then on the iPhone X
+  (*tried*). (*Tried*: four moves one after another from home, the first way written, failed three times on the 15
+  Pro Max as "not on a line"; the single move from home is how the travel was measured by hand on both phones.)
+  Nothing is saved from a screen that moves by itself (two looks before must agree, and no look may change more
+  than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
+  still off; the command goes on with what it had, and the next command tries again, three times at most while the
+  server runs (the note is in `manina iphone pointer`). `manina iphone pointer
+  NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
+  measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
+  or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
+  table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
 - **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
   synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
   of a run says the model of phone, not its name.

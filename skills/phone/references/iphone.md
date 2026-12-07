@@ -18,7 +18,11 @@ shows no pointer without it); a still screen (a playing video or a game can hide
 their Apple Account holding the Manina keyboard. Then follow the rest of what `doctor` says (pairing again needs the
 person, as above) and run it again. A command that says `the pointer of iphone:NAME did not show ... the pairing
 is kept` turned nothing away: look with `manina iphone shot FILE`, close what is over the screen (a menu, a sheet,
-Control Centre) or wait for a still screen, and try again. When taps land nowhere and no pointer shows in the picture, ask the person
+Control Centre) or wait for a still screen, and try again.
+
+The first command on an iPhone may take about twelve seconds longer: Manina measures how far its pointer travels
+(the pointer moves around; nothing is tapped). You never type pointer numbers. If taps keep needing corrections
+after the person changed the pointer's tracking speed, `manina iphone pointer NAME measure`. When taps land nowhere and no pointer shows in the picture, ask the person
 whether AssistiveTouch is on, whatever `doctor` says.
 
 ## What the screen may be when you first look
