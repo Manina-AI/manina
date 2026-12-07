@@ -9,6 +9,15 @@
   when it connected: after the phone turns, the Bluetooth pointer connects again (a few seconds, mirroring stays
   up) and reaches all of the screen. Upright, nothing changes.
 
+- `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
+  runs share is refused instead of showing one of them.
+- `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
+  and the other dropped without a word.
+- An unknown command (`manina stauts`) is said at once, without starting the server first.
+- `manina iphone shot FILE` creates a new file 0600, and tries to set an existing regular file you own to 0600
+  after writing. It still writes where it is told (through a link, into a pipe).
+- `manina doctor` that finds something in the way prints its report as it is, without `manina: ` before the first
+  check.
 - On an iPhone, a run with your own steps (`--steps`) now has the actor's `done` checked against the screen by a
   planner that sees it, as a planned run does: up to three checks, also when the run goes back and forth or goes
   back after the last step. When the actor says done and no check can confirm it (a check fails, or the actor says

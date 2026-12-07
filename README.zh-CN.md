@@ -227,7 +227,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `doctor [--phone iphone\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
-| `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录 |
+| `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录；列表每行以运行的 ID 开头，`show` 只需给出 ID 的开头 |
 | `mode [ask\|auto\|always]` | [一次运行不问你能做多少](#做之前会问什么) |
 | `iphone pair\|status\|forget`<br>`iphone shot 文件`<br>`iphone input 命令` | iPhone（在 Mac 上）。任务或其他命令正在使用 iPhone 时，`iphone input` 会因手机忙而被拒绝 |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to 目录 [--force]`<br>`skill show` | [把手机交给 coding agent](#3-把手机交给-coding-agent)：把 skill 放到 agent 读取 skill 的位置（设了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 就放到那里），或者再取出来；打印它。指定目录时，用 `--to 目录` 代替 agent 名称。强制安装可以覆盖已有的 skill；卸载只移除 Manina 安装的文件 |
