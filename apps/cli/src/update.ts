@@ -16,7 +16,7 @@ import { join, resolve, sep } from "node:path"
 import { configDir, VERSION, writePrivate } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { LiveRun, LiveRuns } from "@manina/contracts"
-import { compiled, running, statsHeaders } from "@manina/server"
+import { compiled, readServerInfo, running, statsHeaders } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { AGENTS, MARK, SKILL } from "./skill.ts"
@@ -58,15 +58,25 @@ export function compareVersions(a: string, b: string): number | undefined {
   return Math.sign(p.length - q.length)
 }
 
+/** GitHub has no stable release yet: releases/latest leads to the list of releases. */
+export class NoStableRelease extends Error {
+  constructor() {
+    super(`no stable release of Manina is published yet. Pick a published one by its tag, from ${RELEASES}: \`manina update VERSION\``)
+  }
+}
+
 /**
  * The newest release (GitHub's latest: never a prerelease), from where github.com/…/releases/latest sends one:
- * …/releases/tag/vVERSION. MANINA_LATEST_URL asks elsewhere (tests).
+ * …/releases/tag/vVERSION; with none yet, it sends to …/releases (NoStableRelease). MANINA_LATEST_URL asks
+ * elsewhere (tests).
  */
 export async function latestRelease(env: Env = process.env, timeout = 10_000): Promise<string> {
   const url = env.MANINA_LATEST_URL || `${RELEASES}/latest`
   const res = await fetch(url, { redirect: "manual", headers: { "User-Agent": "manina" }, signal: AbortSignal.timeout(timeout) })
   void res.body?.cancel().catch(() => {})
-  const tag = /\/releases\/tag\/v?([^/?#]+)$/.exec(res.headers.get("location") ?? "")?.[1]
+  const location = res.headers.get("location") ?? ""
+  if (/\/releases\/?$/.test(location)) throw new NoStableRelease()
+  const tag = /\/releases\/tag\/v?([^/?#]+)$/.exec(location)?.[1]
   if (!tag || !VERSION_NAME.test(tag)) throw new Error(`${url} did not name a release (HTTP ${res.status})`)
   return tag
 }
@@ -133,10 +143,15 @@ export type Going = { server: false } | { server: true; version: string; runs?: 
 /** As `manina runs` shows a task. */
 const task = (r: LiveRun) => `${r.id.slice(0, 8)}  ${r.phone}  ${r.steps} steps  ${r.goal}`
 
-/** The server is asked once, briefly. */
+/**
+ * The server is asked once, briefly. One whose process is there but does not answer (busy, broken, starting) cannot
+ * say either.
+ */
 export async function going(): Promise<Going> {
+  const record = readServerInfo()
+  if (!record) return { server: false }
   const info = await running().catch(() => undefined)
-  if (!info) return { server: false }
+  if (!info) return alive(record.pid) ? { server: true, version: record.version ?? "unknown" } : { server: false }
   const api = new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token }, statsHeaders())
   const runs = await api.get<LiveRuns>("/runs", AbortSignal.timeout(2000)).then((r) => (Array.isArray(r?.runs) ? r.runs : undefined), () => undefined)
   return { server: true, version: info.version, runs }
@@ -181,12 +196,14 @@ export const realDeps = (): UpdateDeps => ({
   now: Date.now,
 })
 
-/** Run a program and require that it says it is `version`. */
+/** Run a program and require that it says it is `version`; else why not: its exit status and what it said on stderr. */
 async function tryIt(program: string, version: string): Promise<void> {
-  const ran = await exec([program, "version", "--json"], { quiet: true, env: { ...process.env, MANINA_NO_UPDATE_CHECK: "1" } })
+  // Usage stats are off for this run: it is not the person's, and their first notice is not spent on it.
+  const ran = await exec([program, "version", "--json"], { quiet: true, env: { ...process.env, MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" } })
   const said = parsed(ran.stdout)?.data?.version
   if (ran.code !== 0 || said !== version) {
-    const why = ran.code !== 0 || !said ? `did not run (${ran.stderr.trim().split("\n").pop() || `exit ${ran.code}`})` : `says it is ${said}`
+    const stderr = ran.stderr.trim().split("\n").slice(-3).join(" ")
+    const why = ran.code !== 0 || !said ? `did not run (exit ${ran.code}${stderr ? `: ${stderr}` : ""})` : `says it is ${said}`
     throw new Error(`${program} ${why}, not ${version}`)
   }
 }
@@ -251,7 +268,10 @@ const alive = (pid: number) => {
   }
 }
 
-/** The update lock: one update at a time. One left by a process that has ended is taken over. Its release. */
+/**
+ * The update lock, shared with install.sh: one install or update at a time. One left by a process that has ended is
+ * taken over. Its release.
+ */
 export function lock(root: string): () => void {
   const at = join(root, "update.lock")
   for (let tries = 0; tries < 2; tries++) {
@@ -271,7 +291,7 @@ export function lock(root: string): () => void {
       rmSync(at, { recursive: true, force: true })
     }
   }
-  throw new Error("another manina update is already running")
+  throw new Error("another manina install or update is running; try again when it has finished")
 }
 
 /** Under the lock: what updates left in staging (the installer's own it removes itself). */
@@ -332,19 +352,23 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   }
   const not = (error: string, data: object = {}) => out.fail(new Error(error), { current, newest: target, updated: false, ...data })
 
-  // A task going on is not put at risk: nothing is changed while one is, or while the server does not say.
-  const now = await deps.going()
-  if (now.server && !force) {
-    if (now.runs === undefined) {
-      return not("a Manina server is running and did not say whether a task is going on in it. `manina runs` lists them, and `manina serve --stop` ends the server (and any task in it); `manina update --force` updates now.")
+  // A task going on is not put at risk: nothing is changed while one is, or while the server cannot say; and it is
+  // asked again just before the change, since one may have started while the new version was fetched.
+  let now = await deps.going()
+  const held = (going: Going): { error: string; data: object } | undefined => {
+    if (!going.server || force) return undefined
+    if (going.runs === undefined) {
+      return { error: "a Manina server is running and cannot tell whether a task is going on in it. `manina runs` lists them, and `manina serve --stop` ends the server (and any task in it); `manina update --force` updates now.", data: {} }
     }
-    if (now.runs.length) {
-      return not(
-        `a task is going on:\n  ${now.runs.map(task).join("\n  ")}\nLet it finish or end it with \`manina stop\`, then run \`manina update\` again (\`manina update --force\` updates now).`,
-        { runs: now.runs.map((r) => r.id) },
-      )
+    if (going.runs.length) {
+      return {
+        error: `a task is going on:\n  ${going.runs.map(task).join("\n  ")}\nLet it finish or end it with \`manina stop\`, then run \`manina update\` again (\`manina update --force\` updates now).`,
+        data: { runs: going.runs.map((r) => r.id) },
+      }
     }
   }
+  const before = held(now)
+  if (before) return not(before.error, before.data)
 
   let program: string
   let removed: string[]
@@ -353,6 +377,9 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
     try {
       cleanStaging(install.root)
       program = await put(install.root, target, deps.env, (line) => out.say(line))
+      now = await deps.going()
+      const started = held(now)
+      if (started) return not(`${started.error} ${target} was fetched and is kept for then; manina is still ${current}.`, started.data)
       activate(install.root, target)
       // The one that ran this update stays too: other terminals may be using it.
       removed = prune(install.root, [target, current])
@@ -384,6 +411,10 @@ async function newestRelease(deps: UpdateDeps): Promise<string> {
   try {
     latest = await deps.latest()
   } catch (error) {
+    if (error instanceof NoStableRelease) {
+      noteCheck(deps.checkFile, { checked: deps.now(), latest: undefined })
+      throw error
+    }
     throw new Error(`could not ask GitHub for the newest release: ${error instanceof Error ? error.message : error}`)
   }
   noteCheck(deps.checkFile, { checked: deps.now(), latest })
@@ -459,9 +490,12 @@ function askInBackground(): void {
   spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true }).unref()
 }
 
-/** The hidden command: ask GitHub for the newest release, and note it. */
+/** The hidden command: ask GitHub for the newest release, and note it; with none, no release is announced. */
 export async function checkInBackground(): Promise<void> {
+  const file = join(configDir(), "update-check.json")
   try {
-    noteCheck(join(configDir(), "update-check.json"), { latest: await latestRelease(process.env, 10_000) })
-  } catch {}
+    noteCheck(file, { latest: await latestRelease(process.env, 10_000) })
+  } catch (error) {
+    if (error instanceof NoStableRelease) noteCheck(file, { latest: undefined })
+  }
 }

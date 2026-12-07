@@ -18,8 +18,10 @@
 # program whichever made it, and neither writes into one that is there.
 # MANINA_RELEASE_URL fetches from elsewhere instead (tests, the release workflow); {version} in it is MANINA_VERSION.
 #
-# Everything is in main, called on the last line: a download cut short runs nothing.
+# The whole script is one group that closes on its last line, after main is called: a download cut short is a
+# syntax error and runs nothing.
 
+{
 set -eu
 
 say() { printf '%s\n' "$*"; }
@@ -49,10 +51,39 @@ sha256() {
   fi
 }
 
-# What version a program says it is: `manina version` prints "manina VERSION".
+# Run a program to learn what version it says it is (`manina version` prints "manina VERSION"), into $said. Usage
+# stats are off for this run (it is not the person's); when it fails, why is in $probe_error: its exit status and the
+# end of what it wrote on stderr.
 version_of() {
-  said=$("$1" version 2>/dev/null) || return 1
-  printf '%s\n' "${said#manina }"
+  said=''
+  probe_error=''
+  if said=$(MANINA_TELEMETRY=0 MANINA_NO_UPDATE_CHECK=1 "$1" version 2>"$stage/probe-error"); then
+    said=${said#manina }
+  else
+    status=$?
+    probe_error="exit $status$(tail -n 3 "$stage/probe-error" 2>/dev/null | tr '\n' ' ' | sed 's/^/: /; s/ *$//')"
+    return 1
+  fi
+}
+
+# The update lock, a folder holding the pid of who has it, as `manina update` takes it. One whose process has
+# ended, or that has no pid after a minute, is taken over.
+take_lock() {
+  for _ in 1 2; do
+    if mkdir "$1" 2>/dev/null; then
+      printf '%s\n' "$$" >"$1/pid"
+      lock=$1
+      return 0
+    fi
+    holder=$(cat "$1/pid" 2>/dev/null || true)
+    if [ -n "$holder" ]; then
+      kill -0 "$holder" 2>/dev/null && break
+    elif [ -z "$(find "$1" -prune -mmin +1 2>/dev/null)" ]; then
+      break
+    fi
+    rm -rf "$1"
+  done
+  fail "another manina install or update is running; try again when it has finished"
 }
 
 valid_version() {
@@ -83,15 +114,25 @@ main() {
   elif [ -n "$wanted_version" ]; then
     base="https://github.com/Manina-AI/manina/releases/download/v$wanted_version"
   else
+    # GitHub's latest release is never a prerelease; with none, releases/latest leads to the list of releases.
+    latest='/releases/tag/(not asked: no curl)'
+    if command -v curl >/dev/null 2>&1; then
+      latest=$(curl -fsS -o /dev/null -w '%{redirect_url}' "${MANINA_LATEST_URL:-https://github.com/Manina-AI/manina/releases/latest}" 2>/dev/null || true)
+    fi
+    case "$latest" in
+      */releases/tag/*) ;;
+      *) fail "no stable release of Manina is published yet. Install a published one by its tag, from https://github.com/Manina-AI/manina/releases: curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | MANINA_VERSION=X sh" ;;
+    esac
     base="https://github.com/Manina-AI/manina/releases/latest/download"
   fi
 
   home=${MANINA_HOME:-$HOME/.manina}
   mkdir -p "$home/staging" "$home/versions" "$home/bin"
   stage=$(mktemp -d "$home/staging/install-XXXXXX")
-  # The staging folder goes however this ends, and the exit status stays what it was.
+  # The staging folder goes however this ends, the lock when it is this script's, and the exit status stays.
+  lock=
   # shellcheck disable=SC2154 # status is set in the trap itself
-  trap 'status=$?; rm -rf "$stage"; exit "$status"' EXIT
+  trap 'status=$?; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
   trap 'exit 1' INT TERM
 
   say "Downloading ${archive}..."
@@ -104,16 +145,20 @@ main() {
   mkdir "$stage/version"
   tar -xzf "$stage/$archive" -C "$stage/version" || fail "could not unpack $archive"
   rm -f "$stage/$archive"
-  version=$(version_of "$stage/version/$name/manina") || fail "the downloaded program does not run on this computer"
+  version_of "$stage/version/$name/manina" || fail "the downloaded program did not run on this computer ($probe_error)"
+  version=$said
   valid_version "$version" || fail "the downloaded program says it is \"$version\", which is not a version"
   if [ -n "$wanted_version" ] && [ "$version" != "$wanted_version" ]; then
     fail "the release v$wanted_version holds manina $version"
   fi
 
+  # `manina update` takes the same lock: what is in versions/ and what current-version names change under it only.
+  take_lock "$home/update.lock"
+
   # A version's folder is made once, whole, and only tried after that.
   target="$home/versions/$version"
   if [ -d "$target" ]; then
-    [ "$(version_of "$target/$name/manina" || true)" = "$version" ] ||
+    { version_of "$target/$name/manina" && [ "$said" = "$version" ]; } ||
       fail "$target is there, but its program does not run as $version: remove that folder and run the installer again"
   else
     mv "$stage/version" "$target"
@@ -127,11 +172,13 @@ main() {
   write_launcher "$home/bin/manina" "$name"
 
   link="$HOME/.local/bin/manina"
+  command=manina
   mkdir -p "$HOME/.local/bin"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$home/bin/manina" ]; then
     :
   elif [ -e "$link" ] || [ -L "$link" ]; then
     say "$link is already there and is not this install's: it was left as it is. This install's command is $home/bin/manina."
+    command=$home/bin/manina
   else
     ln -s "$home/bin/manina" "$link"
   fi
@@ -140,7 +187,8 @@ main() {
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *)
-      case "${SHELL##*/}" in
+      shell=${SHELL-}
+      case "${shell##*/}" in
         zsh) add="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> \$HOME/.zshrc" ;;
         bash) add="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> \$HOME/.bashrc" ;;
         fish) add="fish_add_path \$HOME/.local/bin" ;;
@@ -152,9 +200,13 @@ main() {
   esac
   say ""
   say "Next:"
-  say "  manina iphone pair     pair your iPhone with this Mac"
-  say "  manina skill install   let Claude Code and Codex use the phone"
-  say "  manina login manina    sign in to the Manina account"
+  if [ "$os" = darwin ]; then
+    say "  $command iphone pair     pair your iPhone with this Mac"
+  else
+    say "  $command devices         the Android phones this computer reaches"
+  fi
+  say "  $command skill install   let Claude Code and Codex use the phone"
+  say "  $command login manina    sign in to the Manina account"
 }
 
 # The command: pi's launcher, with Manina's names. It finds the install through its own path (links followed),
@@ -175,7 +227,7 @@ while [ -L "$manina_launcher" ]; do
     *) manina_launcher=${manina_launcher%/*}/$manina_link ;;
   esac
 done
-manina_bin_dir=${manina_launcher%/*}
+manina_bin_dir=$(CDPATH="" cd -P "${manina_launcher%/*}" && pwd -P) || exit 1
 manina_root=${manina_bin_dir%/*}
 manina_current_file=$manina_root/current-version
 manina_again="run the installer again: curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh"
@@ -206,3 +258,4 @@ LAUNCHER
 }
 
 main "$@"
+}

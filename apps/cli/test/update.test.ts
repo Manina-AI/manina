@@ -8,7 +8,8 @@ import { VERSION } from "@manina/core"
 import type { LiveRun } from "@manina/contracts"
 import { Output } from "../src/output.ts"
 import { MARK, SKILL } from "../src/skill.ts"
-import { compareVersions, howInstalled, latestRelease, lock, noticeWanted, update, updateNotice, type Going, type UpdateDeps } from "../src/update.ts"
+import { serviceProgram } from "@manina/server"
+import { checkInBackground, compareVersions, howInstalled, latestRelease, lock, NoStableRelease, noticeWanted, update, updateNotice, type Going, type UpdateDeps } from "../src/update.ts"
 import { fakeReleases, NAME, program } from "./fake-releases.ts"
 
 const [major] = VERSION.split(".").map(Number) as [number]
@@ -37,6 +38,11 @@ test("the newest release is the tag GitHub's releases/latest sends one to", asyn
   releases.how.latest = NEWEST
   expect(await latestRelease({ MANINA_LATEST_URL: `${releases.url}/latest` })).toBe(NEWEST)
   await expect(latestRelease({ MANINA_LATEST_URL: `${releases.url}/nothing` })).rejects.toThrow("did not name a release (HTTP 404)")
+  // None yet (as today): said plainly, with how to pick a published one.
+  const none = await latestRelease({ MANINA_LATEST_URL: `${releases.url}/no-stable` }).catch((error) => error)
+  expect(none).toBeInstanceOf(NoStableRelease)
+  expect(none.message).toContain("no stable release of Manina is published yet")
+  expect(none.message).toContain("manina update VERSION")
 })
 
 /** An install as install.sh makes one, at this program's version, with its marker; this program is its version's. */
@@ -55,7 +61,7 @@ function managed(o: { marker?: string } = {}) {
 const run = (id: string, goal: string): LiveRun => ({ id, at: "", goal, phone: "iPhone", steps: 3 })
 
 /** The made-up world for `update`: the install, GitHub, the server and the agents' skills; what each was asked. */
-function fake(o: { latest?: string; going?: Going; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object } = {}) {
+function fake(o: { latest?: string | Error; going?: Going | Going[]; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object } = {}) {
   const install = managed({ marker: o.marker })
   // The agents' skills are looked for here, never in this computer's own.
   process.env.CLAUDE_CONFIG_DIR = join(install.dir, "claude")
@@ -66,8 +72,16 @@ function fake(o: { latest?: string; going?: Going; marker?: string; env?: Record
     compiled: true,
     program: install.exe,
     home: join(install.dir, "home"),
-    latest: async () => (did.latest++, o.latest ?? NEWER),
-    going: async () => (did.going++, o.going ?? { server: false }),
+    latest: async () => {
+      did.latest++
+      if (o.latest instanceof Error) throw o.latest
+      return o.latest ?? NEWER
+    },
+    // Asked before the update, and again just before current-version changes: one answer each, the last one after.
+    going: async () => {
+      const answers = Array.isArray(o.going) ? o.going : [o.going ?? { server: false }]
+      return answers[Math.min(did.going++, answers.length - 1)]!
+    },
     capture: async (argv) => (did.capture.push(argv), { code: 0, stdout: JSON.stringify(o.skill?.(argv.at(-2)!) ?? { status: "ok", data: {} }) }),
     checkFile: join(install.dir, "update-check.json"),
     now: () => 0,
@@ -120,7 +134,7 @@ test("a program that does not say it is its version is never moved in, and curre
   // One that says its version and then fails has not run.
   const broken = await updated(deps, ["9.9.3"])
   expect(broken.code).toBe(1)
-  expect(broken.error).toContain("did not run (exit 3), not 9.9.3")
+  expect(broken.error).toContain("did not run (exit 3: error while loading shared libraries: libfoo.so.1), not 9.9.3")
   expect(versions(root)).toEqual([VERSION])
   expect(pointer(root)).toBe(`${VERSION}\n`)
 })
@@ -190,7 +204,7 @@ test("one update at a time; a lock left by a process that has ended is taken ove
   try {
     const said = await updated(deps)
     expect(said).toMatchObject({ code: 1, data: { updated: false } })
-    expect(said.error).toContain("another manina update is already running")
+    expect(said.error).toContain("another manina install or update is running")
     expect(pointer(root)).toBe(`${VERSION}\n`)
   } finally {
     release()
@@ -233,12 +247,62 @@ test("a task going on, or a server that does not say, holds the update back; the
   const silent = fake({ going: { server: true, version: VERSION } })
   const unsure = await updated(silent.deps)
   expect(unsure).toMatchObject({ code: 1, data: { updated: false } })
-  expect(unsure.error).toContain("did not say whether a task is going on")
+  expect(unsure.error).toContain("cannot tell whether a task is going on")
   expect(unsure.error).toContain("manina serve --stop")
   expect(pointer(silent.root)).toBe(`${VERSION}\n`)
   const old = fake({ going: { ...going, version: "0.1.0" } })
   const forced = await updated(old.deps, ["--force"])
   expect(forced).toMatchObject({ code: 0, data: { updated: true, server: "0.1.0" } })
+  // A task that starts while the new version is fetched: asked again just before current-version changes.
+  const late = fake({ going: [{ server: true, version: VERSION, runs: [] }, going] })
+  const started = await updated(late.deps)
+  expect(started).toMatchObject({ code: 1, data: { updated: false, runs: ["1234abcd-0000"] } })
+  expect(started.error).toContain(`manina is still ${VERSION}`)
+  expect(pointer(late.root)).toBe(`${VERSION}\n`)
+  expect(existsSync(join(late.root, "update.lock"))).toBe(false)
+})
+
+test("the program is tried with usage stats off, so its notice is neither spent nor anything sent", async () => {
+  const { deps } = fake()
+  const log = join(temp(), "probe.log")
+  process.env.PROBE_LOG = log
+  try {
+    expect(await updated(deps)).toMatchObject({ code: 0 })
+  } finally {
+    delete process.env.PROBE_LOG
+  }
+  expect(readFileSync(log, "utf8")).toBe("telemetry=0\n")
+})
+
+test("no stable release yet: update and --check say so, and how to pick a published one; the daily line forgets the last one", async () => {
+  const { root, deps } = fake({ latest: new NoStableRelease() })
+  // Thrown, as every command's errors are: `main` says it and exits 1.
+  for (const args of [[], ["--check"]]) {
+    const said = await update(new Output(true), args, deps).catch((error) => error)
+    expect(said).toBeInstanceOf(NoStableRelease)
+    expect(said.message).toContain("manina update VERSION")
+  }
+  expect(pointer(root)).toBe(`${VERSION}\n`)
+  const config = temp()
+  writeFileSync(join(config, "update-check.json"), JSON.stringify({ checked: 1, latest: NEWER }))
+  const saved = { MANINA_CONFIG_DIR: process.env.MANINA_CONFIG_DIR, MANINA_LATEST_URL: process.env.MANINA_LATEST_URL }
+  Object.assign(process.env, { MANINA_CONFIG_DIR: config, MANINA_LATEST_URL: `${releases.url}/no-stable` })
+  try {
+    await checkInBackground()
+  } finally {
+    for (const [name, value] of Object.entries(saved)) value === undefined ? delete process.env[name] : (process.env[name] = value)
+  }
+  expect(JSON.parse(readFileSync(join(config, "update-check.json"), "utf8"))).toEqual({ checked: 1 })
+})
+
+test("in an install made by the installer, the login service starts its command, not a version that updates remove", () => {
+  const { root, exe } = managed()
+  mkdirSync(join(root, "bin"))
+  writeFileSync(join(root, "bin", "manina"), "")
+  const command = [exe, "serve", "--background", "--schedules"]
+  expect(serviceProgram(command, { MANINA_MANAGED_INSTALL_ROOT: root }, exe)).toEqual([join(root, "bin", "manina"), "serve", "--background", "--schedules"])
+  expect(serviceProgram(command, {}, exe)).toEqual(command)
+  expect(serviceProgram(["/elsewhere/manina", "serve"], { MANINA_MANAGED_INSTALL_ROOT: root }, "/elsewhere/manina")).toEqual(["/elsewhere/manina", "serve"])
 })
 
 test("only an install made by the installer updates itself; npm, an archive and source are told how", async () => {
@@ -286,7 +350,7 @@ test("after an update, the new program installs its skill for each agent Manina 
  * `update` with this computer's own server client in a process of its own: HOME and the config dir are the test's,
  * the config dir's server.json names a stand-in that notes every request (update-worker.ts).
  */
-async function inWorker(runs: "none" | "404" | "task") {
+async function inWorker(runs: "none" | "404" | "task" | "503") {
   const { dir, root, exe } = managed()
   const newer = join(root, "versions", NEWER, NAME, "manina")
   mkdirSync(join(newer, ".."), { recursive: true })
@@ -299,14 +363,15 @@ async function inWorker(runs: "none" | "404" | "task") {
     fetch(req) {
       const path = new URL(req.url).pathname
       requests.push(`${req.method} ${path}`)
-      if (path === "/health") return Response.json({ version: "0.1.0", pid: 1, schedules: false })
+      if (path === "/health") return runs === "503" ? new Response("", { status: 503 }) : Response.json({ version: "0.1.0", pid: 1, schedules: false })
       if (path === "/runs" && runs !== "404") return Response.json({ runs: runs === "task" ? [run("1234abcd-0000", "Open Settings")] : [] })
       return new Response("", { status: 404 })
     },
   })
   try {
     mkdirSync(join(dir, "config"))
-    writeFileSync(join(dir, "config", "server.json"), JSON.stringify({ port: server.port, token: "t", pid: 1, version: "0.1.0", schedules: false }))
+    // The server's process is there (this one's pid stands in for it).
+    writeFileSync(join(dir, "config", "server.json"), JSON.stringify({ port: server.port, token: "t", pid: process.pid, version: "0.1.0", schedules: false }))
     const child = Bun.spawn(["bun", join(import.meta.dir, "update-worker.ts")], {
       env: { PATH: process.env.PATH ?? "", HOME: join(dir, "home"), MANINA_CONFIG_DIR: join(dir, "config"), CLAUDE_CONFIG_DIR: join(dir, "claude"), CODEX_HOME: join(dir, "codex"), ROOT: root, PROGRAM: exe, NEWER },
       stdout: "pipe",
@@ -319,10 +384,14 @@ async function inWorker(runs: "none" | "404" | "task") {
   }
 }
 
-test("with the real server client: a task, or a /runs that fails, holds the update back, and update never stops the server", async () => {
+test("with the real server client: a task, a /runs that fails, or a server that does not answer, holds the update back, and update never stops the server", async () => {
   const unsure = await inWorker("404")
   expect(unsure).toMatchObject({ code: 1, result: { status: "error" }, pointer: VERSION })
-  expect(unsure.result.error).toContain("did not say whether a task is going on")
+  expect(unsure.result.error).toContain("cannot tell whether a task is going on")
+  // The review of 1cd0c9a: its process is there, but /health fails.
+  const unhealthy = await inWorker("503")
+  expect(unhealthy).toMatchObject({ code: 1, result: { status: "error" }, pointer: VERSION })
+  expect(unhealthy.result.error).toContain("cannot tell whether a task is going on")
   const busy = await inWorker("task")
   expect(busy).toMatchObject({ code: 1, result: { status: "error", data: { runs: ["1234abcd-0000"] } }, pointer: VERSION })
   const idle = await inWorker("none")

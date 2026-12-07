@@ -1,6 +1,6 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, sep } from "node:path"
 import { configDir, statsOffByEnv } from "@manina/core"
 
 const LABEL = "ai.manina.server"
@@ -29,10 +29,26 @@ export function serviceEnv(from: Record<string, string | undefined> = process.en
 }
 
 /**
+ * What the service starts. In an install made by install.sh, this program is one of its versions, which a later
+ * `manina update` removes: the service starts the install's command (bin/manina) instead, which runs the version
+ * current-version names. Anything else is started as it is.
+ */
+export function serviceProgram(command: string[], env: Record<string, string | undefined> = process.env, program: string = process.execPath): string[] {
+  const root = env.MANINA_MANAGED_INSTALL_ROOT
+  if (!root || command[0] !== program) return command
+  const launcher = join(root, "bin", "manina")
+  try {
+    if (existsSync(launcher) && realpathSync(program).startsWith(realpathSync(join(root, "versions")) + sep)) return [launcher, ...command.slice(1)]
+  } catch {}
+  return command
+}
+
+/**
  * Keep the server running in the background with schedules on (launchd or systemd), starting at login.
- * `command` is what starts the server. Returns the file that was written.
+ * `command` is what starts the server (`serviceProgram`). Returns the file that was written.
  */
 export function installService(command: string[]): string {
+  command = serviceProgram(command)
   const log = join(configDir(), "server.log")
   const env = serviceEnv()
   if (process.platform === "darwin") {
