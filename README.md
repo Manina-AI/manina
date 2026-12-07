@@ -274,13 +274,15 @@ A run ends as one of:
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps |
 
-With Manina's own actor, a step does not end the run as `error` when the model is busy for a moment. When the
-actor's call for a step gets 502, 503 or 504, or cannot reach Manina, the run tries that call again, up to three
-times. It waits the whole seconds the answer's `Retry-After` asks for, or else about 1, 2 and 4 seconds, and gives
-up 45 seconds after the first try, the tries included. Stopping the run ends a wait at once. If an answer was lost
-on its way back after Manina had charged for it (rare), that step is charged twice. A call that gets no answer in
-time is not tried again, nor are refusals (such as 402, out of credit). The planner, finding an element on the
-screen, and your account, saved tasks and history are tried once.
+With Manina's own actor, a busy model does not end the run as `error` at once. When the actor's call for a step gets
+502, 503 or 504, or cannot connect to Manina, the run waits, then does that step again from a new screenshot, up to
+three times. It waits the whole seconds the answer's `Retry-After` asks for, or else about 1, 2 and 4 seconds; one
+step waits 20 seconds in all at most, and a longer `Retry-After` is not waited. Doing a step again does not count
+toward `--max-steps`. Stopping the run during a wait ends the wait at once: no further call to the model, and
+nothing done on the phone. If the model is still busy after that, the run ends as `error` as before. A call that
+gets no answer in time is not repeated, nor is a refusal (such as 402, out of credit). Each new look is a new call,
+charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its way back after
+Manina had charged for it, the new look is charged too: up to three extra charges for one step.
 
 On an iPhone (an Android run does none of what follows):
 

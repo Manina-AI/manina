@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, asksFirst, chatPlanner, Client, coded, maninaBrain, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatPlanner, Client, coded, InvalidAnswerError, maninaBrain, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
@@ -1461,56 +1461,95 @@ test("with no step limit, going round the plan with no check left ends the run a
   expect(steps).toBe(9)
 })
 
-/** The account's API for a run: `plan` and `act` answer in turn from their lists, then 503. */
-function accountApi(plans: (() => Response)[], acts: (() => Response)[], onAct?: () => void) {
+// A paying customer's run ended in error on one 503 from the model (busy for a moment). The run now waits and does
+// the step again from a new screen: the old screen's answer is never acted on.
+const tapAt = (x: number, y: number) => Response.json({ op: "TAP", op_prob: 0.95, step: "step 1", point: { x, y }, present_prob: 0.9 })
+const finished = () => Response.json({ op: "DONE", op_prob: 0.95, step: "done" })
+const busy = (after?: string | string[], status = 503) => () =>
+  new Response("{}", { status, headers: new Headers([after ?? []].flat().map((value) => ["Retry-After", value] as [string, string])) })
+
+/** The account's API for a run: the plan, and the actor's answers in turn, each from what it is sent; then 503. */
+function account(acts: ((image: string) => Response)[]) {
   const calls = { plan: 0, act: 0 }
+  const images: string[] = []
   const api = Bun.serve({
     port: 0,
-    fetch(req) {
-      if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, plans.shift()?.() ?? new Response("{}", { status: 503 }))
+    async fetch(req) {
+      const body = (await req.json()) as { image: string }
+      if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, Response.json({ plan: ["Tap WLAN"] }))
       calls.act++
-      onAct?.()
-      return acts.shift()?.() ?? new Response("{}", { status: 503 })
+      images.push(body.image)
+      return acts.shift()?.(body.image) ?? busy()()
     },
   })
+  const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
   const waits: number[] = []
-  const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`), { wait: async (ms) => void waits.push(ms), random: () => 0 }))
-  return { api, brain, calls, waits }
+  const options = { busy: { wait: async (ms: number) => void waits.push(ms), random: () => 0 } }
+  return { api, brain, calls, images, waits, options }
 }
-const busy = (after?: string) => () => new Response("{}", { status: 503, headers: after ? { "Retry-After": after } : {} })
-const tap = () => Response.json({ op: "TAP", op_prob: 0.95, step: "step 1", point: { x: 270, y: 585 }, present_prob: 0.9 })
-const finished = () => Response.json({ op: "DONE", op_prob: 0.95, step: "done" })
 
-// The account's model busy for a moment (503) ended a paying customer's run in error. The run's act is tried again in
-// the client: one step to the run, and no question more. The planner is not: as on main, the run goes on without it.
-test("with the account's models, two 503s before the actor answers are one step of the run; the planner is asked once", async () => {
-  const { api, brain, calls, waits } = accountApi([busy("1")], [busy("1"), busy("1"), tap, finished])
-  const asked: string[] = []
+/** A phone whose screen is what `screen.now` says, counting the pictures taken of it. */
+function screens() {
+  const { device, did } = phone()
+  const screen = { now: 0, frames: 0 }
+  const frame = async () => (screen.frames++, png(540, 1170, (x, y) => (y < 100 * (screen.now + 1) ? 255 : 0)))
+  return { device: { ...device, frame }, did, screen }
+}
+
+// The review of #110: the client tried the same request again with the first screen; by the answer, "Dismiss" was
+// where "Details" had been, and it was tapped without asking. Main tapped nothing.
+test("a busy model's step is done again from a new screen, and what is tapped is what the new screen shows", async () => {
+  const { device, did, screen } = screens()
+  const { api, brain, calls, images, waits, options } = account([
+    // The screen changes while the run waits.
+    () => ((screen.now = 1), busy("1")()),
+    (image) => (image === images[0] ? tapAt(15, 25) : tapAt(270, 585)),
+    finished,
+  ])
   try {
-    const { device, did } = phone(true)
-    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", ask: async (question) => (asked.push(question), true) })
+    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", ...options })
     expect(result.status).toBe("done")
-    expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
+    expect(images[1]).not.toBe(images[0])
     expect(did).toEqual(["tap 270 585"])
-    expect(calls).toEqual({ plan: 1, act: 4 })
-    expect(waits).toEqual([1000, 1000])
-    expect(asked).toEqual([])
+    expect(waits).toEqual([1000])
+    expect(screen.frames).toBe(3)
   } finally {
     api.stop(true)
   }
 })
 
-test("with the account's models, an actor busy on every try ends the run as on main, with its retries in the stats", async () => {
-  const { api, brain, calls, waits } = accountApi([() => Response.json({ plan: ["Tap WLAN"] })], [])
-  const asked: string[] = []
+test("a step looked at again is one step: the same steps, plan, events and step limit as the run without the 503s", async () => {
+  const runOf = async (acts: ((image: string) => Response)[]) => {
+    const { api, brain, calls, waits, options } = account(acts)
+    const events: RunEvent[] = []
+    const asked: string[] = []
+    const { device, did } = phone(true)
+    try {
+      const result = await run({ actor: brain, planner: brain }, device, {
+        goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), ...options,
+      })
+      return { status: result.status, steps: result.steps.map((s) => [s.n, s.op]), events: events.map((e) => e.type), did, plans: calls.plan, acts: calls.act, waits, asked }
+    } finally {
+      api.stop(true)
+    }
+  }
+  const plain = await runOf([() => tapAt(270, 585), finished])
+  const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 585), busy(), finished])
+  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 1, acts: 2, waits: [], asked: [] })
+  expect(busier).toEqual({ ...plain, acts: 5, waits: [1000, 1000, 1000] })
+})
+
+test("a model busy on every look ends the run as main does on that 503, after looking 4 times", async () => {
+  const { api, brain, calls, waits, options } = account([])
   try {
     let stats: RunStats | undefined
     const { device, did } = phone(true)
-    const failed = await run({ actor: brain, planner: brain }, device, { goal: "g", ask: async (q) => (asked.push(q), true), onStats: (s) => (stats = s) })
-    expect(failed).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
-    expect(calls.act).toBe(4)
+    const asked: string[] = []
+    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", ask: async (q) => (asked.push(q), true), onStats: (s) => (stats = s), ...options })
+    expect(result).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
+    expect(stats).toMatchObject({ failure_code: "account_unavailable", failure_stage: "manina.api", error_class: "ApiError", http_status: 503, call_retries: 0, failed_step: 1, steps: 0 })
+    expect(calls).toEqual({ plan: 1, act: 4 })
     expect(waits).toEqual([1000, 2000, 4000])
-    expect(stats).toMatchObject({ failure_code: "account_unavailable", failure_stage: "manina.api", http_status: 503, call_retries: 3 })
     expect(did).toEqual([])
     expect(asked).toEqual([])
   } finally {
@@ -1518,30 +1557,98 @@ test("with the account's models, an actor busy on every try ends the run as on m
   }
 })
 
-// The review of #110: Stop during a wait must end the run then, with nothing more sent or done on the phone.
-test("stopping a run while its act waits to be tried again ends it at once: no other request, nothing on the phone", async () => {
-  const stop = new AbortController()
-  let acts = 0
-  // The real wait: the API asks for 10 s; the run is stopped 50 ms after the 503.
-  const api = Bun.serve({
-    port: 0,
-    fetch(req) {
-      if (new URL(req.url).pathname === "/api/playground/plan") return Response.json({ plan: ["Tap WLAN"] })
-      if (acts++ === 0) setTimeout(() => stop.abort(), 50)
-      return acts === 1 ? busy("10")() : tap()
-    },
-  })
+test("Retry-After: whole seconds are waited, within 20 s a step; anything else waits about 1, 2 and 4 s", async () => {
+  const cases: [string | string[], number, number[]][] = [
+    // Past the 20 s: not waited; the run ends on that 503.
+    ["25", 1, []],
+    ["8", 3, [8000, 8000]],
+    ["0", 4, [0, 0, 0]],
+    ["-1", 4, [1000, 2000, 4000]],
+    [["1", "2"], 4, [1000, 2000, 4000]],
+    ["Wed, 21 Oct 2026 07:28:00 GMT", 4, [1000, 2000, 4000]],
+    ["1.5", 4, [1000, 2000, 4000]],
+  ]
+  for (const [after, acts, expected] of cases) {
+    const { api, brain, calls, waits, options } = account(Array.from({ length: 4 }, () => busy(after)))
+    try {
+      const result = await run({ actor: brain, planner: brain }, phone(true).device, { goal: "g", ...options })
+      expect([after, result.status, result.text, calls.act, waits]).toEqual([after, "error", "Manina is unavailable right now (503)", acts, expected])
+    } finally {
+      api.stop(true)
+    }
+  }
+  // A little jitter.
+  const { api, brain, waits } = account([busy(), busy(), () => tapAt(270, 585), finished])
   try {
-    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
-    const { device, did } = phone(true)
-    const started = Date.now()
-    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", signal: stop.signal })
-    expect(result.status).toBe("stopped")
-    expect(Date.now() - started).toBeLessThan(2000)
-    await Bun.sleep(100)
-    expect(acts).toBe(1)
-    expect(did).toEqual([])
+    await run({ actor: brain, planner: brain }, phone(true).device, { goal: "g", busy: { wait: async (ms) => void waits.push(ms), random: () => 0.5 } })
+    expect(waits).toEqual([1125, 2250])
   } finally {
     api.stop(true)
   }
+})
+
+// The review of #110: making a timed-out call one to try again went unnoticed by every test.
+test("only 502, 503, 504 and a connection that could not be made are looked at again; a timeout is not", async () => {
+  const refused = Object.assign(new TypeError("Unable to connect"), { code: "ConnectionRefused" })
+  const reset = Object.assign(new TypeError("The socket connection was closed unexpectedly"), { code: "ECONNRESET" })
+  const cases: [string, () => Error, number][] = [
+    ["502", () => new ApiError("unavailable", 502), 4],
+    ["503", () => new ApiError("unavailable", 503), 4],
+    ["504", () => new ApiError("unavailable", 504), 4],
+    ["refused", () => refused, 4],
+    ["timed out", () => new ApiError("unavailable", 0, true), 1],
+    ["DOMException timeout", () => new DOMException("The operation timed out.", "TimeoutError"), 1],
+    ["reset after sending", () => reset, 1],
+    ["500", () => new ApiError("unavailable", 500), 1],
+    ["400", () => new ApiError("input", 400), 1],
+    ["402", () => new ApiError("topup", 402), 1],
+    ["429", () => new ApiError("limit", 429), 1],
+    ["unreadable", () => new InvalidAnswerError(), 1],
+  ]
+  for (const [name, error, expected] of cases) {
+    let acts = 0
+    const actor: Actor = { id: "a", act: async () => (acts++, Promise.reject(error())), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+    const waits: number[] = []
+    const result = await run({ actor }, phone().device, { goal: "g", busy: { wait: async (ms) => void waits.push(ms), random: () => 0 } })
+    expect([name, result.status, acts, waits.length]).toEqual([name, "error", expected, expected - 1])
+  }
+  // A real refused connection through the client ends as main ends it.
+  const gone = Bun.serve({ port: 0, fetch: () => new Response() })
+  const url = `http://127.0.0.1:${gone.port}`
+  gone.stop(true)
+  const brain = maninaBrain(new Client(Session.fake(url)))
+  const waits: number[] = []
+  let stats: RunStats | undefined
+  const result = await run({ actor: brain }, phone().device, { goal: "g", onStats: (s) => (stats = s), busy: { wait: async (ms) => void waits.push(ms), random: () => 0 } })
+  expect(result.status).toBe("error")
+  expect(waits).toEqual([1000, 2000, 4000])
+  expect(stats).toMatchObject({ failure_code: "model_error", failure_stage: "run.model", error_class: "TypeError", call_retries: 0 })
+})
+
+test("stopping a run before, during or at the end of a busy model's wait ends it at once: no other request, nothing on the phone", async () => {
+  const at = async (when: "before" | "during" | "wake") => {
+    const stop = new AbortController()
+    const { device, did, screen } = screens()
+    let acts = 0
+    const actor: Actor = {
+      id: "a",
+      act: async () => {
+        acts++
+        if (when === "before") stop.abort()
+        throw new ApiError("unavailable", 503, false, when === "during" ? "10" : "1")
+      },
+      locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+    }
+    const waits: number[] = []
+    // "during": the run's own wait, 10 s, stopped after 50 ms; "wake": stopped as the wait ends.
+    const wait = when === "during" ? undefined : async (ms: number) => void (waits.push(ms), when === "wake" && stop.abort())
+    if (when === "during") setTimeout(() => stop.abort(), 50)
+    const started = Date.now()
+    const result = await run({ actor }, device, { goal: "g", signal: stop.signal, busy: { wait } })
+    await Bun.sleep(50)
+    return { status: result.status, quick: Date.now() - started < 2000, acts, frames: screen.frames, did, waits }
+  }
+  expect(await at("before")).toEqual({ status: "stopped", quick: true, acts: 1, frames: 1, did: [], waits: [] })
+  expect(await at("during")).toEqual({ status: "stopped", quick: true, acts: 1, frames: 1, did: [], waits: [] })
+  expect(await at("wake")).toEqual({ status: "stopped", quick: true, acts: 1, frames: 1, did: [], waits: [1000] })
 })
