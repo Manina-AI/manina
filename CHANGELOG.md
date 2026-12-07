@@ -12,12 +12,6 @@
   planner, finding an element, your account, saved tasks and history are tried once, as before. Each ask again is a
   new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its
   way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges for one step.
-
-- In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
-  the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
-  red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next
-  step between words at the terminal's width. `NO_COLOR` and `TERM=dumb` turn the colors off; piped output has none,
-  as before.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept
