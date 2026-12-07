@@ -61,7 +61,7 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   const report = (on: boolean, columns?: number) =>
     [
       ...checks.map((c) => {
-        const mark = c.ok ? paint("green", "ok  ", on) : c.optional ? paint("yellow", "note", on) : paint("red", "FAIL", on)
+        const mark = c.ok ? paint("good", "ok  ", on) : c.optional ? paint("turn", "note", on) : paint("bad", "FAIL", on)
         return `${mark}  ${printable(`${c.name.padEnd(10)} ${c.saw}`)}${c.next ? `\n${" ".repeat(17)}→ ${wrapped(printable(c.next), columns ? columns - 19 : Infinity).join("\n" + " ".repeat(19))}` : ""}`
       }),
       "",
