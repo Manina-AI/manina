@@ -13,9 +13,10 @@ Check [When to stop](#when-to-stop) before the first tap.
 manina doctor
 ```
 
-It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
-failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
-With several phones, pass `--phone iphone` (or `android:SERIAL`, `iphone:NAME`) to the direct commands, `doctor` and `run`.
+It checks the server, Bluetooth, mirroring, text reading and the account, with the next step for each failure.
+Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
+With several phones, each command names its phone: `--phone iphone:NAME` or `android:SERIAL` (`manina devices`
+lists them; `--phone iphone` is the only iPhone). Two phones at once: [references/two-phones.md](references/two-phones.md).
 
 ## Two ways to work
 
@@ -55,8 +56,8 @@ A refusal exits with code 1 and says what to do next on stderr. `--json` on any 
 (设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
 and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
 
-Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md) (short notes on
-what has gone wrong before, such as the floating AssistiveTouch button covering a control).
+Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md): what has gone
+wrong before.
 
 ## When to stop
 
