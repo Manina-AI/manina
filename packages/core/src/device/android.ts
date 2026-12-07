@@ -1,10 +1,26 @@
 import type { Direction } from "../act.ts"
 import { appPackages } from "../apps.ts"
+import { message, Scrcpy, type Decoder } from "./android/scrcpy.ts"
+import { parseDump } from "./android/texts.ts"
+import { BACK, HOME, keyReport, KEYS_DESCRIPTOR, KEYS_NAME, moveSteps, pressSteps, swipeSteps, tapSteps, TOUCH_DESCRIPTOR, TOUCH_NAME, touchReport, type Step } from "./android/touch.ts"
+import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
+import { Video } from "./iphone/video.ts"
+import type { AndroidStatus } from "@manina/contracts"
 import { swipePath, UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
+import type { Token } from "./view.ts"
 
 /** ADBKeyBoard (open source, github.com/senzhk/ADBKeyBoard) types any text sent by broadcast; `input text` is ASCII only. */
 const ADB_KEYBOARD = "com.android.adbkeyboard/.AdbIME"
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
+/** The stream is let go after this long without use: it keeps the phone's video encoder busy. It starts again in about a second. */
+const IDLE_MS = 120_000
+/** After the stream failed to start, screenshots are used for this long before it is tried again. */
+const RETRY_MS = 60_000
+
+/** What a phone says when it will not take input from the computer (Xiaomi phones until a setting is on). */
+const REFUSED = /INJECT_EVENTS|SecurityException: Injecting/
+export const REFUSED_HELP =
+  "the phone refuses taps from this computer: on a Xiaomi, Redmi or POCO phone turn on Settings > Additional settings > Developer options > USB debugging (Security settings); on other phones check that nothing restricts USB debugging"
 
 /** Runs adb with these arguments and returns its output; throws with what adb said when it fails. */
 export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
@@ -21,6 +37,21 @@ export const adb: Adb = async (args, signal) => {
   return out
 }
 
+/** The live link to the phone (scrcpy.ts), as the phone uses it. */
+export type Link = Pick<Scrcpy, "send" | "frame" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "ended" | "log">
+
+/** Starts the live link to a phone; undefined when this computer has nothing to decode its stream with. */
+export type Connect = (serial: string) => Promise<Link | undefined>
+
+/** The computer's helper decodes the stream (the `video` command the iPhone's mirroring uses); without one, screenshots. */
+export const connectStream: Connect = async (serial) => {
+  if (process.env.MANINA_ANDROID_STREAM === "0") return undefined
+  const host = iphoneHost()
+  if (!host || !hasNative(host.helper)) return undefined
+  const decoder: Decoder = new Video(nativePath(host.helper))
+  return Scrcpy.start(serial, decoder)
+}
+
 /** Android phones adb sees, ready or not. */
 export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Promise<DeviceInfo[]> {
   const out = new TextDecoder().decode(await run(["devices", "-l"], signal))
@@ -34,8 +65,11 @@ export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Prom
   return list
 }
 
-/** The Android phone with this serial, or the only one plugged in. */
-export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal): Promise<Device> {
+/** Phones opened with the real adb, kept so their stream outlives one command. */
+const held = new Map<string, Android>()
+
+/** The Android phone with this serial, or the only one plugged in. `connect` is for tests. */
+export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect): Promise<Device> {
   const phones = await androidDevices(run, signal)
   if (phones.some((p) => p.id === serial && p.state === "unauthorized")) {
     throw new Error("this computer isn't allowed yet: unlock the phone and tap Allow on the USB debugging prompt")
@@ -44,12 +78,76 @@ export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSig
   if (ready.length === 0 && serial) throw new Error(`no Android phone ${serial}`)
   if (ready.length === 0) throw new Error("no Android phone: plug it in with USB debugging on (Settings > Developer options)")
   if (ready.length > 1) throw new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)")
-  return new Android(ready[0]!.id, ready[0]!.name ?? "", run)
+  const { id, name = "" } = ready[0]!
+  if (run !== adb || connect) return new Android(id, name, run, connect)
+  let phone = held.get(id)
+  if (!phone) held.set(id, (phone = new Android(id, name, run, connectStream)))
+  return phone
+}
+
+/** A phone this file drives, which can say how (`report`). */
+export function isAndroid(device: unknown): device is Device & { report(signal?: AbortSignal): Promise<AndroidStatus> } {
+  return device instanceof Android
+}
+
+/** Lets every held phone's stream go: the server is stopping. */
+export async function closeAndroid(): Promise<void> {
+  await Promise.all([...held.values()].map((phone) => phone.close()))
+  held.clear()
+}
+
+/** The input reader's section of `dumpsys input` for the device with this name (not EventHub's list, which comes first). */
+export function deviceSection(dump: string, name: string): string | undefined {
+  const at = ("\n" + dump).search(new RegExp(`\\n\\s*Device -?\\d+: ${name}\\n`))
+  if (at < 0) return undefined
+  const rest = dump.slice(at)
+  const next = rest.slice(1).search(/\n\s*Device -?\d+: /)
+  return next < 0 ? rest : rest.slice(0, next + 1)
+}
+
+const TOUCHSCREEN = 0x1002
+const KEYBOARD = 0x101
+
+/** A device's input sources from its section: a number on older Android, names on newer. */
+export function sources(section = ""): number {
+  const line = /Sources: ([^\n]*)/.exec(section)?.[1] ?? ""
+  if (/^0x[0-9a-f]+/i.test(line)) return parseInt(line, 16)
+  return (line.includes("TOUCHSCREEN") ? TOUCHSCREEN : 0) | (line.includes("KEYBOARD") ? KEYBOARD : 0)
+}
+
+/** The size of a PNG or JPEG; undefined for anything else. */
+export function pictureSize(bytes: Uint8Array): [number, number] | undefined {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (b.length >= 24 && b.subarray(0, 8).equals(PNG)) return [b.readUInt32BE(16), b.readUInt32BE(20)]
+  if (b[0] !== 0xff || b[1] !== 0xd8) return undefined
+  for (let at = 2; at + 9 < b.length; ) {
+    if (b[at] !== 0xff) return undefined
+    const marker = b[at + 1]!
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [b.readUInt16BE(at + 7), b.readUInt16BE(at + 5)]
+    at += 2 + b.readUInt16BE(at + 2)
+  }
+  return undefined
 }
 
 class Android implements Device {
   readonly source = "adb"
-  constructor(private serial: string, private model: string, private run: Adb) {}
+  private link?: Promise<Link | undefined>
+  private failedAt = -Infinity
+  private noStream = false
+  /** Why the last stream did not start. */
+  private failure = ""
+  /** Whether the stream has a touch screen of its own on the phone (touch.ts), or injects touches. */
+  private touchscreen = false
+  /** And whether its Back and Home keys came up as a keyboard. */
+  private hidKeys = false
+  /** The phone cannot have one: its /dev/uhid is closed to adb, or making one ended the stream. */
+  private noTouchscreen = false
+  private idle?: ReturnType<typeof setTimeout>
+  /** The size of the last picture given: places to tap are in its pixels. */
+  private size?: [number, number]
+  private sdk?: number
+
+  constructor(private serial: string, private model: string, private run: Adb, private connect?: Connect) {}
 
   get id() {
     return "android-" + this.serial
@@ -61,72 +159,272 @@ class Android implements Device {
   private adb(args: string[], signal?: AbortSignal) {
     return this.run(["-s", this.serial, ...args], signal)
   }
+  /** `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. */
   private async shell(args: string[], signal?: AbortSignal) {
-    await this.adb(["shell", ...args], signal)
+    const out = new TextDecoder().decode(await this.adb(["shell", ...args], signal))
+    if (REFUSED.test(out)) throw new Error(REFUSED_HELP)
+    return out
+  }
+
+  private async sdkLevel(signal?: AbortSignal): Promise<number> {
+    this.sdk ??= Number((await this.shell(["getprop", "ro.build.version.sdk"], signal).catch(() => "")).trim()) || 0
+    return this.sdk
+  }
+
+  /** The live link, started when first wanted; undefined when there is none and screenshots and `input` are used. */
+  private async stream(): Promise<Link | undefined> {
+    if (!this.connect || this.noStream) return undefined
+    clearTimeout(this.idle)
+    this.idle = setTimeout(() => void this.close(), IDLE_MS)
+    this.idle.unref?.()
+    const current = await this.link
+    if (current?.alive) return current
+    if (performance.now() - this.failedAt < RETRY_MS) return undefined
+    this.link = this.start()
+    return this.link
+  }
+
+  private async start(): Promise<Link | undefined> {
+    try {
+      let link = await this.connect!(this.serial)
+      if (!link) {
+        this.noStream = true
+        return undefined
+      }
+      this.touchscreen = false
+      if (!this.noTouchscreen && (await this.makeTouchscreen(link))) return link
+      if (!link.alive) link = await this.connect!(this.serial)
+      return link
+    } catch (error) {
+      this.failedAt = performance.now()
+      this.failure = (error as Error).message
+      console.error(`android ${this.serial}: ${(error as Error).message}; using screenshots`)
+      return undefined
+    }
+  }
+
+  /** Makes the phone's own touch screen and keys for this link (touch.ts); false when the phone does not have them. */
+  private async makeTouchscreen(link: Link): Promise<boolean> {
+    if (!(await this.shell(["[ -w /dev/uhid ] && echo yes"]).catch(() => "")).includes("yes")) {
+      this.noTouchscreen = true
+      return false
+    }
+    link.send(message.uhidCreate(1, TOUCH_NAME, TOUCH_DESCRIPTOR))
+    link.send(message.uhidCreate(2, KEYS_NAME, KEYS_DESCRIPTOR))
+    for (let i = 0; i < 10; i++) {
+      await Bun.sleep(150)
+      if (!link.alive) break
+      let input = await this.shell(["dumpsys", "input"]).catch(() => "")
+      if (!(sources(deviceSection(input, TOUCH_NAME)) & TOUCHSCREEN)) continue
+      this.touchscreen = true
+      // The keys come up a moment after the touch screen; Android may list both as one device, under either name.
+      for (let j = 0; j < 5 && !this.hidKeys; j++) {
+        this.hidKeys = ((sources(deviceSection(input, TOUCH_NAME)) | sources(deviceSection(input, KEYS_NAME))) & KEYBOARD) === KEYBOARD
+        if (!this.hidKeys) input = await Bun.sleep(150).then(() => this.shell(["dumpsys", "input"])).catch(() => "")
+      }
+      return true
+    }
+    this.noTouchscreen = true
+    if (link.alive) for (const id of [1, 2]) link.send(message.uhidDestroy(id))
+    return false
+  }
+
+  /** The screen's size in the pixels places are given in: the last picture's. */
+  private async screen(signal?: AbortSignal): Promise<[number, number]> {
+    if (!this.size) await this.frame(signal)
+    return this.size!
+  }
+
+  /** Plays a gesture with the stream's touch screen, or injected through it; false without a stream. */
+  private async gesture(steps: Step[], signal?: AbortSignal): Promise<boolean> {
+    const link = await this.stream()
+    if (!link) return false
+    const [w, h] = await this.screen(signal)
+    for (const [i, step] of steps.entries()) {
+      if (step.wait > 0) await Bun.sleep(step.wait)
+      if (this.touchscreen) {
+        link.send(message.uhidInput(1, touchReport(step.down, step.x, step.y, w, h, step.pressure)))
+        continue
+      }
+      const action = i === 0 ? 0 : step.down ? 2 : 1
+      link.send(message.touch(action, Math.round(step.x), Math.round(step.y), w, h, step.down ? Math.max(step.pressure, 0.5) : 0))
+    }
+    if (!this.touchscreen) await this.refused(link)
+    return true
+  }
+
+  /** Throws when the server said the phone refused what was injected just now. */
+  private async refused(link: Link) {
+    if (await link.nextLine((line) => REFUSED.test(line) || line.includes("Could not inject"), 60)) throw new Error(REFUSED_HELP)
   }
 
   async frame(signal?: AbortSignal) {
+    const link = await this.stream()
+    const streamed = link ? await link.frame(3000, signal) : undefined
+    const picture = streamed ?? (await this.screenshot(signal))
+    this.size = pictureSize(picture) ?? this.size
+    return picture
+  }
+
+  private async screenshot(signal?: AbortSignal) {
     const out = Buffer.from(await this.adb(["exec-out", "screencap", "-p"], signal))
-    // Some phones print linker warnings before the image.
     const at = out.indexOf(PNG)
     if (at < 0) throw new Error("screencap did not return a PNG (is the screen secure, or the phone locked?)")
     return out.subarray(at)
   }
 
-  tap(x: number, y: number, signal?: AbortSignal) {
-    return this.shell(["input", "tap", String(x), String(y)], signal)
+  /** Waits for the screen to stop changing after an action, at most `most` ms; without a stream, `most` ms. */
+  async settle(most: number, signal?: AbortSignal) {
+    const link = this.link && (await this.link)
+    if (link?.alive) return link.settle(most, signal)
+    await Bun.sleep(most)
+  }
+
+  async tap(x: number, y: number, signal?: AbortSignal) {
+    if (await this.gesture(tapSteps(x, y), signal)) return
+    await this.shell(["input", "tap", String(x), String(y)], signal)
   }
 
   /** A swipe that goes nowhere is a press held for as long as the swipe takes. */
-  press(x: number, y: number, ms: number, signal?: AbortSignal) {
-    return this.shell(["input", "swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
+  async press(x: number, y: number, ms: number, signal?: AbortSignal) {
+    if (await this.gesture(pressSteps(x, y, ms), signal)) return
+    await this.shell(["input", "swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
   }
 
-  swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
-    return this.shell(["input", "swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
+  async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal) {
+    if (await this.gesture(moveSteps(x, y, toX, toY, 400, hold), signal)) return
+    throw new UnsupportedError()
+  }
+
+  async swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
+    if (await this.gesture(swipeSteps(direction, w, h), signal)) return
+    await this.shell(["input", "swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
+  }
+
+  private async key(bit: number, keycode: number, name: string, signal?: AbortSignal) {
+    const link = await this.stream()
+    if (link && this.hidKeys) {
+      link.send(message.uhidInput(2, keyReport(bit)))
+      await Bun.sleep(40)
+      link.send(message.uhidInput(2, keyReport(0)))
+    } else if (link) {
+      link.send(message.key(0, keycode))
+      link.send(message.key(1, keycode))
+      await this.refused(link)
+    } else await this.shell(["input", "keyevent", name], signal)
   }
 
   back(signal?: AbortSignal) {
-    return this.shell(["input", "keyevent", "KEYCODE_BACK"], signal)
+    return this.key(BACK, 4, "KEYCODE_BACK", signal)
   }
   home(signal?: AbortSignal) {
-    return this.shell(["input", "keyevent", "KEYCODE_HOME"], signal)
+    return this.key(HOME, 3, "KEYCODE_HOME", signal)
   }
 
   async type(text: string, signal?: AbortSignal) {
     if (!text) return
-    if (/^[\x20-\x7e]+$/.test(text)) {
+    const ascii = /^[\x20-\x7e]+$/.test(text)
+    const link = await this.stream()
+    if (link && ascii) {
+      for (let at = 0; at < text.length; at += 300) link.send(message.text(text.slice(at, at + 300)))
+      return this.refused(link)
+    }
+    if (link && (await this.sdkLevel(signal)) >= 24) return this.paste(link, text)
+    if (ascii) {
       const escaped = text.replace(/[\\'"`$&|;<>()*?!#~{}[\]^]/g, (c) => "\\" + c).replaceAll(" ", "%s")
-      return this.shell(["input", "text", escaped], signal)
+      await this.shell(["input", "text", escaped], signal)
+      return
     }
-    // Chinese, emoji: through ADBKeyBoard, then back to the keyboard the person had.
-    const text_ = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
-    const list = await this.adb(["shell", "ime", "list", "-s"], signal).then(text_, () => "")
-    if (!list.includes(ADB_KEYBOARD)) throw new Error("typing non-ASCII text needs ADBKeyBoard on the phone (github.com/senzhk/ADBKeyBoard)")
-    const before = (await this.adb(["shell", "settings", "get", "secure", "default_input_method"], signal).then(text_, () => "")).trim()
-    await this.shell(["ime", "set", ADB_KEYBOARD], signal)
-    await Bun.sleep(300)
-    try {
-      await this.shell(["am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", Buffer.from(text).toString("base64")], signal)
-    } finally {
-      if (before && before !== ADB_KEYBOARD && before !== "null") {
-        await Bun.sleep(300)
-        await this.shell(["ime", "set", before]).catch(() => {})
-      }
-    }
+    await this.adbKeyboard(text, signal)
   }
 
+  /** Text through the clipboard and the Paste key; what the clipboard held before is put back. */
+  private async paste(link: Link, text: string) {
+    const before = await link.clipboard()
+    await link.setClipboard(text, true)
+    await this.refused(link)
+    if (before === undefined) return
+    await Bun.sleep(150)
+    await link.setClipboard(before, false).catch(() => {})
+  }
+
+  /**
+   * One shell for the whole of it: on old phones each of `settings`, `ime` and `am` takes about a second to start,
+   * so the keyboard the person had is read, ADBKeyBoard used and that keyboard put back in a single round trip.
+   */
+  private async adbKeyboard(text: string, signal?: AbortSignal) {
+    const script = [
+      `b=$(settings get secure default_input_method)`,
+      `ime set ${ADB_KEYBOARD} || exit`,
+      `sleep 0.3`,
+      `am broadcast -a ADB_INPUT_B64 --es msg ${Buffer.from(text).toString("base64")} >/dev/null`,
+      `case "$b" in ""|null|${ADB_KEYBOARD}) ;; *) sleep 0.3; ime set "$b" >/dev/null ;; esac`,
+    ].join("; ")
+    const said = await this.shell([script], signal)
+    if (/unknown input method|not found|error/i.test(said)) throw new Error("typing non-ASCII text on Android 6 and earlier needs ADBKeyBoard on the phone (github.com/senzhk/ADBKeyBoard)")
+  }
+
+  /**
+   * An app the table in apps.ts knows is started by its package; with a stream, any other is looked for by the
+   * start of its name as the phone shows it.
+   */
   async open(app: string, signal?: AbortSignal) {
     const packages = appPackages(app)
+    const link = await this.stream()
+    if (link) {
+      for (const name of [...packages, "?" + app]) {
+        const said = link.nextLine((line) => /Starting app|No app found|No unique app/.test(line), name.startsWith("?") ? 20_000 : 5000)
+        const sent = performance.now()
+        link.send(message.startApp(name))
+        if (!(await said)?.includes("Starting app")) continue
+        // An app can take longer to show than the run waits after a step: the next look would still see where it was started from.
+        await link.changed(sent, 2500, signal)
+        return
+      }
+      throw new UnsupportedError()
+    }
     if (packages.length === 0) throw new UnsupportedError()
     let last: unknown
     for (const pkg of packages) {
       try {
-        return await this.shell(["monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], signal)
+        const out = await this.shell(["monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], signal)
+        if (/No activities found|monkey aborted/i.test(out)) throw new Error(`${pkg} is not on the phone`)
+        return
       } catch (error) {
         last = error
       }
     }
     throw last
+  }
+
+  /** The text on the screen, from the phone's accessibility tree (texts.ts). */
+  async texts(signal?: AbortSignal): Promise<Token[]> {
+    const path = "/sdcard/manina-ui.xml"
+    const out = await this.shell([`uiautomator dump ${path} >/dev/null 2>&1; cat ${path}; rm -f ${path}`], signal)
+    if (!out.includes("<hierarchy")) throw new Error("the phone did not say what is on its screen (uiautomator dump): look at the picture instead")
+    return parseDump(out)
+  }
+
+  /** How this phone is driven now: input allowed, stream or screenshots, its own touch screen or injected touches. */
+  async report(signal?: AbortSignal): Promise<AndroidStatus> {
+    const sdk = await this.sdkLevel(signal)
+    // KEYCODE_UNKNOWN does nothing, but a phone that refuses input from the computer refuses it too.
+    const help = await this.shell(["input", "keyevent", "0"], signal).then(() => undefined, (error: Error) => error.message)
+    const link = await this.stream()
+    const note = link
+      ? undefined
+      : process.env.MANINA_ANDROID_STREAM === "0"
+        ? "MANINA_ANDROID_STREAM=0 turns the stream off"
+        : this.noStream
+          ? "this computer has no Manina helper to decode the phone's video (a Mac release has one): each look is a screenshot, about a second or more"
+          : `the video stream did not start (${this.failure}): each look is a screenshot until it is tried again in a minute`
+    return { phone: "android:" + this.serial, name: this.name, sdk, input: !help, ...(help ? { help } : {}), screen: link ? "stream" : "screenshots", ...(note ? { note } : {}), touchscreen: Boolean(link) && this.touchscreen }
+  }
+
+  async close() {
+    clearTimeout(this.idle)
+    const link = this.link && (await this.link)
+    this.link = undefined
+    await link?.close()
   }
 }

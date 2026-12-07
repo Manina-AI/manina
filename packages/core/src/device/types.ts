@@ -1,4 +1,5 @@
 import type { Direction } from "../act.ts"
+import type { Token } from "./view.ts"
 
 /** This phone can't do it; the run hands the step back. */
 export class UnsupportedError extends Error {
@@ -52,6 +53,13 @@ export interface Device {
   home(signal?: AbortSignal): Promise<void>
   type(text: string, signal?: AbortSignal): Promise<void>
   open(app: string, signal?: AbortSignal): Promise<void>
+  /**
+   * Android with a live stream: waits until the screen has stopped changing after an action, at most `most` ms.
+   * Without it the run waits `most` ms.
+   */
+  settle?(most: number, signal?: AbortSignal): Promise<void>
+  /** Android: the text on the screen as the phone itself lists it, for a computer that cannot read a picture. */
+  texts?(signal?: AbortSignal): Promise<Token[]>
 }
 
 /** The operations available to a client that drives the phone without a model. */

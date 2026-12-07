@@ -8,11 +8,11 @@ where they are, under the native directory (`MANINA_NATIVE`, else `native/` besi
 
 | Program | Mac | Source | Spoken to by |
 |---|---|---|---|
-| the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts`, `view.ts` |
+| the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts`, `view.ts`, `android.ts` (its `video`), `simulator.ts` |
 | the receiver | `receiver` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
 
 Both write diagnostics to stderr, which the server passes through. The receiver and the helper's long-running
-commands (`radio`, `video`) end when their stdin closes; `ocr` reads one file and exits.
+commands (`radio`, `video`, `sim`) end when their stdin closes; `ocr` reads one file and exits.
 
 The source files' own header comments are the authority; when this page and they disagree, fix this page.
 
@@ -70,7 +70,9 @@ is not denied.
 ### `manina-helper video`
 
 Decodes the mirrored screen as it arrives and keeps the current picture, so a screenshot is one request.
-Binary. Runs as long as `radio`.
+Binary. Runs as long as `radio`. An Android phone's video stream (scrcpy's, `android/scrcpy.ts`) is decoded by
+its own `video` the same way. Android's encoders do not declare that frames are not reordered, so after each
+access unit the decoder is told to give out what it holds; without that the picture lags one or two frames.
 
 **In:** a type byte, the payload's length (4 bytes, little-endian), the payload.
 
@@ -83,6 +85,18 @@ Binary. Runs as long as `radio`.
 **Out:** only the answers to `F`, in order.
 
 `packages/core/test/video.test.ts` tests exactly this against whatever helper is built.
+
+### `manina-helper sim UDID`
+
+One booted iOS Simulator's touch screen, Home and lock buttons and keyboard, sent as Simulator.app sends them
+(Xcode's SimulatorKit, message layout from idb, MIT). No Simulator window is needed. Runs until stdin closes.
+
+**In:** one JSON object per line: `{"op":"touch","x":0.5,"y":0.5,"down":true}` (0..1 of the screen from the top
+left; a down at a new place moves the finger), `{"op":"button","name":"home","down":true}`,
+`{"op":"key","usage":4,"down":true}` (a HID keyboard usage).
+
+**Out:** a first line `{"ok":true,"ready":true}`, or `{"ok":false,"error":"..."}` and exit when the simulator cannot
+be reached; then `{"ok":true}` or `{"ok":false,"error":"..."}` per command, in order.
 
 ### `manina-helper ocr PICTURE`
 

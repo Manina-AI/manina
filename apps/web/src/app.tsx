@@ -202,7 +202,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   // under the pointer is refused like a line typed before it.
   const say = (line: string) => void session.submit(line)
   const pick = (device: DeviceInfo) => {
-    const spec = device.platform === "android" ? `android:${device.id}` : device.platform
+    const spec = device.platform === "iphone" ? "iphone" : `${device.platform}:${device.id}`
     setPicked(spec)
     say(`/phone ${spec}`)
   }
@@ -217,7 +217,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const devices = lists.devices?.devices ?? []
   const ready = devices.filter((d) => d.state === "device")
   // The phone a task would use: the one picked here, else the server's own choice (an Android phone, else the iPhone).
-  const chosen = devices.find((d) => picked === (d.platform === "android" ? `android:${d.id}` : d.platform)) ?? ready.find((d) => d.platform === "android") ?? ready.find((d) => d.platform === "iphone")
+  const chosen = devices.find((d) => picked === (d.platform === "iphone" ? "iphone" : `${d.platform}:${d.id}`)) ?? ready.find((d) => d.platform === "android") ?? ready.find((d) => d.platform === "iphone")
   const taskPhone = run?.phone || ended?.phone
   const phone = taskPhone ? phoneLabel(taskPhone) : phoneLabel(chosen?.name, chosen?.platform)
   const iphone = ready.find((d) => d.platform === "iphone")
@@ -258,7 +258,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               <button key={d.id} className={"r" + (d === chosen ? " sel" : "") + (d.state === "device" ? "" : " offl")} title={`Use ${d.name ?? d.platform} for the next task`} aria-label={`Use ${phoneLabel(d.name, d.platform)} for the next task`} onClick={() => pick(d)}>
                 <i className={"lamp " + (d.state !== "device" ? "off" : run && d === chosen ? "act" : "ok")} />
                 <span className="t">{phoneLabel(d.name, d.platform)}</span>
-                <span className="mono">{d.state === "device" ? (d.platform === "iphone" ? "mirror" : "adb") : d.state}</span>
+                <span className="mono">{d.state === "device" ? (d.platform === "iphone" ? "mirror" : d.platform === "simulator" ? "simctl" : "adb") : d.state}</span>
               </button>
             ))}
             {lists.devices && devices.length === 0 && <p>No phone. Plug in an Android phone with USB debugging on; for an iPhone, run manina iphone pair on a Mac.</p>}

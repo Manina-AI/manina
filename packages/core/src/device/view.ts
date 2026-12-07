@@ -101,13 +101,17 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
   }
 }
 
-/** The text on a view, top to bottom, in the view's pixels. */
-export async function readView(view: View, signal?: AbortSignal): Promise<Seen[]> {
+/**
+ * The text on a view, top to bottom, in the view's pixels: read off the picture by this computer's helper, or, where
+ * there is none, as a phone that can list its own text (Android) says.
+ */
+export async function readView(view: View, signal?: AbortSignal, phone?: { texts?(signal?: AbortSignal): Promise<Token[]> }): Promise<Seen[]> {
   signal?.throwIfAborted()
   const host = iphoneHost()
-  if (!host || !hasNative(host.helper)) throw new NoReaderError(host !== undefined)
+  const reader = host && hasNative(host.helper)
+  if (!reader && !phone?.texts) throw new NoReaderError(host !== undefined)
   const px = (part: number, size: number) => Math.round(part * size)
-  return (await ocr(nativePath(host.helper), view.picture, { signal }))
+  return (reader ? await ocr(nativePath(host.helper), view.picture, { signal }) : await phone!.texts!(signal))
     .map((t) => ({
       text: t.text,
       x: px((t.left + t.right) / 2, view.width),

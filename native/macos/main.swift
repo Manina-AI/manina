@@ -9,7 +9,8 @@ switch arguments.first {
 case "radio": runRadio()
 case "video": runVideo()
 case "ocr" where arguments.count == 2: runOCR(arguments.last!)
+case "sim" where arguments.count == 2: runSim(arguments.last!)
 default:
-  FileHandle.standardError.write(Data("usage: manina-helper radio | video | ocr PICTURE\n".utf8))
+  FileHandle.standardError.write(Data("usage: manina-helper radio | video | ocr PICTURE | sim UDID\n".utf8))
   exit(2)
 }

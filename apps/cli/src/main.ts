@@ -5,6 +5,7 @@ import { parse, UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
+import { android } from "./android.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
@@ -29,12 +30,16 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    in a terminal, choose each from Manina and the providers you connected
   model actor | planner [MODEL]    choose one of the two, or set it by name: manina, PROVIDER/MODEL (planner: none too)
   model list [PROVIDER]            the models to choose from, or those of one provider
-  devices                          phones this computer reaches (Android over adb; the iPhone paired with this Mac)
+  devices                          phones this computer reaches (Android phones and emulators over adb; the iPhone paired
+                                   with this Mac; booted iOS Simulators)
   iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
   iphone shot FILE                 the mirrored screen now
+  android [status] [--phone P]     an Android phone over adb: whether it takes input from here, video stream or screenshots
+  android pair HOST:PORT CODE      Wi-Fi (Android 11+): pair with the code from Wireless debugging; then android connect HOST:PORT
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)
-      --phone android[:SERIAL]|iphone   which phone (default: the Android phone, else the paired iPhone)
+      --phone android[:SERIAL]|iphone|simulator[:UDID]   which phone (default: the Android phone, else the paired
+                                     iPhone, else the booted iOS Simulator)
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent
@@ -173,11 +178,15 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         skillCommand(out, args)
         return 0
       case "doctor": {
-        const usage = "manina doctor [--phone iphone|android[:SERIAL]]"
+        const usage = "manina doctor [--phone iphone|android[:SERIAL]|simulator[:UDID]]"
         const a = parse(args, { phone: "value" }, usage)
         const chosen = a.value("phone")
-        if (a.rest.length || (chosen !== undefined && chosen !== "iphone" && !/^android(:.+)?$/.test(chosen))) throw new UsageError(usage)
+        if (a.rest.length || (chosen !== undefined && chosen !== "iphone" && !/^(android|simulator)(:.+)?$/.test(chosen))) throw new UsageError(usage)
         return await doctor(out, connectTo, chosen)
+      }
+      case "android": {
+        const a = parse(args, { phone: "value" }, "manina android [status | pair HOST:PORT CODE | connect HOST:PORT] [--phone android:SERIAL]")
+        return await android(() => connectTo("phone"), out, a.rest, a.value("phone"))
       }
       case "update":
         return await update(out, args)
