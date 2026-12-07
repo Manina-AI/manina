@@ -80,9 +80,11 @@ function server() {
 test("intents add takes only a phone the runs can use", async () => {
   const { api, put } = server()
   const out = new Output(true)
-  expect(intents(api, out, ["add", "n", "goal", "--platform", "ios"])).rejects.toThrow('--platform takes any, android, android:SERIAL, iphone or iphone:NAME, not "ios"')
-  for (const platform of ["any", "iphone", "android", "android:R5CT"]) await intents(api, out, ["add", "n", "goal", "--platform", platform])
-  expect(put.map((body: any) => body.platform)).toEqual(["any", "iphone", "android", "android:R5CT"])
+  expect(intents(api, out, ["add", "n", "goal", "--platform", "ios"])).rejects.toThrow('--platform takes any, android, android:SERIAL, iphone, iphone:NAME or iphone:any, not "ios"')
+  // iphone:all is no phone a run can be given (yet): each scheduled run would be refused.
+  expect(intents(api, out, ["add", "n", "goal", "--platform", "iphone:ALL"])).rejects.toThrow('not "iphone:ALL"')
+  for (const platform of ["any", "iphone", "android", "android:R5CT", "iphone:any"]) await intents(api, out, ["add", "n", "goal", "--platform", platform])
+  expect(put.map((body: any) => body.platform)).toEqual(["any", "iphone", "android", "android:R5CT", "iphone:any"])
 })
 
 test("with no runs, history show says so", async () => {

@@ -180,8 +180,13 @@ export function iphoneName(name: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/.test(name)) {
     throw coded(new InputError(`"${name}" cannot name an iPhone: use 1 to 20 letters, digits or -, beginning with a letter or a digit`), "input_invalid", "phones.pick")
   }
-  return name.toLowerCase()
+  const lower = name.toLowerCase()
+  if (IPHONE_CHOICES.includes(lower)) throw coded(new InputError(`"${lower}" cannot name an iPhone: iphone:any and iphone:all stand for a choice among the iPhones (iphone:any is for \`manina run\` only). Name one phone, or give a new one another name`), "input_invalid", "phones.pick")
+  return lower
 }
+
+/** Words that stand for a choice among the iPhones, so that no iPhone is called so: `iphone:any`, `iphone:all`. */
+export const IPHONE_CHOICES = ["any", "all"]
 
 /** The id an iPhone is held by (`Device.id`): the first phone keeps the one there was before there could be several. */
 export function iphoneId(name: string): string {

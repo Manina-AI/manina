@@ -202,6 +202,15 @@ test("doctor checks only the named phone and reports an absent phone or unreadab
   expect([empty.code, JSON.parse(empty.out).data.ready]).toEqual([1, false])
 })
 
+test("doctor --phone iphone:any checks every iPhone, the ones it chooses from, and no other phone", async () => {
+  iphone = { mirroring: true }
+  devices = [{ id: "iphone:main", platform: "iphone", state: "device" }, { id: "test", platform: "android", state: "device" }, { id: "iphone:twelve", platform: "iphone", state: "device" }]
+  const checked = await manina("doctor", "--phone", "iphone:any", "--json")
+  expect(checked.code).toBe(0)
+  expect(reads).toEqual(["iphone:main", "iphone:twelve"])
+  expect(JSON.parse(checked.out).data.checks.filter((c: { name: string }) => c.name === "screen").map((c: { saw: string }) => c.saw.split(":").slice(0, 2).join(":"))).toEqual(["iphone:main", "iphone:twelve"])
+})
+
 test("a busy phone refuses OCR commands, while a missing OCR helper still permits coordinate control", async () => {
   iphone = { mirroring: true }
   readFailure = { code: "busy", stage: "server", error: "another run is using this phone" }

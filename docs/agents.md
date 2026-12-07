@@ -18,7 +18,8 @@ involved. This document is about the second way, which two things make up:
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. Each iPhone of
 several is held on its own (`Device.id` is `iphone` for the first, `iphone:NAME` for another), so a command or a
-run on one does not wait for one on another. `wait` is the CLI
+run on one does not wait for one on another. `iphone:any` is refused here (`oneMeant` in `apps/server/src/phones.ts`):
+a place on a picture is one phone's; only a run takes it. `wait` is the CLI
   reading `screen --text` again; `manina doctor` (`apps/cli/src/doctor.ts`) asks the
   server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
   away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
@@ -26,7 +27,8 @@ run on one does not wait for one on another. `wait` is the CLI
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead and how to plan what it hands over
   (`references/runs.md`: one specific goal per run, several runs for a bigger task, its own `--steps`, what to do
-  when a run is not `done`), what each state of the phone means, and when to stop and ask the person.
+  when a run is not `done`), what each state of the phone means, when to stop and ask the person, and how to test
+  with two phones (`references/two-phones.md`: act on one, `wait` on the other, a banner caught or found later).
 
 ## The skill's format
 

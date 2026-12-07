@@ -24,6 +24,17 @@
   device it has keeps its place while it listens, mirroring from its own address is not cut off, and the pointer
   check during pairing looks only at a device that is new, twice before turning it away, and waits for any task or
   command on the phone. The phone's own device is checked at its first use, as before.
+- `manina run "GOAL" --phone iphone:any` runs on the first paired iPhone, in the order they were paired, that is
+  connected, mirroring and not busy, and says which: `iphone:work · iPhone (…) · GOAL` when it starts, `… · on
+  iphone:work` when it ends, and `chosen` in `--json`. Two runs asking at the same moment never get the same phone.
+  When none is free it is refused at once with what each is doing (running "…", in use by a command, not
+  mirroring); nothing waits. `intents run --phone iphone:any` and an intent saved with `--platform iphone:any` take
+  it the same way. The direct commands (`screen`, `tap`, `wait` and the rest) and `find` refuse it: a place on the
+  screen belongs to one phone. `doctor --phone iphone:any` checks every iPhone. `any` and `all` can no longer name an
+  iPhone.
+- The phone skill says how to test with two phones (a message, an invitation or a call from one to the other): one
+  command per phone, `wait` on the second for what should arrive, a place on one phone's picture never used on the
+  other, and a banner caught as it shows or found afterwards.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth

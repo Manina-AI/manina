@@ -68,7 +68,7 @@ manina iphone pair
 
 配对只需一次。之后手机会自行重连，只要它在镜像，Manina 就能用它。
 
-**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`），各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。同一时间只能有一部在配对，一台 Mac 最多四部。不是 15 Pro Max 的机型要设置指针行程：`manina iphone pointer 名字 X0 宽 高`（见下）。两部同时使用还没有在真机上试过。
+**不止一部 iPhone：** `manina iphone pair 名字` 用同样的步骤再配对一部，叫这个名字（最多 20 个字母、数字和 `-`），只是镜像时选 **Manina 名字**。之后每部都用 `--phone iphone:名字` 指定（第一部是 `iphone:main`），各自可以同时执行任务。配对了多部时，只写 `--phone iphone` 会被拒绝并列出名字。`manina run "目标" --phone iphone:any` 按配对的先后，取第一部已连接、正在镜像、没在忙的 iPhone，并说出取的是哪一部（`iphone:名字`，`--json` 里是 `chosen`）；一部都没有时会被拒绝，并说明每部在做什么。`any` 和 `all` 不能用作名字。同一时间只能有一部在配对，一台 Mac 最多四部。不是 15 Pro Max 的机型要设置指针行程：`manina iphone pointer 名字 X0 宽 高`（见下）。两部同时使用还没有在真机上试过。技能会教 coding agent 怎样用两部手机测试，比如一部发出的消息在另一部上收到。
 
 | 命令 | |
 |---|---|
@@ -222,11 +222,11 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login manina`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
 | `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
-| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone[:名字]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone[:名字]\|iphone:any]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0。`iphone:any`：第一部准备好且空闲的 iPhone（`intents run` 和意图的 `--platform` 也可用），开始和结束时都会说出是哪一部（`--json` 里是 `chosen`） |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它（它已经结束或已在停止时退出码为 1，什么都没停）；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
-| `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
-| `doctor [--phone iphone[:名字]\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
+| `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写，`iphone:any` 会被拒绝（屏幕上的位置只属于一部手机）。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
+| `doctor [--phone iphone[:名字]\|iphone:any\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、读屏文字、Manina 账户；每项失败都给出下一步；`iphone:any` 检查每一部 iPhone。手机用不了时退出码为 1 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录；列表每行以运行的 ID 开头，`show` 只需给出 ID 的开头 |

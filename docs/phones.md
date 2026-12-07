@@ -243,6 +243,10 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
 - **The web page** shows one iPhone: `/iphone/screen` without a name is refused with several (409, `several_phones`),
   not said to be missing. It still needs a choice of iPhone (`?phone=iphone:NAME` on `/iphone/screen`, the phone
   for a run), the list from `/iphones`, and the name on each run.
+- **`--phone iphone:any`**, for a run only: `Phones.anyIphones` offers the paired iPhones in the order they were
+  added (connected and mirroring, or why not), and `Runs.holdAny` takes the first one nothing holds, holding it in
+  the same step it sees it free, so two runs asking at once get two phones. None free: refused with what each is
+  doing; nothing waits. The run says which it took (`chosen`). `any` and `all` cannot name a phone (`iphoneName`). It offers only paired phones (a name being paired, left over or forgotten is none of them).
 
 To do, with two phones in hand:
 
@@ -262,6 +266,10 @@ To do, with two phones in hand:
       accelerates by the pace of the reports)? Cut one phone's Bluetooth mid-drag: is a button left down after it
       comes back?
 - [ ] A server from main with this helper, and this server with main's helper, one phone each: as on main.
+- [ ] The skill's two-phone test (`skills/phone/references/two-phones.md`): a message from one test account shows a
+      banner on the other phone, `wait` sees it (note how long one read takes) and a tap at its place opens it;
+      a missed banner is found by the drag down from the top edge; the same with the receiving phone locked.
+- [ ] Two `run --phone iphone:any` at once on two free phones: each takes its own and says which.
 
 ### 3. Worth trying on the Mac first: touches instead of a pointer
 
