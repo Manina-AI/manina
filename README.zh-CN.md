@@ -40,7 +40,7 @@ curl -fsSL https://manina.ai/install.sh | sh
 
 ### iPhone
 
-在与手机同一 Wi-Fi 的 Mac 上：
+iPhone 需要一台 Mac。在与手机同一 Wi-Fi 的 Mac 上：
 
 ```sh
 manina iphone pair
@@ -57,6 +57,7 @@ manina iphone pair
 
 ### Android
 
+可以从 Mac 使用（已测试，屏幕以视频流传回），也可以从 Windows 或 Linux 使用（截图方式，尚未测试）。
 安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。或者通过 Wi-Fi（Android 11
 及以上），用 **无线调试** 里的配对码：
 
@@ -77,7 +78,7 @@ manina android connect HOST:PORT
 manina login              # 在浏览器里打开登录页面
 ```
 
-任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上。`manina auth` 显示已连接的内容。
+任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。`manina auth` 显示已连接的内容。
 
 ## 第一个任务
 

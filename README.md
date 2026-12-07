@@ -41,7 +41,7 @@ release later.
 
 ### iPhone
 
-From a Mac on the same Wi-Fi as the phone:
+An iPhone needs a Mac. On the Mac, on the same Wi-Fi as the phone:
 
 ```sh
 manina iphone pair
@@ -60,6 +60,7 @@ It works with an iPhone without a Home button (iPhone X or later). To add anothe
 
 ### Android
 
+From a Mac (tested; the screen comes as a video stream), or from Windows or Linux (screenshots; not tried yet).
 Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in. Or
 over Wi-Fi (Android 11 and later), with the code from **Wireless debugging**:
 
@@ -81,7 +82,7 @@ step for each.
 manina login              # opens the sign-in page in your browser
 ```
 
-Tasks run on Manina's own model, billed to your Manina account. `manina auth` shows what is connected.
+Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). `manina auth` shows what is connected.
 
 ## Your first task
 
