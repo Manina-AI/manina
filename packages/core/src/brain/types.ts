@@ -5,29 +5,6 @@ import { coded, httpCode } from "../stats.ts"
 
 export type { Ask, Located }
 
-/**
- * What one answer of the Manina account said of itself, for the run's record: an act answer its id and the balance
- * and free credit after it, the planner its price. Values are as they came: the run copies each once and keeps only
- * those that pass its check (calls.ts). It is data, from a parsed answer; an object whose reading has effects is not.
- */
-export interface Spent {
-  actId?: unknown
-  balanceMicroUsd?: unknown
-  freeCreditMicroUsd?: unknown
-  microUsd?: unknown
-}
-
-/**
- * Tell `spent` what `read` finds in an answer. Called once the call's own handling of the answer is over (in a
- * `finally`): nothing `read` or `spent` does or throws reaches the call, its result or its error.
- */
-export function tell(spent: ((spent: Spent) => void) | undefined, read: () => Spent): void {
-  if (!spent) return
-  try {
-    spent(read())
-  } catch {}
-}
-
 /** Writes the numbered plan, and the text to type or the app to open for one step. "" when it has no answer. */
 export interface Planner {
   readonly id: string
@@ -36,13 +13,13 @@ export interface Planner {
    * that answers from text alone is never asked to check: the actor's word stands, as it did before checks.
    */
   readonly sees?: boolean
-  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<string>
+  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal }): Promise<string>
 }
 
 /** Looks at the screen: the next action for a goal, and where one named thing is. */
 export interface Actor {
   readonly id: string
-  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<ActResult>
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
 }
 

@@ -8,6 +8,8 @@ import { join } from "node:path"
 import { listRuns, meterOf, readAct, run, setStatsSink, type Actor, type Brain, type Device, type Planner, type RunRecord, type RunResult } from "@manina/core"
 import { runRecord } from "../src/index.ts"
 import { locator } from "../src/phones.ts"
+// Manina's own client tells the run what its answers say; the fakes standing in for it here do the same.
+import { tell } from "../../../packages/core/src/calls.ts"
 import { Runs } from "../src/runs.ts"
 import { png } from "../../../packages/core/test/png.ts"
 
@@ -60,10 +62,10 @@ function brain(told: boolean, fails = false, actorId = "manina"): Brain {
   let n = 0
   const actor: Actor = {
     id: actorId,
-    act: async ({ spent }) => {
+    act: async () => {
       n++
       if (fails && n === 3) throw new Error("the model went away")
-      if (told) spent?.({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0 })
+      if (told) tell(() => ({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0 }))
       return readAct({ op_prob: 0.95, latency_ms: 1, ...script.shift() })
     },
     locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
@@ -71,8 +73,8 @@ function brain(told: boolean, fails = false, actorId = "manina"): Brain {
   const planner: Planner = {
     id: "manina",
     sees: true,
-    plan: async ({ ask, spent }) => {
-      if (told) spent?.({ microUsd: 600 })
+    plan: async ({ ask }) => {
+      if (told) tell(() => ({ microUsd: 600 }))
       return { plan: "1. Go to the app\n2. Fill in the name\n3. Go back", replan: "1. Go back", type: "Ada", open: "Settings", check: "DONE" }[ask.kind]
     },
   }
@@ -151,8 +153,9 @@ test("trace 3: lookups by two models behind one shorthand are counted, and no mo
       locate: async () => (asked.push(models.shift()!), { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
     },
   })
-  const result = await run(brain(true), iphone(shorthand), { goal: "g", ...quick })
-  expect([result.status, result.text, result.steps.map((s) => s.op)]).toEqual(["done", "done", ["OPEN", "TYPE", "BACK", "DONE"]])
+  const notes: string[] = []
+  const result = await run(brain(true), iphone(shorthand), { goal: "g", ...quick, onEvent: (e) => void (e.type === "note" && notes.push(e.text)) })
+  expect([result.status, result.text, result.steps.map((s) => s.op), notes]).toEqual(["done", "done", ["OPEN", "TYPE", "BACK", "DONE"], ["checking the screen against the goal"]])
   expect(asked).toEqual(["alpha", "beta"])
   expect(result.calls).toMatchObject({ act: 4, locate: 2 })
   for (const name of ["lab", "alpha", "beta"]) expect(JSON.stringify(result.calls)).not.toContain(name)

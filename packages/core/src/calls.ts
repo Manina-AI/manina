@@ -1,10 +1,51 @@
 // A run's record of its model calls and what the Manina account's answers said of them. It only watches: a call is
 // counted when the run makes it, and what its answer says of itself is copied (each value read once), checked, and
 // kept or left out; nothing here throws into the run or changes what it does.
+//
+// What an answer says reaches the run by the call's own context, never by what an actor or a planner is given: the
+// run makes each call inside `observing`, and only Manina's own client (manina/client.ts) calls `tell`. Neither is
+// exported from the package, so another actor or planner is given exactly what it was given before, and has no way
+// to put anything in the record.
 
+import { AsyncLocalStorage } from "node:async_hooks"
 import type { RunCalls } from "@manina/contracts"
-import type { Spent } from "./brain/types.ts"
 import type { Device } from "./device/types.ts"
+
+/**
+ * What one answer of the Manina account said of itself: an act answer its id and the balance and free credit after
+ * it, the planner its price. Values are as they came, from a parsed answer: the run copies each once and keeps only
+ * those that pass its check.
+ */
+export interface Spent {
+  actId?: unknown
+  balanceMicroUsd?: unknown
+  freeCreditMicroUsd?: unknown
+  microUsd?: unknown
+}
+
+/** Who is told, for the call being made: set by `observing`, for that call alone. */
+const observers = new AsyncLocalStorage<(spent: Spent) => unknown>()
+
+/** Make the call `fn` with `observer` told what Manina's client reads in its answers (`tell`). */
+export function observing<T>(observer: (spent: Spent) => unknown, fn: () => T): T {
+  return observers.run(observer, fn)
+}
+
+/**
+ * Tell the call's observer what `read` finds in an answer, from Manina's client, once its own handling of the answer
+ * is over (in a `finally`). Nothing `read` or the observer does reaches the call: a throw is dropped, and so is the
+ * rejection of a promise it returns, which is never awaited.
+ */
+export function tell(read: () => Spent): void {
+  const observer = observers.getStore()
+  if (!observer) return
+  try {
+    const out = observer(read())
+    if (out !== null && (typeof out === "object" || typeof out === "function") && typeof (out as PromiseLike<unknown>).then === "function") {
+      ;(out as PromiseLike<unknown>).then(undefined, () => {})
+    }
+  } catch {}
+}
 
 /** The id of a Manina act answer, as the service makes it ("act_" + secrets.token_hex(8)). */
 const ACT_ID = /^act_[0-9a-f]{16}$/
@@ -37,14 +78,15 @@ export class Tally {
   private price?: number
 
   /**
-   * A call of `kind` is being made: it is counted now. What its answer says of itself goes to the function returned:
-   * of a call, its first valid act id and its first valid price count; every valid reading of the account does.
+   * Make a call of `kind` (`fn`, the call itself): it is counted now, and what Manina's client reads in its answer is
+   * told to this run: of a call, its first valid act id and its first valid price count; every valid reading of the
+   * account does.
    */
-  call(kind: CallKind): (spent: Spent) => void {
+  call<T>(kind: CallKind, fn: () => T): T {
     this.counts[kind]++
     let id = false
     let priced = false
-    return (spent) => {
+    return observing((spent) => {
       try {
         const c = copy(spent)
         if (c.actId !== undefined && !id) {
@@ -59,7 +101,7 @@ export class Tally {
           this.price = (this.price ?? 0) + c.price
         }
       } catch {}
-    }
+    }, fn)
   }
 
   /** An iPhone's lookup is being made: a model is asked. */

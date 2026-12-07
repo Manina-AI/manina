@@ -2,7 +2,7 @@ import type { Intent } from "@manina/contracts"
 import { formatPlan, InvalidAnswerError, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
-import { tell, type Spent } from "../brain/types.ts"
+import { tell } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
@@ -129,9 +129,9 @@ export class Client {
   /**
    * Ask the planner: numbered steps for plan/replan/check, the text to type, or the app to open. The account's
    * planner has no question of its own for a check: it is a replan, with the check as the last of the actions.
-   * `spent` is told the price the answer says, once the answer has been read as before.
+   * A run making the call is told the price the answer says (calls.ts), once the answer has been read as before.
    */
-  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal, spent?: (spent: Spent) => void): Promise<string> {
+  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
     const check = ask.kind === "check"
     const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
     const history = check ? [ask.history, ask.why === "bouncing" ? CHECK_BOUNCING : ask.why === "again" ? CHECK_AGAIN : CHECK].filter(Boolean).join("\n") : ask.history
@@ -146,15 +146,15 @@ export class Client {
       if (!plan) throw new ApiError("unavailable")
       return plan
     } finally {
-      tell(spent, () => ({ microUsd: out?.priceMicroUsd }))
+      tell(() => ({ microUsd: out?.priceMicroUsd }))
     }
   }
 
   /**
-   * Ask Manina for the next action on this screen. `spent` is told the answer's id and the balance after it once the
-   * answer has been judged as before, also when it was judged invalid: its id is what reports it.
+   * Ask Manina for the next action on this screen. A run making the call is told the answer's id and the balance
+   * after it (calls.ts) once the answer has been judged as before, also when it was judged invalid: its id reports it.
    */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, spent?: (spent: Spent) => void): Promise<ActResult> {
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
     const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
     // Parsed once, here, as readAct would parse it (an answer that is not JSON is an invalid one), and the object
@@ -170,7 +170,7 @@ export class Client {
       if (typeof out === "string") throw new InvalidAnswerError()
       return readAct(out as object)
     } finally {
-      tell(spent, () => {
+      tell(() => {
         const { id, balanceMicroUsd, freeCreditMicroUsd } = (out ?? {}) as Record<string, unknown>
         return { actId: id, balanceMicroUsd, freeCreditMicroUsd }
       })

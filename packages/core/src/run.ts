@@ -672,7 +672,9 @@ class Loop {
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
     try {
-      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, spent: this.tally.call(ask.kind) })
+      const planner = this.brain.planner
+      // Counted here, at the call; the planner is given what it was given before.
+      const answer = await this.tally.call(ask.kind, () => planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal }))
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
@@ -764,16 +766,17 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
-      answer = await this.brain.actor.act({
-        goal: this.goal,
-        shot,
-        plan: shown.plan,
-        history: historyText(this.history, this.actorFrom),
-        runId: this.result.id,
-        signal: this.o.signal,
-        // Counted here, at the call itself: each ask of the actor is one.
-        spent: this.tally.call("act"),
-      })
+      // Counted here, at the call itself: each ask of the actor is one. The actor is given what it was given before.
+      answer = await this.tally.call("act", () =>
+        this.brain.actor.act({
+          goal: this.goal,
+          shot,
+          plan: shown.plan,
+          history: historyText(this.history, this.actorFrom),
+          runId: this.result.id,
+          signal: this.o.signal,
+        }),
+      )
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }

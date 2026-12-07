@@ -8,7 +8,9 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { chatActor, Client, findModel, listRuns, maninaBrain, meterOf, models, postJson, readAct, run as runTask, saveKey, saveRun, sayWith, Session, typesafeActor, writeConfig, type Actor, type Device, type Planner, type RunEvent, type RunResult, type Spent } from "../src/index.ts"
+import { chatActor, Client, findModel, listRuns, maninaBrain, meterOf, models, postJson, readAct, run as runTask, saveKey, saveRun, sayWith, Session, typesafeActor, writeConfig, type Actor, type Device, type Planner, type RunEvent, type RunResult } from "../src/index.ts"
+// Manina's own client tells the run what its answers say (`tell`); the fakes standing in for it here do the same.
+import { observing, tell, Tally, type Spent } from "../src/calls.ts"
 import { png } from "./png.ts"
 
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
@@ -54,16 +56,16 @@ test("the Manina account's calls: each kind counted, the act ids in order, the b
   // As the account answers: an id of its own, and the balance after it was paid for (the free credit first).
   const actor: Actor = {
     id: "manina",
-    act: async ({ spent }) => (n++, spent?.({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: Math.max(0, 600 - 300 * n) }), answer(script.shift()!)),
+    act: async () => (n++, tell(() => ({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: Math.max(0, 600 - 300 * n) })), answer(script.shift()!)),
     locate: nowhere,
   }
   const asked: string[] = []
   const planner: Planner = {
     id: "manina",
     sees: true,
-    plan: async ({ ask, spent }) => {
+    plan: async ({ ask }) => {
       asked.push(ask.kind)
-      spent?.({ microUsd: 600 })
+      tell(() => ({ microUsd: 600 }))
       return { plan: "1. Go to the app\n2. Fill in the name\n3. Go back", replan: "1. Go to the app\n2. Fill in the name\n3. Go back", type: "Ada", open: "Settings", check: "DONE" }[ask.kind]
     },
   }
@@ -80,23 +82,23 @@ test("the Manina account's calls: each kind counted, the act ids in order, the b
 })
 
 test("a run that ends early keeps what it used: an error, a stop, a step left for the person", async () => {
-  const planner: Planner = { id: "manina", plan: async ({ spent }) => (spent?.({ microUsd: 600 }), "1. Tap OK\n2. Tap Next") }
-  const paid = (n: number, spent?: (spent: Spent) => void) => (spent?.({ actId: id(n), balanceMicroUsd: 1000 - n }), answer(tap))
+  const planner: Planner = { id: "manina", plan: async () => (tell(() => ({ microUsd: 600 })), "1. Tap OK\n2. Tap Next") }
+  const paid = (n: number) => (tell(() => ({ actId: id(n), balanceMicroUsd: 1000 - n })), answer(tap))
 
   let calls = 0
-  const failing: Actor = { id: "manina", act: async ({ spent }) => (++calls === 2 ? Promise.reject(new Error("the model went away")) : paid(calls, spent)), locate: nowhere }
+  const failing: Actor = { id: "manina", act: async () => (++calls === 2 ? Promise.reject(new Error("the model went away")) : paid(calls)), locate: nowhere }
   const error = await run({ actor: failing, planner }, phone(), { goal: "g" })
   expect(error.status).toBe("error")
   expect(error.calls).toEqual({ ...none, act: 2, plan: 1, act_ids: [id(1)], balance_micro_usd: { first: 999, last: 999 }, planner_micro_usd: 600 })
 
   const stop = new AbortController()
   let n = 0
-  const stopping: Actor = { id: "manina", act: async ({ spent }) => (++n === 3 && stop.abort(), paid(n, spent)), locate: nowhere }
+  const stopping: Actor = { id: "manina", act: async () => (++n === 3 && stop.abort(), paid(n)), locate: nowhere }
   const stopped = await run({ actor: stopping, planner }, phone(), { goal: "g", signal: stop.signal })
   expect(stopped.status).toBe("stopped")
   expect(stopped.calls).toMatchObject({ act: 3, plan: 1, act_ids: [id(1), id(2), id(3)], balance_micro_usd: { first: 999, last: 997 } })
 
-  const unsure: Actor = { id: "manina", act: async ({ spent }) => (spent?.({ actId: id(9) }), answer({ ...tap, op_prob: 0.3 })), locate: nowhere }
+  const unsure: Actor = { id: "manina", act: async () => (tell(() => ({ actId: id(9) })), answer({ ...tap, op_prob: 0.3 })), locate: nowhere }
   const needs = await run({ actor: unsure, planner }, phone(), { goal: "g", steps: "Tap OK" })
   expect(needs.status).toBe("needs")
   expect(needs.calls).toEqual({ ...none, act: 1, act_ids: [id(9)] })
@@ -156,7 +158,7 @@ test("what an answer says of itself is read once: a value is checked and kept as
       return ++n === 1 ? id(1) : "fixture label"
     },
   }
-  const actor: Actor = { id: "manina", act: async ({ spent }) => (spent?.(shifty as Spent), answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const actor: Actor = { id: "manina", act: async () => (tell(() => shifty as Spent), answer({ op: "DONE", step: "done" })), locate: nowhere }
   const result = await run({ actor }, phone(), { goal: "g" })
   expect(reads).toEqual(["actId"])
   expect(result.calls?.act_ids).toEqual([id(1)])
@@ -170,7 +172,7 @@ test("only ids in the service's form and whole readings from 0 to 2^53 - 1 are k
     { actId: "act_0123456789abcdef0", balanceMicroUsd: 2 ** 53, freeCreditMicroUsd: 2 ** 53 - 1 },
     { actId: id(7), balanceMicroUsd: 4000, freeCreditMicroUsd: 2.5 },
   ]
-  const actor: Actor = { id: "manina", act: async ({ spent }) => (spent?.(told.shift()!), told.length ? answer(tap) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const actor: Actor = { id: "manina", act: async () => (tell(() => told.shift()!), told.length ? answer(tap) : answer({ op: "DONE", step: "done" })), locate: nowhere }
   const result = await run({ actor }, phone(), { goal: "g", mode: "always" })
   expect(outcome(result)).toEqual(["done", "done", ["TAP", "TAP", "TAP", "DONE"], []])
   expect(result.calls).toEqual({ ...none, act: 4, plan: 0, act_ids: [id(7)], balance_micro_usd: { first: 4000, last: 4000 }, free_credit_micro_usd: { first: 2 ** 53 - 1, last: 2 ** 53 - 1 } })
@@ -180,20 +182,21 @@ test("only ids in the service's form and whole readings from 0 to 2^53 - 1 are k
 test("the planner's prices are whole millionths of a dollar up to $1000, added exactly; anything else is left out", async () => {
   // Trace 5: fractions of a millionth are not prices the account charges, and are not rounded into the total.
   const prices: unknown[] = [600, 1e-7, 0.5, "600", -600, 1_000_000_001, 1e308, 1_000_000_000, 999_999_999]
-  const planner: Planner = { id: "manina", plan: async ({ spent }) => (spent?.({ microUsd: prices.shift() }), "x") }
+  const planner: Planner = { id: "manina", plan: async () => (tell(() => ({ microUsd: prices.shift() })), "x") }
   // One plan, then eight steps that each ask the planner for the text to type.
   let typed = 0
   const typing: Actor = { id: "manina", act: async () => answer(++typed <= 8 ? { op: "TYPE", step_text: "Fill in the name" } : { op: "DONE", step: "done" }), locate: nowhere }
-  const result = await run({ actor: typing, planner }, phone(), { goal: "g" })
-  expect(result.status).toBe("done")
+  const events: RunEvent[] = []
+  const result = await run({ actor: typing, planner }, phone(), { goal: "g", onEvent: (e) => events.push(e) })
+  expect(outcome(result, events.flatMap((e) => (e.type === "note" ? [e.text] : [])))).toEqual(["done", "done", [...Array(8).fill("TYPE"), "DONE"], []])
   expect(prices).toEqual([])
   expect(result.calls).toMatchObject({ plan: 1, type: 8, planner_micro_usd: 600 + 1_000_000_000 + 999_999_999 })
 })
 
 test("whatever an answer's metadata throws when read, the run goes on as main's", async () => {
   const trap = new Proxy({}, { get: () => { throw new Error("boom") } })
-  const actor: Actor = { id: "manina", act: async ({ spent }) => (spent?.(trap as Spent), answer({ op: "DONE", step: "done" })), locate: nowhere }
-  const planner: Planner = { id: "manina", plan: async ({ spent }) => (spent?.(trap as Spent), "1. Tap OK") }
+  const actor: Actor = { id: "manina", act: async () => (tell(() => trap as Spent), answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const planner: Planner = { id: "manina", plan: async () => (tell(() => trap as Spent), "1. Tap OK") }
   const result = await run({ actor, planner }, phone(), { goal: "g" })
   expect(outcome(result)).toEqual(["done", "done", ["DONE"], []])
   expect(result.calls).toEqual({ ...none, act: 1, plan: 1 })
@@ -256,8 +259,9 @@ const systemOne = Bun.serve({
 
 test("trace 1: TypeSafe's Jev says its usage; the call is counted, nothing of it is kept, and the run is the base's", async () => {
   const actor = typesafeActor("key", `http://127.0.0.1:${systemOne.port}/systemone`, "jev-latest", "typesafe")
-  const result = await run({ actor }, phone(), { goal: "g" })
-  expect(outcome(result)).toEqual(["done", "done", ["DONE"], []])
+  const events: RunEvent[] = []
+  const result = await run({ actor }, phone(), { goal: "g", onEvent: (e) => events.push(e) })
+  expect(outcome(result, events.flatMap((e) => (e.type === "note" ? [e.text] : [])))).toEqual(["done", "done", ["DONE"], []])
   expect(result.calls).toEqual({ ...none, act: 1 })
 })
 
@@ -270,6 +274,7 @@ const service = Bun.serve({
   fetch: (req) => (new URL(req.url).pathname === "/api/playground/plan" ? Response.json(reply.plan) : reply.raw !== undefined ? new Response(reply.raw) : Response.json(reply.act)),
 })
 afterAll(() => {
+  multipart.stop(true)
   provider.stop(true)
   service.stop(true)
   openai.stop(true)
@@ -317,9 +322,9 @@ test("the client tells each kind of planner answer's price, and an act answer's 
   reply = { plan: { plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings", priceMicroUsd: 612 }, act: { id: id(3), op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5, balanceMicroUsd: 3700, freeCreditMicroUsd: 0 } }
   const told: Spent[] = []
   const answers: string[] = []
-  for (const kind of ["plan", "replan", "check", "type", "open"] as const) answers.push(await client().plan("goal", "img", "run1", { kind, plan: "1. x" }, undefined, (spent) => told.push(spent)))
+  for (const kind of ["plan", "replan", "check", "type", "open"] as const) answers.push(await observing((spent) => told.push(spent), () => client().plan("goal", "img", "run1", { kind, plan: "1. x" })))
   expect(answers).toEqual(["1. Open Settings\n2. Tap WLAN", "1. Open Settings\n2. Tap WLAN", "1. Open Settings\n2. Tap WLAN", "hi", "Settings"])
-  const act = await client().act("goal", "img", "", "", "run1", undefined, (spent) => told.push(spent))
+  const act = await observing((spent) => told.push(spent), () => client().act("goal", "img", "", "", "run1"))
   expect(act).toEqual(readAct(reply.act as object))
   expect(told).toEqual([...Array(5).fill({ microUsd: 612 }), { actId: id(3), balanceMicroUsd: 3700, freeCreditMicroUsd: 0 }])
 })
@@ -328,15 +333,45 @@ const throwing = () => {
   throw new Error("the observer broke")
 }
 
-test("the client: an observer that throws changes no answer and no error", async () => {
-  reply = { plan: { plan: ["Tap OK"], text: "hi", priceMicroUsd: 612 }, act: { id: id(4), op: "DONE", op_prob: 0.9, step: "done", balanceMicroUsd: 1 } }
-  expect(await client().plan("goal", "img", "run1", { kind: "plan" }, undefined, throwing)).toBe("1. Tap OK")
-  expect(await client().plan("goal", "img", "run1", { kind: "type", step: "Type hi" }, undefined, throwing)).toBe("hi")
-  expect(await client().act("goal", "img", "", "", "run1", undefined, throwing)).toEqual(readAct(reply.act as object))
-  reply = { plan: { plan: [], priceMicroUsd: 612 }, act: { id: id(5), op: "DANCE", op_prob: 0.9, step: "step 1" } }
-  await expect(client().plan("goal", "img", "run1", { kind: "plan" }, undefined, throwing)).rejects.toThrow("Manina is unavailable right now")
-  await expect(client().act("goal", "img", "", "", "run1", undefined, throwing)).rejects.toThrow("invalid_answer")
+const rejecting = async () => {
+  await Promise.resolve()
+  throw new Error("fixture receipt write failed")
+}
+
+test("the client: an observer that throws, or whose promise rejects, changes no answer and no error", async () => {
+  for (const observer of [throwing, rejecting]) {
+    reply = { plan: { plan: ["Tap OK"], text: "hi", priceMicroUsd: 612 }, act: { id: id(4), op: "DONE", op_prob: 0.9, step: "done", balanceMicroUsd: 1 } }
+    expect(await observing(observer, () => client().plan("goal", "img", "run1", { kind: "plan" }))).toBe("1. Tap OK")
+    expect(await observing(observer, () => client().plan("goal", "img", "run1", { kind: "type", step: "Type hi" }))).toBe("hi")
+    expect(await observing(observer, () => client().act("goal", "img", "", "", "run1"))).toEqual(readAct(reply.act as object))
+    reply = { plan: { plan: [], priceMicroUsd: 612 }, act: { id: id(5), op: "DANCE", op_prob: 0.9, step: "step 1" } }
+    await expect(observing(observer, () => client().plan("goal", "img", "run1", { kind: "plan" }))).rejects.toThrow("Manina is unavailable right now")
+    await expect(observing(observer, () => client().act("goal", "img", "", "", "run1"))).rejects.toThrow("invalid_answer")
+  }
 })
+
+test("an observer's rejected promise leaves the process as main's: it exits 0, with nothing said of it", async () => {
+  // In a process of its own, as a caller of the hosted client would be: a rejection nobody handled would end it with 1.
+  const dir = mkdtempSync(join(tmpdir(), "manina-reject-"))
+  const script = join(dir, "reject.ts")
+  const src = join(import.meta.dir, "../src")
+  writeFileSync(script, `
+    import { Client, Session } from ${JSON.stringify(join(src, "index.ts"))}
+    import { observing } from ${JSON.stringify(join(src, "calls.ts"))}
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => Response.json(new URL(req.url).pathname.endsWith("/plan")
+      ? { plan: ["Tap OK"], priceMicroUsd: 600 } : { id: "act_0000000000000001", op: "DONE", op_prob: 0.9, step: "done", balanceMicroUsd: 450 }) })
+    const client = new Client(Session.fake("http://127.0.0.1:" + server.port))
+    const rejecting = async () => { await Promise.resolve(); throw new Error("fixture receipt write failed") }
+    const act = await observing(rejecting, () => client.act("goal", "img", "", "", "run1"))
+    const plan = await observing(rejecting, () => client.plan("goal", "img", "run1", { kind: "plan" }))
+    await Bun.sleep(50)
+    server.stop(true)
+    console.log(act.op, plan)
+  `)
+  const child = Bun.spawnSync(["bun", script], { env: { ...process.env, MANINA_CONFIG_DIR: dir, HOME: dir } })
+  expect([child.exitCode, child.stdout.toString().trim()]).toEqual([0, "DONE 1. Tap OK"])
+  expect(child.stderr.toString()).not.toContain("fixture receipt")
+}, 20_000)
 
 test("the client parses an act answer once, as main did, and reads a string or broken JSON as main did: invalid", async () => {
   reply = { plan: null, act: { id: id(6), op: "DONE", op_prob: 0.9, step: "done", big: Array(1000).fill(0) } }
@@ -345,7 +380,7 @@ test("the client parses an act answer once, as main did, and reads a string or b
   JSON.parse = ((...args: Parameters<typeof JSON.parse>) => (parses++, parse(...args))) as typeof JSON.parse
   try {
     const told: Spent[] = []
-    await client().act("goal", "img", "", "", "run1", undefined, (spent) => told.push(spent))
+    await observing((spent) => told.push(spent), () => client().act("goal", "img", "", "", "run1"))
     expect(parses).toBe(1)
     expect(told).toEqual([{ actId: id(6), balanceMicroUsd: undefined, freeCreditMicroUsd: undefined }])
   } finally {
@@ -355,4 +390,88 @@ test("the client parses an act answer once, as main did, and reads a string or b
     reply = { plan: null, act: null, raw }
     await expect(client().act("goal", "img", "", "", "run1")).rejects.toThrow("invalid_answer")
   }
+})
+
+// ---- What actors and planners are given is main's, key for key: nothing for the record goes through it. ----
+
+/** The keys main gave an actor and a planner. */
+const ACT_KEYS = ["goal", "shot", "plan", "history", "runId", "signal"]
+const PLAN_KEYS = ["goal", "shot", "runId", "ask", "signal"]
+const strict = (keys: string[], input: object) => {
+  if (Object.keys(input).join() !== keys.join()) throw new Error("unexpected keys: " + Object.keys(input).join())
+  structuredClone({ ...input, shot: null, signal: null })
+}
+
+test("a strict actor and a strict planner, which refuse any key main did not give them, run as on main", async () => {
+  const given: string[][] = []
+  const planner: Planner = { id: "lab/strict-planner", plan: async (input) => (given.push(Object.keys(input)), strict(PLAN_KEYS, input), "1. Tap OK") }
+  const actor: Actor = { id: "lab/strict-actor", act: async (input) => (given.push(Object.keys(input)), strict(ACT_KEYS, input), answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const events: RunEvent[] = []
+  const result = await run({ actor, planner }, phone(), { goal: "g", onEvent: (e) => events.push(e) })
+  // Main's run: the planner's plan, not the goal as the plan; done; no note.
+  expect(outcome(result, events.flatMap((e) => (e.type === "note" ? [e.text] : [])))).toEqual(["done", "done", ["DONE"], []])
+  expect(result.plan).toBe("1. Tap OK")
+  expect(given).toEqual([PLAN_KEYS, ACT_KEYS])
+  expect(result.calls).toEqual({ ...none, act: 1, plan: 1 })
+})
+
+/** An actor's own endpoint, which takes each thing it is given as a field of a multipart form. */
+const fields: string[][] = []
+const multipart = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: async (req) => (fields.push([...(await req.formData()).keys()]), Response.json({ op: "DONE", op_prob: 0.9, step: "done" })),
+})
+
+test("an actor that sends everything it is given to its endpoint sends what it sent on main: five fields, no function's source", async () => {
+  const actor: Actor = {
+    id: "lab/multipart",
+    act: async (input) => {
+      const form = new FormData()
+      for (const [key, value] of Object.entries(input)) {
+        if (value === undefined) continue
+        form.append(key === "shot" ? "image" : key, key === "shot" ? (value as { base64: string }).base64 : String(value))
+      }
+      const res = await fetch(`http://127.0.0.1:${multipart.port}/act`, { method: "POST", body: form })
+      return readAct((await res.json()) as object)
+    },
+    locate: nowhere,
+  }
+  const result = await run({ actor }, phone(), { goal: "g", steps: "Tap OK" })
+  expect(outcome(result)).toEqual(["done", "done", ["DONE"], []])
+  expect(fields).toEqual([["goal", "image", "plan", "history", "runId"]])
+})
+
+test("a planner of your own has no way into the record: one hosted act's id and readings are all it holds", async () => {
+  // Whatever it is given, it calls; there is nothing in it to call.
+  const planner: Planner = {
+    id: "lab/nonhosted",
+    plan: async (input) => {
+      for (const value of Object.values(input)) if (typeof value === "function") (value as (told: object) => void)({ microUsd: 700, actId: "act_aaaaaaaaaaaaaaaa", balanceMicroUsd: 55, freeCreditMicroUsd: 9 })
+      expect(Object.values(input).some((value) => typeof value === "function")).toBe(false)
+      return "1. Tap OK"
+    },
+  }
+  reply = { plan: null, act: { id: id(1), op: "DONE", op_prob: 0.9, step: "done", balanceMicroUsd: 450, freeCreditMicroUsd: 5 } }
+  const result = await run({ actor: maninaBrain(client()), planner }, phone(), { goal: "g" })
+  expect(outcome(result)).toEqual(["done", "done", ["DONE"], []])
+  expect(result.calls).toEqual({ ...none, act: 1, plan: 1, act_ids: [id(1)], balance_micro_usd: { first: 450, last: 450 }, free_credit_micro_usd: { first: 5, last: 5 } })
+})
+
+test("act ids are kept in order, a repeated one too", async () => {
+  const ids = [id(10), id(11), id(10)]
+  const actor: Actor = { id: "manina", act: async () => (tell(() => ({ actId: ids.shift() })), ids.length ? answer(tap) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const result = await run({ actor }, phone(), { goal: "g", mode: "always" })
+  expect(result.calls?.act_ids).toEqual([id(10), id(11), id(10)])
+})
+
+test("the planner's total is written while it is exact: at 2^53 - 1 it is, one more and only it is left out", () => {
+  const tally = new Tally()
+  // As if most of the total were already there, from answers before.
+  ;(tally as unknown as { price: number }).price = Number.MAX_SAFE_INTEGER - 600
+  tally.call("plan", () => tell(() => ({ microUsd: 600 })))
+  tally.call("act", () => tell(() => ({ actId: id(1) })))
+  expect(tally.written()).toEqual({ ...none, act: 1, plan: 1, act_ids: [id(1)], planner_micro_usd: Number.MAX_SAFE_INTEGER })
+  tally.call("replan", () => tell(() => ({ microUsd: 1 })))
+  expect(tally.written()).toEqual({ ...none, act: 1, plan: 1, replan: 1, act_ids: [id(1)] })
 })
