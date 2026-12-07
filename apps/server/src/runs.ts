@@ -4,7 +4,7 @@ import {
   account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
-import { NotReadyError } from "./phones.ts"
+import { isAny, NotReadyError } from "./phones.ts"
 
 /** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
 export interface Origin {
@@ -17,6 +17,10 @@ interface Live {
   at: string
   goal: string
   phone: string
+  /** The `Device.id` it holds. */
+  device: string
+  /** For `--phone iphone:any`: the --phone value of the iPhone it took. */
+  chosen?: string
   /** What the person sent that the run has not taken up yet. */
   messages: string[]
   /** The person's own steps as a plan; "" when a planner writes it. */
@@ -43,6 +47,8 @@ interface Live {
 
 export interface RunDeps {
   pickDevice: (spec?: string) => Promise<Device>
+  /** For `--phone iphone:any`: the iPhones a run may take, in the order they are tried (Phones.anyIphones). */
+  anyIphones?: () => { phone: string; device?: Device; why?: string }[]
   resolveBrain: () => Brain | Promise<Brain>
   /** A run's pauses, for tests; else the run's own. */
   pauses?: RunOptions["pauses"]
@@ -119,22 +125,56 @@ export class Runs {
     const brain = await Promise.resolve()
       .then(() => this.deps.resolveBrain())
       .catch(refused("no_model"))
-    const device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
-    // Busy is said on the error itself; a phone found not to be the one that mirrors is not ready.
-    const held = await this.hold(device, "run").catch(refused("no_phone"))
+    let device: Device, held: Disposable, chosen: string | undefined
+    if (isAny(request.phone)) ({ device, held, chosen } = await this.holdAny().catch(refused("no_phone")))
+    else {
+      device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
+      // Busy is said on the error itself; a phone found not to be the one that mirrors is not ready.
+      held = await this.hold(device, "run").catch(refused("no_phone"))
+    }
     try {
-      return this.startOn(request, origin, brain, device, held)
+      return this.startOn(request, origin, brain, device, held, chosen)
     } catch (error) {
       held[Symbol.dispose]()
       throw error
     }
   }
 
-  private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable): Live {
+  /**
+   * `--phone iphone:any`: the first iPhone, in the order given, that is ready and that nothing holds. It is held in
+   * the same step it is chosen (no wait between seeing it free and holding it), so two runs asking at once never
+   * get the same one. Taken by none: refused, with what each one is doing; nothing waits for one to be free.
+   */
+  private async holdAny(): Promise<{ device: Device; held: Disposable; chosen: string }> {
+    const offered = this.deps.anyIphones?.() ?? []
+    const why: string[] = []
+    let busy = false
+    for (const { phone, device, why: not } of offered) {
+      const owner = device && this.busy.get(device.id)
+      if (!device || owner) {
+        busy ||= Boolean(owner)
+        const running = owner === "run" && [...this.runs.values()].find((live) => !live.result && live.device === device!.id)
+        why.push(`${phone} ${not ? "is " + not : running ? `is running "${running.goal}"` : `is in use by ${owner === "run" ? "a run" : "another manina command"}`}`)
+        continue
+      }
+      try {
+        return { device, held: await this.hold(device, "run"), chosen: phone }
+      } catch (error) {
+        // Not the phone that mirrors, or taken while it was checked: the next one is tried.
+        if (!(error instanceof NotReadyError || error instanceof BusyError)) throw error
+        busy ||= error instanceof BusyError
+        why.push(`${phone}: ${(error as Error).message}`)
+      }
+    }
+    if (!offered.length) throw new NotReadyError("not_paired", "no iPhone has paired with this computer: run `manina iphone pair`")
+    throw coded(new Error(`no iPhone is free for iphone:any: ${why.join("; ")}. Wait for one (\`manina runs\`), or name one with --phone`), busy ? "busy" : "no_phone", "run.start")
+  }
+
+  private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable, chosen?: string): Live {
     stat("phone_used", { via: origin.way, agent: origin.agent })
     const mode = request.mode ?? readConfig().mode
     let counted: RunStats | undefined
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, device: device.id, ...(chosen ? { chosen } : {}), own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)

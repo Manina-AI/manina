@@ -59,7 +59,7 @@ export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
   const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
-  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), resolveBrain: brain, pauses: options.pauses }
+  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), anyIphones: options.anyIphones ?? (() => phones.anyIphones()), resolveBrain: brain, pauses: options.pauses }
   const runs = new Runs(deps)
   /** The run a request names in its path. */
   const liveRun = (id: string) => {
@@ -369,7 +369,7 @@ export function createApp(options: AppOptions) {
       way: oneOf(WAYS, c.req.header(STATS_HEADERS.way), "api"),
       agent: oneOf(AGENTS, c.req.header(STATS_HEADERS.agent) ?? "none", "other"),
     })
-    return c.json({ id: live.id, phone: live.phone })
+    return c.json({ id: live.id, phone: live.phone, ...(live.chosen ? { chosen: live.chosen } : {}) })
   })
   app.get("/runs", (c) => c.json({ runs: runs.going() }))
   // A message changes the task from the run's next step on. It is never an answer to a question the run asked.

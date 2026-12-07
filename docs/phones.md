@@ -205,6 +205,10 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
 - **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
   `MANINA_POINTER`, else the 15 Pro Max's.
+- **`--phone iphone:any`**, for a run only: `Phones.anyIphones` offers the paired iPhones in the order they were
+  added (connected and mirroring, or why not), and `Runs.holdAny` takes the first one nothing holds, holding it in
+  the same step it sees it free, so two runs asking at once get two phones. None free: refused with what each is
+  doing; nothing waits. The run says which it took (`chosen`). `any` and `all` cannot name a phone (`iphoneOf`).
 
 To do, with two phones in hand:
 
@@ -217,6 +221,10 @@ To do, with two phones in hand:
       `main`'s, and nothing is turned away.
 - [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, and on Wi-Fi and on a cable.
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
+- [ ] The skill's two-phone test (`skills/phone/references/two-phones.md`): a message from one test account shows a
+      banner on the other phone, `wait` sees it (note how long one read takes) and a tap at its place opens it;
+      a missed banner is found by the drag down from the top edge; the same with the receiving phone locked.
+- [ ] Two `run --phone iphone:any` at once on two free phones: each takes its own and says which.
 
 ### 3. Worth trying on the Mac first: touches instead of a pointer
 

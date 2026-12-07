@@ -942,6 +942,66 @@ test("a request refused for what the person can see to (no phone, a phone not re
   expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
 })
 
+test("--phone iphone:any takes the first iPhone that is ready and free and says which; two asking at once never get the same one", async () => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const phone = (id: string): Device => ({ ...device, id, name: "phone " + id, source: "iphone" })
+  const offered = [{ phone: "iphone:main", device: phone("iphone") }, { phone: "iphone:twelve", device: phone("iphone:twelve") }, { phone: "iphone:mini", why: "not mirroring" }]
+  const picked: (string | undefined)[] = []
+  const { app: pool, runs } = createApp({
+    token: "secret",
+    pickDevice: async (spec) => (picked.push(spec), offered[1]!.device!),
+    anyIphones: () => offered,
+    resolveBrain: () => ({ actor: { ...actor, act: async (o) => (await held, actor.act(o)) } }),
+  })
+  const post = async (body: object) => {
+    const res = await pool.request("http://127.0.0.1/runs", { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    return [res.status, await res.json()] as [number, Record<string, string>]
+  }
+  try {
+    // Asked at the same instant: each gets its own, in the order they were added.
+    const both = await Promise.all([post({ goal: "one", phone: "iphone:any" }), post({ goal: "two", phone: "iphone:any" })])
+    expect(both.map(([status, body]) => [status, body.chosen, body.phone])).toEqual([[200, "iphone:main", "phone iphone"], [200, "iphone:twelve", "phone iphone:twelve"]])
+    // None left: refused at once, with what each one is doing; nothing waits.
+    const [status, refused] = await post({ goal: "three", phone: "iphone:any" })
+    expect([status, refused.code]).toEqual([409, "busy"])
+    expect(refused.error).toBe('no iPhone is free for iphone:any: iphone:main is running "one"; iphone:twelve is running "two"; iphone:mini is not mirroring. Wait for one (`manina runs`), or name one with --phone')
+    // Without it nothing changes: the phone named is the one picked, and no `chosen` is said.
+    expect(picked).toEqual([])
+    const [named, body] = await post({ goal: "four", phone: "iphone:twelve" })
+    expect([named, body.error, "chosen" in body, picked]).toEqual([409, expect.stringContaining("another manina run is using this phone"), false, ["iphone:twelve"]])
+  } finally {
+    release()
+    await runs.stopAll()
+  }
+})
+
+test("iphone:any passes over an iPhone that a command holds or that is not the one that mirrors; with one iPhone it is that one", async () => {
+  const phone = (id: string): Device => ({ ...device, id, name: "phone " + id, source: "iphone" })
+  let offered: { phone: string; device?: Device; why?: string }[] = []
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const gated: Actor = { ...actor, act: async (o) => (await held, actor.act(o)) }
+  const runs = new Runs({ pickDevice: async () => { throw new Error("not asked for iphone:any") }, anyIphones: () => offered, resolveBrain: () => ({ actor: gated }) })
+  try {
+    offered = [{ phone: "iphone:main", device: { ...phone("iphone"), verify: async () => false } }, { phone: "iphone:twelve", device: phone("iphone:twelve") }]
+    expect(await runs.start({ goal: "g", phone: "iphone:any" })).toMatchObject({ chosen: "iphone:twelve", device: "iphone:twelve" })
+    // A command holds the first; the second is running: both said.
+    offered = [{ phone: "iphone:main", device: phone("iphone") }, offered[1]!]
+    using _command = await runs.hold(phone("iphone"))
+    const refused = await runs.start({ goal: "g", phone: "iphone:any" }).catch((error) => error)
+    expect(refused.message).toStartWith('no iPhone is free for iphone:any: iphone:main is in use by another manina command; iphone:twelve is running "g"')
+    // One iPhone: `iphone:any` (in any case) is that one, under the name `manina devices` lists it by.
+    offered = [{ phone: "iphone", device: phone("iphone:solo") }]
+    expect(await runs.start({ goal: "g", phone: "iPhone:ANY" })).toMatchObject({ chosen: "iphone", device: "iphone:solo" })
+    offered = []
+    await expect(runs.start({ goal: "g", phone: "iphone:any" })).rejects.toThrow("no iPhone has paired")
+  } finally {
+    release()
+    await runs.stopAll()
+  }
+})
+
 test("a direct phone command refused for what the person can see to is a 409 with its code too", async () => {
   let pickOne: () => Promise<{ phone: string; device: Device }> = async () => ({ phone: "android:test", device })
   const { app: refusing } = createApp({ token: "secret", pickDevice: async () => device, pickOne: () => pickOne(), resolveBrain: () => ({ actor }) })

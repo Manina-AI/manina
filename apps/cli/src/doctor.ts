@@ -95,8 +95,10 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   }
   // An iPhone is listed as --phone takes it: "iphone" for the only one, "iphone:NAME" beside others. One named that
   // is the only one is that one, and the server says whether the name is right.
-  const named = chosen?.startsWith("iphone:") ? chosen : undefined
-  let devices = list.devices.filter((d) => !chosen || chosen === d.platform || chosen === (d.platform === "android" ? `android:${d.id}` : d.id))
+  // iphone:any (and iphone:all) stand for a choice among the iPhones: each of them is checked.
+  const among = chosen === "iphone:any" || chosen === "iphone:all"
+  const named = chosen?.startsWith("iphone:") && !among ? chosen : undefined
+  let devices = list.devices.filter((d) => (among ? d.platform === "iphone" : !chosen || chosen === d.platform || chosen === (d.platform === "android" ? `android:${d.id}` : d.id)))
   if (named && !devices.length) devices = list.devices.filter((d) => d.id === "iphone")
   /** What --phone takes for a phone listed. */
   const spec = (d: DeviceInfo) => (d.platform === "android" ? `android:${d.id}` : (named ?? d.id))

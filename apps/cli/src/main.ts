@@ -33,6 +33,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)
       --phone android[:SERIAL]|iphone[:NAME]   which phone (default: the Android phone, else the paired iPhone)
+                                     iphone:any: the first paired iPhone that is ready and free, and it says which
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent

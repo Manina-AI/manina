@@ -11,7 +11,30 @@ export function iphoneOf(spec?: string): string | undefined {
   if (spec === undefined || spec === "iphone") return undefined
   const [kind, name] = phoneSpec(spec)
   if (kind !== "iphone" || !name) throw coded(new InputError(`not an iPhone: "${spec}" (iphone, or iphone:NAME)`), "no_phone", "phones.pick")
-  return iphoneName(name)
+  const chosen = iphoneName(name)
+  if (CHOICES.includes(chosen)) {
+    throw coded(new InputError(`"${chosen}" cannot name an iPhone: iphone:any and iphone:all stand for a choice among the iPhones. Give the phone another name`), "input_invalid", "phones.pick")
+  }
+  return chosen
+}
+
+/** Words that stand for a choice among the iPhones, so that no iPhone is called so: `iphone:any`, `iphone:all`. */
+export const CHOICES = ["any", "all"]
+
+/** Whether a --phone value is `iphone:any`: for a run, the first iPhone that is ready and free. */
+export const isAny = (spec?: string): boolean => spec?.toLowerCase() === "iphone:any"
+
+/**
+ * A --phone value that stands for a choice among the iPhones, where one phone is meant: refused. (A run takes
+ * `iphone:any` before it gets here: Runs.start.)
+ */
+function oneMeant(spec: string): void {
+  const [kind, id] = phoneSpec(spec)
+  if (kind !== "iphone" || !CHOICES.includes(id.toLowerCase())) return
+  const why = id.toLowerCase() === "any"
+    ? "iphone:any is for `manina run` only: a place on the screen belongs to the phone it was read from, so name the phone"
+    : "iphone:all is not built yet: name each phone"
+  throw coded(new InputError(`${why} (\`manina devices\` lists them)`), "input_invalid", "phones.pick")
 }
 
 /**
@@ -264,8 +287,31 @@ export class Phones {
     return { devices, problems }
   }
 
+  /**
+   * For `--phone iphone:any`: this Mac's paired iPhones in the order they were added, each by the --phone value
+   * `manina devices` lists it under; with `device` when it is connected and mirroring, else `why` not. Which of
+   * them is free is the caller's to say (Runs.start holds the one it takes in the same step).
+   */
+  anyIphones(): { phone: string; device?: Device; why?: string }[] {
+    const paired = iphoneHost() ? pairedIphones() : []
+    if (!paired.length) throw new NotReadyError("not_paired", "no iPhone has paired with this Mac: run `manina iphone pair`")
+    return paired.map((name) => {
+      const phone = paired.length === 1 ? "iphone" : `iphone:${name}`
+      try {
+        const device = this.hold(name)
+        const status = device.status()
+        if (!status.keyboard) return { phone, why: "not connected over Bluetooth" }
+        if (!status.mirroring) return { phone, why: "not mirroring" }
+        return { phone, device }
+      } catch (error) {
+        return { phone, why: (error as Error).message }
+      }
+    })
+  }
+
   /** Pick the phone: "android[:SERIAL]", "iphone[:NAME]", or "" for the only Android phone, else the paired iPhone. */
   async pick(spec = ""): Promise<Device> {
+    oneMeant(spec)
     const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
     if (kind === "iphone") return this.ready(id ? iphoneName(id) : undefined)
@@ -280,6 +326,7 @@ export class Phones {
    * several, none is guessed. The client chooses every action.
    */
   async one(spec?: string): Promise<{ phone: string; device: DirectDevice }> {
+    if (spec !== undefined) oneMeant(spec)
     let chosen = spec
     if (chosen === undefined) {
       const { devices, problems } = await this.list()

@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { IPhone, iphoneId, iphoneName, iphoneNames, setStatsSink, type IPhoneStatus } from "@manina/core"
+import { IPhone, iphoneHost, iphoneId, iphoneName, iphoneNames, setStatsSink, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
 import { iphoneOf, IPhoneWatch, missing, Phones, phoneSpec } from "../src/phones.ts"
 
@@ -22,10 +22,10 @@ const twoPhones = () =>
     { name: "work", identity: "02:00:00:00:00:02", owner: "B", phoneIp: "192.168.1.10" },
   ] }))
 
-/** Phones whose iPhones are stand-ins, by name, so that no native program is started. */
-function standIns(phones: Phones) {
+/** Phones whose iPhones are stand-ins, by name, so that no native program is started; `unlike` changes one's status. */
+function standIns(phones: Phones, unlike: Record<string, Partial<IPhoneStatus>> = {}) {
   const made = new Map<string, IPhone>()
-  const status = (name: string): IPhoneStatus => ({ name, receiver: name === "main" ? "Manina" : `Manina ${name}`, bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 })
+  const status = (name: string): IPhoneStatus => ({ name, receiver: name === "main" ? "Manina" : `Manina ${name}`, bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0, ...unlike[name] })
   Object.assign(phones, {
     hold: (name: string) => {
       if (!made.has(name)) made.set(name, Object.assign(Object.create(IPhone.prototype), { id: iphoneId(name), status: () => status(name) }))
@@ -73,6 +73,43 @@ test("`--phone iphone` is the only iPhone; with several paired it is refused, fo
   expect((await phones.pick("iphone:main")).id).toBe("iphone")
   expect(await phones.one("iphone:work")).toMatchObject({ phone: "iphone:work" })
   await expect(phones.pick("iphone:home")).rejects.toThrow('unknown phone "iphone:home" (this Mac\'s iPhones: iphone:main, iphone:work)')
+})
+
+test("iphone:any and iphone:all name no phone: refused as a name, and where one phone is meant, with why", async () => {
+  twoPhones()
+  const phones = standIns(new Phones(() => { throw new Error("no brain") }))
+  for (const spec of ["iphone:any", "iphone:ALL"]) expect(() => iphoneOf(spec)).toThrow("cannot name an iPhone: iphone:any and iphone:all stand for a choice among the iPhones")
+  const { app } = createApp({ token: "t" })
+  const pair = await app.request("/iphone/pair", { method: "POST", headers: { authorization: "Bearer t", "content-type": "application/json" }, body: JSON.stringify({ phone: "iphone:any" }) })
+  expect([pair.status, ((await pair.json()) as { code: string }).code]).toEqual([422, "input_invalid"])
+  // A direct command, or find: a place on the screen is one phone's.
+  const place = "iphone:any is for `manina run` only: a place on the screen belongs to the phone it was read from, so name the phone (`manina devices` lists them)"
+  await expect(phones.one("iphone:any")).rejects.toThrow(place)
+  await expect(phones.pick("iphone:Any")).rejects.toThrow(place)
+  await expect(phones.one("iphone:all")).rejects.toThrow("iphone:all is not built yet: name each phone")
+  await expect(phones.pick("iphone:all")).rejects.toThrow("iphone:all is not built yet")
+})
+
+test("the iPhones iphone:any chooses from: the paired ones in the order they were added, by the --phone value devices lists, with why one is not ready", () => {
+  writeFileSync(iphoneFile(), JSON.stringify({ phones: [
+    { name: "main", identity: "02:00:00:00:00:01", owner: "A" },
+    { name: "spare", identity: "02:00:00:00:00:03" },
+    { name: "twelve", identity: "02:00:00:00:00:02", owner: "B" },
+    { name: "mini", identity: "02:00:00:00:00:04", owner: "C" },
+  ] }))
+  const phones = standIns(new Phones(() => { throw new Error("no brain") }), { main: { mirroring: false }, mini: { keyboard: false } })
+  if (!iphoneHost()) return expect(() => phones.anyIphones()).toThrow("no iPhone has paired")
+  expect(phones.anyIphones().map(({ phone, device, why }) => [phone, device?.id ?? why])).toEqual([
+    ["iphone:main", "not mirroring"],
+    ["iphone:twelve", "iphone:twelve"],
+    ["iphone:mini", "not connected over Bluetooth"],
+  ])
+  // One paired: it is plain `iphone`, as `manina devices` lists it.
+  writeFileSync(iphoneFile(), JSON.stringify({ phones: [{ name: "main", identity: "02:00:00:00:00:01", owner: "A" }] }))
+  const one = standIns(new Phones(() => { throw new Error("no brain") }))
+  expect(one.anyIphones().map(({ phone, device }) => [phone, device?.id])).toEqual([["iphone", "iphone"]])
+  writeFileSync(iphoneFile(), JSON.stringify({ phones: [] }))
+  expect(() => phones.anyIphones()).toThrow("no iPhone has paired with this Mac")
 })
 
 test("two iPhones are held apart: one command on each at once, never two on the same one", async () => {

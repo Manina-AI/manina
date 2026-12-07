@@ -74,6 +74,8 @@ export interface RunStarted {
   id: string
   /** The phone's name. */
   phone: string
+  /** For `--phone iphone:any`: the --phone value of the iPhone the server chose (`iphone`, or `iphone:NAME`). */
+  chosen?: string
 }
 
 /** POST /runs/:id/answer: yes or no to the question with this id. */
