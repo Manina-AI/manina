@@ -102,13 +102,18 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 然后新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
 
-在 Claude Code 里也可以作为插件安装，会跟着本仓库更新：
+<details>
+<summary>或者装成 Claude Code 插件</summary>
 
-```sh
+先装好上面的 Manina，再在 Claude Code 里输入这条（不是终端）。插件会跟着本仓库自动更新。
+
+```text
 /plugin install manina --marketplace Manina-AI/manina
 ```
 
-或者先 `/plugin marketplace add Manina-AI/manina`，再 `/plugin install manina@manina-ai`（[详见](docs/claude-plugin.md)，英文）。
+旧版 Claude Code：先 `/plugin marketplace add Manina-AI/manina`，再 `/plugin install manina@manina-ai`（[详见](docs/claude-plugin.md)，英文）。
+
+</details>
 
 ## 更多
 
