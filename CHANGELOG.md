@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.
+  In a terminal, `manina model` asks for the actor (the model that looks at the screen and acts) and then the
+  planner, each from Manina, when signed in, and the models of the providers you connected; `manina model actor`
+  and `manina model planner` ask for one. With a name (`manina model actor openrouter/…`, `manina model planner
+  none`) it is set without asking, and a provider that is not connected is refused instead of saved. `manina model
+  list [PROVIDER]` lists the models. In the terminal interface, `/model` takes the place of `/models` and `/use`.
 - In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
   the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
   red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next

@@ -2,7 +2,8 @@ import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
 import { connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
-import { auth, models } from "./auth.ts"
+import { auth } from "./auth.ts"
+import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
@@ -20,8 +21,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   auth login [PROVIDER]            connect Manina or ChatGPT's Codex (opens the browser), or any model provider (an API key)
   auth list | logout [PROVIDER]    what is connected on this computer
-  auth use [--actor M] [--planner M|none]   which model looks at the screen and which one plans, as PROVIDER/MODEL
-  models [PROVIDER]                the models of a provider, or of every connected one
+  model                            which model looks at the screen and acts (the actor) and which one plans (the planner);
+                                   in a terminal, choose each from Manina and the providers you connected
+  model actor | planner [MODEL]    choose one of the two, or set it by name: manina, PROVIDER/MODEL (planner: none too)
+  model list [PROVIDER]            the models to choose from, or those of one provider
   devices                          phones this computer reaches (Android over adb; the iPhone paired with this Mac)
   iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
   iphone shot FILE                 the mirrored screen now
@@ -94,7 +97,7 @@ const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY
 
 const unknown = (command: string) => new UsageError(`unknown command "${command}" (manina help)`)
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["auth", "models", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -183,8 +186,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "auth":
         await auth(api, out, args)
         return 0
-      case "models":
-        await models(api, out, args)
+      case "model":
+        await model(api, out, args)
         return 0
       case "devices":
         await devices(api, out)

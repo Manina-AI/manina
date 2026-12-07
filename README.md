@@ -164,7 +164,7 @@ plan before it hands over: one specific goal per run, a bigger task split into s
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come. While it runs, what you type is a message that
 changes it, `? QUESTION` asks about it, and its own questions are answered in the same box; Esc stops it. `/help`
-lists the rest: `/phone`, `/mode`, `/models`, `/use`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`,
+lists the rest: `/phone`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`,
 `/follow ID`, `/history`, `/quit`. It is one more client of the same server: a task started in it goes on when you
 leave, and it follows an existing task automatically when exactly one is running. A task that is waiting on a
 question when the last client following it leaves takes that as a no.
@@ -280,7 +280,7 @@ On an iPhone (an Android run does none of what follows):
   With a planner that sees the screen, it asks the planner to check completion up to three times per run,
   including the checks for repeated steps below, with automatic planning and with your own steps (`--steps`)
   alike. The Manina account planner receives the screenshot. A chat planner receives the screenshot for a check
-  only when it is the actor's own model and takes pictures. With no planner (`--planner none`), or a different or
+  only when it is the actor's own model and takes pictures. With no planner (`manina model planner none`), or a different or
   text-only chat planner, the actor's `done` stands. When the planner returns remaining steps, the actor starts
   those steps with fresh history. The planner can still see the five most recent actions across that reset. Your
   own steps are never replaced: when a check finds the goal not done, the run goes on with your steps and the
@@ -348,8 +348,8 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 
 | Command | |
 |---|---|
-| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]`<br>`auth use [--actor M] [--planner M\|none]` | sign in to the Manina account (`auth login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina`, and `auth use`, are for [models of your own](#advanced-models-of-your-own) |
-| `models [PROVIDER]` | the models of a provider, or of every connected one |
+| `auth login [PROVIDER]`<br>`auth list`<br>`auth logout [PROVIDER]` | sign in to the Manina account (`auth login manina`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
+| `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
@@ -456,12 +456,13 @@ Existing providers are kept for development. No new providers will be added.
 | any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
 | an API of your own | the same | `manina auth login ID --api URL --model MODEL [--vision]` |
 
-A model is named `provider/model`. `manina models [PROVIDER]` lists them and marks the ones that take pictures.
+A model is named `provider/model`. `manina model list [PROVIDER]` lists them and marks the ones that take pictures.
 
 ```sh
 manina auth login deepseek
 manina auth login openrouter
-manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-flash
+manina model actor openrouter/qwen/qwen3-vl-235b-a22b-instruct
+manina model planner deepseek/deepseek-flash
 ```
 
 With nothing chosen:
@@ -469,7 +470,7 @@ With nothing chosen:
 - **the actor** is Manina when signed in, else TypeSafe when connected;
 - **the planner** is the Manina account's when it is the actor, else DeepSeek's when it is connected.
 
-`--planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
+`manina model planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 
 The actor receives screenshots and task context. A chat planner receives the goal and, when replanning, the plan
 and recent actions. On an iPhone, a chat planner that is the actor's own model and takes pictures also receives the
@@ -484,7 +485,8 @@ pictures, so any can be the actor:
 
 ```sh
 manina auth login openai-codex
-manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-luna
+manina model actor openai-codex/gpt-6.2-sol
+manina model planner openai-codex/gpt-5.6-luna
 ```
 
 A question to a running task (`manina ask "what did the price say?"`, or `? QUESTION` in the terminal of

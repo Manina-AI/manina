@@ -1,0 +1,56 @@
+import { expect, test } from "bun:test"
+import type { Connection } from "@manina/client"
+import type { AuthState } from "@manina/contracts"
+import { UsageError } from "../src/args.ts"
+import { choices, model } from "../src/model.ts"
+import { Output } from "../src/output.ts"
+
+const state = (config: AuthState["config"] = {}): AuthState => ({
+  providers: [
+    { id: "manina", name: "Manina", method: "browser", connected: true },
+    { id: "mine", name: "Mine", method: "key", connected: true },
+    { id: "other", name: "Other", method: "key", connected: false },
+  ],
+  config,
+})
+const models = [
+  { id: "mine/seer", name: "Seer", vision: true, chat: true },
+  { id: "mine/talker", name: "Talker", vision: false, chat: true },
+]
+
+test("the actor and the planner are each chosen from Manina and the models of what is connected", () => {
+  expect(choices("actor", state({ actor: "mine/seer" }), models)).toEqual([
+    { value: "manina", label: "Manina", hint: "your Manina account" },
+    { value: "mine/seer", label: "Seer", hint: "now" },
+  ])
+  expect(choices("planner", state(), models).map((c) => c.value)).toEqual(["manina", "mine/seer", "mine/talker", "none"])
+  const signedOut = { ...state(), providers: state().providers.slice(1) }
+  expect(choices("actor", signedOut, models).map((c) => c.value)).toEqual(["mine/seer"])
+})
+
+test("model actor and model planner set one of the two by name, from a connected provider only", async () => {
+  const puts: unknown[] = []
+  const api = {
+    get: async (path: string) => (path === "/auth" ? state() : { models }),
+    put: async (_path: string, body: object) => (puts.push(body), { ...body }),
+  } as unknown as Connection
+  const out = new Output(true)
+  const log = console.log
+  const said: string[] = []
+  console.log = (text: string) => void said.push(text)
+  try {
+    await model(api, out, ["actor", "mine/seer"])
+    await model(api, out, ["planner", "none"])
+    expect(puts).toEqual([{ actor: "mine/seer" }, { planner: "none" }])
+    expect(model(api, out, ["actor", "other/seer"])).rejects.toThrow('"other" is not connected: manina auth login other')
+    expect(model(api, out, ["actor", "none"])).rejects.toBeInstanceOf(UsageError)
+    // without a terminal nothing is asked: the two are said as they are, and a role alone is not enough
+    await model(api, out, [])
+    expect(model(api, out, ["planner"])).rejects.toBeInstanceOf(UsageError)
+    expect(puts).toHaveLength(2)
+    await model(api, out, ["list"])
+    expect(JSON.parse(said.at(-1)!).data.map((m: { id: string }) => m.id)).toEqual(["manina", "mine/seer", "mine/talker"])
+  } finally {
+    console.log = log
+  }
+})
