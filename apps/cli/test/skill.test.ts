@@ -85,7 +85,7 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
  * they reach. `help` only prints. Any other command acts on this computer before or without a server (`serve
  * --stop` ends the real one, `skill` writes files, `telemetry` and `schedule` change settings), so it is not run.
  */
-const STAND_IN = new Set(["auth", "models", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode", "doctor"])
+const STAND_IN = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode", "doctor"])
 const PRINTS_ONLY = new Set(["help"])
 /** Not commands: `main` says so before anything else (the misspellings checked below). */
 const NOT_COMMANDS = new Set(["screens", "open"])

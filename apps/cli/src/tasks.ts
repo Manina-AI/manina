@@ -327,7 +327,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
       return `${intent.title.padEnd(20)} ${intent.id}\n    ${intent.goal}${when}`
     })
     if (lines.length === 0) lines.push('No intents yet: manina intents add NAME "GOAL"')
-    else if (kind === "local") lines.push("", "Kept on this computer. Sign in with `manina auth login manina` to share intents with your account.")
+    else if (kind === "local") lines.push("", "Kept on this computer. Sign in with `manina login manina` to share intents with your account.")
     out.print(list, lines.join("\n"))
   } else if (sub === "add" || sub === "save") {
     const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true }, INTENTS_USAGE)
