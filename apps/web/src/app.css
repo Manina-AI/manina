@@ -49,7 +49,7 @@ kbd { font: 500 10px/1 var(--mono); }
 .wm { font-size: 15px; font-weight: 500; letter-spacing: -0.02em; }
 .tb-r { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .tb-r .mono { font-size: 11px; color: var(--ink3); }
-.body { flex: 1; display: grid; grid-template-columns: 244px minmax(0, 1fr) 356px; min-height: 0; }
+.body { flex: 1; display: grid; grid-template-columns: 244px minmax(0, 1fr) 440px; min-height: 0; }
 
 /* left: what can be picked */
 .rail { background: var(--rail); border-right: 1px solid var(--line); padding: 18px 0 0; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
@@ -163,11 +163,11 @@ kbd { font: 500 10px/1 var(--mono); }
 .sh .l { display: flex; align-items: center; gap: 8px; }
 .plate { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 0 18px; }
 .frame { border: 1px solid var(--ink); border-radius: 36px; padding: 7px; display: flex; min-height: 0; }
-.frame img { display: block; height: min(598px, calc(100vh - 190px)); width: auto; max-width: 300px; object-fit: contain; border-radius: 29px; }
-.frame.empty { width: 286px; height: min(612px, calc(100vh - 176px)); border-color: var(--ink3); align-items: center; justify-content: center; }
+.frame img { display: block; height: min(780px, calc(100vh - 150px)); width: auto; max-width: 380px; object-fit: contain; border-radius: 29px; }
+.frame.empty { width: 360px; height: min(794px, calc(100vh - 136px)); border-color: var(--ink3); align-items: center; justify-content: center; }
 .frame.empty p { padding: 0 34px; color: var(--ink3); line-height: 1.45; }
 .frame.empty b { display: block; color: var(--ink2); font-weight: 500; margin-bottom: 4px; }
-.cap { width: 286px; display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; font: 10px var(--mono); color: var(--ink3); letter-spacing: 0.05em; white-space: pre; }
+.cap { width: 360px; display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; font: 10px var(--mono); color: var(--ink3); letter-spacing: 0.05em; white-space: pre; }
 .cap b { font-weight: 400; color: var(--ink); }
 
 /* Make room for the controls in a small window or beside the phone preview. */

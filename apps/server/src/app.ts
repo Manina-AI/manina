@@ -111,7 +111,7 @@ export function createApp(options: AppOptions) {
     return c.json({ error: error.message, code, stage }, status)
   })
 
-  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules) }))
+  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks() }))
   app.post("/shutdown", (c) => {
     setTimeout(() => options.shutdown?.(), 50)
     return c.json({ ok: true })

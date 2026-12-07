@@ -4,7 +4,7 @@ import { account as savedAccount, removeCredential, saveCredential, type Account
 
 export class SignedOutError extends Error {
   constructor() {
-    super("not signed in: run `manina login manina`")
+    super("not signed in: run `manina login`")
   }
 }
 
@@ -101,7 +101,7 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       posted,
       new Promise<never>((_, reject) => {
         const timer = setTimeout(
-          () => reject(new Error("sign-in timed out after 10 minutes: run `manina login manina` again")),
+          () => reject(new Error("sign-in timed out after 10 minutes: run `manina login` again")),
           10 * 60_000,
         )
         timer.unref()

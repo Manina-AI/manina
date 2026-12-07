@@ -2,6 +2,7 @@ import type { Intent } from "@manina/contracts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
+import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
@@ -11,11 +12,14 @@ const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_
 
 /** A refused call, with what the person can do about it. */
 export class ApiError extends Error {
-  /** `timedOut`: no answer came in time. */
-  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false) {
+  /**
+   * `timedOut`: no answer came in time. `answer`: present when `status` is the direct answer to the request made (not
+   * one after a redirect), with its Retry-After header as it came.
+   */
+  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }) {
     super(
       {
-        signin: "signed out: run `manina login manina`",
+        signin: "signed out: run `manina login`",
         topup: "out of credit: top up at manina.ai/account",
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
         soon: "Run a task isn't open on this account yet",
@@ -112,7 +116,7 @@ export class Client {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: both,
       })
-      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status)
+      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.redirected ? undefined : { retryAfter: res.headers.get("retry-after") })
       return await res.text()
     } catch (error) {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
@@ -144,10 +148,29 @@ export class Client {
     return plan
   }
 
-  /** Ask Manina for the next action on this screen. */
+  /**
+   * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
+   * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
+   */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
-    return readAct(await this.call("POST", "/api/playground/act", body, 15_000, signal))
+    const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    // Parsed once, here; readAct judges it as before. What is not JSON, or is a JSON string, is no answer: readAct
+    // is given nothing to read, and says so as it did.
+    let out: unknown
+    try {
+      out = JSON.parse(text)
+    } catch {}
+    const said = () => (out ?? {}) as { id?: unknown; balanceMicroUsd?: unknown; freeCreditMicroUsd?: unknown }
+    let answer: ActResult
+    try {
+      answer = readAct(out === undefined || typeof out === "string" ? {} : (out as object))
+    } catch (error) {
+      keep(error, said)
+      throw error
+    }
+    keep(answer, said)
+    return answer
   }
 
   /** Find one element on a screen (billed as one call). */

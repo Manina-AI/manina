@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { findOrigin, linked, receiverNotices, REPO, SOURCE_FILES, sourceNotice } from "./receiver.ts"
 
@@ -20,10 +20,12 @@ describe("the receiver's notices in a package", () => {
     expect(linked("libplist 2.8.1 2.8.1\nOpenSSL 3.0.0 3.0.0\n").OpenSSL).toBe("3.0.0")
   })
 
-  test("SOURCE_FILES is every file of native/airplay", () => {
-    // a build directory made there by its README's commands, or a .DS_Store, is not source
-    const files = readdirSync(airplay, { withFileTypes: true }).filter((entry) => entry.isFile() && !entry.name.startsWith("."))
-    expect(files.map((entry) => entry.name).sort()).toEqual([...SOURCE_FILES].sort())
+  test("SOURCE_FILES is every file Git tracks in native/airplay, in any folder", () => {
+    // what is committed is the source (the release bundles it with git archive); a build directory is not
+    const listed = Bun.spawnSync(["git", "ls-files", "-z", "--", "."], { cwd: airplay })
+    expect(listed.exitCode).toBe(0)
+    const files = listed.stdout.toString().split("\0").filter(Boolean)
+    expect(files.sort()).toEqual([...SOURCE_FILES].sort())
   })
 
   test("a release's SOURCE.receiver names native/airplay at its tag, the files and how to build them", () => {

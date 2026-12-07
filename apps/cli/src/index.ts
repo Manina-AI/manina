@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { stat } from "@manina/core"
 import { commandStat, isServing } from "./command-stats.ts"
-import { commandArgs, main, ran } from "./main.ts"
+import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
 import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
+import { CHECK, checkInBackground, updateNotice } from "./update.ts"
 import { format } from "node:util"
 
 // In a terminal Bun paints everything `console.error` writes red. Most of what goes there is not an error (a page
@@ -13,6 +14,10 @@ console.error = (...parts: unknown[]) => void process.stderr.write(format(...par
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
+  process.exit(0)
+}
+if (argv[0] === CHECK) {
+  await checkInBackground()
   process.exit(0)
 }
 // the command and its subcommand by name only: never the goal, a path or anything else typed
@@ -27,4 +32,5 @@ if (command === "telemetry" && sub === "on") notice()
 const event = commandStat(args, { code, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
 if (event) stat("cli_command", event)
 flush()
+updateNotice(args, json(argv))
 process.exit(code)

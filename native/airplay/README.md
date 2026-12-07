@@ -37,6 +37,9 @@ cmake --build build -j 4
 
 The program is `build/receiver`. In a Mac archive of Manina it goes in place of `native/receiver`.
 
+CMake applies `peer.patch` only when it first unpacks UxPlay into a build directory: after changing `peer.patch`,
+build in a new directory (or remove `build` first).
+
 To link a modified libplist or OpenSSL, build it and name its static library to CMake:
 
 ```sh
@@ -49,14 +52,16 @@ The headers are those of the version pkg-config finds: on macOS UxPlay's `lib/CM
 `/usr/local/lib/pkgconfig` first, then in Homebrew's, so a library of another version than Homebrew's needs its
 `.pc` file in `/usr/local/lib/pkgconfig`.
 
-Without the network, from the UxPlay archive in `manina-receiver-source-X.Y.Z.tar.gz` (its name ends in the
-commit `CMakeLists.txt` pins):
+Without the network, from the directory unpacked from `manina-receiver-source-X.Y.Z.tar.gz`, which holds these files
+and the UxPlay archive named for the commit `CMakeLists.txt` pins:
 
 ```sh
-mkdir uxplay && tar -xzf UxPlay-COMMIT.tar.gz -C uxplay --strip-components 1
+commit="$(grep -oE 'UxPlay/tar\.gz/[0-9a-f]{40}' CMakeLists.txt | cut -d/ -f3)"
+mkdir uxplay && tar -xzf "UxPlay-$commit.tar.gz" -C uxplay --strip-components 1
 (cd uxplay && patch -p1 -i ../peer.patch)
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_UX="$PWD/uxplay"
 cmake --build build -j 4
 ```
 
-UxPlay is built for any CPU of its architecture; `-DNO_MARCH_NATIVE=OFF` builds it for this one only.
+On an Intel Mac, UxPlay is built for any x86-64 CPU; `-DNO_MARCH_NATIVE=OFF` builds it for this one only. On Apple
+Silicon the option changes nothing.

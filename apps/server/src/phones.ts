@@ -1,4 +1,4 @@
-import { androidDevices, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, openAndroid, pairedIphones, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Missing } from "@manina/core"
+import { androidDevices, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, pairedIphones, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -147,6 +147,23 @@ export class IPhoneWatch {
 }
 
 /**
+ * How an iPhone finds apps' icons and back arrows: by whichever provider looks at the screen; the model is asked
+ * exactly as before. The lookup belongs to the run that holds the phone when it starts, and is counted for that run
+ * when the model is asked, if it still holds the phone then; otherwise for none.
+ */
+export function locator(phone: Device, resolveBrain: () => Brain | Promise<Brain>): Locator {
+  return async (frame, text) => {
+    const meter = meterOf(phone)
+    const shot = await makeShot(frame)
+    const actor = (await resolveBrain()).actor
+    if (meter && meterOf(phone) === meter) meter.call()
+    const hit = await actor.locate({ shot, text })
+    if (!hit.on_screen || hit.present_prob < 0.5) return undefined
+    return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
+  }
+}
+
+/**
  * The phones this server reaches: Android phones over adb, and the iPhones it holds where this computer can host
  * them. Each iPhone has its own receiver and is held on its own (`Device.id`); they share one Bluetooth radio.
  */
@@ -189,12 +206,7 @@ export class Phones {
     if (held) return held.phone
     const phone = new IPhone(name)
     // Apps' icons and back arrows are found by whichever provider looks at the screen.
-    phone.locate = async (frame, text) => {
-      const shot = await makeShot(frame)
-      const hit = await (await this.resolveBrain()).actor.locate({ shot, text })
-      if (!hit.on_screen || hit.present_prob < 0.5) return undefined
-      return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
-    }
+    phone.locate = locator(phone, () => this.resolveBrain())
     phone.exclusive = async (verify) => {
       if (!this.holdFor) return verify()
       using held = await this.holdFor({ id: phone.id, verify })

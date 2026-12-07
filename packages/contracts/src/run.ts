@@ -47,6 +47,39 @@ export interface RunResult {
   messages?: string[]
   /** What the person sent too late: the run ended before its next step, and did nothing with these. */
   late?: string[]
+  /** The model calls the run made, and what the account's act answers said of themselves. Kept on this computer only; runs from before it have none. */
+  calls?: RunCalls
+}
+
+/**
+ * A run's model calls, each counted once when it is made (answered or not, however many times it is sent), and what
+ * the Manina account's act answers that the run was given said of themselves. Each value is read once and kept only
+ * when it passes a check (packages/core/src/calls.ts). No model's or provider's name is kept, and no cost of the
+ * planner or of a model of your own.
+ */
+export interface RunCalls {
+  /** Calls to the actor for the next action. */
+  act: number
+  /** Calls to a model to find one thing on an iPhone's screen: its back arrow, or an app's icon in Spotlight. */
+  locate: number
+  /** Calls to the planner, by kind: the first plan, a new one, a check before done, the text to type, the app to open. */
+  plan: number
+  replan: number
+  check: number
+  type: number
+  open: number
+  /**
+   * The valid id ("act_" and 16 hex digits) of each act answer of the Manina account the run was given, or that it
+   * was refused as invalid, in order.
+   */
+  act_ids: string[]
+  /**
+   * The Manina account's balance and its free credit, in whole millionths of a US dollar (0 to 2^53 - 1; a reading
+   * outside that is left out): the first and the last valid reading of each, from those act answers, each read after
+   * that answer was paid for.
+   */
+  balance_micro_usd?: { first: number; last: number }
+  free_credit_micro_usd?: { first: number; last: number }
 }
 
 /** What happens during a run, as it happens: for the terminal, and for any other client of the server. */

@@ -18,7 +18,7 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-[Install the build with the phone skill](#1-install) on your Mac, then run these commands.
+[Install Manina](#1-install) on your Mac, then run these commands.
 
 ```sh
 manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
@@ -37,24 +37,24 @@ Start a new Claude Code or Codex session from that shell and ask, “Open Settin
 
 ### 1. Install
 
-The phone skill and direct commands are on `main`. Published versions through `0.2.1-rc.4` predate them.
-Building this version requires access to the repository.
-To build the Mac package, install [Bun](https://bun.sh) 1.4 or later, Xcode Command Line Tools and the Homebrew
-dependencies (`brew install cmake pkg-config openssl libplist`).
+On macOS or Linux, one line, with no Node.js or npm needed:
 
 ```sh
-git clone https://github.com/Manina-AI/manina.git
-cd manina
-bun install --frozen-lockfile
-target="darwin-$(bun -p 'process.arch')"
-bun run build "$target"
-tar -xzf dist/*/"manina-$target.tar.gz" -C .build
-export PATH="$PWD/.build/manina-$target:$PATH"
+curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | sh
 ```
 
-Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. For a released
-version, use `npm i -g manina` (Node.js 18+) or unpack its [release archive](https://github.com/Manina-AI/manina/releases).
-`manina help` lists the commands in your installed version.
+It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
+release vX instead). Later, `manina update` brings it to the newest release.
+
+The same releases are on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
+the [releases page](https://github.com/Manina-AI/manina/releases); on Windows, use one of those two. Keep an unpacked
+archive's directory whole and on your `PATH`, so `manina` stays beside its iPhone helpers in `native/`.
+
+A Manina server from before 0.2.1 cannot say it is busy, so update to 0.2.1 when no task is running: a newer command
+would replace that server and end its task.
+
+`manina help` lists the commands in your installed version. To run Manina from source, see
+[Development](#development).
 
 ### 2. Pair the iPhone
 
@@ -324,6 +324,18 @@ A run ends as one of:
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps |
 
+With Manina's own actor, a busy model does not end the run as `error` at once. When Manina answers the actor's
+request for a step with 502, 503 or 504, the run waits, then asks the actor again about the same screenshot,
+provided the screen still looks the same (it takes a new screenshot only to compare), up to three times. It waits the
+seconds of the answer's `Retry-After`, or else about 1, 2 and 4 seconds, and starts no ask later than 20 seconds
+after the first busy answer; a `Retry-After` that would end past that is not waited. Nothing else of the step is
+done again, and it is still one step toward `--max-steps`. If the model is still busy, or the screen no longer looks
+the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further ask is made. A
+call that cannot connect, gets no answer in time or is refused (such as 402, out of credit) is not asked again. Each
+ask again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was
+lost on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges
+for one step.
+
 On an iPhone (an Android run does none of what follows):
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
@@ -417,6 +429,7 @@ iPhones).
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]` | the server (started when needed). `serve --ensure` prints its address and access token for a client |
+| `update [VERSION] [--check]` | for an install made by the installer: fetches the newest release (or release VERSION, a prerelease or an older one), checks it against the release's SHA256SUMS, tries it beside the version in use, and only then makes it the one `manina` runs; a failure on the way leaves the version in use as it was. It keeps that version and the one before, and for each agent whose skill Manina installed in the agent's own skill folder, installs the new version's skill (one put elsewhere with `skill install --to DIR` is not found). It stops no server: one that is running is replaced by the next command that uses the server and finds no task going on in it. `--check` only says which release is the newest, for any install. An install from npm (`npm i -g manina@latest`), an unpacked archive or a checkout is not updated: it says how |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
@@ -424,6 +437,7 @@ iPhones).
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
+| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |
 
 ## Your data
 
@@ -433,10 +447,27 @@ iPhones).
   provider of your own is said under [Advanced](#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
   while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
+- **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
+  something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
+  For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order
+  (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
+  (`balance_micro_usd`, `free_credit_micro_usd`), in whole millionths of a dollar from 0 to 2^53 − 1; anything else is
+  left out. `calls` holds no model's or provider's name, and no cost of the planner or of a model of your own.
+  `manina history show ID` prints them. They stay on this computer: the account's History and the usage stats do not
+  get them.
+- `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
+  readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the
+  planner calls, lookups and any other use of the account in between. For what one run cost the Manina account,
+  read `data.account.balanceMicroUsd` and `data.account.freeCredit.remainingMicroUsd` from `manina auth list --json`
+  before and after it while nothing else uses the account; a provider of your own is paid apart.
 - **Signed in,** the CLI also tries to sync the run to the account's History. It sends the goal, the plan and what each
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
+- **A newer release:** about once a day, after a command in a terminal, a release build asks github.com which
+  release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the background, and says so
+  when one is out; `manina update` asks it too, and downloads from GitHub. The request carries nothing about you: no
+  account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
   `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
   Manina's models or run history, including the text passed to `type`.
@@ -627,8 +658,11 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 - publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
   `SHA256SUMS`.
 
+[`install.sh`](install.sh) is read from `main` by everyone who installs with it, and fetches the newest release (or
+the one asked for): it has to keep installing every release from 0.2.1 on.
+
 CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
-the release workflow, `scripts/`, `native/`, `npm/` or `third-party-licenses/` also builds and runs the Linux x64
+the release workflow, `scripts/`, `native/`, `npm/`, `install.sh` or `third-party-licenses/` also builds and runs the Linux x64
 program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
 
 `gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a

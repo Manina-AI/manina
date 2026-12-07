@@ -34,6 +34,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait",
   // a coding agent's skill for them, and what is in the way of using the phone
   "skill", "doctor",
+  // the newest version, installed
+  "update",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */

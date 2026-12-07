@@ -9,6 +9,7 @@ import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { skillCommand } from "./skill.ts"
+import { update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
 import { offBecause, setOff } from "./telemetry.ts"
@@ -79,6 +80,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
+  update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
+                                   and made the one in use; --check only says which is the newest
   version
 
   --json on any command prints JSON.
@@ -177,6 +180,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         if (a.rest.length || (chosen !== undefined && !/^(iphone(:.+)?|android(:.+)?)$/.test(chosen))) throw new UsageError(usage)
         return await doctor(out, connectTo, chosen)
       }
+      case "update":
+        return await update(out, args)
       case "telemetry": {
         if (args[0] === "on" || args[0] === "off") setOff(args[0] === "off")
         else if (args[0] !== undefined) throw new UsageError("manina telemetry [on | off]")
