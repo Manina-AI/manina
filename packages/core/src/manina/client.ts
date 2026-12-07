@@ -2,6 +2,7 @@ import type { Intent } from "@manina/contracts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
+import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
@@ -144,10 +145,29 @@ export class Client {
     return plan
   }
 
-  /** Ask Manina for the next action on this screen. */
+  /**
+   * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
+   * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
+   */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
-    return readAct(await this.call("POST", "/api/playground/act", body, 15_000, signal))
+    const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    // Parsed once, here; readAct judges it as before. What is not JSON, or is a JSON string, is no answer: readAct
+    // is given nothing to read, and says so as it did.
+    let out: unknown
+    try {
+      out = JSON.parse(text)
+    } catch {}
+    const said = () => (out ?? {}) as { id?: unknown; balanceMicroUsd?: unknown; freeCreditMicroUsd?: unknown }
+    let answer: ActResult
+    try {
+      answer = readAct(out === undefined || typeof out === "string" ? {} : (out as object))
+    } catch (error) {
+      keep(error, said)
+      throw error
+    }
+    keep(answer, said)
+    return answer
   }
 
   /** Find one element on a screen (billed as one call). */

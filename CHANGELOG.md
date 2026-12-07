@@ -8,6 +8,12 @@
   `--anthropic` or `--device` is given without a provider.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
+- A run's record on this computer (`runs.jsonl`, `manina history show ID`) now counts its model calls under `calls`:
+  act calls, the iPhone's lookups that asked a model, and planner calls by kind; and, for the Manina account's act
+  answers the run itself was given back, their valid ids and the first and last valid readings of the account's
+  balance and free credit. The planner's cost and the tokens and cost of a model of your own are not recorded yet.
+  What an answer says never changes how the run goes: the account's History and the usage stats get what they got
+  before, and older records read as they did.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
   logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
 - `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.

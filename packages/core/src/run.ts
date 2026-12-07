@@ -8,6 +8,7 @@ import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
+import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { describeFailure } from "./failure.ts"
@@ -26,7 +27,7 @@ const WAIT_MS = 1000
  */
 export const DEFAULT_MAX_STEPS = 100
 
-export type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
+export type { RunCalls, RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 
 export interface RunOptions {
   /** The run's id; one is made when absent. */
@@ -487,6 +488,14 @@ class Loop {
     taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
   }
   private planned = false
+  /**
+   * The model calls made and what the Manina account's act answers said of themselves, for the run's record (never
+   * the usage stats). Counted at each call the run makes, once however many times the call is sent.
+   */
+  private tally = new Tally()
+  /** For the phone's own lookups: each one that asks a model is counted, while this run holds the phone. */
+  readonly meter: Meter = { call: () => this.tally.lookup() }
+  private release: () => void
   /** The step it is at, the kind of action it is on, and the plan step the model chose before this one, and how often in a row. */
   private at = 0
   private kind: ActionKind = "none"
@@ -536,6 +545,8 @@ class Loop {
       seconds: 0,
       steps: [],
     }
+    // The phone's own lookups count for this run from here until it ends (see Loop.run).
+    this.release = metering(device, this.meter)
   }
 
   private emit(event: RunEvent) {
@@ -576,67 +587,74 @@ class Loop {
   }
 
   async run(): Promise<RunResult> {
-    const started = Date.now()
-    const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
-    await this.fromHome()
-    for (let n = 1; ; n++) {
-      if (max > 0 && n > max) {
-        this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
-        break
-      }
-      let more = false
-      const stepStarted = Date.now()
-      try {
-        const before = this.acted
-        more = await this.step(n)
-        // Done: a step the run went on from, or the one that ended it done. One that ended it otherwise is not.
-        if (more || this.result.status === "done") this.counts.steps_done++
-        // Waiting and planning again on a screen that stays the same are not progress: a run that only does those is stuck.
-        this.idle = this.acted === before && !this.changed ? this.idle + 1 : 0
-        if (more && this.idle >= IDLE_LIMIT) {
-          this.end("needs", `nothing was done on the phone for ${IDLE_LIMIT} steps in a row: stuck on this screen`, { code: "stuck", stage: "run.decide" })
-          more = false
+    // The phone's lookups are this run's until it ends, however it ends: let go as the run's own end, with no step
+    // of its own between the run's last line and the caller.
+    try {
+      const started = Date.now()
+      const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
+      await this.fromHome()
+      for (let n = 1; ; n++) {
+        if (max > 0 && n > max) {
+          this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
+          break
         }
-      } catch (error) {
-        if (!this.stopped) this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
-        more = false
-        if (!this.stopped) break
-      } finally {
-        this.counts.last_step_ms = Date.now() - stepStarted
+        let more = false
+        const stepStarted = Date.now()
+        try {
+          const before = this.acted
+          more = await this.step(n)
+          // Done: a step the run went on from, or the one that ended it done. One that ended it otherwise is not.
+          if (more || this.result.status === "done") this.counts.steps_done++
+          // Waiting and planning again on a screen that stays the same are not progress: a run that only does those is stuck.
+          this.idle = this.acted === before && !this.changed ? this.idle + 1 : 0
+          if (more && this.idle >= IDLE_LIMIT) {
+            this.end("needs", `nothing was done on the phone for ${IDLE_LIMIT} steps in a row: stuck on this screen`, { code: "stuck", stage: "run.decide" })
+            more = false
+          }
+        } catch (error) {
+          if (!this.stopped) this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
+          more = false
+          if (!this.stopped) break
+        } finally {
+          this.counts.last_step_ms = Date.now() - stepStarted
+        }
+        if (this.stopped) {
+          this.end("stopped", "stopped")
+          break
+        }
+        if (!more) break
+        await Bun.sleep(this.o.pauses?.settle ?? SETTLE_MS)
+        if (this.stopped) {
+          this.end("stopped", "stopped")
+          break
+        }
       }
-      if (this.stopped) {
-        this.end("stopped", "stopped")
-        break
+      this.result.plan = this.plan.plan
+      this.result.seconds = (Date.now() - started) / 1000
+      if (this.o.onStats) {
+        const c = this.counts
+        const ms = (value: number) => Math.round(value / 100) * 100
+        this.o.onStats({
+          ...c,
+          failed_step: this.at,
+          failed_action: this.kind,
+          step_attempts: this.attempts,
+          ...(this.confidence != null ? { failed_confidence: Math.round(this.confidence * 100) / 100 } : {}),
+          steps: this.result.steps.length,
+          messages: this.said.length,
+          screen_ms: ms(c.screen_ms),
+          plan_ms: ms(c.plan_ms),
+          model_ms: ms(c.model_ms),
+          phone_ms: ms(c.phone_ms),
+          last_step_ms: ms(c.last_step_ms),
+        })
       }
-      if (!more) break
-      await Bun.sleep(this.o.pauses?.settle ?? SETTLE_MS)
-      if (this.stopped) {
-        this.end("stopped", "stopped")
-        break
-      }
+      this.result.calls = this.tally.written()
+      this.emit({ type: "end", result: this.result })
+      return this.result
+    } finally {
+      this.release()
     }
-    this.result.plan = this.plan.plan
-    this.result.seconds = (Date.now() - started) / 1000
-    if (this.o.onStats) {
-      const c = this.counts
-      const ms = (value: number) => Math.round(value / 100) * 100
-      this.o.onStats({
-        ...c,
-        failed_step: this.at,
-        failed_action: this.kind,
-        step_attempts: this.attempts,
-        ...(this.confidence != null ? { failed_confidence: Math.round(this.confidence * 100) / 100 } : {}),
-        steps: this.result.steps.length,
-        messages: this.said.length,
-        screen_ms: ms(c.screen_ms),
-        plan_ms: ms(c.plan_ms),
-        model_ms: ms(c.model_ms),
-        phone_ms: ms(c.phone_ms),
-        last_step_ms: ms(c.last_step_ms),
-      })
-    }
-    this.emit({ type: "end", result: this.result })
-    return this.result
   }
 
   /**
@@ -671,6 +689,7 @@ class Loop {
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
     try {
+      this.tally.count(ask.kind)
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
@@ -763,6 +782,9 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
+      // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
+      // recorded: that very object, whoever made it and whenever.
+      this.tally.count("act")
       answer = await this.brain.actor.act({
         goal: this.goal,
         shot,
@@ -771,6 +793,10 @@ class Loop {
         runId: this.result.id,
         signal: this.o.signal,
       })
+      this.tally.answered(answer)
+    } catch (error) {
+      this.tally.answered(error)
+      throw error
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }
