@@ -18,7 +18,7 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-[Install the build with the phone skill](#1-install) on your Mac, then run these commands.
+[Install Manina](#1-install) on your Mac, then run these commands.
 
 ```sh
 manina iphone pair             # follow the pairing and Screen Mirroring prompts on the iPhone
@@ -44,27 +44,17 @@ curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | 
 ```
 
 It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
-release vX instead). Later, `manina update` brings it to the newest release. The same releases are on npm (`npm i -g
-manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on the
-[releases page](https://github.com/Manina-AI/manina/releases); on Windows, use one of those two.
+release vX instead). Later, `manina update` brings it to the newest release.
 
-The phone skill and direct commands are on `main`. Published versions through `0.2.1-rc.4` predate them.
-Building this version requires access to the repository.
-To build the Mac package, install [Bun](https://bun.sh) 1.4 or later, Xcode Command Line Tools and the Homebrew
-dependencies (`brew install cmake pkg-config openssl libplist`).
+The same releases are on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
+the [releases page](https://github.com/Manina-AI/manina/releases); on Windows, use one of those two. Keep an unpacked
+archive's directory whole and on your `PATH`, so `manina` stays beside its iPhone helpers in `native/`.
 
-```sh
-git clone https://github.com/Manina-AI/manina.git
-cd manina
-bun install --frozen-lockfile
-target="darwin-$(bun -p 'process.arch')"
-bun run build "$target"
-tar -xzf dist/*/"manina-$target.tar.gz" -C .build
-export PATH="$PWD/.build/manina-$target:$PATH"
-```
+A Manina server from before 0.2.1 cannot say it is busy, so update to 0.2.1 when no task is running: a newer command
+would replace that server and end its task.
 
-Keep the unpacked directory on the agent's `PATH` so `manina` stays beside its iPhone helpers. `manina help` lists
-the commands in your installed version.
+`manina help` lists the commands in your installed version. To run Manina from source, see
+[Development](#development).
 
 ### 2. Pair the iPhone
 

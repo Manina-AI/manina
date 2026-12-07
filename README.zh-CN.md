@@ -18,7 +18,7 @@ agent 可以自己一步步操作手机，也可以把整个任务交给 Manina 
 
 </div>
 
-先在 Mac 上[安装带手机 skill 的版本](#1-安装)，然后运行：
+先在 Mac 上[安装 Manina](#1-安装)，然后运行：
 
 ```sh
 manina iphone pair             # 按提示在 iPhone 上配对并开启屏幕镜像
@@ -43,23 +43,16 @@ curl -fsSL https://raw.githubusercontent.com/Manina-AI/manina/main/install.sh | 
 ```
 
 它把最新的正式版装到 `~/.manina`，并把命令链接到 `~/.local/bin`（`MANINA_VERSION=X` 则安装 vX 这个发布版）。以后用
-`manina update` 更新到最新的正式版。同样的发布版也可以从 npm 安装（`npm i -g manina`，Node.js 18 或更新版本；用
-`npm i -g manina@latest` 更新），或解压[发布页](https://github.com/Manina-AI/manina/releases)上的压缩包；Windows 上请用这两种之一。
+`manina update` 更新到最新的正式版。
 
-`main` 已包含手机 skill 和直接操作命令。截至 `0.2.1-rc.4` 的发布版都早于这两项功能。构建这个版本需要有权访问仓库。
-在 Mac 上构建需要 [Bun](https://bun.sh) 1.4 或更新版本、Xcode Command Line Tools 和 Homebrew 依赖（`brew install cmake pkg-config openssl libplist`）。然后运行：
+同样的发布版也可以从 npm 安装（`npm i -g manina`，Node.js 18 或更新版本；用 `npm i -g manina@latest` 更新），或解压
+[发布页](https://github.com/Manina-AI/manina/releases)上的压缩包；Windows 上请用这两种之一。解压出的目录请保持完整并放在
+`PATH` 中，让 `manina` 和 `native/` 里驱动 iPhone 的辅助程序保持相邻。
 
-```sh
-git clone https://github.com/Manina-AI/manina.git
-cd manina
-bun install --frozen-lockfile
-target="darwin-$(bun -p 'process.arch')"
-bun run build "$target"
-tar -xzf dist/*/"manina-$target.tar.gz" -C .build
-export PATH="$PWD/.build/manina-$target:$PATH"
-```
+0.2.1 之前的 Manina 服务进程无法告知自己是否有任务在进行，所以请在没有任务运行时更新到 0.2.1：否则新版本的命令会替换掉那个服务进程，
+其中的任务也随之结束。
 
-请把解压出的目录保留在 agent 的 `PATH` 中，让 `manina` 和驱动 iPhone 的辅助程序保持相邻。用 `manina help` 可查看已安装版本支持的命令。
+用 `manina help` 可查看已安装版本支持的命令。要从源码运行，见[开发](#开发)。
 
 ### 2. 配对 iPhone
 
