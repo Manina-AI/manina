@@ -1822,14 +1822,15 @@ test("own steps, round 5: a sure TYPE on a line nothing touched, with nobody ask
 /**
  * Round 6 of #104. Subject (y 300), Body (y 600) and Spotlight's search box. Typing goes in as the iPhone keys it
  * (`runs`): a full-width mark as its ASCII one, and a tab as the Tab key, which moves the focus from Body to Subject.
- * An OPEN types the app's name into Spotlight, and the focus stays there. `lands`: of the first write, that many
+ * An OPEN types the app's name into Spotlight, and the focus stays there; `opens`: the app opens, Spotlight goes with
+ * what was typed into it, and no field has the focus until one is tapped. `lands`: of the first write, that many
  * characters land, then it reports failure, as when the iPhone's read-back does not see the text. The planner sees
  * the screen and confirms only `want`.
  */
 type KeyField = "subject" | "body" | "search"
-function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<Record<KeyField, string>>; lands?: number } = {}) {
+function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<Record<KeyField, string>>; lands?: number; opens?: boolean } = {}) {
   const fields: Record<KeyField, string> = { subject: "", body: "", search: "", ...o.start }
-  let focus: KeyField = "body"
+  let focus: KeyField | null = "body"
   let writes = 0
   const device: Device = {
     ...phone(false, "iphone").device,
@@ -1837,13 +1838,14 @@ function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<
       const h = [...JSON.stringify([fields, focus])].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7)
       return png(540, 1170, (x, y) => (y > 100 && y < 140 + h && x < 200 ? 255 : 0))
     },
-    open: async (app) => ((focus = "search"), (fields.search += app), undefined),
+    open: async (app) => ((focus = o.opens ? null : "search"), o.opens || (fields.search += app), undefined),
+    tap: async (_, y) => ((focus = Math.abs(y - 600) < 50 ? "body" : Math.abs(y - 300) < 50 ? "subject" : focus), undefined),
     type: async (text) => {
       writes++
       const keyed = [...runs(text).pieces.map(([, piece]) => piece).join("")]
       for (const c of o.lands !== undefined && writes === 1 ? keyed.slice(0, o.lands) : keyed) {
         if (c === "\t") focus = focus === "body" ? "subject" : "body"
-        else fields[focus] += c
+        else if (focus) fields[focus] += c
       }
       if (o.lands !== undefined && writes === 1) throw new Error("typed, but not seen on the screen afterwards")
     },
@@ -1851,7 +1853,7 @@ function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<
   let checks = 0
   const planner: Planner = { id: "p", sees: true, plan: async () => (checks++, (Object.keys(fields) as KeyField[]).every((f) => fields[f] === (want[f] ?? "")) ? "DONE" : "1. Fix the fields") }
   const shown = () => Object.fromEntries(Object.entries(fields).filter(([, text]) => text))
-  return { device, planner, checks: () => checks, shown, focused: () => focus, focus: (f: KeyField) => (focus = f), put: (f: KeyField, text: string) => (fields[f] += text) }
+  return { device, planner, checks: () => checks, shown, focused: () => focus ?? "body", focus: (f: KeyField) => (focus = f), put: (f: KeyField, text: string) => (fields[f] += text) }
 }
 
 /**
@@ -1884,15 +1886,27 @@ test("own steps, round 6: a field that already holds the text gets it again, as 
   expect(await keyed('type "tea"', [sureType(1)], keyboard({ body: "tea" }, { start: { body: "tea" } }), () => {})).toEqual(limit)
 })
 
-// Opening an app types its name into Spotlight: from then on the run takes no text from the person's lines, and the
-// TYPE goes as on main (72b3aa5: NotesNotes in the search box). Main's fallback in the same state types there too.
-test("own steps, round 6: after an OPEN, a sure TYPE is handed back, as on main", async () => {
+// Class (b): an OPEN types the app's name into Spotlight; with the focus left there, main's fallback types the
+// next line there too, as the new path does. Put the tap on the field in a step of its own before it.
+test("own steps, round 6: with the focus left in Spotlight after an OPEN, the text goes there, as main's fallback types it", async () => {
   const notes = (k: ReturnType<typeof keyboard>) => () => (k.focus("body"), k.put("body", "Notes"))
   const open = () => answer({ op: "OPEN", step: "step 1", op_prob: 0.98, step_text: "Open Notes" })
-  const analogue = keyboard({ body: "Notes", search: "Notes" })
-  expect(await keyed('Open Notes\ntype "Notes"', [open(), weakBody(2, 'type "Notes"')], analogue, notes(analogue))).toEqual({ status: "needs", fields: { search: "NotesNotes" }, questions: 1, checks: 1 })
-  const k = keyboard({ body: "Notes", search: "Notes" })
-  expect(await keyed('Open Notes\ntype "Notes"', [open(), sureType(2)], k, notes(k))).toEqual({ status: "done", fields: { search: "Notes", body: "Notes" }, questions: 1, checks: 1 })
+  const limit = { status: "needs", fields: { search: "NotesNotes" }, questions: 1, checks: 1 }
+  for (const first of [weakBody(2, 'type "Notes"'), sureType(2)]) {
+    const k = keyboard({ body: "Notes", search: "Notes" })
+    expect(await keyed('Open Notes\ntype "Notes"', [open(), first], k, notes(k))).toEqual(limit)
+  }
+})
+
+// The file most people write: open the app, tap the field, type. Opening the app does not turn the line's text
+// off: it is typed once, the check confirms it, and the run is done, followed or not (a42dc90: handed back).
+test("own steps: Open Notes, tap the field, then a sure TYPE for the line types it once and the run is done", async () => {
+  const steps = 'Open Notes\nTap the new note button\ntype "hello"'
+  for (const followed of [false, true]) {
+    const k = keyboard({ body: "hello" }, { opens: true })
+    const script = [answer({ op: "OPEN", step: "step 1", op_prob: 0.98, step_text: "Open Notes" }), answer({ step: "step 2", step_text: "Tap the new note button", point: { x: 270, y: 600 }, present_prob: 0.9 }), sureType(3)]
+    expect(await keyed(steps, script, k, followed ? () => {} : undefined)).toEqual({ status: "done", fields: { body: "hello" }, questions: 0, checks: 1 })
+  }
 })
 
 // Class (a): after a write that reports failure, main's fallback asks nothing about typing, and what landed shows on
