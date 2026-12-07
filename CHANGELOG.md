@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- iPhone with the screen sideways (a video full screen, a game): `tap`, `swipe`, `back`, `home`, `press` and `drag`
+  follow the picture once a picture shows it sideways. Before, the pointer moved as if the phone were upright: a tap
+  landed elsewhere and still said ok, and `home` said ok without leaving the app. Which way the screen is, is known
+  only from a picture: `home` and `back` take none to decide, so right after the phone turns, with no `manina screen`
+  (or other command that reads the screen) since, they still act as upright, as before. Which way the phone is
+  turned is seen each time from the pointer following moves, also on an animated screen, or nothing is done. iOS
+  keeps the pointer inside the screen as it was when it connected: when it is known to have connected the other
+  way, the Bluetooth pointer connects again (a few seconds, mirroring stays up) and reaches all of the screen; when
+  that is not known (it connected before mirroring started), it is left as it is, and a place out of its reach is
+  missed, as upright. Upright, nothing changes.
+
 - In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
   the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
   red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next

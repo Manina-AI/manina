@@ -21,6 +21,26 @@ involved. This document is about the second way, which two things make up:
   server what is in the way. On an iPhone it names AssistiveTouch only when the status shows the phone turned
   away for a failed pointer check: `pointerRefused` in `doctor.ts`; when the check runs and what it remembers is
   `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` limits its checks to that phone. Text recognition and account access are optional for coordinate-based control.
+- **iPhone with the screen sideways** (`phone.ts`, the functions named `side…`). The pointer moves in the phone's
+  upright frame whichever way the screen is, and iOS keeps it inside the screen as it was when it connected.
+  Main's code stays as it is; each of its functions that would go wrong sideways (`point`, `check`, `drag`,
+  `swipe`, `home`, `goBack`) has one line at its top that sends it to its sideways counterpart on evidence of
+  sideways: the newest picture taken is wider than tall (its header), or the pointer is known to have connected
+  sideways. The counterpart goes by a picture it takes as it starts (1 s at most, `LOOK_MS`): none in time, or
+  upright on a connection not known sideways, and main's own function runs whole (`asMain`). Which way the pointer
+  connected is known only from pictures, never one taken for the connection: the newest before it and the first
+  after it the same way, or the one a reconnect made here takes as the phone connects; otherwise (it connected
+  before mirroring) it is not known, and that is no reason to connect again. Sideways, which way the phone is
+  turned is seen each time from the pointer following moves in three directions (`follows` in `pointing.ts`, by
+  motion, also on an animated screen), and a pointer known to have connected the other way is connected again
+  first: the Bluetooth helper alone is started again, mirroring stays up (10 s at most each time, twice at most;
+  `bluetooth_turned` when the phone keeps turning). Every line the counterparts send goes out through `send`,
+  which refuses when another device than the one checked listens, the picture changed size, or the pointer
+  connected again the other way since the action was worked out. The check passes sideways on main's probes or on
+  the pointer seen following moves and then leaving its place; begun on a sideways picture it turns nothing away,
+  begun on an upright one (or none) it is main's. `apps/server/test/differential.main.test.ts` (`MANINA_DIFF=1`)
+  runs main's driver and this one through the same routes and simulated scenes and compares the effect on the
+  phone; its round 16 test runs each reviewed sequence upright on main beside it sideways here.
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead and how to plan what it hands over
   (`references/runs.md`: one specific goal per run, several runs for a bigger task, its own `--steps`, what to do
