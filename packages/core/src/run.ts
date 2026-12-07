@@ -27,7 +27,7 @@ const WAIT_MS = 1000
  */
 export const DEFAULT_MAX_STEPS = 100
 
-export type { RunCalls, RunEvent, RunResult, RunStatus, Step, Tokens } from "@manina/contracts"
+export type { RunCalls, RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 
 export interface RunOptions {
   /** The run's id; one is made when absent. */
@@ -482,12 +482,12 @@ class Loop {
   }
   private planned = false
   /**
-   * The model calls made and what their answers said they cost, for the run's record (never the usage stats).
-   * Counted here, once per call the run makes, however many times the call is sent; tokens by whose they were.
+   * The model calls made and what the Manina account's answers said of them, for the run's record (never the usage
+   * stats). Counted at each call the run makes, once however many times the call is sent.
    */
   private tally = new Tally()
-  /** For the phone's own lookups: each is counted, and its usage kept with the model that made it. */
-  readonly meter: Meter = { call: (model) => this.tally.call("locate", model) }
+  /** For the phone's own lookups: each one that asks a model is counted. */
+  readonly meter: Meter = { call: () => this.tally.lookup() }
   /** The step it is at, the kind of action it is on, and the plan step the model chose before this one, and how often in a row. */
   private at = 0
   private kind: ActionKind = "none"
@@ -671,9 +671,8 @@ class Loop {
     // Said when a plan is being written: the text to type or the app to open for one step is not planning.
     if (ask.kind === "plan" || ask.kind === "replan") this.emit({ type: "planning" })
     const started = Date.now()
-    const spent = this.tally.call(ask.kind, this.brain.planner.id)
     try {
-      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, spent })
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, spent: this.tally.call(ask.kind) })
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
@@ -764,7 +763,6 @@ class Loop {
     const shown = this.plan
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
-    const spent = this.tally.call("act", this.brain.actor.id)
     try {
       answer = await this.brain.actor.act({
         goal: this.goal,
@@ -773,7 +771,8 @@ class Loop {
         history: historyText(this.history, this.actorFrom),
         runId: this.result.id,
         signal: this.o.signal,
-        spent,
+        // Counted here, at the call itself: each ask of the actor is one.
+        spent: this.tally.call("act"),
       })
     } finally {
       this.counts.model_ms += Date.now() - modelStarted

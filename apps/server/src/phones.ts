@@ -112,16 +112,15 @@ export class IPhoneWatch {
 }
 
 /**
- * How an iPhone finds apps' icons and back arrows: by whichever provider looks at the screen. A run that holds the
- * phone counts each lookup that reaches a model, for that model, and keeps what its answer said. With no run, the
- * model is asked exactly as before.
+ * How an iPhone finds apps' icons and back arrows: by whichever provider looks at the screen. The run that holds the
+ * phone, if one does, counts each lookup that asks a model; the model is asked exactly as before.
  */
 export function locator(phone: Device, resolveBrain: () => Brain | Promise<Brain>): Locator {
   return async (frame, text) => {
     const shot = await makeShot(frame)
     const actor = (await resolveBrain()).actor
-    const spent = meterOf(phone)?.call(actor.id)
-    const hit = await actor.locate(spent ? { shot, text, spent } : { shot, text })
+    meterOf(phone)?.call()
+    const hit = await actor.locate({ shot, text })
     if (!hit.on_screen || hit.present_prob < 0.5) return undefined
     return [Math.round((hit.point.x / shot.width) * 1000), Math.round((hit.point.y / shot.height) * 1000)]
   }
@@ -138,6 +137,7 @@ export class Phones {
   iphone(): IPhone {
     if (!this.held) {
       this.held = new IPhone()
+      // Apps' icons and back arrows are found by whichever provider looks at the screen.
       this.held.locate = locator(this.held, () => this.resolveBrain())
       const phone = this.held
       this.watch = new IPhoneWatch(() => phone.status())

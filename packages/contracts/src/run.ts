@@ -48,8 +48,8 @@ export interface RunResult {
 
 /**
  * A run's model calls, each counted once when it is made (answered or not, however many times it is sent), and what
- * their answers said of themselves. Each value is read once and kept only when it passes a check (packages/core/src/
- * calls.ts): amounts within bounds, act ids in the service's own form, a cost source of pi-ai's two.
+ * the Manina account's answers said of them. Each value is read once and kept only when it passes a check
+ * (packages/core/src/calls.ts). No model's or provider's name is kept. Tokens and cost of a model of your own are not.
  */
 export interface RunCalls {
   /** Calls to the actor for the next action. */
@@ -65,40 +65,17 @@ export interface RunCalls {
   /** The id of each act answer that had a valid one (the Manina account's, "act_" and 16 hex digits), in order. */
   act_ids: string[]
   /**
-   * The Manina account's balance and its free credit, in millionths of a US dollar: the first and the last valid
-   * reading of each, from the act answers. Each was read after that answer was paid for.
+   * The Manina account's balance and its free credit, in whole millionths of a US dollar (0 to 2^53 - 1; a reading
+   * outside that is left out): the first and the last valid reading of each, from the act answers, each read after
+   * that answer was paid for.
    */
   balance_micro_usd?: { first: number; last: number }
   free_credit_micro_usd?: { first: number; last: number }
-  /** What the Manina account's planner said its answers cost, in all, in millionths of a US dollar, as an exact decimal. */
-  planner_micro_usd?: string
   /**
-   * Models other than the Manina account's, by "provider/model" as the call named it: as the planner, and as the
-   * actor (an iPhone's lookups included). Each model's calls and what their answers said they used.
+   * What the Manina account's planner said its answers cost, in all, in whole millionths of a US dollar. A price that
+   * is not a whole number from 0 to 1,000,000,000 ($1000) is left out; so is a total past 2^53 - 1.
    */
-  planner_tokens?: Record<string, Tokens>
-  actor_tokens?: Record<string, Tokens>
-}
-
-/**
- * What one model's calls said they used. Counts are numbers (a decimal string only past 2^53); `usd` is an exact
- * decimal string of US dollars.
- */
-export interface Tokens {
-  /** Calls made to it, and of them those whose answers said no valid usage: not in the sums. */
-  calls: number
-  without_usage: number
-  input: number | string
-  output: number | string
-  cache_read: number | string
-  cache_write: number | string
-  usd: string
-  /**
-   * "provider": every call said its cost, as the provider billed it. "catalog": every call said its cost, none as
-   * billed (pi-ai's catalog price). "mixed": every call said its cost, some as billed. "partial": some calls said no
-   * valid usage (`without_usage` > 0), so the sums leave them out.
-   */
-  usd_from: "provider" | "catalog" | "mixed" | "partial"
+  planner_micro_usd?: number
 }
 
 /** What happens during a run, as it happens: for the terminal, and for any other client of the server. */

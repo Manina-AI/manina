@@ -6,17 +6,15 @@ import { coded, httpCode } from "../stats.ts"
 export type { Ask, Located }
 
 /**
- * What one model call's answer said of itself, for the run's record: the Manina account's act answer its id and the
- * balance and free credit after it, the account's planner its price, a model of your own its tokens and their cost
- * (as pi-ai reports them). Values are as they came: the run copies each once and keeps only those that pass its
- * check (calls.ts). It is data, from a parsed answer; an object whose reading has effects is not one.
+ * What one answer of the Manina account said of itself, for the run's record: an act answer its id and the balance
+ * and free credit after it, the planner its price. Values are as they came: the run copies each once and keeps only
+ * those that pass its check (calls.ts). It is data, from a parsed answer; an object whose reading has effects is not.
  */
 export interface Spent {
   actId?: unknown
   balanceMicroUsd?: unknown
   freeCreditMicroUsd?: unknown
   microUsd?: unknown
-  tokens?: { input: unknown; output: unknown; cacheRead: unknown; cacheWrite: unknown; usd: unknown; fromProvider: unknown }
 }
 
 /**
@@ -45,7 +43,7 @@ export interface Planner {
 export interface Actor {
   readonly id: string
   act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<ActResult>
-  locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal; spent?: (spent: Spent) => void }): Promise<Located>
+  locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
 }
 
 /** What a run thinks with. */
