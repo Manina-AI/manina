@@ -32,11 +32,11 @@ test("plain output keeps to the basic colours", () => {
   expect(paint("bad", "x", false)).toBe("x")
 })
 
-test("every frame of the character is ten rows of twenty cells, at every depth", () => {
+test("every frame of the character is seven rows of fourteen cells, at every depth", () => {
   for (const depth of Object.values(MASCOT))
     for (const frame of Object.values(depth)) {
-      expect(frame).toHaveLength(10)
-      for (const row of frame) expect(Bun.stringWidth(row)).toBe(20)
+      expect(frame).toHaveLength(7)
+      for (const row of frame) expect(Bun.stringWidth(row)).toBe(14)
     }
   // Lines only means no colour at all.
   expect(Object.values(MASCOT.mono).flat().join("")).not.toContain("\x1b")

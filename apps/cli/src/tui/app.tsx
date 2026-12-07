@@ -6,14 +6,14 @@
 // done, red for what broke. Every state also has a mark or a word of its own, so it reads without colour. The
 // colours are the site's, from theme.ts. Before anything is done the splash (splash.tsx) stands above the slot.
 
-import { Box, Static, Text, useApp, useInput, usePaste, useWindowSize } from "ink"
+import { Box, renderToString, Static, Text, useApp, useInput, usePaste, useWindowSize } from "ink"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { clock, OUTCOME_MARK, planRows, type Line, type Session } from "@manina/client"
 import type { RunStatus } from "@manina/contracts"
 import { VERSION } from "@manina/core"
 import { gray, ink, signal } from "../theme.ts"
 import { Splash } from "./splash.tsx"
-import { StepCard } from "./step.tsx"
+import { StepCard, StepLine } from "./step.tsx"
 
 const ACT = signal("act")
 const TURN = signal("turn")
@@ -52,7 +52,7 @@ function Plan({ plan, reason }: { plan: string; reason?: string }) {
 }
 
 /** One line of what has happened, set out by its kind. */
-function Said({ line, columns }: { line: Line; columns: number }) {
+function Said({ line, columns, plain }: { line: Line; columns: number; plain?: boolean }) {
   if (line.kind === "goal")
     return (
       <Text>
@@ -67,9 +67,9 @@ function Said({ line, columns }: { line: Line; columns: number }) {
     const reason = why.replace(/:$/, "")
     return <Plan plan={rest.join("\n")} reason={reason} />
   }
-  // The version and the first hint: the splash says them, above the slot.
-  if (line.opening) return null
-  if (line.kind === "step" && line.step) return <StepCard step={line.step} columns={columns} />
+  // The version and the first hint: the splash says them, above the slot (plain, the line does).
+  if (line.opening && !plain) return null
+  if (line.kind === "step" && line.step) return plain ? <StepLine step={line.step} columns={columns} /> : <StepCard step={line.step} columns={columns} />
   if (line.status) {
     // "status · N steps · Ns · what it says": the mark and the word, the count and the time, then the sentence.
     const [, steps = "", time = "", ...rest] = line.text.split(" · ")
@@ -116,10 +116,46 @@ function Said({ line, columns }: { line: Line; columns: number }) {
   return <Text dimColor>{inset(line.text)}</Text>
 }
 
-export function App({ session }: { session: Session }) {
+/**
+ * `plain`: the interface as it was before the splash, the cards and the slot kept at the foot of the window
+ * (manina --plain, or MANINA_PLAIN=1).
+ */
+export function App({ session, plain = false }: { session: Session; plain?: boolean }) {
   const view = useSyncExternalStore(session.subscribe, session.snapshot)
   const { exit } = useApp()
-  const { columns } = useWindowSize()
+  const { columns, rows } = useWindowSize()
+  /** How many rows each line of what has happened takes, at a width: worked out once. */
+  const heights = useRef(new Map<string, number>())
+  /**
+   * The lines of what has happened that are drawn, and the rows the newest of them take on the window (up to all
+   * of it). The slot stays at the foot of the window, as in a full-screen program, while they do not yet fill it:
+   * the part below them grows to the rows they leave. The window was cleared when the interface opened
+   * (index.tsx), so they are all that is above it. A new line is measured before it is drawn, and drawn in the
+   * same frame as the part below shrinks for it: drawn first, it would push the lines above off the window. It
+   * cannot be measured while the interface itself is being drawn, hence the moment's wait.
+   * Two rows are left out: the empty one over the frame (its margin), and the last, the cursor's, as Ink ends a
+   * frame shorter than the window with a line end.
+   */
+  const [drawn, setDrawn] = useState<{ lines: Line[]; seen: number }>({ lines: [], seen: 0 })
+  useEffect(() => {
+    if (plain) return
+    const timer = setTimeout(() => {
+      let seen = 0
+      for (let at = view.lines.length - 1; at >= 0 && seen < rows; at--) {
+        const line = view.lines[at]!
+        const key = `${line.n}:${columns}`
+        let height = heights.current.get(key)
+        if (height === undefined) {
+          const text = renderToString(<Said line={line} columns={columns} />, { columns })
+          heights.current.set(key, (height = text ? text.split("\n").length : 0))
+        }
+        seen += height
+      }
+      setDrawn({ lines: view.lines, seen: Math.min(rows, seen) })
+    })
+    return () => clearTimeout(timer)
+  }, [plain, view.lines, columns, rows])
+  const lines = plain ? view.lines : drawn.lines
   const [input, setInput] = useState("")
   /** What was entered before, newest last, and where the arrow keys are in it. */
   const [past, setPast] = useState<string[]>([])
@@ -202,22 +238,22 @@ export function App({ session }: { session: Session }) {
 
   const run = view.run
   const asking = run?.asking
-  const planInScrollback = useMemo(() => view.lines.findLast((line) => line.kind === "plan" || line.kind === "goal")?.kind === "plan", [view.lines])
+  const planInScrollback = useMemo(() => lines.findLast((line) => line.kind === "plan" || line.kind === "goal")?.kind === "plan", [lines])
   const seconds = run ? (performance.now() - run.since) / 1000 : 0
   const setup = view.setup
   const rule = "─".repeat(Math.max(1, columns))
   // The rule over the slot takes the colour of what is going on: Manina acting, or the person's turn.
   const ruleColor = asking ? TURN : run ? ACT : undefined
   // Nothing has been done yet: no task followed, nothing said but the opening line.
-  const fresh = !run && !view.ended && view.lines.every((line) => line.opening)
+  const fresh = !plain && !run && !view.ended && lines.every((line) => line.opening)
   const steps = run ? `step ${String(run.steps).padStart(2, "0")}` : ""
   // What the slot expects, said before the prompt when it is not a goal or a message.
   const expects = asking && !asking.sent ? (asking.code ? "code" : "y/n") : ""
   const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? ask · esc stop" : "/help for commands"
   return (
     <>
-      <Static items={view.lines}>{(line) => <Said key={line.n} line={line} columns={columns} />}</Static>
-      <Box flexDirection="column" marginTop={1}>
+      <Static items={lines}>{(line) => <Said key={line.n} line={line} columns={columns} plain={plain} />}</Static>
+      <Box flexDirection="column" marginTop={1} minHeight={plain ? undefined : Math.max(0, rows - 2 - drawn.seen)}>
         {fresh && <Splash version={VERSION} columns={columns} phone={setup?.phone} unconnected={setup ? !setup.connected : false} />}
         {run?.plan && !planInScrollback ? <Plan plan={run.plan} /> : null}
         {run && !asking && (
@@ -239,7 +275,7 @@ export function App({ session }: { session: Session }) {
               </Text>
               <Text dimColor>{asking.code ? "  it cannot be undone" : "  not sure"}</Text>
             </Text>
-            {view.lines.at(-1)?.kind !== "ask" && <Text bold>{inset(asking.question)}</Text>}
+            {lines.at(-1)?.kind !== "ask" && <Text bold>{inset(asking.question)}</Text>}
             <Text>
               {"  "}
               <Text color={TURN}>▌</Text>{" "}
@@ -268,6 +304,7 @@ export function App({ session }: { session: Session }) {
             {SPIN[tick % SPIN.length]} a model is answering…
           </Text>
         )}
+        <Box flexGrow={1} />
         <Text color={ruleColor ?? ink(gray.border)} dimColor={!ruleColor}>
           {rule}
         </Text>

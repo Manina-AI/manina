@@ -8,8 +8,8 @@ import { useEffect, useState } from "react"
 import { colorDepth, gray, ink, rainbow, signal } from "../theme.ts"
 import { MASCOT } from "./mascot-art.ts"
 
-/** The drawing is 20 cells wide; with the name beside it, this many columns are needed. */
-export const SPLASH_COLUMNS = 56
+/** The drawing is 14 cells wide; with the name beside it, this many columns are needed. */
+export const SPLASH_COLUMNS = 52
 const ART = { full: MASCOT.full, "256": MASCOT.x256, "16": MASCOT.mono, none: MASCOT.mono }[colorDepth()]
 
 /** A blink: shut for a moment every few seconds, with a half-shut frame each way. */
@@ -131,8 +131,8 @@ export function Splash({ version, columns, phone, unconnected }: SplashProps) {
   return (
     <Box paddingX={2} marginBottom={1}>
       <Mascot />
-      {/* Set down from the top by whole rows: centred, half a row would be rounded away from the name. */}
-      <Box flexDirection="column" marginLeft={4} marginTop={2} flexShrink={1}>
+      {/* As tall as the drawing (seven rows), so nothing is centred: half a row would be rounded away from the name. */}
+      <Box flexDirection="column" marginLeft={3} flexShrink={1}>
         <Wordmark />
         <Text dimColor>The first opencode for phone use</Text>
         <Text> </Text>
