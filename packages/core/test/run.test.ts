@@ -2901,3 +2901,75 @@ test("with your own steps, an answer asked again types the step's text once, as 
   expect(plain).toEqual({ status: "done", did: ["type hello"], asked: [], ops: ["TYPE", "DONE"] })
   expect(await runOf(true)).toEqual(plain)
 })
+
+// With #111: each ask of the actor is counted, an ask again too, and the receipt recorded is the one of the answer the
+// step finally got; nothing is counted for the screenshot taken to compare.
+test("calls: three busy answers then one are four act calls, one receipt and one step; a busy answer has no receipt", async () => {
+  const said = (id: string, balance: number) => () => Response.json({ op: "DONE", op_prob: 0.95, step: "done", id, balanceMicroUsd: balance, freeCreditMicroUsd: 0 })
+  {
+    const { api, brain } = account([busy("1"), busy("1"), busy("1"), said("act_00000000000000aa", 700)])
+    try {
+      const events: RunEvent[] = []
+      const result = await run({ actor: brain }, screens().device, { goal: "g", busy: clock().busy, onEvent: (e) => events.push(e) })
+      expect(result.status).toBe("done")
+      expect(result.calls).toMatchObject({ act: 4, act_ids: ["act_00000000000000aa"], balance_micro_usd: { first: 700, last: 700 } })
+      expect(events.filter((e) => e.type === "step")).toHaveLength(1)
+    } finally {
+      api.stop(true)
+    }
+  }
+  // Busy on every ask: four act calls, no receipt.
+  {
+    const { api, brain } = account([])
+    try {
+      const result = await run({ actor: brain }, screens().device, { goal: "g", busy: clock().busy })
+      expect(result.status).toBe("error")
+      expect(result.calls).toMatchObject({ act: 4, act_ids: [] })
+      expect(result.calls).not.toHaveProperty("balance_micro_usd")
+    } finally {
+      api.stop(true)
+    }
+  }
+})
+
+test("calls: busy then Stop, and busy then a changed screen, are one act call", async () => {
+  // Stop during the wait.
+  {
+    const { api, brain } = account([busy("1")])
+    const stop = new AbortController()
+    const { busy: fake } = clock()
+    try {
+      const result = await run({ actor: brain }, screens().device, { goal: "g", signal: stop.signal, busy: { ...fake, wait: async (ms) => (await fake.wait(ms), stop.abort()) } })
+      expect([result.status, result.calls?.act]).toEqual(["stopped", 1])
+    } finally {
+      api.stop(true)
+    }
+  }
+  // The screen changes during the wait.
+  {
+    const { device, screen } = screens()
+    const { api, brain } = account([busy("1"), () => tapAt(270, 100)])
+    const { busy: fake } = clock()
+    try {
+      const result = await run({ actor: brain }, device, { goal: "g", busy: { ...fake, wait: async (ms) => (await fake.wait(ms), void (screen.now = 1)) } })
+      expect([result.status, result.calls?.act]).toEqual(["error", 1])
+    } finally {
+      api.stop(true)
+    }
+  }
+})
+
+test("calls: an actor that tries its own HTTP request again inside one ask is one act call", async () => {
+  let requests = 0
+  const actor: Actor = {
+    id: "custom",
+    act: async () => {
+      // Two tries of its own, then an answer.
+      requests += 2
+      return answer({ op: "DONE", step: "done" })
+    },
+    locate: nowhere,
+  }
+  const result = await run({ actor }, screens().device, { goal: "g", busy: clock().busy })
+  expect([result.status, requests, result.calls?.act]).toEqual(["done", 2, 1])
+})
