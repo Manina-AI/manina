@@ -230,6 +230,8 @@ export class IPhone implements Device {
   private checkNote = ""
   /** The device this phone had when its window opened: a pairing never costs it its place (`pair`). */
   private kept?: string
+  /** The address taken as this phone's in the open window, and the one it had before. */
+  private took?: { ip: string; before?: string }
   /** How many timed checks (`verify`) looked at this device and session: two at most, the second can turn it away. */
   private tried?: { key: string; n: number }
   /**
@@ -288,7 +290,10 @@ export class IPhone implements Device {
           if (other) {
             this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.receiver}`
             this.air.admit("any")
-          } else this.save({ phoneIp: event.ip })
+          } else {
+            this.took = { ip: event.ip, before: this.took?.before ?? this.saved.phoneIp }
+            this.save({ phoneIp: event.ip })
+          }
         } else if (event.type === "sender") this.senderIs(event.id)
         else if (event.type === "model") this.model = event.model
         else if (event.type === "mirror") {
@@ -411,7 +416,7 @@ export class IPhone implements Device {
   private closeWindow() {
     clearInterval(this.pairingCheck)
     this.pairingUntil = 0
-    this.kept = undefined
+    this.kept = this.took = undefined
     this.radio.accept(false)
     if (!this.saved.owner && this.saved.name !== MAIN_IPHONE) {
       // A name nothing paired as (mistyped, say) is no phone of this computer's: it blocks nothing afterwards.
@@ -475,6 +480,14 @@ export class IPhone implements Device {
   private senderIs(id: string) {
     this.sender = id
     this.foreign = this.saved.mirrors?.includes(id) ? undefined : loadAll().find((p) => p.name !== this.saved.name && p.mirrors?.includes(id))?.name
+    // Another of this computer's phones (its address had changed) took this receiver in the window: the address it
+    // came from is not this phone's. The one before comes back, and the next sender is waited for.
+    if (this.foreign && this.took && this.pairingUntil) {
+      this.checkNote = `${this.took.ip} is the iPhone "${this.foreign}": on the iPhone being paired, choose Screen Mirroring > ${this.receiver}`
+      this.save({ phoneIp: this.took.before })
+      this.took = undefined
+      this.air.admit("any")
+    }
   }
 
   /** What is said when another of this computer's phones mirrors to this one's receiver. */

@@ -159,6 +159,22 @@ test("a new device in the window: a first miss of its pointer is only 'not yet';
   ;(main.fake as any).closeWindow()
 }, 30_000)
 
+test("another of this Mac's phones that takes the receiver in the window (its address changed) does not become this phone's address", () => {
+  write({ ...MAIN, mirrors: ["M1"], phones: [{ ...TWELVE, mirrors: ["T1"] }] })
+  const twelve = phone("twelve", { mirroring: false })
+  twelve.fake.pair()
+  // The receiver reports the sender that became its owner, then the session's AirPlay id: main's.
+  ;(twelve.fake as any).took = { ip: "192.168.1.33", before: "192.168.1.10" }
+  ;(twelve.fake as any).saved.phoneIp = "192.168.1.33"
+  ;(twelve.fake as any).senderIs("M1")
+  expect(twelve.fake.saved.phoneIp).toBe("192.168.1.10")
+  expect(twelve.log.admitted.at(-1)).toBe("any")
+  // Said once main's picture is gone from this receiver (until then, which name to choose on each).
+  expect(twelve.fake.status().stage).toContain('the picture on "Manina twelve" is the iPhone "main"')
+  expect((twelve.fake as any).checkNote).toContain('192.168.1.33 is the iPhone "main": on the iPhone being paired, choose Screen Mirroring > Manina twelve')
+  ;(twelve.fake as any).closeWindow()
+})
+
 test("at first use, a pointer that does not show turns the device away at once, as before", async () => {
   write(MAIN)
   const main = phone("main")

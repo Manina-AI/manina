@@ -224,7 +224,8 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
   under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
   (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
-  it had. A check at first use still turns a device away at once, as before.
+  it had. A check at first use still turns a device away at once, as before. While the window is open, a sender
+  that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
   IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
   begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
