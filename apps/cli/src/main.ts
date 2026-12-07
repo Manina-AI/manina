@@ -17,6 +17,7 @@ import { offBecause, setOff } from "./telemetry.ts"
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
+  --plain                          the same without the splash, the cards and the full window (or MANINA_PLAIN=1)
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)
 
@@ -114,10 +115,12 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
   try {
     switch (command) {
       case undefined:
+      case "--plain":
         // In a terminal, with nothing asked for: the interface to stay in.
         if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
           ran.interface = true
-          return await (await import("./tui/index.tsx")).tui(await connectTo("tui"))
+          const plain = command === "--plain" || Boolean(process.env.MANINA_PLAIN)
+          return await (await import("./tui/index.tsx")).tui(await connectTo("tui"), { plain })
         }
         process.stdout.write(USAGE)
         return 0
