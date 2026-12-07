@@ -32,10 +32,9 @@ export const webAddress = (info: Pick<ServerInfo, "port" | "token">) => `http://
  */
 export const webDoor = () => join(configDir(), "web.html")
 
-/** The server.json of this config dir, or of `dir`. */
-export function readServerInfo(dir?: string): ServerInfo | undefined {
+export function readServerInfo(): ServerInfo | undefined {
   try {
-    return JSON.parse(readFileSync(dir === undefined ? serverFile() : join(dir, "server.json"), "utf8"))
+    return JSON.parse(readFileSync(serverFile(), "utf8"))
   } catch {
     return undefined
   }

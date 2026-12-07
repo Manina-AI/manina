@@ -2,14 +2,11 @@
 
 ## Unreleased
 
-- A task going on in the server is no longer ended without a word by a command that restarts or replaces the
-  server. `manina schedule install`, `uninstall` and `run` wait for it to end first, saying which task they wait
-  for (Ctrl-C leaves it and the server as they are); `install` and `uninstall` also wait for the server the login
-  service runs when it belongs to another config dir, read from its plist or unit. A command that meets a server of
-  another version with a task going on in it uses that server, says so, and leaves the replacing to the first
-  command after the task ends. A server from 0.2.0 or a 0.2.1 prerelease, which cannot say whether a task is going
-  on in it, is replaced as before, and that is said. A task that starts in the moment between the last look and
-  the stop is still ended.
+- `manina schedule install`, `uninstall` and `run` no longer end a task going on in the server of their config dir
+  without a word. In a terminal they wait for it to end first, saying which task (and when it waits for an
+  answer); Ctrl-C while they wait changes nothing. From a script or with `--json` they do as before and say which
+  tasks they ended (`ended` in the JSON). Without a clear answer from the server (none running, a released version
+  without `GET /runs`, no answer within a second) they do exactly as before.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

@@ -5,13 +5,10 @@ import { dirname, join } from "node:path"
 
 /** Where this computer keeps credentials, history and locks: MANINA_CONFIG_DIR, or the user's config dir. */
 export function configDir(): string {
-  const dir = process.env.MANINA_CONFIG_DIR || defaultConfigDir()
+  const dir = process.env.MANINA_CONFIG_DIR || join(userConfigDir(), "manina")
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
 }
-
-/** The config dir when MANINA_CONFIG_DIR is not set. */
-export const defaultConfigDir = () => join(userConfigDir(), "manina")
 
 function userConfigDir(): string {
   if (process.platform === "darwin") return join(homedir(), "Library", "Application Support")

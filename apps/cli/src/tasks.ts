@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
-import { installService, phoneFor, running, serve, serveCommand, serviceConfigDir, stopServer, uninstallService, type Say } from "@manina/server"
-import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
-import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
+import { join } from "node:path"
+import { codingAgent, configDir, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
+import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
+import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, Connection } from "@manina/client"
+import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRun, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -368,43 +369,82 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
   return 0
 }
 
+/** How the step before a schedule command stops the server asks it about its tasks (a test shortens both). */
+export const asking = { every: 1000, timeout: 1000 }
+
+/**
+ * The tasks going on in the server of this config dir, asked once. Undefined when that is no clear answer: no
+ * server, one from before `GET /runs` (every released version), a refusal, no answer within a second.
+ */
+async function tasksGoingOn(): Promise<LiveRun[] | undefined> {
+  try {
+    const info = JSON.parse(readFileSync(join(configDir(), "server.json"), "utf8"))
+    const { runs } = await new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token }).get<LiveRuns>("/runs", AbortSignal.timeout(asking.timeout))
+    return Array.isArray(runs) && runs.every((run) => typeof run?.id === "string" && typeof run.goal === "string") ? runs : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const named = (runs: LiveRun[]) =>
+  runs.map((run) => `"${run.goal.length > 60 ? run.goal.slice(0, 59) + "…" : run.goal}" (${run.id.slice(0, 8)})${run.asking ? ", which is waiting for an answer" : ""}`).join(", ")
+
+/**
+ * Before a schedule command does what it did before (and stops the server of this config dir): the tasks going
+ * on in that server. In a terminal it waits until there are none, saying which it waits for; nothing has been
+ * changed while it waits, so Ctrl-C leaves all as it was. Anywhere else (a script, --json) it does not wait: it
+ * returns them, and the command says it ended them. With no clear answer, the command goes on as before.
+ */
+async function beforeStop(out: Output, attended: boolean): Promise<LiveRun[]> {
+  const told = new Set<string>()
+  for (;;) {
+    const going = await tasksGoingOn()
+    if (going === undefined && told.size && (await running())) {
+      await Bun.sleep(asking.every) // no clear answer from a server that is there: ask again
+      continue
+    }
+    if (!going?.length) return []
+    if (!attended) return going
+    const fresh = going.filter((run) => !told.has(run.id + (run.asking ? "?" : "")))
+    if (fresh.length && !told.size) out.say(`Waiting for ${going.length === 1 ? "the task" : "the tasks"} going on in the Manina server to end first: ${named(fresh)}. Ctrl-C cancels this command and leaves everything as it is.`)
+    else if (fresh.length) out.say(`Still waiting, for: ${named(fresh)}.`)
+    for (const run of going) told.add(run.id + (run.asking ? "?" : ""))
+    await Bun.sleep(asking.every)
+  }
+}
+
+/** The tasks a command that did not wait ended, as words and as an additive field of its JSON. */
+const endedLine = (runs: LiveRun[]) => `This command ended ${runs.length === 1 ? "the task" : "the tasks"} going on in the Manina server: ${named(runs)}.`
+const endedField = (runs: LiveRun[]) => (runs.length ? { ended: runs.map((run) => ({ id: run.id, goal: run.goal })) } : {})
+
 /** The login service that runs schedules in the background (a test gives its own: nothing is installed). */
 export interface Service {
   install(command: string[]): string
   uninstall(): void
-  /** The config dir of the server it runs; undefined when none is installed. */
-  configDir(): string | undefined
 }
 
-const SERVICE: Service = { install: installService, uninstall: uninstallService, configDir: serviceConfigDir }
-
-/**
- * Stop the server the login service runs (its config dir may be another than this one's) and this config dir's,
- * each once the tasks going on in it have ended: installing or removing the service would end them.
- */
-async function stopForService(service: Service, say: Say): Promise<void> {
-  const dir = service.configDir()
-  if (dir !== undefined) await stopServer("wait", say, dir)
-  await stopServer("wait", say)
-}
-
-export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>, service = SERVICE): Promise<void> {
+export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>, service: Service = { install: installService, uninstall: uninstallService }, attended = !out.json && Boolean(process.stdin.isTTY && process.stderr.isTTY)): Promise<void> {
   const sub = args[0] ?? "list"
-  const say: Say = (line) => out.say(line)
   if (sub === "install") {
+    const ended = await beforeStop(out, attended)
     await (await connect()).get("/intents") // the intents can be read: signed in, or kept here
-    await stopForService(service, say)
+    await stopServer()
     const where = service.install(serveCommand(true))
     for (let i = 0; i < 100 && !(await running()); i++) await Bun.sleep(100)
-    out.print({ service: where }, `Schedules now run in the background (${where}). Keep the phone connected and the computer awake.`)
+    out.print({ service: where, ...endedField(ended) }, `Schedules now run in the background (${where}). Keep the phone connected and the computer awake.`)
+    if (ended.length) out.say(endedLine(ended))
   } else if (sub === "uninstall") {
-    await stopForService(service, say)
+    const ended = await beforeStop(out, attended)
     service.uninstall()
-    out.print({ removed: true }, "Background schedules removed.")
+    await stopServer()
+    out.print({ removed: true, ...endedField(ended) }, "Background schedules removed.")
+    if (ended.length) out.say(endedLine(ended))
   } else if (sub === "run") {
     // Schedules in this terminal: this process becomes the server, with schedules on.
     if ((await running())?.schedules) throw new Error("schedules are already running in the background (manina schedule uninstall removes them)")
-    await stopServer("wait", say)
+    const ended = await beforeStop(out, attended)
+    await stopServer()
+    if (ended.length) out.need(printable(endedLine(ended))) // with --json too: this command prints no result to carry it
     out.say("Ctrl-C stops")
     await serve({ schedules: true })
   } else if (sub === "list" || sub === "ls") {

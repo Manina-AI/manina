@@ -1,5 +1,5 @@
 export { VERSION } from "./version.ts"
-export { configDir, defaultConfigDir, writePrivate } from "./paths.ts"
+export { configDir, writePrivate } from "./paths.ts"
 export * from "./auth.ts"
 export * from "./act.ts"
 export * from "./apps.ts"

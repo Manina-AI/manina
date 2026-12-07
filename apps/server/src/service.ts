@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { configDir, defaultConfigDir, statsOffByEnv } from "@manina/core"
+import { configDir, statsOffByEnv } from "@manina/core"
 
 const LABEL = "ai.manina.server"
 const plist = () => join(homedir(), "Library", "LaunchAgents", LABEL + ".plist")
@@ -81,25 +81,6 @@ export function servicePid(): number | undefined {
         ? sh(["systemctl", "--user", "show", "--property", "MainPID", "--value", "manina.service"]).output
         : undefined
   return Number(pid) || undefined
-}
-
-/**
- * The config dir of the server the installed service runs, as its launchd plist or systemd unit names it (it may
- * be another than this one's); undefined when no service is installed.
- */
-export function serviceConfigDir(): string | undefined {
-  const file = process.platform === "darwin" ? plist() : process.platform === "linux" ? unit() : undefined
-  try {
-    return file && configDirIn(readFileSync(file, "utf8"))
-  } catch {
-    return undefined
-  }
-}
-
-/** The config dir a plist or unit `installService` wrote gives its server: its MANINA_CONFIG_DIR, else the default. */
-export function configDirIn(text: string): string {
-  const inPlist = /<key>MANINA_CONFIG_DIR<\/key><string>([^<]*)<\/string>/.exec(text)?.[1]?.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)))
-  return inPlist || /^Environment=MANINA_CONFIG_DIR=(.*)$/m.exec(text)?.[1] || defaultConfigDir()
 }
 
 export function uninstallService(): void {

@@ -124,7 +124,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "serve": {
         if (args.includes("--stop")) {
-          const stopped = await stopServer("end")
+          const stopped = await stopServer()
           out.print({ stopped }, stopped ? "The server has stopped." : "The server is not running.")
           return 0
         }
