@@ -1,0 +1,23 @@
+{
+  "name": "manina-ai",
+  "description": "Manina AI: use a real phone from your coding agent.",
+  "owner": {
+    "name": "Manina AI",
+    "email": "support@manina.ai",
+    "url": "https://manina.ai"
+  },
+  "plugins": [
+    {
+      "name": "manina",
+      "source": "./skills",
+      "description": "Use a real iPhone or Android phone through the manina command line: screen, tap, type, swipe, or a whole goal run by Manina's own model.",
+      "category": "productivity",
+      "tags": [
+        "iphone",
+        "android",
+        "phone-use",
+        "mobile-automation"
+      ]
+    }
+  ]
+}

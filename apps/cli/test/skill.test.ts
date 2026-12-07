@@ -19,7 +19,8 @@ test("the skill is one both Claude Code and Codex take: a name that is its direc
   expect(fields.name).toBe(SKILL)
   expect(fields.name).toMatch(/^[a-z0-9-]{1,64}$/)
   expect(fields.description!.length).toBeLessThanOrEqual(1024)
-  expect(readdirSync(join(root, "skills"))).toEqual([SKILL])
+  // skills/ is also the Claude Code plugin (.claude-plugin/, README.md, icon.png): the only skill in it is this one
+  expect(readdirSync(join(root, "skills")).filter(name => existsSync(join(root, "skills", name, "SKILL.md")))).toEqual([SKILL])
 })
 
 test("every file of the skill is in the program, and every file it links to is one of them", () => {
