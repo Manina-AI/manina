@@ -4,6 +4,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ApiError, CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, isDonePlan, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
 
+// The settings folder this file was started with, put back after every test (one that fails too): a test that
+// sets its own leaves neither it nor an unset one (the real folder) to the tests after it.
+import { afterEach } from "bun:test"
+const configBefore = process.env.MANINA_CONFIG_DIR
+afterEach(() => {
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
+})
+
 const seen: { method: string; path: string; auth: string | null; body: any }[] = []
 const server = Bun.serve({
   port: 0,
