@@ -459,7 +459,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
             <div className="ft">
               <div className="sw" role="group" aria-label="How much the next task does without asking" title="Mode for the next task">
                 {MODES.map((mode) => (
-                  <button key={mode} aria-pressed={mode === setup?.mode} aria-description={MODE_SAYS[mode][1]} title={MODE_SAYS[mode][1]} className={mode === setup?.mode ? "on" : ""} onClick={() => say(`/mode ${mode}`)}>
+                  <button key={mode} aria-pressed={mode === setup?.mode} aria-description={MODE_SAYS[mode][1]} title={MODE_SAYS[mode][1]} className={mode === setup?.mode ? "on" : ""} onClick={() => void session.setMode(mode)}>
                     {mode}
                   </button>
                 ))}
@@ -509,7 +509,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               </div>
             )}
             <div className="cap">
-              <span>{picture ? `${iphone?.name ?? "iPhone"} · mirrored` : " "}</span>
+              <span>{picture ? iphone?.name ?? "iPhone" : " "}</span>
               <b>{!picture ? "" : asking ? "held for you" : run ? "live" : "last picture"}</b>
             </div>
           </div>
