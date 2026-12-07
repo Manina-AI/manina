@@ -7,7 +7,7 @@
 **在终端里使用一部真实的手机。**
 
 Manina 是一个替你使用手机的命令行工具：说出要做什么，Manina 自己的模型就会点击、输入、滑动，直到完成。<br>
-iPhone 通过 AirPlay 把屏幕镜像到你的 Mac，Mac 作为它的蓝牙键盘和指针：不需要额外硬件。Android 手机通过 adb 连接。<br>
+iPhone 通过 AirPlay 把屏幕镜像到你的 Mac 或 Windows 电脑，电脑作为它的蓝牙键盘和指针：不需要额外硬件。Android 手机通过 adb 连接。<br>
 coding agent（Claude Code、Codex）也能用它：`manina skill install` 教会它们这些命令。
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -34,13 +34,21 @@ coding agent（Claude Code、Codex）也能用它：`manina skill install` 教�
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+在 Windows 10 或 11（x64）上，在 PowerShell 里：
+
+```powershell
+irm https://manina.ai/install.ps1 | iex
+```
+
+随后 Windows 会请求一次管理员权限，让 iPhone 的画面能通过防火墙。
+
 也可以在装有 Node.js 18 或更新版本的任何系统上用 npm 安装：`npm i -g manina`。以后用 `manina update` 更新到最新的正式版。
 
 ## 连接手机
 
 ### iPhone
 
-iPhone 需要一台 Mac。在与手机同一 Wi-Fi 的 Mac 上：
+iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在与手机同一 Wi-Fi 的电脑上：
 
 ```sh
 manina iphone pair
@@ -48,7 +56,7 @@ manina iphone pair
 
 然后在 iPhone 上：
 
-1. **设置 > 蓝牙**：选择 **Manina**（可能显示为 Mac 的名字），点“配对”。
+1. **设置 > 蓝牙**：选择 **Manina**（可能显示为 Mac 的名字；从 Windows 连接时显示为这台电脑的名字），点“配对”。
 2. **控制中心 > 屏幕镜像 > Manina**。
 3. **设置 > 辅助功能 > 触控 > 辅助触控**：打开，让指针显示出来；在 **指针设备** 下关闭 **始终显示菜单**。
 

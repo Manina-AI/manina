@@ -6,10 +6,13 @@ operating system has to speak exactly what is below. `Host` in `packages/core/sr
 where they are, under the native directory (`MANINA_NATIVE`, else `native/` beside the installed program, else
 `.build/native` in a checkout).
 
-| Program | Mac | Source | Spoken to by |
-|---|---|---|---|
-| the helper | `Manina.app/Contents/MacOS/manina-helper` | `native/macos/` (Swift) | `radio.ts`, `video.ts`, `phone.ts`, `view.ts`, `android.ts` (its `video`), `simulator.ts` |
-| the receiver | `receiver` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
+| Program | Mac | Windows | Source | Spoken to by |
+|---|---|---|---|---|
+| the helper | `Manina.app/Contents/MacOS/manina-helper` | `manina-helper.exe` | `native/macos/` (Swift), `native/windows/` (C#, .NET 8) | `radio.ts`, `video.ts`, `phone.ts`, `view.ts`, `android.ts` (its `video`), `simulator.ts` |
+| the receiver | `receiver` | `receiver.exe` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
+
+`./native/build.sh` builds both for the computer it runs on: on a Mac with the Xcode tools and Homebrew, on Windows in
+an MSYS2 UCRT64 shell with the .NET 8 SDK (the script's header lists what to install).
 
 Both write diagnostics to stderr, which the server passes through. The receiver and the helper's long-running
 commands (`radio`, `video`, `sim`) end when their stdin closes; `ocr` reads one file and exits.
@@ -33,14 +36,19 @@ phone. Runs for as long as the server holds an iPhone. One JSON object per line 
 | `{"op":"init","name":S,"owners":[ID],"owner":ID\|null,"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. `owner` is the one owner when there is one, for a helper from before there could be several phones, which reads that alone. An `init` without `owners` comes from a server from before: see below. |
 | `{"op":"owners","ids":[ID]}` | The phones that are paired from now on (one was forgotten, or another took its place). |
 | `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
-| `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing. |
+| `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing (Windows: the helper pairs from inside). |
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
 | `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
 | `{"op":"stop"}` | Stop advertising and exit. |
 
-`ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID). The server
-only stores and compares it.
+`ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID; Windows: the
+device's `BluetoothLE#BluetoothLE…` id). The server only stores and compares it.
+
+On Windows the helper is a GATT server of WinRT (`GattServiceProvider`): it accepts the pairing itself
+(`DeviceInformationCustomPairing`), sends each report to one subscribed client, and advertises under the PC's own name,
+which it cannot change. Windows does not let an app publish the Device Information service (0x180A); iOS takes the
+keyboard and pointer without it.
 
 **Reports**, by the server's numbers (`hid.ts` builds the bytes):
 
@@ -50,7 +58,8 @@ only stores and compares it.
 | 2 | relative mouse | 5: buttons, dx, dy, wheel, pan (signed 8-bit) |
 | 3 | consumer key | 2: usage, little-endian |
 
-The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`);
+The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`), and
+the same bytes in `native/windows/Radio.cs`;
 note its ids on the wire are not the server's numbers (`reportShapes`). Use the same map: iOS's pointer speed, on
 which `POINTER` in `phone.ts` was measured, depends on it.
 
@@ -93,11 +102,12 @@ access unit the decoder is told to give out what it holds; without that the pict
 
 **Out:** only the answers to `F`, in order.
 
-`packages/core/test/video.test.ts` tests exactly this against whatever helper is built.
+`packages/core/test/video.test.ts` tests exactly this against whatever helper is built. On Windows the decoder is
+Windows' own (Media Foundation's H.264 decoder, in low-latency mode, in the helper's process).
 
 ### `manina-helper sim UDID`
 
-One booted iOS Simulator's touch screen, Home and lock buttons and keyboard, sent as Simulator.app sends them
+Mac only. One booted iOS Simulator's touch screen, Home and lock buttons and keyboard, sent as Simulator.app sends them
 (Xcode's SimulatorKit, message layout from idb, MIT). No Simulator window is needed. Runs until stdin closes.
 
 **In:** one JSON object per line: `{"op":"touch","x":0.5,"y":0.5,"down":true}` (0..1 of the screen from the top
@@ -131,6 +141,11 @@ The text on one picture (a JPEG file), for reading the keyboard's language and t
 - Simplified Chinese and English, without language correction: a corrected word is a wrong candidate.
 - On failure: a line on stderr, exit 1.
 
+On Windows it is Windows.Media.Ocr, with the Simplified Chinese recognizer when it is installed (Settings > Time &
+language > Language & region: add Chinese (Simplified)), else the user's languages. Windows returns each Chinese
+character as a word of its own: neighbours in a line are joined when one side is Chinese, so a run without spaces is
+one entry as on a Mac. The picture is read at twice its size, which reads a mirrored screen's small text better.
+
 ## The receiver
 
 `receiver NAME IDENTITY KEYFILE WIDTH HEIGHT FPS [LAN_IPV4]`
@@ -140,6 +155,11 @@ NAME` with `airplay-NAME.pem`, each with its own identity. `NAME` is shown under
 MAC-like `02:xx:xx:xx:xx:xx` stable for that phone on this computer; `KEYFILE` is where it keeps its key; with `LAN_IPV4` it is announced on that interface
 only. Among IPv4 senders it admits one, its owner, and none from the network until told; senders with a link-local
 IPv6 address are admitted apart from that (see the end of this section). H.264 only; audio is dropped.
+
+On a Mac it is announced through Bonjour. On Windows it uses UxPlay's own mDNS responder (`lib/mdnsd`), so nothing
+has to be installed; it listens on a port derived from `IDENTITY` (7100 to 7999), the same each time, because a
+receiver that is stopped cannot take back what its responder announced. Windows Firewall has to let it in
+(`install.ps1` makes the rule).
 
 **In:** lines.
 
@@ -172,4 +192,4 @@ is not tried.) With several receivers, the server ties a session to a phone by `
 its pointer was seen on its picture (`mirrors` in iphone.json), and a session from another phone's id is no
 picture of this one (`phone.ts`, `senderIs`). A phone's keyboard is turned away for its pointer not showing only
 when the session is surely its own (`surelyMine`). `packages/core/test/airplay.test.ts` tests the handshake and the admission against
-whatever receiver is built.
+whatever receiver is built, on a Mac and on Windows.

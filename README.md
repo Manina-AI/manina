@@ -7,7 +7,7 @@
 **Use a real phone from your terminal.**
 
 Manina is a command line tool that uses your phone for you: say what to do, and Manina's own model taps, types and swipes until it is done.<br>
-An iPhone mirrors its screen to your Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer: no extra hardware. Android phones connect over adb.<br>
+An iPhone mirrors its screen to your Mac or Windows PC over AirPlay, and the computer is its Bluetooth keyboard and pointer: no extra hardware. Android phones connect over adb.<br>
 Coding agents (Claude Code, Codex) can use it too: `manina skill install` teaches them the commands.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -34,6 +34,14 @@ On macOS or Linux:
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+On Windows 10 or 11 (x64), in PowerShell:
+
+```powershell
+irm https://manina.ai/install.ps1 | iex
+```
+
+Windows then asks once for an administrator, to let the iPhone's screen in through the firewall.
+
 Or from npm, on any system with Node.js 18 or later: `npm i -g manina`. `manina update` brings it to the newest
 release later.
 
@@ -41,7 +49,8 @@ release later.
 
 ### iPhone
 
-An iPhone needs a Mac. On the Mac, on the same Wi-Fi as the phone:
+An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
+the phone). On the computer, on the same Wi-Fi as the phone:
 
 ```sh
 manina iphone pair
@@ -49,7 +58,8 @@ manina iphone pair
 
 Then, on the iPhone:
 
-1. **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair.
+1. **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name; from Windows it is the PC's name) and
+   tap Pair.
 2. **Control Centre > Screen Mirroring > Manina**.
 3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows; under **Pointer Devices**, turn
    **Always Show Menu** off.
