@@ -55,8 +55,9 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
 
   if (sub === "login") {
     const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true, device: true, other: true }, USAGE)
-    // With no provider named it is the Manina account; --other asks which provider instead.
-    let id = a.rest[0]?.toLowerCase() ?? (a.flag("other") ? undefined : "manina")
+    // With no provider named it is the Manina account; --other, or a flag only other providers take, asks which one instead.
+    const other = a.flag("other") || (["key", "api", "model"] as const).some((f) => a.value(f)) || a.flag("vision") || a.flag("anthropic") || a.flag("device")
+    let id = a.rest[0]?.toLowerCase() ?? (other ? undefined : "manina")
     if (!id) {
       if (!interactive()) throw new UsageError("Pass a provider when running without an interactive terminal:\n" + USAGE)
       const order = (p: Provider) => (POPULAR.indexOf(p.id) + 1 || POPULAR.length + 1)

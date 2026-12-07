@@ -366,7 +366,7 @@ test("what went wrong with a sign-in or a renewal is told without what the provi
   try {
     const error = await (await resolveBrain()).actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r" }).catch((e) => e)
     expect(error.message).not.toContain("rt_short")
-    expect(error.message).toContain("sign in again: manina login")
+    expect(error.message).toContain("sign in again: manina login openai-codex")
   } finally {
     globalThis.fetch = real
   }

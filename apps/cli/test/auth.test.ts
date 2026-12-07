@@ -29,3 +29,17 @@ test("login with no provider signs in to the Manina account, without asking whic
   expect(posts).toEqual(["/auth/manina/login"])
   expect(JSON.parse(said.at(-1)!).data).toEqual({ provider: "manina", email: "a@b.c" })
 })
+
+test("a flag only other providers take, with no provider named, does not start the Manina sign-in", async () => {
+  const posts: string[] = []
+  const api = { get: async () => state, post: async (path: string) => void posts.push(path) } as unknown as Connection
+  const tty = process.stdin.isTTY
+  process.stdin.isTTY = false
+  try {
+    await expect(auth(api, new Output(true), ["login", "--key", "k"])).rejects.toThrow("Pass a provider")
+    await expect(auth(api, new Output(true), ["login", "--api", "https://example.com/v1", "--model", "m"])).rejects.toThrow("Pass a provider")
+  } finally {
+    process.stdin.isTTY = tty
+  }
+  expect(posts).toEqual([])
+})
