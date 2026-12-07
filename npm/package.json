@@ -1,7 +1,7 @@
 {
   "name": "manina",
   "version": "0.2.2",
-  "description": "Let your coding agent use your iPhone: a plugin for Claude Code and Codex that drives a real iPhone from your Mac.",
+  "description": "Use a real phone (iPhone or Android) from your terminal; coding agents can use it too.",
   "license": "BUSL-1.1",
   "homepage": "https://manina.ai",
   "bin": {

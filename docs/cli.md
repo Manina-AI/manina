@@ -352,11 +352,11 @@ When using the phone:
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server
   refuses a second run or direct agent command on a busy phone. Separate servers do not share that lock.
 
-**Android** goes through `adb` on macOS, Linux or Windows. Install
-[platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in (Wi-Fi:
-`manina android pair HOST:PORT CODE`, then `manina android connect HOST:PORT`). On a Mac the screen arrives as a
-video stream ([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb), about 40 ms a
-frame instead of 400 to 1400 ms for a screenshot; elsewhere it is screenshots. Where the phone allows it, taps
+**Android** goes through `adb`. It is tested from a Mac, where the screen arrives as a video stream
+([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb), about 40 ms a frame
+instead of 400 to 1400 ms for a screenshot. From Windows or Linux the same code uses screenshots, and is not tried
+yet. Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in
+(Wi-Fi: `manina android pair HOST:PORT CODE`, then `manina android connect HOST:PORT`). Where the phone allows it, taps
 come from a touch screen of the phone's own (UHID), not injected events. Text in any language is pasted on
 Android 7 and later; Android 6 and earlier need [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) for it.
 Xiaomi phones also need Developer options > USB debugging (Security settings); `manina android` says how the phone
