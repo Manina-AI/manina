@@ -58,42 +58,30 @@ jobs:
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && prerelease=false || prerelease=true
           { echo "version=$version"; echo "publish=$publish"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
-      # The Mac archives carry the GPL-3.0 receiver, and when published their native/SOURCE.receiver names the tag of
-      # this version in the receiver's source repository: that tag has to be there, with native/airplay's files as they
-      # are here (SOURCE_FILES in scripts/receiver.ts) and a README that builds them. Exactly refs/tags/$tag is fetched,
-      # never a branch of that name. The release then attaches that tag's files with the UxPlay archive they build.
-      - name: Check the receiver's source is published
-        if: steps.meta.outputs.publish == 'true'
+      # The Mac archives carry the GPL-3.0 receiver, whose source is native/airplay/ of this repository: when published,
+      # their native/SOURCE.receiver names this version's tag here. The release attaches that source as one file:
+      # native/airplay/ at the commit being built (git archive, so exactly what is committed), with the UxPlay archive
+      # CMakeLists.txt pins, checked against the SHA-256 pinned there. Made on every run, so a pull request tries it;
+      # only a published run uploads it.
+      - name: Bundle the receiver's source
         run: |
           version="${{ steps.meta.outputs.version }}"
-          tag="v$version"
-          source="$RUNNER_TEMP/receiver-source"
-          git init --quiet "$source"
-          if ! git -C "$source" fetch --quiet --depth 1 https://github.com/Manina-AI/manina-airplay-receiver.git "refs/tags/$tag:refs/tags/$tag"; then
-            echo "::error::Manina-AI/manina-airplay-receiver has no tag $tag: sync it with native/airplay and tag it first" >&2
-            exit 1
-          fi
-          git -C "$source" checkout --quiet --detach "refs/tags/$tag"
-          for file in CMakeLists.txt LICENSE peer.patch receiver.c; do
-            if ! cmp -s "native/airplay/$file" "$source/$file"; then
-              echo "::error::$file at Manina-AI/manina-airplay-receiver $tag differs from native/airplay/$file" >&2
-              exit 1
-            fi
-          done
-          if ! grep -qF 'cmake -S . -B build' "$source/README.md" || ! grep -qF "\`$tag\`" "$source/README.md"; then
-            echo "::error::README.md at Manina-AI/manina-airplay-receiver $tag does not say how to build it, or does not name $tag" >&2
-            exit 1
-          fi
           bundle="manina-receiver-source-$version"
+          rm -rf "$RUNNER_TEMP/bundle"
           mkdir -p "$RUNNER_TEMP/bundle"
-          git -C "$source" archive --prefix="$bundle/" "refs/tags/$tag" | tar -x -C "$RUNNER_TEMP/bundle"
+          git archive --prefix="$bundle/" HEAD:native/airplay | tar -x -C "$RUNNER_TEMP/bundle"
           url="$(grep -oE 'https://codeload\.github\.com/FDH2/UxPlay/tar\.gz/[0-9a-f]{40}' native/airplay/CMakeLists.txt)"
           sum="$(grep -oE 'URL_HASH SHA256=[0-9a-f]{64}' native/airplay/CMakeLists.txt | cut -d= -f2)"
           uxplay="$RUNNER_TEMP/bundle/$bundle/UxPlay-${url##*/}.tar.gz"
           curl -fsSL "$url" -o "$uxplay"
           echo "$sum  $uxplay" | sha256sum -c -
+          # SOURCE_FILES in scripts/receiver.ts, which a test keeps equal to what native/airplay holds
+          for file in CMakeLists.txt LICENSE README.md peer.patch receiver.c; do
+            test -s "$RUNNER_TEMP/bundle/$bundle/$file"
+          done
           mkdir -p receiver-source
           tar -czf "receiver-source/$bundle.tar.gz" -C "$RUNNER_TEMP/bundle" "$bundle"
+          tar -tzvf "receiver-source/$bundle.tar.gz"
       - if: steps.meta.outputs.publish == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -167,7 +155,7 @@ jobs:
         env:
           # only a build that is published gets the stats key (apps/cli/src/telemetry.ts)
           MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
-          # only a build that is published names the receiver's release tag, which preflight checked (scripts/receiver.ts)
+          # only a build that is published names the release tag as where the receiver's source is (scripts/receiver.ts)
           MANINA_RELEASE: ${{ needs.preflight.outputs.publish }}
         run: bun scripts/build.ts ${{ matrix.target }}
 
@@ -187,6 +175,7 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             test -s "try/manina-${{ matrix.target }}/native/SOURCE.receiver"
             test -s "try/manina-${{ matrix.target }}/native/receiver-source/receiver.c"
+            test -s "try/manina-${{ matrix.target }}/native/receiver-source/README.md"
           fi
           manina="try/manina-${{ matrix.target }}/manina"
           "$manina" version
@@ -258,7 +247,7 @@ jobs:
           {
             echo "## The AirPlay receiver's source"
             echo
-            echo "The Mac archives carry the AirPlay receiver, \`native/receiver\`, under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: the tag [\`v$version\`](https://github.com/Manina-AI/manina-airplay-receiver/tree/v$version) of Manina-AI/manina-airplay-receiver, with the UxPlay archive it builds. Each Mac archive also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
+            echo "The Mac archives carry the AirPlay receiver, \`native/receiver\`, under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: [\`native/airplay/\`](https://github.com/$GITHUB_REPOSITORY/tree/v$version/native/airplay) of this repository at the tag \`v$version\`, with the UxPlay archive it builds. Each Mac archive also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`README.md\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
             echo
             for target in darwin-arm64 darwin-x64; do
               libraries="$(tar -xzOf "release-assets/manina-$target.tar.gz" "manina-$target/native/SOURCE.receiver" |

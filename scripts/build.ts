@@ -5,8 +5,8 @@
 // The version is the one in package.json. On a Mac, the archive for that Mac's architecture also holds
 // native/: the helpers an iPhone needs (the AirPlay receiver, under GPL-3.0 with its licence, SOURCE.receiver and its
 // source in receiver-source/ beside it, and Manina.app), built by native/build.sh; its THIRD_PARTY_LICENSES.txt also
-// has what is built into the receiver (scripts/receiver.ts). SOURCE.receiver names the release tag of this version
-// only with MANINA_RELEASE=true, which the release workflow sets when it publishes, after checking that tag; otherwise
+// has what is built into the receiver (scripts/receiver.ts). SOURCE.receiver names native/airplay/ at the release tag
+// of this version only with MANINA_RELEASE=true, which the release workflow sets when it publishes that tag; otherwise
 // it names the commit Git says, or an unknown one without Git. Only the archive with native/ asks Git, or needs OpenSSL
 // 3.0 or later linked into the receiver (scripts/receiver.ts).
 // The release workflow runs this once per platform, on that platform.

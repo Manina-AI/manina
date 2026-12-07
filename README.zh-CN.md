@@ -409,18 +409,14 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
 
 1. 在 [CHANGELOG.md](CHANGELOG.md) 加一节 `## X.Y.Z`。
 2. 把每个 `package.json` 的版本号改好并合并。
-3. 同步接收端的源码仓库 [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver)：
-   把合并后 `native/airplay` 里的 `CMakeLists.txt`、`LICENSE`、`peer.patch`、`receiver.c` 原样拷过去，在它 README
-   的表里加上这个版本，提交，并在那里推送 tag `vX.Y.Z`。Mac 压缩包里的 `native/SOURCE.receiver` 指向这个 tag；
-   tag 不存在（同名分支不算）、文件不一致或它的 README 没写怎么构建时，这里推送 tag 后的流程会在构建前停下。
-4. 推送 tag `vX.Y.Z`。
+3. 推送 tag `vX.Y.Z`。Mac 压缩包里的 `native/SOURCE.receiver` 写明接收端的源码是这个 tag 下的 `native/airplay/`。
 
 之后[发布流程](.github/workflows/release.yml)会：
 
 - 在各平台自己的 runner 上构建（两个 Mac 压缩包在 `native/` 里带辅助程序，以及接收端的许可证、`SOURCE.receiver`、
   `receiver-source/` 里的源码和编进它的组件的许可声明），并就地运行构建出的程序；
 - 把压缩包和 `SHA256SUMS` 发布为 GitHub release，附上接收端的源码（`manina-receiver-source-X.Y.Z.tar.gz`：tag
-  里的文件和它们构建用的 UxPlay 压缩包），并在 release 页面写明源码在哪、每个 Mac 压缩包链接的 libplist 和 OpenSSL 版本；
+  下的 `native/airplay/` 和它构建用的 UxPlay 压缩包），并在 release 页面写明源码在哪、每个 Mac 压缩包链接的 libplist 和 OpenSSL 版本；
 - 发布 npm 包：它是一个启动器，安装时（安装脚本没有运行时则在第一次运行时）从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
 
 CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。改动了发布流程文件、`scripts/`、`native/`、`npm/` 或
@@ -439,8 +435,7 @@ CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。�
 0.2.0 版以及 0.2.1-rc.1 至 0.2.1-rc.4 这四个标签下的代码仍适用 [MIT 许可证](LICENSES/MIT.txt)。
 
 `native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。Mac 压缩包里它是 `native/receiver`，源码在旁边的
-`native/receiver-source/`，`native/SOURCE.receiver` 写明怎么构建。正式发布的版本里，这份源码也是
-[Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver) 的 tag `vX.Y.Z`，release
-页面附带它和 UxPlay 的源码；不是正式发布的构建不写 tag，只写构建所用的 commit。它由 UxPlay 的库构建，其中包含 csrp（MIT）和
+`native/receiver-source/`，`native/SOURCE.receiver` 写明怎么构建。正式发布的版本里，这份源码也是本仓库 tag `vX.Y.Z`
+下的 `native/airplay/`（怎么构建见它的 [README](native/airplay/README.md)），release 页面附带它和 UxPlay 的源码；不是正式发布的构建不写 tag，只写构建所用的 commit。它由 UxPlay 的库构建，其中包含 csrp（MIT）和
 llhttp（MIT），并静态链接 libplist（LGPL-2.1-or-later）和 OpenSSL（Apache-2.0）；它们的许可声明在压缩包的
 `THIRD_PARTY_LICENSES.txt` 里。
