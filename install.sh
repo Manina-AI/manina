@@ -135,7 +135,7 @@ main() {
   trap 'status=$?; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
   trap 'exit 1' INT TERM
 
-  say "Downloading ${archive}..."
+  say "Downloading..."
   fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
   fetch "$base/$archive" "$stage/$archive"
   sum=$(awk -v file="$archive" '$2 == file { print $1 }' "$stage/SHA256SUMS")
