@@ -174,7 +174,7 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
 
 async function accountCheck(api: Connection): Promise<Check> {
   const optional = true
-  const next = "only `manina run` and `manina find` need it: the person signs in with `manina login manina`"
+  const next = "only `manina run` and `manina find` need it: the person signs in with `manina login`"
   try {
     const state = await api.get<AuthState>("/auth")
     if (!state.providers.some((p) => p.id === "manina" && p.connected)) return { name: "account", ok: false, optional, saw: "not signed in to Manina", next }
