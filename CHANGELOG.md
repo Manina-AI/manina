@@ -25,14 +25,14 @@
   a check that finds the goal not done lets the run go on with them. With today's planner quota used, a check
   fails as it does in a planned run, and the run says the planner can't check the screen; it no longer says to
   write the steps with `--steps`. Before, the actor's `done` stood. Android, `--planner none` and chat planners that do not see the screen are unchanged.
-- `--steps` can type: the run can type a step of your own that is only the text to type, `type "TEXT"`,
-  `type: TEXT` or `输入：TEXT` (also `输入"TEXT"`, `输入「TEXT」`). When it types for such a step, it takes the text
-  from your line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar for this alone), names the step
-  by its number itself, and that number is a line of your steps file; and if, so far in the run, Manina has tried
-  to type no other text (opening an app does not count), no typing of your lines has failed, no line with that
-  text was typed, and you have not been asked anything. The text is typed as keys into the field that has the focus, as Manina types any text: it
-  does not check what the field holds, and on an iPhone a tab moves to the next field and a full-width mark goes in
-  as its ASCII one. Everything else is as before.
+- `--steps` can type: the run can type a line of your own steps written as `type "TEXT"` or `type: TEXT` (in any
+  case), `输入：TEXT`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`, with nothing else on the line. When it types for
+  such a line, it takes the text from the line if the model answers TYPE with an `op_prob` of 0.7 or more (a bar
+  for this alone) and names the line's number itself; and if, so far in the run, Manina has not tried to type the
+  text of a step it was unsure of, no typing from your lines has failed, no line with the same text was typed this
+  way, and you have not been asked anything. The text is typed as keys into the field that has the focus, as
+  Manina types any text: the field's contents are not checked, and some characters cannot be typed as keys (then
+  the step is left to you). Other forms, such as `Type TEXT` or the text alone, and everything else are as before.
 - The phone skill now has the coding agent plan before `manina run`: one specific goal per run (app, what to do,
   what the end screen shows), a bigger task split into several runs, its own `--steps` when it knows the way, and
   a look at the screen instead of the same goal again when a run is not `done` (`references/runs.md`).

@@ -426,10 +426,11 @@ class Loop {
   /** The lines of the person's own steps file, as read from it; empty without one. */
   private ownSteps: string[] = []
   /**
-   * `typed` gives no more text this run: something other than `typed` tried to type text (main's quoted-text
-   * fallback, or main's TYPE), a write of its own reported failure, or the person was asked something and may have
-   * typed. An OPEN does not count: on an iPhone it types the app's name into Spotlight, and where the focus goes
-   * after it is a limit shared with main's fallback, which types into the focused field too. Never set back.
+   * `typed` gives no more text this run: main's quoted-text fallback tried to type, a write of its own reported
+   * failure, or the person was asked something and may have typed. (Main's TYPE path types no text with the person's
+   * own steps: the planner is not asked for it.) An OPEN does not count: on an iPhone it types the app's name into
+   * Spotlight, and where the focus goes after it is a limit shared with main's fallback, which types into the focused
+   * field too. Never set back.
    */
   private ownTextOff = false
   /** Lines whose text `typed` gave once, and every line with the same text: it gives none of them again. */
@@ -1089,31 +1090,18 @@ class Loop {
       if (app) d = { kind: "open" }
       else if (quoted) {
         this.ownTextOff = true
-        try {
-          await this.device.type(quoted, signal)
-          step.value = quoted
-          this.record({ action: "type", text: quoted })
-          return true
-        } catch {}
+        if (await this.typeQuoted(quoted, step)) return true
       }
     }
     if (d.kind === "type") {
-      // A step of the person's own that is only text to type: its line's text, typed as main's quoted-text fallback
-      // above types (see typed). A write that reports failure is let be as there, with nothing asked: what landed
-      // shows on the next screen. Else the TYPE goes on below as on main.
+      // A step of the person's own that is only text to type: its line's text, typed by main's quoted-text fallback's
+      // own code (see typed). When the phone could not, the step goes on from where the fallback goes on when it could
+      // not, as an unsure one: it ends as the fallback ends in that state.
       const own = this.typed(answer)
       if (own) {
-        try {
-          await this.device.type(own, signal)
-          step.value = own
-          this.record({ action: "type", text: own })
-          return true
-        } catch (error) {
-          if (this.stopped) throw error
-          this.ownTextOff = true
-          this.note("the phone couldn't: " + (error as Error).message)
-          return true
-        }
+        if (await this.typeQuoted(own, step)) return true
+        this.ownTextOff = true
+        d = { kind: "handback", reason: "unsure" }
       }
     }
     if (d.kind === "handback" && d.reason === "wait") return this.wait()
@@ -1148,7 +1136,6 @@ class Loop {
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
-      if (kind === "type") this.ownTextOff = true
       try {
         await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
       } catch (error) {
@@ -1188,18 +1175,31 @@ class Loop {
     return true
   }
 
+  /** Main's quoted-text fallback: type the text where the focus is; false when the phone could not. */
+  private async typeQuoted(text: string, step: Step): Promise<boolean> {
+    try {
+      await this.device.type(text, this.o.signal)
+      step.value = text
+      this.record({ action: "type", text })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /**
    * On a TYPE, the text the person's own step types, only when the step is certain:
    * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
    * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
    * - `step N` is a line of the person's steps file, and that line is only text to type (typedText);
-   * - nothing in this run could have put that text on the phone yet: no other path tried to type (an OPEN does not
-   *   count), no write of its own failed, the person was never asked anything (ownTextOff), and no line with that
+   * - nothing in this run could have put that text on the phone yet: main's quoted-text fallback never tried to
+   *   type, no write of its own failed, the person was never asked anything (ownTextOff), and no line with that
    *   text was given before (ownTyped).
    * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
    * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
    * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
    * The text given counts as tried, whether the phone then types it or fails: a failed write may still have landed.
+   * Lines count as having the same text only when their texts are equal, case and all: "Tea" is not "tea".
    */
   private typed(answer: ActResult): string {
     if (this.ownTextOff || answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""

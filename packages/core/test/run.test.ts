@@ -1824,14 +1824,16 @@ test("own steps, round 5: a sure TYPE on a line nothing touched, with nobody ask
  * (`runs`): a full-width mark as its ASCII one, and a tab as the Tab key, which moves the focus from Body to Subject.
  * An OPEN types the app's name into Spotlight, and the focus stays there; `opens`: the app opens, Spotlight goes with
  * what was typed into it, and no field has the focus until one is tapped. `lands`: of the first write, that many
- * characters land, then it reports failure, as when the iPhone's read-back does not see the text. The planner sees
- * the screen and confirms only `want`.
+ * characters land, then it reports failure, as when the iPhone's read-back does not see the text; 0: the phone refuses
+ * it before any key (Android with no ADBKeyBoard for Chinese, an iPhone given ＠). Next (y 900) is counted. The planner
+ * sees the screen and confirms only `want`.
  */
 type KeyField = "subject" | "body" | "search"
 function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<Record<KeyField, string>>; lands?: number; opens?: boolean } = {}) {
   const fields: Record<KeyField, string> = { subject: "", body: "", search: "", ...o.start }
   let focus: KeyField | null = "body"
   let writes = 0
+  let nexts = 0
   const device: Device = {
     ...phone(false, "iphone").device,
     frame: async () => {
@@ -1839,7 +1841,7 @@ function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<
       return png(540, 1170, (x, y) => (y > 100 && y < 140 + h && x < 200 ? 255 : 0))
     },
     open: async (app) => ((focus = o.opens ? null : "search"), o.opens || (fields.search += app), undefined),
-    tap: async (_, y) => ((focus = Math.abs(y - 600) < 50 ? "body" : Math.abs(y - 300) < 50 ? "subject" : focus), undefined),
+    tap: async (_, y) => (Math.abs(y - 900) < 50 && nexts++, (focus = Math.abs(y - 600) < 50 ? "body" : Math.abs(y - 300) < 50 ? "subject" : focus), undefined),
     type: async (text) => {
       writes++
       const keyed = [...runs(text).pieces.map(([, piece]) => piece).join("")]
@@ -1853,13 +1855,14 @@ function keyboard(want: Partial<Record<KeyField, string>>, o: { start?: Partial<
   let checks = 0
   const planner: Planner = { id: "p", sees: true, plan: async () => (checks++, (Object.keys(fields) as KeyField[]).every((f) => fields[f] === (want[f] ?? "")) ? "DONE" : "1. Fix the fields") }
   const shown = () => Object.fromEntries(Object.entries(fields).filter(([, text]) => text))
-  return { device, planner, checks: () => checks, shown, focused: () => focus ?? "body", focus: (f: KeyField) => (focus = f), put: (f: KeyField, text: string) => (fields[f] += text) }
+  return { device, planner, checks: () => checks, nexts: () => nexts, shown, focused: () => focus ?? "body", focus: (f: KeyField) => (focus = f), put: (f: KeyField, text: string) => (fields[f] += text) }
 }
 
 /**
  * A run of round 6: the steps, then `first` (the sure TYPE, or in the analogue the weak TAP that has main's
  * quoted-text fallback type the same text in the same state), then `rest`. At a prompt to type or open, the person
- * does `typing` once and continues; they agree to an unsure tap, and decline everything else.
+ * does `typing` once and continues; they agree at a prompt about an unsure step (the unsure tap's, or the hand-back
+ * of an unsure step), and decline everything else.
  */
 async function keyed(steps: string, script: ReturnType<typeof answer>[], k: ReturnType<typeof keyboard>, typing?: () => void) {
   let once = true
@@ -1867,7 +1870,7 @@ async function keyed(steps: string, script: ReturnType<typeof answer>[], k: Retu
   const ask = async (q: string) => {
     questions.push(q)
     if (q.startsWith("Needs you: type") && once) ((once = false), typing!())
-    return q.startsWith("Needs you: type") || q.startsWith("Needs you: open") || q.startsWith("Manina isn't sure")
+    return ["Needs you: type", "Needs you: open", "Manina isn't sure", "Needs you: Manina isn't sure"].some((start) => q.startsWith(start))
   }
   const result = await run({ actor: { id: "a", act: async () => script.shift() ?? doneAnswer(), locate: nowhere }, planner: k.planner }, k.device, { goal: "Fill in the form", steps, maxSteps: 12, ...(typing ? { ask } : {}) })
   return { status: result.status as string, fields: k.shown(), questions: questions.length, checks: k.checks() }
@@ -1909,20 +1912,20 @@ test("own steps: Open Notes, tap the field, then a sure TYPE for the line types 
   }
 })
 
-// Class (a): after a write that reports failure, main's fallback asks nothing about typing, and what landed shows on
-// the next screen. The new path does the same (72b3aa5 asked the person to type it: 茶茶, 123123茶). The analogue's
-// one more question is main's question about the unsure tap, which a TYPE has not.
-test("own steps, round 6: a write that reports failure is let be, as main's fallback lets it be", async () => {
+// Class (a): a write that reports failure goes on through main's fallback's own code from the write on: as an unsure
+// step, which ends as the fallback ends in that state (72b3aa5 asked the person to type it: 茶茶, 123123茶). Here the
+// person agrees to the unsure step: the landed 茶 is confirmed; the 123 left by a part that failed is not.
+test("own steps, round 6: a write that reports failure ends as main's fallback ends after its own", async () => {
   const cha = (k: ReturnType<typeof keyboard>) => () => k.put(k.focused(), "茶")
   const a = keyboard({ body: "茶" }, { lands: 1 })
   expect(await keyed("输入「茶」", [weakBody(1, "输入「茶」")], a, cha(a))).toEqual({ status: "done", fields: { body: "茶" }, questions: 1, checks: 1 })
   const k = keyboard({ body: "茶" }, { lands: 1 })
-  expect(await keyed("输入「茶」", [sureType(1)], k, cha(k))).toEqual({ status: "done", fields: { body: "茶" }, questions: 0, checks: 1 })
+  expect(await keyed("输入「茶」", [sureType(1)], k, cha(k))).toEqual({ status: "done", fields: { body: "茶" }, questions: 1, checks: 1 })
   // Only the digits landed: both leave them, and neither finishes.
   const b = keyboard({ body: "123茶" }, { lands: 3 })
   expect(await keyed("输入「123茶」", [weakBody(1, "输入「123茶」")], b, () => b.put(b.focused(), "123茶"))).toEqual({ status: "needs", fields: { body: "123" }, questions: 2, checks: 1 })
   const l = keyboard({ body: "123茶" }, { lands: 3 })
-  expect(await keyed("输入「123茶」", [sureType(1)], l, () => l.put(l.focused(), "123茶"))).toEqual({ status: "needs", fields: { body: "123" }, questions: 1, checks: 1 })
+  expect(await keyed("输入「123茶」", [sureType(1)], l, () => l.put(l.focused(), "123茶"))).toEqual({ status: "needs", fields: { body: "123" }, questions: 2, checks: 1 })
 })
 
 // Class (b): typed as keys, a tab moves the focus and a full-width comma goes in as its ASCII one, in main's fallback
@@ -1943,6 +1946,58 @@ test("own steps, round 6: a tab or a full-width mark is keyed, as main's fallbac
 test("own steps, round 6: main's fallback types again after the line was typed, unattended", async () => {
   for (const first of [weakBody(1, 'type "tea"'), sureType(1)]) {
     expect(await keyed('type "tea"', [first, weakBody(1, 'type "tea"'), doneAnswer(), doneAnswer()], keyboard({ body: "tea" }))).toEqual({ status: "needs", fields: { body: "teatea" }, questions: 0, checks: 1 })
+  }
+})
+
+// Round 7 of #104: the phone refuses the write before any key (Android with no ADBKeyBoard for Chinese, an iPhone
+// given ＠). Unattended in mode ask, main's TYPE hands back and main's fallback (the weak-TAP analogue) stops at the
+// unsure step: needs, nothing typed, no check, and Next never tapped. The new path goes on from the fallback's code,
+// so it ends the same (38fdc5e: done with an empty Body, and with Next in the steps, the empty form sent on).
+test("own steps, round 7: a write the phone refuses before any key ends as main's fallback ends", async () => {
+  for (const [steps, line] of [["输入「茶」", "输入「茶」"], ["输入「茶」\nTap Next", "输入「茶」"], ["输入「＠」", "输入「＠」"]] as const) {
+    for (const first of [weakBody(1, line), sureType(1)]) {
+      const k = keyboard({ body: line.slice(3, -1) }, { lands: 0 })
+      const next = answer({ step: "step 2", step_text: "Tap Next", point: { x: 270, y: 900 }, present_prob: 0.9 })
+      expect([steps, first.op, await keyed(steps, [first, next, doneAnswer()], k), k.nexts()]).toEqual([steps, first.op, { status: "needs", fields: {}, questions: 0, checks: 0 }, 0])
+    }
+  }
+})
+
+// Duplicate texts are equal texts, case and all: "Tea" and "tea" are two texts, and each line is typed once. Main's
+// fallback compares no texts at all; a field takes "Tea" and "tea" as different text.
+test("own steps: lines whose texts differ only in case are each typed", async () => {
+  const k = keyboard({ subject: "Tea", body: "tea" })
+  k.focus("subject")
+  const tapBody = answer({ step: "step 2", step_text: "Tap Body", point: { x: 270, y: 600 }, present_prob: 0.9 })
+  expect(await keyed('type "Tea"\nTap Body\ntype "tea"', [sureType(1), tapBody, sureType(3)], k)).toEqual({ status: "done", fields: { subject: "Tea", body: "tea" }, questions: 0, checks: 1 })
+})
+
+// A line typed from the file is a TYPE in the history the actor reads next, and in the run's counts.
+test("own steps: a line typed from the file is recorded as a type of its text", async () => {
+  const histories: string[] = []
+  const script = [sureType(1), doneAnswer()]
+  const m = mail()
+  let stats: RunStats | undefined
+  await run({ actor: { id: "a", act: async ({ history }) => (histories.push(history), script.shift()!), locate: nowhere } }, m.device, { goal: "g", steps: 'type "tea"', onStats: (s) => (stats = s) })
+  expect(m.typed).toEqual(["tea"])
+  expect(histories[1]).toContain('"action": "type", "text": "tea"')
+  expect(stats).toMatchObject({ types: 1, waits: 0 })
+})
+
+// Only these forms are a line that is only the text to type: `type "…"` and `type: …` in any case, and 输入 with a
+// colon or quotes. Other natural ways of writing it go as on main: with the person's own steps, handed back.
+test("own steps: a line in another form is not typed from the file", async () => {
+  for (const step of ["Type tea", '"tea"', "tea", "type 'tea'", 'Enter "tea"', "键入「tea」", "输入 tea"]) {
+    const m = mail()
+    const script = [sureType(1), doneAnswer()]
+    const result = await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, m.device, { goal: "g", steps: step })
+    expect([step, result.status, m.typed]).toEqual([step, "needs", []])
+  }
+  for (const step of ['TYPE "tea"', "Type: tea", "输入“tea”"]) {
+    const m = mail()
+    const script = [sureType(1), doneAnswer()]
+    await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, m.device, { goal: "g", steps: step })
+    expect([step, m.typed]).toEqual([step, ["tea"]])
   }
 })
 
