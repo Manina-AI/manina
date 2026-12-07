@@ -107,6 +107,14 @@ manina skill install      # for Claude Code and Codex; `manina skill install cla
 
 Then start a new Claude Code or Codex session and ask, “Open Settings on my iPhone and tell me the iOS version.”
 
+In Claude Code you can also add it as a plugin, which updates with this repository:
+
+```sh
+/plugin install manina --marketplace Manina-AI/manina
+```
+
+Or `/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai` ([more](docs/claude-plugin.md)).
+
 ## More
 
 - [Using Manina](docs/cli.md): installing and updating, pairing in detail, the two ways an agent uses the phone,

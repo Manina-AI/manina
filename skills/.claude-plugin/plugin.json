@@ -1,0 +1,32 @@
+{
+  "name": "manina",
+  "displayName": "Manina (phone use)",
+  "version": "0.2.2",
+  "description": "Use a real iPhone or Android phone from Claude: look at its screen, tap, type, swipe and open apps through the manina command line, or hand a whole goal to Manina's own phone model. Needs the manina CLI (https://manina.ai/install.sh).",
+  "author": {
+    "name": "Manina AI",
+    "email": "support@manina.ai",
+    "url": "https://manina.ai"
+  },
+  "homepage": "https://manina.ai/docs/cli?ref=claude-plugin",
+  "repository": "https://github.com/Manina-AI/manina",
+  "license": "BUSL-1.1",
+  "keywords": [
+    "iphone",
+    "android",
+    "phone-use",
+    "computer-use",
+    "mobile-automation",
+    "airplay",
+    "adb",
+    "manina"
+  ],
+  "skills": [
+    "./"
+  ],
+  "icon": "./icon.png",
+  "documentationUrl": "https://github.com/Manina-AI/manina/blob/main/docs/claude-plugin.md",
+  "supportUrl": "https://github.com/Manina-AI/manina/issues",
+  "privacyPolicyUrl": "https://manina.ai/privacy",
+  "termsOfServiceUrl": "https://manina.ai/account/terms"
+}

@@ -44,6 +44,7 @@ packages/client      what every client shares: the connection (nothing but fetch
 native/macos         Swift: a Mac's Bluetooth keyboard and pointer, video decoding, text recognition
 native/airplay       C: the AirPlay receiver, built from UxPlay (built for macOS)
 skills/phone         the skill `manina skill install` puts where a coding agent reads skills
+skills/              also the Claude Code plugin (`.claude-plugin/plugin.json`, README.md); docs/claude-plugin.md
 docs                 using Manina in detail (cli.md, data.md), and for whoever changes it: the layout for phones and
                      computers, the plan, the native programs
 ```
@@ -73,7 +74,7 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 ## Releasing
 
 1. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
-2. Set the version in every `package.json`, and merge.
+2. Set the version in every `package.json` and in `skills/.claude-plugin/plugin.json` (a test checks they match), and merge.
 3. Push the tag `vX.Y.Z`. The Mac archives' `native/SOURCE.receiver` names `native/airplay/` at that tag as the
    receiver's source.
 
