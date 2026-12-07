@@ -63,7 +63,7 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
     farAims: 0,
     drifted: false,
     measureNote: "",
-    settle: 0,
+    settleMs: 0,
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     radio: { status: { ready: true, phone: "A", radio: "powered on", advertising: true, stage: "" }, owners: () => {}, deny: () => {} },
     input: async (line: string) => {

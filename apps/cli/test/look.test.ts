@@ -53,6 +53,7 @@ beforeAll(() => {
     if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
+    if (url.pathname === "/android") return Response.json({ phone: "android:test", name: "test", sdk: 33, input: true, screen: "stream", touchscreen: true })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
     if (url.pathname === "/account") return Response.json({ env: "live", balanceMicroUsd: 0, freeCredit: { remainingMicroUsd: 760_000 } })
     return Response.json({ error: "not here" }, { status: 404 })

@@ -1,4 +1,4 @@
-import { androidDevices, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, pairedIphones, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, simulators, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -363,6 +363,7 @@ export class Phones {
       problems.push("android: " + (error as Error).message)
       return [] as DeviceInfo[]
     })
+    devices.push(...(await simulators()))
     if (iphoneHost()) {
       // Each by what --phone takes for it: "iphone" for the one that means, "iphone:NAME" for the others.
       let only: string | undefined
@@ -410,15 +411,21 @@ export class Phones {
     })
   }
 
-  /** Pick the phone: "android[:SERIAL]", "iphone[:NAME]", or "" for the only Android phone, else the paired iPhone. */
+  /**
+   * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the only Android phone, else
+   * the paired iPhone, else the only booted iOS Simulator.
+   */
   async pick(spec = ""): Promise<Device> {
     oneMeant(spec)
     const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
     if (kind === "iphone") return this.ready(id ? iphoneName(id) : undefined)
-    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL] or iphone[:NAME]`), "no_phone", "phones.pick")
+    if (kind === "simulator") return openSimulator(id)
+    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
-    if (android.some((phone) => phone.state === "device") || !hostsIphone()) return openAndroid("")
+    if (android.some((phone) => phone.state === "device")) return openAndroid("")
+    if (!hostsIphone() && (await simulators()).length) return openSimulator("")
+    if (!hostsIphone()) return openAndroid("")
     return this.ready()
   }
 
@@ -431,7 +438,7 @@ export class Phones {
     let chosen = spec
     if (chosen === undefined) {
       const { devices, problems } = await this.list()
-      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "android" ? "android:" + d.id : d.id))
+      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
       if (names.length > 1) throw new SeveralError(names)
       if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
       chosen = names[0]!
@@ -442,9 +449,9 @@ export class Phones {
       if (!this.held.has(name) && !(iphoneHost() && pairedIphones().includes(name))) throw new NotReadyError("not_paired", "no paired iPhone: see `manina devices`")
       return { phone: chosen, device: this.ready(name).unaided() }
     }
-    if (kind !== "android") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL] or iphone[:NAME]`), "no_phone", "phones.pick")
+    if (kind !== "android" && kind !== "simulator") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
     const device = await this.pick(chosen)
-    return { phone: device.source === "adb" ? "android:" + device.id.replace(/^android-/, "") : chosen, device }
+    return { phone: device.id.replace(/^(android|simulator)-/, `${kind}:`), device }
   }
 
   private ready(name?: string): IPhone {
@@ -462,6 +469,6 @@ export class Phones {
 
   async stop(): Promise<void> {
     for (const { watch } of this.held.values()) watch.stop()
-    await Promise.all([...this.held.values()].map(({ phone }) => phone.stop()))
+    await Promise.all([...[...this.held.values()].map(({ phone }) => phone.stop()), closeAndroid(), closeSimulators()])
   }
 }

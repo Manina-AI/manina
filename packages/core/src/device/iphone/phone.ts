@@ -380,7 +380,7 @@ export class IPhone implements Device {
   /** The check (`check`) is moving the pointer: nothing is measured meanwhile. */
   private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
-  private settle?: number
+  private settleMs?: number
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -978,7 +978,7 @@ export class IPhone implements Device {
    * `moving` says why nothing seen is to be trusted.
    */
   private async sweep(stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
-    const settle = this.settle ?? 300
+    const settle = this.settleMs ?? 300
     await this.input("home")
     await Bun.sleep(settle)
     const base = await this.gray(await this.frame())

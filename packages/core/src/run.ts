@@ -632,7 +632,7 @@ class Loop {
           break
         }
         if (!more) break
-        await Bun.sleep(this.o.pauses?.settle ?? SETTLE_MS)
+        await this.settle()
         if (this.stopped) {
           this.end("stopped", "stopped")
           break
@@ -666,6 +666,12 @@ class Loop {
     }
   }
 
+  /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream), else SETTLE_MS. */
+  private settle(): Promise<void> {
+    if (this.o.pauses) return Bun.sleep(this.o.pauses.settle)
+    return this.device.settle ? this.device.settle(SETTLE_MS, this.o.signal) : Bun.sleep(SETTLE_MS)
+  }
+
   /**
    * A goal that begins by opening an app starts from the Home Screen: what the last run left on the screen (the app
    * on a page of its own, an old search) is not taken for this run's work, by the planner or the actor. Not with
@@ -679,7 +685,7 @@ class Loop {
       await this.device.home(this.o.signal)
       this.counts.homes++
       this.counts.actions++
-      await Bun.sleep(this.o.pauses?.settle ?? SETTLE_MS)
+      await this.settle()
     } catch (error) {
       if (!this.stopped) this.note("couldn't go to the Home Screen first: " + (error as Error).message)
     }

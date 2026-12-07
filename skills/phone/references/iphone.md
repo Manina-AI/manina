@@ -57,3 +57,6 @@ whether AssistiveTouch is on, whatever `doctor` says.
   letter, an emoji) cannot be typed: `type` then types nothing and names those characters. Type the text without
   them (`cafe` for `café`), or ask the person to add them.
 - A dozen mixed characters take up to a minute. Do not send a second `type` before the first returns.
+
+An iOS Simulator on a Mac (`--phone simulator:UDID`) has no pointer: taps go to exact places, and `back` swipes
+from the left edge, which goes back in most apps.

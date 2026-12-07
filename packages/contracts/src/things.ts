@@ -37,7 +37,7 @@ export interface Intent {
 /** One phone this computer can reach. */
 export interface DeviceInfo {
   id: string
-  platform: "android" | "iphone"
+  platform: "android" | "iphone" | "simulator"
   name?: string
   state?: string
 }

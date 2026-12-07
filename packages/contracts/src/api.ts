@@ -227,6 +227,24 @@ export interface DeviceList {
   problems: string[]
 }
 
+/** GET /android?phone=android[:SERIAL]: how this server drives an Android phone. */
+export interface AndroidStatus {
+  /** Which phone, as --phone takes it. */
+  phone: string
+  name: string
+  /** Android's API level (23 is Android 6, 33 is Android 13). */
+  sdk: number
+  /** The phone takes taps and keys from this computer. When false, `help` says what to change on it. */
+  input: boolean
+  help?: string
+  /** "stream": the screen arrives as video, a look is immediate; "screenshots": each look is one `screencap`. */
+  screen: "stream" | "screenshots"
+  /** Why there is no stream, when there is none. */
+  note?: string
+  /** Touches come from a touch screen made on the phone for Manina (as a finger's do), not injected. */
+  touchscreen: boolean
+}
+
 // GET /iphone/screen returns image/jpeg from the iPhone already mirroring here, or 404 if no picture is
 // available. GET /iphone/frame is the explicit screenshot and can start the iPhone helpers. Every /iphone request
 // is for the iPhone its `phone` names ("iphone:NAME"; in the query of a GET, in the body of a POST), else for the

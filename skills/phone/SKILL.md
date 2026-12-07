@@ -13,10 +13,10 @@ Check [When to stop](#when-to-stop) before the first tap.
 manina doctor
 ```
 
-It checks the server, Bluetooth, mirroring, text reading and the account, with the next step for each failure.
-Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
-With several phones, each command names its phone: `--phone iphone:NAME` or `android:SERIAL` (`manina devices`
-lists them; `--phone iphone` is the only iPhone). Two phones at once: [references/two-phones.md](references/two-phones.md).
+It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
+failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
+With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
+`--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
 
 ## Two ways to work
 

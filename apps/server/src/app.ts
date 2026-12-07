@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
+  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { iphoneOf, Phones } from "./phones.ts"
@@ -39,7 +39,7 @@ export interface AppOptions extends Partial<RunDeps> {
   /** Where a raw keyboard or pointer command for the iPhone goes (tests give their own). */
   iphoneInput?: (line: string) => Promise<void>
   /** What reads the text on a picture (tests give their own). */
-  readText?: (view: View, signal?: AbortSignal) => Promise<Seen[]>
+  readText?: (view: View, signal?: AbortSignal, phone?: DirectDevice) => Promise<Seen[]>
 }
 
 /** How many looks a label gets to stand still before a tap on it, and the time between them. */
@@ -306,9 +306,16 @@ export function createApp(options: AppOptions) {
     using held = await runs.hold(device)
     signal.throwIfAborted()
     const view = await makeView(await device.frame(signal))
-    const text = c.req.query("text") ? await readView(view, signal) : undefined
+    const text = c.req.query("text") ? await readView(view, signal, device) : undefined
     frames.set(device.id, [view.frameWidth, view.frameHeight])
     return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
+  })
+  // How an Android phone is driven: whether it takes input from here, and the stream or screenshots (`manina android`, doctor).
+  app.get("/android", async (c) => {
+    const { device } = await pickOne(c.req.query("phone") ?? "android")
+    if (!isAndroid(device)) throw coded(new InputError("not an Android phone: use --phone android[:SERIAL]"), "no_phone", "server")
+    using held = await runs.hold(device)
+    return c.json(await device.report(c.req.raw.signal))
   })
   const readText = options.readText ?? readView
   /**
@@ -328,7 +335,7 @@ export function createApp(options: AppOptions) {
         throw coded(new InputError(`the screen turned while ${quoted} was read, and nothing was tapped: look with \`manina screen FILE --text\` and try again`), "text_moving", "server")
       }
       size = [view.frameWidth, view.frameHeight]
-      return { view, hits: (await readText(view, signal)).filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
+      return { view, hits: (await readText(view, signal, device)).filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
     }
     const look = async () => {
       signal.throwIfAborted()
