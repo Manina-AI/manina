@@ -1,5 +1,5 @@
 import type { Intent } from "@manina/contracts"
-import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
+import { formatPlan, InvalidAnswerError, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { tell, type Spent } from "../brain/types.ts"
@@ -156,13 +156,23 @@ export class Client {
    */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, spent?: (spent: Spent) => void): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
-    const answer = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    // Parsed once, here, as readAct would parse it (an answer that is not JSON is an invalid one), and the object
+    // read by both: by readAct as before, then for the record.
+    let out: unknown
     try {
-      return readAct(answer)
+      out = JSON.parse(text)
+    } catch {
+      throw new InvalidAnswerError()
+    }
+    try {
+      // A string is no answer, as before: given to readAct, it would be parsed again.
+      if (typeof out === "string") throw new InvalidAnswerError()
+      return readAct(out as object)
     } finally {
       tell(spent, () => {
-        const out = JSON.parse(answer)
-        return { actId: out?.id, balanceMicroUsd: out?.balanceMicroUsd, freeCreditMicroUsd: out?.freeCreditMicroUsd }
+        const { id, balanceMicroUsd, freeCreditMicroUsd } = (out ?? {}) as Record<string, unknown>
+        return { actId: id, balanceMicroUsd, freeCreditMicroUsd }
       })
     }
   }

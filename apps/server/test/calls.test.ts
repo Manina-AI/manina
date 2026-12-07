@@ -49,8 +49,12 @@ function iphone(resolve: () => Brain, frame = async () => png(390, 844, () => 0)
 
 const id = (n: number) => "act_" + n.toString(16).padStart(16, "0")
 
-/** The same run's models, saying what they cost (`told`) or not, as main's fakes did; `fails` ends it at the third act. */
-function brain(told: boolean, fails = false): Brain {
+/**
+ * The same run's models, saying what they cost (`told`) or not, as main's fakes did; `fails` ends it at the third act.
+ * The actor is `actor` ("manina", the account's, by default); its lookups say tokens when told, kept only for a model
+ * other than the account's.
+ */
+function brain(told: boolean, fails = false, actorId = "manina"): Brain {
   const script = [
     { op: "OPEN", step: "step 1", step_text: "Go to the app" },
     { op: "TYPE", step: "step 2", step_text: "Fill in the name" },
@@ -59,14 +63,13 @@ function brain(told: boolean, fails = false): Brain {
   ]
   let n = 0
   const actor: Actor = {
-    id: "manina",
+    id: actorId,
     act: async ({ spent }) => {
       n++
       if (fails && n === 3) throw new Error("the model went away")
-      if (told) spent?.({ actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0, tokens: { input: 900, output: 30, cacheRead: 0, cacheWrite: 0, usd: 0.0002, fromProvider: true } })
+      if (told) spent?.(actorId === "manina" ? { actId: id(n), balanceMicroUsd: 5000 - 300 * n, freeCreditMicroUsd: 0 } : { tokens: { input: 900, output: 30, cacheRead: 0, cacheWrite: 0, usd: 0.0002, fromProvider: true } })
       return readAct({ op_prob: 0.95, latency_ms: 1, ...script.shift() })
     },
-    // A lookup: its usage goes with the actor's.
     locate: async ({ spent }) => {
       if (told) spent?.({ tokens: { input: 50, output: 5, cacheRead: 10, cacheWrite: 0, usd: 0.0005, fromProvider: true } })
       return { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }
@@ -76,7 +79,7 @@ function brain(told: boolean, fails = false): Brain {
     id: "manina",
     sees: true,
     plan: async ({ ask, spent }) => {
-      if (told) spent?.({ microUsd: 600, tokens: { input: 100, output: 10, cacheRead: 0, cacheWrite: 0, usd: 0.0001, fromProvider: false } })
+      if (told) spent?.({ microUsd: 600 })
       return { plan: "1. Go to the app\n2. Fill in the name\n3. Go back", replan: "1. Go back", type: "Ada", open: "Settings", check: "DONE" }[ask.kind]
     },
   }
@@ -121,10 +124,7 @@ test("the usage stats for a run are the same whether or not its models say what 
   // The record here has them all.
   expect(told.result.calls).toEqual({
     act: 4, locate: 2, plan: 1, replan: 0, check: 1, type: 1, open: 1, act_ids: [id(1), id(2), id(3), id(4)],
-    balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 }, planner_micro_usd: 2400,
-    planner_tokens: { input: 400, output: 40, cache_read: 0, cache_write: 0, usd: 0.0004, usd_from: "catalog", without_usage: 0 },
-    // Four acts and the two lookups (Open's icon, Back's arrow), which the server's locator asked the model for.
-    actor_tokens: { input: 3700, output: 130, cache_read: 20, cache_write: 0, usd: 0.0018, usd_from: "provider", without_usage: 0 },
+    balance_micro_usd: { first: 4700, last: 3800 }, free_credit_micro_usd: { first: 0, last: 0 }, planner_micro_usd: "2400",
   })
   expect(listRuns()[0]!.calls).toEqual(told.result.calls)
   // The account's History gets what it got before: no calls, no costs.
@@ -145,18 +145,56 @@ test("a run that ends in an error sends the same stats too, and keeps the calls 
   expect(told.result.calls).toMatchObject({ act: 3, locate: 1, plan: 1, type: 1, open: 1, act_ids: [id(1), id(2)], balance_micro_usd: { first: 4700, last: 4400 } })
 }, 20_000)
 
-test("an iPhone's lookup is counted where the model is asked, and only then", async () => {
+const quick = { mode: "always" as const, pauses: { settle: 0, wait: 0 } }
+
+test("an iPhone's lookups are counted where the model is asked, and their usage kept with the model that made them", async () => {
+  // A model of your own as the actor: four acts and two lookups (Open's icon, Back's arrow), asked by the server's locator.
+  const own = await run(brain(true, false, "lab/m"), iphone(() => brain(true, false, "lab/m")), { goal: "g", ...quick })
+  expect(own.calls).toMatchObject({ act: 4, locate: 2 })
+  expect(own.calls?.actor_tokens).toEqual({ "lab/m": { calls: 6, without_usage: 0, input: 3700, output: 130, cache_read: 20, cache_write: 0, usd: "0.0018", usd_from: "provider" } })
+})
+
+test("tokens and cost belong to the model that made the call, as it was when the call was made", async () => {
+  // The account's actor runs; the actor configured is changed before the lookups, which ask a model of your own.
+  const hosted = await run(brain(true), iphone(() => brain(true, false, "lab/m")), { goal: "g", ...quick })
+  expect(hosted.calls).toMatchObject({ act: 4, locate: 2, act_ids: [id(1), id(2), id(3), id(4)] })
+  expect(hosted.calls?.actor_tokens).toEqual({ "lab/m": { calls: 2, without_usage: 0, input: 100, output: 10, cache_read: 20, cache_write: 0, usd: "0.001", usd_from: "provider" } })
+  // The other way round: a model of your own runs, and the account's model makes the lookups (its cost is in its own fields).
+  const own = await run(brain(true, false, "lab/m"), iphone(() => brain(true)), { goal: "g", ...quick })
+  expect(own.calls).toMatchObject({ act: 4, locate: 2 })
+  expect(own.calls?.actor_tokens).toEqual({ "lab/m": { calls: 4, without_usage: 0, input: 3600, output: 120, cache_read: 0, cache_write: 0, usd: "0.0008", usd_from: "provider" } })
+})
+
+test("an iPhone's lookup is counted only when a model is asked", async () => {
   // The screen could not be read for Open's and Back's lookups: no model was asked.
-  const blind = iphone(() => brain(true), async () => Promise.reject(new Error("no frame")))
-  const failed = await run(brain(true), blind, { goal: "g", mode: "always", pauses: { settle: 0, wait: 0 } })
+  const blind = iphone(() => brain(true, false, "lab/m"), async () => Promise.reject(new Error("no frame")))
+  const failed = await run(brain(true, false, "lab/m"), blind, { goal: "g", ...quick })
   expect(failed.status).toBe("error")
   expect(failed.calls).toMatchObject({ act: 3, open: 1, locate: 0 })
+  expect(failed.calls?.actor_tokens?.["lab/m"]).toMatchObject({ calls: 3, without_usage: 0 })
   // Nor when the model to ask could not be had.
   const unresolved = iphone(() => { throw new Error("nothing is connected") })
-  const none = await run(brain(true), unresolved, { goal: "g", mode: "always", pauses: { settle: 0, wait: 0 } })
+  const none = await run(brain(true, false, "lab/m"), unresolved, { goal: "g", ...quick })
   expect(none.calls).toMatchObject({ act: 3, open: 1, locate: 0 })
-  expect(none.calls?.actor_tokens?.input).toBe(2700)
-  // With no run holding the phone, a lookup still works, and nothing is kept.
-  const free = iphone(() => brain(true))
-  await free.back()
+  expect(none.calls?.actor_tokens?.["lab/m"]).toMatchObject({ calls: 3, without_usage: 0 })
+})
+
+test("with no run holding the phone, a lookup asks the model exactly as main did: the shot and the text, nothing more", async () => {
+  const keys: string[][] = []
+  const strict: Brain = {
+    actor: {
+      id: "lab/strict",
+      act: async () => { throw new Error("not asked") },
+      // Main's lookup gave the actor these two keys and no other; this actor refuses anything else.
+      locate: async (input) => {
+        keys.push(Object.keys(input))
+        if (Object.keys(input).join() !== "shot,text") throw new Error("unexpected keys: " + Object.keys(input).join())
+        return { point: { x: input.shot.width * 0.083, y: input.shot.height * 0.067 }, on_screen: true, present_prob: 0.9 }
+      },
+    },
+  }
+  const device = iphone(() => strict)
+  const look = locator(device, () => strict)
+  expect(await look(png(390, 844, () => 0), "the back arrow")).toEqual([83, 67])
+  expect(keys).toEqual([["shot", "text"]])
 })

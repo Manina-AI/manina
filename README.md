@@ -383,16 +383,25 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
   while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
   something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`);
-  the id of each of Manina's answers (`act_ids`); the account's balance and free credit after the first and the last
-  answer, in millionths of a dollar; what Manina's planner charged (`planner_micro_usd`); and a model of your own's
-  tokens and cost (`planner_tokens`, and `actor_tokens` with the iPhone's lookups), from the calls that said them:
-  `without_usage` counts the others, and `usd_from` is then `partial`. `manina history show ID` prints them. They
-  stay on this computer: the account's History and the usage stats do not get them.
+  the id of each of Manina's answers (`act_ids`); the first and the last valid reading of the account's balance and
+  of its free credit in the act answers, in millionths of a dollar; what Manina's planner charged
+  (`planner_micro_usd`, an exact decimal); and, for each model of your own by `provider/model`, as the planner
+  (`planner_tokens`) or the actor (`actor_tokens`, its iPhone lookups included), its `calls`, the tokens and cost
+  (`usd`, an exact decimal) its answers said, and `without_usage`, the calls that said none. A call's usage goes to
+  the model that made it, also when the actor is changed during a run. `usd_from` is one of:
+  - `provider`: every call said its cost, as the provider billed it;
+  - `catalog`: every call said its cost, none as billed (pi-ai's catalog price);
+  - `mixed`: every call said its cost, some as billed;
+  - `partial`: some calls said none (`without_usage` is more than 0), so the sums leave them out.
+
+  `manina history show ID` prints them. They stay on this computer: the account's History and the usage stats do not
+  get them.
 - `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
   readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the
-  planner calls, lookups and any other use of the account in between. For the exact cost of one run, read the
-  balance and free credit with `manina auth list --json` (`account.balanceMicroUsd`, `account.freeCredit`) before and
-  after it while nothing else uses the account.
+  planner calls, lookups and any other use of the account in between. For what one run cost the Manina account,
+  read `data.account.balanceMicroUsd` and `data.account.freeCredit.remainingMicroUsd` from `manina auth list --json`
+  before and after it while nothing else uses the account. That is the Manina part only: a provider of your own is
+  paid apart, and its part is the `usd` in `planner_tokens` and `actor_tokens` when it says one.
 - **Signed in,** the CLI also tries to sync the run to the account's History. It sends the goal, the plan and what each
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.

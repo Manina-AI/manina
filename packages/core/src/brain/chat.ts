@@ -43,9 +43,11 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
       }
       return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
     } finally {
+      // Each value read once; with no usage, a call that said none (the run counts it as one without usage).
       tell(spent, () => {
-        const used = out.usage
-        return used ? { tokens: { input: used.input, output: used.output, cacheRead: used.cacheRead, cacheWrite: used.cacheWrite, usd: used.cost?.total, fromProvider: used.cost?.totalFromProvider } } : {}
+        const { input, output, cacheRead, cacheWrite, cost } = (out.usage ?? {}) as Partial<typeof out.usage>
+        const { total, totalFromProvider } = (cost ?? {}) as Partial<NonNullable<typeof cost>>
+        return { tokens: { input, output, cacheRead, cacheWrite, usd: total, fromProvider: totalFromProvider } }
       })
     }
   }

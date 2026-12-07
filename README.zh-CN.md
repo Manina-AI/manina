@@ -247,8 +247,14 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 - **用 Manina 账号执行 `manina run` 时**，目标和屏幕截图会发给 Manina 的服务，由它规划并选择动作。登录后，意图属于该账号。
 - **没有 Manina 账号时**，意图和运行记录只保存在这台电脑上；哪些内容会发给你自己的模型服务，见[高级](#高级自己的模型服务)。
 - **一次运行的记录**包括目标、计划和每一步，某一步键入的文字，以及运行中你发的消息（包括来得太晚、运行没来得及处理的）。它保存在配置目录的 `runs.jsonl` 里。
-- **运行记录还在 `calls` 下记下模型调用**：调用执行器的次数（`act`）、调用模型在 iPhone 屏幕上找东西的次数（`locate`）、按类别分的规划器调用次数（`plan`、`replan`、`check`、`type`、`open`）；Manina 每次回答的 id（`act_ids`）；第一次和最后一次回答后账号的余额和免费额度，单位是百万分之一美元；Manina 规划器收的费用（`planner_micro_usd`）；你自己的模型用的 token 和费用（`planner_tokens`，以及含 iPhone 找东西那几次的 `actor_tokens`），只算报了用量的调用：没报的次数记在 `without_usage`，这时 `usd_from` 是 `partial`。`manina history show ID` 会显示它们。这些只留在这台电脑上，账号的历史记录和使用统计都不会收到。
-- `balance_micro_usd` 的 `first` 减 `last` 只是这两次读数之间账号现金余额的变化：不含第一次 act、这段时间之前和之后的花费，也不含免费额度付的部分；却包含其间的规划器调用、找东西的调用和账号的任何其它花费。要知道一次运行的确切花费，在它前后各用 `manina auth list --json` 读一次余额和免费额度，并确保期间没有别的东西在用这个账号。
+- **运行记录还在 `calls` 下记下模型调用**：调用执行器的次数（`act`）、调用模型在 iPhone 屏幕上找东西的次数（`locate`）、按类别分的规划器调用次数（`plan`、`replan`、`check`、`type`、`open`）；Manina 每次回答的 id（`act_ids`）；act 回答里账号余额和免费额度各自第一次和最后一次有效的读数，单位是百万分之一美元；Manina 规划器收的费用（`planner_micro_usd`，精确的十进制数）；以及你自己的每个模型（按 `provider/model`），作为规划器（`planner_tokens`）或执行器（`actor_tokens`，含 iPhone 找东西的调用）：调用次数 `calls`、回答报出的 token 和费用（`usd`，精确的十进制数），和没报用量的调用次数 `without_usage`。一次调用的用量算在发出它的模型上，运行中途换了执行器也一样。`usd_from` 是下面之一：
+  - `provider`：每次调用都报了费用，且都是服务商实际计费的；
+  - `catalog`：每次调用都报了费用，但都不是实际计费（是 pi-ai 按目录价算的）；
+  - `mixed`：每次调用都报了费用，部分是实际计费；
+  - `partial`：有调用没报用量（`without_usage` 大于 0），合计里不含它们。
+
+  `manina history show ID` 会显示它们。这些只留在这台电脑上，账号的历史记录和使用统计都不会收到。
+- `balance_micro_usd` 的 `first` 减 `last` 只是这两次读数之间账号现金余额的变化：不含第一次 act、这段时间之前和之后的花费，也不含免费额度付的部分；却包含其间的规划器调用、找东西的调用和账号的任何其它花费。要知道一次运行花了 Manina 账号多少钱，在它前后各用 `manina auth list --json` 读一次 `data.account.balanceMicroUsd` 和 `data.account.freeCredit.remainingMicroUsd`，并确保期间没有别的东西在用这个账号。这只是 Manina 的部分：你自己的模型服务另外收费，它的部分是 `planner_tokens` 和 `actor_tokens` 里报出的 `usd`。
 - **登录后**，CLI 也会尝试把运行同步到账号的历史记录。发送的内容包括目标、计划和每一步做了什么，不含单独记录的键入文字和消息（为消息重写的计划仍可能体现它的内容），但计划和步骤的说明里仍可能引用要键入的内容。
 - 将 `MANINA_DEBUG` 设为本地目录，可以保存运行时的调试截图。
 - **`manina screen`** 把截图写到你指定的位置，否则写到临时目录里的同一个文件（下一次 `screen` 会覆盖它），只有你能读。它和其它直接操作手机的命令不会把内容发给 Manina 的模型或写入运行历史，包括用 `type` 输入的文字。

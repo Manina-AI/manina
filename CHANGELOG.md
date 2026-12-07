@@ -3,12 +3,12 @@
 ## Unreleased
 
 - A run's record on this computer (`runs.jsonl`, `manina history show ID`) now counts its model calls under `calls`:
-  act calls, the iPhone's lookups that asked a model, planner calls by kind, the ids of Manina's answers, the
-  account's balance and free credit after the first and the last answer, what Manina's planner charged, and a model
-  of your own's tokens and cost (the iPhone's lookups included; calls that said no usage are counted apart). Only
-  amounts and ids in Manina's form are kept, and what an answer says of its cost never changes how the run goes.
-  Nothing else changes: the account's History and the usage stats get what they got before, and older records read
-  as they did.
+  act calls, the iPhone's lookups that asked a model, planner calls by kind, the ids of Manina's answers, the first
+  and last valid readings of the account's balance and free credit, what Manina's planner charged, and for each model
+  of your own its calls, tokens and cost, with the calls that said no usage counted apart. Kept are numbers within
+  bounds, ids in Manina's form and a cost source of four fixed words; what an answer says of its cost never changes
+  how the run goes. Nothing else changes: the account's History and the usage stats get what they got before, and
+  older records read as they did.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

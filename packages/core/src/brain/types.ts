@@ -8,7 +8,8 @@ export type { Ask, Located }
 /**
  * What one model call's answer said of itself, for the run's record: the Manina account's act answer its id and the
  * balance and free credit after it, the account's planner its price, a model of your own its tokens and their cost
- * (as pi-ai reports them). Values are as they came: the run keeps only those that pass its check (see run.ts).
+ * (as pi-ai reports them). Values are as they came: the run copies each once and keeps only those that pass its
+ * check (calls.ts). It is data, from a parsed answer; an object whose reading has effects is not one.
  */
 export interface Spent {
   actId?: unknown
