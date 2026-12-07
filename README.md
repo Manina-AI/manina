@@ -99,7 +99,8 @@ phones.
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
   A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
   Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
-  `MANINA_POINTER="x0 width height"` (in pointer units).
+  `MANINA_POINTER="x0 width height"` (in pointer units); for one of several iPhones only, `MANINA_POINTER_NAME`
+  (`MANINA_POINTER_WORK` for `iphone:work`).
 - **Opening an app**, in a `manina run`, goes home with a swipe up from the home bar, brings up Spotlight with
   Cmd+Space, types the app's name and taps the icon if it can locate it, otherwise pressing Return.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the

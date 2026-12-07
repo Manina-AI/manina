@@ -31,6 +31,11 @@ interface Saved {
   phoneIp?: string
   /** Bluetooth identities found not to be the phone that mirrors: they get no keyboard or pointer reports. */
   denied?: string[]
+  /**
+   * The AirPlay ids (the receiver's `D`) of the phone whose pointer was seen on this phone's picture, latest first:
+   * a mirroring session from one of them is this phone's, whichever receiver it chose.
+   */
+  mirrors?: string[]
 }
 
 /** Finds one thing on a picture of the screen: its place in thousandths, or undefined when it is not there. */
@@ -44,10 +49,21 @@ export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
 /**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
- * units, measured on an iPhone 15 Pro Max at the default tracking speed. Another phone or speed:
- * MANINA_POINTER="x0 width height".
+ * units, measured on an iPhone 15 Pro Max at the default tracking speed. Another phone or speed: `pointerTravel`.
  */
 const POINTER = [-71, 543, 1177] as const
+
+/**
+ * The pointer's travel for the phone called `name`: MANINA_POINTER_NAME (the name in capitals, - as _), else
+ * MANINA_POINTER, else POINTER. Each as "x0 width height".
+ */
+export function pointerTravel(name: string): readonly [number, number, number] {
+  for (const key of [`MANINA_POINTER_${name.toUpperCase().replace(/-/g, "_")}`, "MANINA_POINTER"]) {
+    const custom = (process.env[key] ?? "").split(/\s+/).filter(Boolean).map(Number)
+    if (custom.length === 3 && custom.every(Number.isFinite)) return custom as [number, number, number]
+  }
+  return POINTER
+}
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const POINTER_UNSEEN =
   "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
@@ -151,6 +167,10 @@ export class IPhone implements Device {
   private session = 0
   /** The Bluetooth device and mirroring session last found to be one phone. */
   private checked?: string
+  /** The AirPlay id of the phone mirroring to this receiver now, when the receiver said it. */
+  private sender?: string
+  /** Another of this computer's phones mirrors to this receiver now, by its name: its picture is not this phone's. */
+  private foreign?: string
   private checking?: Promise<boolean>
   private checkNote = ""
   private busy: Promise<unknown> = Promise.resolve()
@@ -208,11 +228,13 @@ export class IPhone implements Device {
             this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.receiver}`
             this.air.admit("any")
           } else this.save({ phoneIp: event.ip })
-        } else if (event.type === "model") this.model = event.model
+        } else if (event.type === "sender") this.senderIs(event.id)
+        else if (event.type === "model") this.model = event.model
         else if (event.type === "mirror") {
           this.mirroring = event.on
           this.session++
           this.video.reset()
+          if (!event.on) this.sender = this.foreign = undefined
         } else if (event.type === "video") this.video.push(event.data)
         else if (event.type === "exit") this.mirroring = false
       },
@@ -244,8 +266,9 @@ export class IPhone implements Device {
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner),
       keyboard: radio.ready,
-      stage: this.checkNote || radio.stage,
-      mirroring: this.mirroring,
+      stage: (this.foreign && this.wrongPicture()) || this.checkNote || radio.stage,
+      // Another phone's picture on this receiver is no picture of this one.
+      mirroring: this.mirroring && !this.foreign,
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: Math.max(0, Math.ceil((this.pairingUntil - Date.now()) / 1000)),
@@ -268,7 +291,7 @@ export class IPhone implements Device {
     // phone mirrors: each device that listens is checked against the picture, and turned away if it is not that one
     clearInterval(this.pairingCheck)
     this.pairingCheck = setInterval(() => {
-      if (this.radio.status.ready && this.mirroring) void this.verify()
+      if (this.radio.status.ready && this.mirroring) this.verify().catch(() => {})
     }, 2000)
     this.pairingTimer = setTimeout(() => {
       clearInterval(this.pairingCheck)
@@ -290,7 +313,7 @@ export class IPhone implements Device {
     clearInterval(this.pairingCheck)
     this.checked = undefined
     this.checkNote = ""
-    this.save({ owner: undefined, phoneIp: undefined, denied: undefined }, loadAll().some((p) => p.name !== this.saved.name))
+    this.save({ owner: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, loadAll().some((p) => p.name !== this.saved.name))
     this.radio.accept(false)
     this.air.close()
   }
@@ -316,7 +339,20 @@ export class IPhone implements Device {
     return next
   }
 
+  /** A mirroring session begins from the phone with this AirPlay id: this one's, another's, or not known. */
+  private senderIs(id: string) {
+    this.sender = id
+    this.foreign = this.saved.mirrors?.includes(id) ? undefined : loadAll().find((p) => p.name !== this.saved.name && p.mirrors?.includes(id))?.name
+  }
+
+  /** What is said when another of this computer's phones mirrors to this one's receiver. */
+  private wrongPicture(): string {
+    const other = this.foreign === MAIN_IPHONE ? NAME : `${NAME} ${this.foreign}`
+    return `the picture on "${this.receiver}" is the iPhone "${this.foreign}": on that iPhone, choose Screen Mirroring > ${other}; on this one ("${this.saved.name}"), ${this.receiver}`
+  }
+
   async frame(): Promise<Uint8Array> {
+    if (this.foreign) throw coded(new Error(this.wrongPicture()), "mirroring_lost", "iphone.frame")
     const picture = await this.video.frame()
     if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.receiver)), "mirroring_lost", "iphone.frame")
     return picture
@@ -324,7 +360,7 @@ export class IPhone implements Device {
 
   /** A preview belongs to the mirroring session it was requested from, even if the decoder answers later. */
   async mirroredFrame(): Promise<Uint8Array | undefined> {
-    if (!this.mirroring) return undefined
+    if (!this.mirroring || this.foreign) return undefined
     const session = this.session
     const picture = await this.video.frame()
     if (this.mirroring && this.session === session) return picture
@@ -359,8 +395,7 @@ export class IPhone implements Device {
     y: number,
     { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
-    const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
-    const [x0, width, height] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
+    const [x0, width, height] = pointerTravel(this.saved?.name ?? MAIN_IPHONE)
     const look = async (frame: Uint8Array) => {
       const gray = await this.gray(frame)
       if (size && (gray.width !== size[0] || gray.height !== size[1])) throw coded(new InputError(SCREEN_TURNED), "text_moving", "iphone.input")
@@ -412,8 +447,11 @@ export class IPhone implements Device {
   private async check(): Promise<boolean> {
     const device = this.radio.status.phone
     if (!device || !this.radio.status.ready || !this.mirroring) return false
+    // Another phone's picture: nothing is concluded about this phone's keyboard from it.
+    if (this.foreign) throw coded(new InputError(this.wrongPicture()), "other_device", "phones.ready")
     const key = `${device}|${this.session}`
     if (this.checked === key) return true
+    const sender = this.sender
     for (const [x, y] of [[500, 450], [300, 700]] as const) {
       await this.input("home")
       await Bun.sleep(500)
@@ -429,8 +467,18 @@ export class IPhone implements Device {
       if (changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) {
         this.checked = key
         this.checkNote = ""
+        // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
+        if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
+          this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
+        }
         return true
       }
+    }
+    if (this.radio.status.phone === device && !this.surelyMine(sender)) {
+      // With several phones, the picture may be another one's (chosen under the wrong name, or an address reused):
+      // the keyboard is not turned away for it, and the person is told.
+      this.checkNote = `the pointer of iphone:${this.saved.name} did not show on the picture on "${this.receiver}": if that is another iPhone's screen, choose ${this.receiver} on this one and the right name on the other; else turn on AssistiveTouch (Settings > Accessibility > Touch) so the pointer shows`
+      throw coded(new InputError(this.checkNote), "other_device", "phones.ready")
     }
     if (this.radio.status.phone === device) {
       this.radio.deny(device)
@@ -441,6 +489,19 @@ export class IPhone implements Device {
       this.checkNote = `turned away Bluetooth device ${device.slice(0, 8)}: its pointer did not move the mirrored picture`
     }
     return false
+  }
+
+  /**
+   * Whether the phone mirroring here is surely this one, so that its pointer not showing is the Bluetooth device's
+   * fault: with no other phone, as always; else when its AirPlay id was seen on this phone before, or while this
+   * phone pairs for the first time, when every other phone's id is known and it is none of them.
+   */
+  private surelyMine(sender: string | undefined): boolean {
+    const others = loadAll().filter((p) => p.name !== this.saved.name)
+    if (!others.length) return true
+    if (!sender || this.sender !== sender) return false
+    if (this.saved.mirrors?.includes(sender)) return true
+    return this.pairingUntil > Date.now() && !this.saved.mirrors?.length && others.every((p) => p.mirrors?.length && !p.mirrors.includes(sender))
   }
 
   /** Tap at a place given in thousandths of the screen. */
@@ -506,8 +567,7 @@ export class IPhone implements Device {
    */
   async drag(x: number, y: number, toX: number, toY: number, hold: number): Promise<void> {
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
-    const custom = (process.env.MANINA_POINTER ?? "").split(/\s+/).filter(Boolean).map(Number)
-    const [, across, down] = custom.length === 3 ? (custom as [number, number, number]) : POINTER
+    const [, across, down] = pointerTravel(this.saved?.name ?? MAIN_IPHONE)
     await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
     try {
       await this.input("press")

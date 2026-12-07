@@ -196,9 +196,15 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   (that one is dropped and the next waited for); and `verify` (the pointer moved on that device, looked for on
   NAME's picture) turns the device away if they are not one phone, as with one phone. A device turned away gives
   way to the one that paired before it in the same window.
-- **A phone on a cable** mirrors over link-local IPv6, which every receiver admits whatever its owner
-  ([native-programs.md](native-programs.md#the-receiver)): it lands on whichever receiver the person chooses. Chosen
-  wrong, `verify` fails and that receiver's own phone is turned away.
+- **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
+  IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
+  begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
+  `verify`. A session from another phone's AirPlay id is not this phone's picture: it is not mirroring, and the
+  person is told which name to choose. The keyboard is turned away for the pointer not showing only when the
+  session is surely this phone's: the only phone, or its own AirPlay id, or (pairing for the first time) every other
+  phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
+- **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
+  `MANINA_POINTER`, else the 15 Pro Max's.
 
 To do, with two phones in hand:
 
@@ -207,8 +213,9 @@ To do, with two phones in hand:
 - [ ] `manina iphone pair work` with the first phone connected and mirroring: the second pairs and mirrors to
       **Manina work**; the first is not disturbed.
 - [ ] A run on each at once (`--phone iphone:main`, `--phone iphone:work`): each pointer moves its own phone only.
-- [ ] The first phone choosing **Manina work** by mistake while `work` pairs: it is dropped, and the second is
-      waited for.
+- [ ] The first phone choosing **Manina work** by mistake, after each has mirrored once: `work` says the picture is
+      `main`'s, and nothing is turned away.
+- [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, and on Wi-Fi and on a cable.
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
 
 ### 3. Worth trying on the Mac first: touches instead of a pointer

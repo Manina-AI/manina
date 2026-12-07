@@ -11,6 +11,9 @@
   `iphone:NAME`, and `manina iphone forget NAME` forgets one. One iPhone pairs at a time. With one iPhone nothing
   changes: it is still `--phone iphone` and **Manina**, and iphone.json is read as it is (it is written as a list
   of phones the next time something in it changes). Not yet tried with two phones.
+  A picture on one phone's receiver that comes from another of them (chosen under the wrong name) is not taken
+  for that phone's and never costs it its pairing: `manina iphone status` says which name to choose. Each iPhone
+  can have its own pointer travel: `MANINA_POINTER_WORK="x0 width height"` for `iphone:work`.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth

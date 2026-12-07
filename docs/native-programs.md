@@ -137,6 +137,7 @@ little-endian), the payload.
 | `R` | port | — | Listening. |
 | `C` | — | — | A sender opened a connection. |
 | `P` | — | IPv4, ASCII | While the owner was `any`, this IPv4 sender became the owner. |
+| `D` | — | id, ASCII | A session begins from the sender with this id (its AirPlay `deviceID`), the same on every receiver it chooses. Sent before `M`. |
 | `M` | — | model, ASCII | The sender's model (`iPhone16,2`). |
 | `B` / `E` | — | — | Mirroring began / ended. |
 | `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
@@ -144,7 +145,10 @@ little-endian), the payload.
 The owner is an IPv4 address and is checked for IPv4 senders only. A sender whose source address is link-local
 IPv6 is admitted whatever the owner is (`manina_peer_allowed`): that is how a phone on a cable to the computer
 mirrors, but the check looks at neither the owner nor the interface, so any device on the same link that connects
-over link-local IPv6 passes it too. With several receivers, a phone on a cable is admitted by whichever one the
-person chooses under Screen Mirroring: only the name keeps it on its own. Chosen wrong, `verify` in `phone.ts`
-finds the pointer of that receiver's own phone missing from the picture, and turns that phone away. `packages/core/test/airplay.test.ts` tests the handshake and the admission against
+over link-local IPv6 passes it too. (The RTSP port listens on IPv4 only, and a session's other connections follow
+its address family, so read from the code a session cannot start over IPv6; whether a phone on a cable ever does
+is not tried.) With several receivers, the server ties a session to a phone by `D`: the id is kept for a phone once
+its pointer was seen on its picture (`mirrors` in iphone.json), and a session from another phone's id is no
+picture of this one (`phone.ts`, `senderIs`). A phone's keyboard is turned away for its pointer not showing only
+when the session is surely its own (`surelyMine`). `packages/core/test/airplay.test.ts` tests the handshake and the admission against
 whatever receiver is built.

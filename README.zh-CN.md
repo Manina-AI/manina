@@ -81,7 +81,7 @@ manina iphone pair
 <details>
 <summary>iPhone 是怎么被操作的</summary>
 
-- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。`tap X Y` 和任务里的点击在没看到指针时仍会点；`tap --text` 不会，并说明原因。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）。
+- **点击**是闭环的：先在镜像画面里找到指针的实际位置，修正后再点。`tap X Y` 和任务里的点击在没看到指针时仍会点；`tap --text` 不会，并说明原因。指针行程按 iPhone 15 Pro Max 的默认跟踪速度测得；其他机型或速度可设置 `MANINA_POINTER="x0 宽 高"`（指针单位）；只给多台 iPhone 中的一台设置时用 `MANINA_POINTER_名字`（`iphone:work` 就是 `MANINA_POINTER_WORK`）。
 - **打开 App：** 在 `manina run` 里，从底部横条上滑回主屏幕，用 Cmd+Space 调出搜索，键入名称；能定位到图标就点它，否则按回车。
 - **文字**可以输入英文，也可以通过简体拼音键盘输入中文（iPhone 的键盘列表里要有它）：候选栏由 Mac 自带的文字识别读出，再选中对应的候选。
 - **网络：** 手机按它在局域网里的地址被接受。地址变了之后，重新运行 `manina iphone pair` 并开始镜像。
