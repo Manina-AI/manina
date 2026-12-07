@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, isDonePlan, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
+import { ApiError, CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, codeOf, isDonePlan, retryAfter, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
 
 const seen: { method: string; path: string; auth: string | null; body: any }[] = []
 const server = Bun.serve({
@@ -118,4 +118,151 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
   expect(removeCredential("manina")).toBe(true)
   expect(credential("manina")).toBeUndefined()
   delete process.env.MANINA_CONFIG_DIR
+})
+
+// A paying customer's run ended in error on one 503 from the model (busy for a moment, nothing charged). The API is
+// tried again for 502, 503, 504 and no connection; never for what it refuses. The waits are recorded, not slept.
+function scripted(answers: (() => Response)[]) {
+  const calls: string[] = []
+  const api = Bun.serve({
+    port: 0,
+    fetch(req) {
+      calls.push(new URL(req.url).pathname)
+      const next = answers.shift()
+      return next ? next() : Response.json({ op: "BACK", op_prob: 0.9, step: "step 1" })
+    },
+  })
+  const waits: number[] = []
+  const wait = async (ms: number) => void waits.push(ms)
+  const client = new Client(Session.fake(`http://127.0.0.1:${api.port}`), { wait, random: () => 0 })
+  return { client, calls, waits, api }
+}
+const busy = (status = 503, after?: string) => () => new Response('{"error":{"code":"busy"}}', { status, headers: after ? { "Retry-After": after } : {} })
+
+test("two 503s with Retry-After: 1, then an answer: one action, after waiting 1 s twice", async () => {
+  const { client, calls, waits, api } = scripted([busy(503, "1"), busy(503, "1")])
+  try {
+    expect((await client.act("goal", "img", "", "", "run1")).op).toBe("BACK")
+    expect(calls).toEqual(["/api/playground/act", "/api/playground/act", "/api/playground/act"])
+    expect(waits).toEqual([1000, 1000])
+  } finally {
+    api.stop(true)
+  }
+})
+
+test("502, 503 and 504 with no Retry-After wait about 1, 2 and 4 s, then the error is today's", async () => {
+  for (const status of [502, 503, 504]) {
+    const { client, calls, waits, api } = scripted([busy(status), busy(status), busy(status), busy(status), busy(status)])
+    try {
+      const error = await client.act("goal", "img", "", "", "run1").catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.message).toBe(`Manina is unavailable right now (${status})`)
+      expect(codeOf(error)).toMatchObject({ code: "account_unavailable", status, retries: 3 })
+      expect(calls).toHaveLength(4)
+      expect(waits).toEqual([1000, 2000, 4000])
+    } finally {
+      api.stop(true)
+    }
+  }
+  // A little jitter on each wait.
+  const { client, waits, api } = scripted([busy(), busy()])
+  try {
+    await (new Client(client.session, { wait: async (ms) => void waits.push(ms), random: () => 0.5 })).act("goal", "img", "", "", "run1")
+    expect(waits).toEqual([1125, 2250])
+  } finally {
+    api.stop(true)
+  }
+})
+
+test("a Retry-After that would take the waits past 20 s in all is not waited", async () => {
+  const long = scripted([busy(503, "30")])
+  const capped = scripted([busy(503, "8"), busy(503, "8"), busy(503, "8")])
+  try {
+    expect(await long.client.act("goal", "img", "", "", "run1").catch((e) => e.status)).toBe(503)
+    expect(long.calls).toHaveLength(1)
+    expect(long.waits).toEqual([])
+    expect(await capped.client.act("goal", "img", "", "", "run1").catch((e) => e.status)).toBe(503)
+    expect(capped.calls).toHaveLength(3)
+    expect(capped.waits).toEqual([8000, 8000])
+  } finally {
+    long.api.stop(true)
+    capped.api.stop(true)
+  }
+  expect(retryAfter("Wed, 21 Oct 2026 07:28:03 GMT", Date.parse("Wed, 21 Oct 2026 07:28:00 GMT"))).toBe(3000)
+  expect(retryAfter("soon")).toBeUndefined()
+  expect(retryAfter(null)).toBeUndefined()
+})
+
+test("400, 401, 402 and 409 are said at once, never tried again; 402 is out of credit", async () => {
+  for (const status of [400, 401, 402, 409]) {
+    const { client, calls, waits, api } = scripted([busy(status), busy(status)])
+    try {
+      const error = await client.act("goal", "img", "", "", "run1").catch((e) => e)
+      expect(error).toMatchObject({ status })
+      if (status === 402) expect(error).toMatchObject({ kind: "topup", message: "out of credit: top up at manina.ai/account" })
+      expect(calls).toHaveLength(1)
+      expect(waits).toEqual([])
+    } finally {
+      api.stop(true)
+    }
+  }
+})
+
+test("a 429 from the actor is not the planner's daily limit; from the planner it still is", async () => {
+  const { client, calls, waits, api } = scripted([busy(429), busy(429)])
+  try {
+    const act = await client.act("goal", "img", "", "", "run1").catch((e) => e)
+    expect(act).toMatchObject({ kind: "busy", status: 429 })
+    expect(act.message).not.toContain("planner")
+    expect(codeOf(act)?.code).toBe("model_rate_limited")
+    expect(await client.plan("goal", "img", "run1", { kind: "plan" }).catch((e) => e)).toMatchObject({ kind: "limit", status: 429 })
+    expect(calls).toHaveLength(2)
+    expect(waits).toEqual([])
+  } finally {
+    api.stop(true)
+  }
+})
+
+test("no connection is tried again too; after the last try its error is today's", async () => {
+  const gone = Bun.serve({ port: 0, fetch: () => new Response() })
+  const url = `http://127.0.0.1:${gone.port}`
+  gone.stop(true)
+  const waits: number[] = []
+  const client = new Client(Session.fake(url), { wait: async (ms) => void waits.push(ms), random: () => 0 })
+  const error = await client.act("goal", "img", "", "", "run1").catch((e) => e)
+  expect(error).not.toBeInstanceOf(ApiError)
+  expect(waits).toEqual([1000, 2000, 4000])
+  // Reached on the second try.
+  const { client: flaky, calls, waits: flakyWaits, api } = scripted([])
+  const real = globalThis.fetch
+  let tries = 0
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (tries++ === 0) throw new TypeError("connection reset")
+    return real(input, init)
+  }) as typeof fetch
+  try {
+    expect((await flaky.act("goal", "img", "", "", "run1")).op).toBe("BACK")
+    expect(calls).toHaveLength(1)
+    expect(flakyWaits).toEqual([1000])
+  } finally {
+    globalThis.fetch = real
+    api.stop(true)
+  }
+})
+
+test("stopping the run ends a wait at once", async () => {
+  // The real wait: the API asks for 10 s.
+  const api = Bun.serve({ port: 0, fetch: busy(503, "10") })
+  try {
+    const stop = new AbortController()
+    const started = Date.now()
+    const call = new Client(Session.fake(`http://127.0.0.1:${api.port}`)).act("goal", "img", "", "", "run1", stop.signal)
+    setTimeout(() => stop.abort(), 50)
+    const error = await call.catch((e) => e)
+    expect(error).not.toBeInstanceOf(ApiError)
+    expect(error.name).toBe("AbortError")
+    expect(Date.now() - started).toBeLessThan(2000)
+  } finally {
+    api.stop(true)
+  }
 })

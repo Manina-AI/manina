@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- When Manina's API answers 502, 503 or 504 (the model busy for a moment; nothing is charged) or cannot be reached,
+  the call is tried again up to three times, after the wait the API asks for (`Retry-After`) or else about 1, 2 and
+  4 seconds, 20 seconds in all at most. A run goes on as if it had answered the first time; stopping it ends a wait
+  at once. Before, one 503 ended the run as `error`. An answer that does not come in time, and refusals (400, 401,
+  402 out of credit, 409, 429), are not tried again. A 429 from the actor now says Manina is getting too many
+  requests, not that the planner is out for today.
+
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

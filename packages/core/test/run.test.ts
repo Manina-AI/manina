@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, asksFirst, chatPlanner, coded, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatPlanner, Client, coded, maninaBrain, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 /** A run without the real pauses for the screen to settle and for a WAIT. */
@@ -1459,4 +1459,47 @@ test("with no step limit, going round the plan with no check left ends the run a
   expect(asked).toEqual(["plan", "check again", "check again", "check again"])
   expect(did).toHaveLength(5)
   expect(steps).toBe(9)
+})
+
+// The account's model busy for a moment (503) ended a paying customer's run in error. Tried again in the client, it
+// is one action to the run, and asks the person nothing more.
+test("with the account's models, two 503s before an answer are one step of the run; 503s that go on end it as before", async () => {
+  const acts = [
+    new Response("{}", { status: 503, headers: { "Retry-After": "1" } }),
+    new Response("{}", { status: 503, headers: { "Retry-After": "1" } }),
+    Response.json({ op: "TAP", op_prob: 0.95, step: "step 1", point: { x: 270, y: 585 }, present_prob: 0.9 }),
+    Response.json({ op: "DONE", op_prob: 0.95, step: "done" }),
+  ]
+  let actCalls = 0
+  const api = Bun.serve({
+    port: 0,
+    fetch(req) {
+      if (new URL(req.url).pathname === "/api/playground/plan") return Response.json({ plan: ["Tap WLAN"] })
+      actCalls++
+      return acts.shift() ?? new Response("{}", { status: 503 })
+    },
+  })
+  const waits: number[] = []
+  const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`), { wait: async (ms) => void waits.push(ms), random: () => 0 }))
+  const asked: string[] = []
+  const ask = async (question: string) => (asked.push(question), true)
+  try {
+    const { device, did } = phone(true)
+    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", ask })
+    expect(result.status).toBe("done")
+    expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
+    expect(did).toEqual(["tap 270 585"])
+    expect(actCalls).toBe(4)
+    expect(waits).toEqual([1000, 1000])
+    // Busy on every try: the same error as before the retries, with them counted.
+    let stats: RunStats | undefined
+    waits.length = 0
+    const failed = await run({ actor: brain, planner: brain }, phone(true).device, { goal: "g", ask, onStats: (s) => (stats = s) })
+    expect(failed).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
+    expect(waits).toEqual([1000, 2000, 4000])
+    expect(stats).toMatchObject({ failure_code: "account_unavailable", http_status: 503, call_retries: 3 })
+    expect(asked).toEqual([])
+  } finally {
+    api.stop(true)
+  }
 })
