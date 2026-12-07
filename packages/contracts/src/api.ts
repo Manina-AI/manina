@@ -74,7 +74,10 @@ export interface RunStarted {
   id: string
   /** The phone's name. */
   phone: string
-  /** For `--phone iphone:any`: the --phone value of the iPhone the server chose (`iphone`, or `iphone:NAME`). */
+  /**
+   * The --phone value of the iPhone it runs on: for `--phone iphone:any`, the one the server chose (`iphone`, or
+   * `iphone:NAME`); with several iPhones paired, also the one named (`iphone:NAME`).
+   */
   chosen?: string
 }
 

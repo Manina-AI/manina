@@ -64,5 +64,6 @@ yourself.
 
 `manina run "Open the app and go to the chat with Bob" --phone iphone:any` takes the first iPhone that is
 connected, mirroring and free. Its first line names the one it took, as `iphone:NAME` (with `--json`, only the
-result at the end has it, as `chosen`): use that name in every command for it afterwards. When none is free it is refused at once, saying what each is
+result at the end has it, as `chosen`): use that name in every command for it afterwards. A run
+given `--phone iphone:NAME` names its phone the same way. When none is free it is refused at once, saying what each is
 doing. The direct commands refuse `iphone:any`.

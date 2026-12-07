@@ -57,7 +57,8 @@ export const runFailure = () => ended
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<Followed> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, ...typing }
   const { id, phone, chosen } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
-  // For iphone:any, the phone it took, as --phone names it: what the next commands for that phone are given.
+  // The iPhone it runs on, as --phone names it (the one iphone:any took, or among several the one named): what the
+  // next commands for that phone are given.
   out.say(`${chosen ? chosen + " · " : ""}${phone} · ${task.goal}`)
   if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
   // Ctrl-C stops the run on the server; its end still comes through.
@@ -236,7 +237,7 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
   out.print({ run: run.id, goal: run.goal }, `Stopped ${short} (${run.goal}).`)
 }
 
-/** How a followed run ended; `chosen` for `--phone iphone:any`: the --phone value of the iPhone it ran on. */
+/** How a followed run ended; `chosen` (iphone:any, or one of several iPhones): the --phone value of the iPhone it ran on. */
 export type Followed = RunResult & { chosen?: string }
 
 /** Print how a run ended; the exit code is 0 only for "done". */

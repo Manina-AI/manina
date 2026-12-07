@@ -1,5 +1,5 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
-import type { Connection } from "@manina/client"
+import { ServerError, type Connection } from "@manina/client"
 import { codingAgent, stat } from "@manina/core"
 import type { IPhoneStatus } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
@@ -75,6 +75,10 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "pair") {
     const phone = named(rest[0])
     let status = await api.post<IPhoneStatus>("/iphone/pair", { phone })
+    const again = `manina iphone pair${rest[0] ? " " + rest[0] : ""}`
+    if (status.paired && status.keyboard && status.mirroring) {
+      return out.print(status, `iphone:${status.name} is already paired and mirroring.`), 0
+    }
     out.say(`For the next three minutes, on the iPhone:
   1. Settings > Bluetooth: choose Manina (it may show as this Mac's name) and tap Pair.
      This Mac's own prompt is confirmed for you when the terminal has Accessibility permission; else click Connect.
@@ -84,12 +88,19 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     let said = ""
     while (status.pairingSeconds > 0 && !(status.paired && status.keyboard && status.mirroring)) {
       await Bun.sleep(1000)
-      status = await api.get<IPhoneStatus>(query)
+      try {
+        status = await api.get<IPhoneStatus>(query)
+      } catch (error) {
+        // A new name that no phone paired as is let go when its window closes.
+        if (!(error instanceof ServerError && error.code === "no_phone")) throw error
+        status = { ...status, paired: false, keyboard: false, pairingSeconds: 0 }
+      }
       const now = `${status.keyboard ? "keyboard and pointer connected" : status.stage} · ${status.mirroring ? "mirroring" : "not mirroring yet"}`
       if (now !== said) out.say("  " + (said = now))
     }
     const done = status.paired && status.keyboard && status.mirroring
-    out.print(status, done ? "The iPhone is paired and mirroring." : describe(status))
+    const none = `No iPhone paired within three minutes. To try again, run \`${again}\` and on the iPhone choose Manina under Settings > Bluetooth while it waits.`
+    out.print(status, done ? "The iPhone is paired and mirroring." : status.paired ? describe(status) : none)
     return done ? 0 : 1
   } else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })

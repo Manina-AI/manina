@@ -375,7 +375,9 @@ export function createApp(options: AppOptions) {
       way: oneOf(WAYS, c.req.header(STATS_HEADERS.way), "api"),
       agent: oneOf(AGENTS, c.req.header(STATS_HEADERS.agent) ?? "none", "other"),
     })
-    return c.json({ id: live.id, phone: live.phone, ...(live.chosen ? { chosen: live.chosen } : {}) })
+    // The iPhone it runs on as --phone names it: the one iphone:any took, or the one named, when there are several.
+    const chosen = live.chosen ?? live.local
+    return c.json({ id: live.id, phone: live.phone, ...(chosen ? { chosen } : {}) })
   })
   app.get("/runs", (c) => c.json({ runs: runs.going() }))
   // A message changes the task from the run's next step on. It is never an answer to a question the run asked.

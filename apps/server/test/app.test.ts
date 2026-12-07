@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
@@ -963,6 +963,26 @@ test("a request refused for what the person can see to (no phone, a phone not re
   // Signed out of the Manina account: the person's to see to as well, and not a 401, which says the token was refused.
   const account = await refusing.request("http://127.0.0.1/account", { headers: { Authorization: "Bearer secret" } })
   expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
+})
+
+test("a run on one of several iPhones named with --phone says which, as with iphone:any; with one iPhone it says none", async () => {
+  const file = join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
+  const twelve: Device = { ...device, id: "iphone:twelve", name: "phone twelve", source: "iphone" }
+  const { app: pool, runs } = createApp({ token: "secret", pickDevice: async () => twelve, resolveBrain: () => ({ actor }) })
+  const post = async () => {
+    const res = await pool.request("http://127.0.0.1/runs", { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify({ goal: "g", phone: "iphone:twelve" }) })
+    const body = (await res.json()) as Record<string, string>
+    await runs.stopAll()
+    return body
+  }
+  try {
+    writeFileSync(file, JSON.stringify({ identity: "02:00:00:00:00:01", owner: "A", phones: [{ name: "twelve", identity: "02:00:00:00:00:02", owner: "B" }] }))
+    expect(await post()).toMatchObject({ chosen: "iphone:twelve", phone: "phone twelve" })
+    writeFileSync(file, JSON.stringify({ identity: "02:00:00:00:00:01", owner: "A" }))
+    expect("chosen" in (await post())).toBe(false)
+  } finally {
+    rmSync(file, { force: true })
+  }
 })
 
 test("--phone iphone:any takes the first iPhone that is ready and free and says which; two asking at once never get the same one", async () => {

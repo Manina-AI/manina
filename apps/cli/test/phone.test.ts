@@ -42,3 +42,37 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("iphone pair: a phone already paired is said so without the steps; a window that ran out with no phone says how to try again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-cli-pair-"))
+  const status = { name: "twelve", receiver: "Manina twelve", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 180 }
+  let pairing = { ...status }
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/health") return Response.json({ version: VERSION })
+    if (url.pathname === "/iphone/pair") return Response.json(pairing)
+    // The name nothing paired as is gone once its window closed.
+    return Response.json({ error: 'unknown phone "iphone:twelve" (this Mac\'s iPhones: iphone:main)', code: "no_phone", stage: "phones.pick" }, { status: 422 })
+  } })
+  const run = async (...args: string[]) => {
+    const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), ...args], {
+      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+    })
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+    return { code, said: stdout + stderr }
+  }
+  try {
+    writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
+    const paired = await run("iphone", "pair", "twelve")
+    expect(paired).toMatchObject({ code: 0, said: "iphone:twelve is already paired and mirroring.\n" })
+    pairing = { ...status, paired: false, keyboard: false, mirroring: false, stage: "waiting for the iPhone to pair" }
+    const none = await run("iphone", "pair", "twelve")
+    expect(none.code).toBe(1)
+    expect(none.said).toContain("Settings > Bluetooth: choose Manina")
+    expect(none.said).toContain("No iPhone paired within three minutes. To try again, run `manina iphone pair twelve`")
+    expect(none.said).not.toContain("unknown phone")
+  } finally {
+    await server.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

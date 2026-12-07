@@ -267,7 +267,8 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
 - **`--phone iphone:any`**, for a run only: `Phones.anyIphones` offers the paired iPhones in the order they were
   added (connected and mirroring, or why not), and `Runs.holdAny` takes the first one nothing holds, holding it in
   the same step it sees it free, so two runs asking at once get two phones. None free: refused with what each is
-  doing; nothing waits. The run says which it took (`chosen`). `any` and `all` cannot name a phone (`iphoneName`). It offers only paired phones (a name being paired, left over or forgotten is none of them).
+  doing; nothing waits. The run says which it took (`chosen`); a run on
+  an iPhone named with `--phone` says its name too, when several are paired. `any` and `all` cannot name a phone (`iphoneName`). It offers only paired phones (a name being paired, left over or forgotten is none of them).
 
 To do, with two phones in hand:
 
