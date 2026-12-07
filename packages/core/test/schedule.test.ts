@@ -5,6 +5,15 @@ import { join } from "node:path"
 import { intentBody } from "@manina/contracts"
 import { describeSchedule, findIntent, intentStore, nextRun, parseSchedule } from "../src/index.ts"
 
+// The settings folder this file was started with, put back after every test (one that fails too): a test that
+// sets its own leaves neither it nor an unset one (the real folder) to the tests after it.
+import { afterEach } from "bun:test"
+const configBefore = process.env.MANINA_CONFIG_DIR
+afterEach(() => {
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
+})
+
 test("the next run is the first one strictly after", () => {
   const after = new Date(2026, 10, 29, 10, 0) // a Sunday
   expect(nextRun({ kind: "daily", time: "09:00" }, after)).toEqual(new Date(2026, 10, 30, 9, 0))

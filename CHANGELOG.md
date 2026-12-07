@@ -131,11 +131,11 @@
   The phone skill is shorter, starts from `doctor`, has notes on what went wrong in real sessions (AssistiveTouch
   covering a control, `home` opening the app switcher), and asks the agent to suggest an issue on GitHub when the
   person says something went wrong.
-- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, and `native/SOURCE.receiver`
-  says how to build it, with the SHA-256 of the files it was built from and the libplist and OpenSSL versions read
-  from the libraries linked in. In a release it also names the tag of the release in
-  [Manina-AI/manina-airplay-receiver](https://github.com/Manina-AI/manina-airplay-receiver), and the release's page
-  has that source with UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
+- The Mac archives carry the AirPlay receiver's source in `native/receiver-source/`, with a `README.md` that says how
+  to build it, and `native/SOURCE.receiver` says how to build it too, with the SHA-256 of the files it was built from
+  and the libplist and OpenSSL versions read from the libraries linked in. In a release it also names the receiver's
+  source in this repository, `native/airplay/` at the release's tag, and the release's page has that source with
+  UxPlay's. `THIRD_PARTY_LICENSES.txt` in those archives also carries the notices of UxPlay,
   csrp (MIT), llhttp (MIT), libplist (LGPL-2.1-or-later) and OpenSSL (Apache-2.0). The
   receiver is no longer compiled for the building CPU (`-march=native`), so the Intel Mac one runs on older Intel Macs
   too.
