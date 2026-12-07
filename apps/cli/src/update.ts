@@ -14,9 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { configDir, VERSION, writePrivate } from "@manina/core"
-import { Connection } from "@manina/client"
-import type { LiveRun, LiveRuns } from "@manina/contracts"
-import { compiled, readServerInfo, running, statsHeaders } from "@manina/server"
+import { compiled } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { AGENTS, MARK, SKILL } from "./skill.ts"
@@ -134,29 +132,6 @@ function howElse(install: Install): string {
 /** The short instruction in the line about a newer release. */
 const nextStep = (install: Install) => (install.kind === "managed" ? "manina update" : install.kind === "npm" ? "npm i -g manina@latest" : RELEASES)
 
-/**
- * This config dir's server: none, or one that is running, with the version it says and the tasks going on in it;
- * `runs` is undefined when it did not say (an older server, no answer in time, any error), which is not none.
- */
-export type Going = { server: false } | { server: true; version: string; runs?: LiveRun[] }
-
-/** As `manina runs` shows a task. */
-const task = (r: LiveRun) => `${r.id.slice(0, 8)}  ${r.phone}  ${r.steps} steps  ${r.goal}`
-
-/**
- * The server is asked once, briefly. One whose process is there but does not answer (busy, broken, starting) cannot
- * say either.
- */
-export async function going(): Promise<Going> {
-  const record = readServerInfo()
-  if (!record) return { server: false }
-  const info = await running().catch(() => undefined)
-  if (!info) return alive(record.pid) ? { server: true, version: record.version ?? "unknown" } : { server: false }
-  const api = new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token }, statsHeaders())
-  const runs = await api.get<LiveRuns>("/runs", AbortSignal.timeout(2000)).then((r) => (Array.isArray(r?.runs) ? r.runs : undefined), () => undefined)
-  return { server: true, version: info.version, runs }
-}
-
 /** Run a program, its output kept, what it writes on stderr passed through unless `quiet`. */
 function exec(argv: string[], o: { quiet?: boolean; env?: Env } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
@@ -176,7 +151,6 @@ export interface UpdateDeps {
   program: string
   home: string
   latest: () => Promise<string>
-  going: () => Promise<Going>
   /** Run a program, its output kept, what it writes on stderr passed through. */
   capture: (argv: string[]) => Promise<{ code: number; stdout: string }>
   /** What the last check found, for the line after a command. */
@@ -190,7 +164,6 @@ export const realDeps = (): UpdateDeps => ({
   program: process.execPath,
   home: homedir(),
   latest: () => latestRelease(),
-  going,
   capture: (argv) => exec(argv),
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
@@ -329,13 +302,12 @@ function prune(root: string, keep: string[]): string[] {
   return removed
 }
 
-const USAGE = "manina update [VERSION] [--check] [--force]   install the newest release, or VERSION (--check: only say which is the newest; --force: even when it is the one in use, or a task may be going on)"
+const USAGE = "manina update [VERSION] [--check]   install the newest release, or VERSION (--check: only say which is the newest)"
 
 export async function update(out: Output, args: string[], deps: UpdateDeps = realDeps()): Promise<number> {
-  const a = parse(args, { check: true, force: true }, USAGE)
+  const a = parse(args, { check: true }, USAGE)
   if (a.rest.length > 1 || (a.rest[0] !== undefined && !VERSION_NAME.test(a.rest[0].replace(/^v/, "")))) throw new UsageError(USAGE)
   const asked = a.rest[0]?.replace(/^v/, "")
-  const force = a.flag("force")
   const install = howInstalled(deps.env, deps.compiled, deps.program, deps.home)
   const current = VERSION
   if (a.flag("check")) {
@@ -346,31 +318,10 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   }
   if (install.kind !== "managed") return out.fail(new Error(howElse(install)), { current, install: install.kind })
   const target = asked ?? (await newestRelease(deps))
-  if (!force && (asked ? target === current : compareVersions(target, current)! <= 0)) {
+  if (asked ? target === current : compareVersions(target, current)! <= 0) {
     out.print({ current, newest: target, updated: false }, asked ? `manina ${current} is the one in use.` : `manina ${current} is up to date (the newest release is ${target}).`)
     return 0
   }
-  const not = (error: string, data: object = {}) => out.fail(new Error(error), { current, newest: target, updated: false, ...data })
-
-  // A task going on is not put at risk: nothing is changed while one is, or while the server cannot say; and it is
-  // asked again just before the change, since one may have started while the new version was fetched.
-  let now = await deps.going()
-  const held = (going: Going): { error: string; data: object } | undefined => {
-    if (!going.server || force) return undefined
-    if (going.runs === undefined) {
-      // Nothing that could start another server is suggested: one that does not answer would be replaced, its task
-      // left running out of reach.
-      return { error: "a Manina server is running and cannot tell whether a task is going on in it. Try again later, or `manina update --force` updates now.", data: {} }
-    }
-    if (going.runs.length) {
-      return {
-        error: `a task is going on:\n  ${going.runs.map(task).join("\n  ")}\nLet it finish or end it with \`manina stop\`, then run \`manina update\` again (\`manina update --force\` updates now).`,
-        data: { runs: going.runs.map((r) => r.id) },
-      }
-    }
-  }
-  const before = held(now)
-  if (before) return not(before.error, before.data)
 
   let program: string
   let removed: string[]
@@ -379,9 +330,6 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
     try {
       cleanStaging(install.root)
       program = await put(install.root, target, deps.env, (line) => out.say(line))
-      now = await deps.going()
-      const started = held(now)
-      if (started) return not(`${started.error} ${target} was fetched and is kept for then; manina is still ${current}.`, started.data)
       activate(install.root, target)
       // The one that ran this update stays too: other terminals may be using it.
       removed = prune(install.root, [target, current])
@@ -389,11 +337,10 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
       release()
     }
   } catch (error) {
-    return not(`${error instanceof Error ? error.message : error}. manina is still ${current}.`)
+    return out.fail(new Error(`${error instanceof Error ? error.message : error}. manina is still ${current}.`), { current, newest: target, updated: false })
   }
 
   const notes: string[] = []
-  if (now.server) notes.push(`The Manina server that is running is ${now.version}: the next manina command that uses the server starts ${target}'s in its place.`)
   // The skill text is in each version: where Manina installed it before, the new version installs its own, for
   // each agent on its own, so that one changed by someone does not hold back another.
   const skills: { agent: string; ok: boolean; said?: string }[] = []
@@ -403,7 +350,7 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
     skills.push({ agent, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
     notes.push(ok ? `The phone skill for ${AGENTS[agent]!.name} is now ${target}'s.` : `The phone skill for ${AGENTS[agent]!.name} was left as it is: ${result?.error ?? "manina skill install failed"}.`)
   }
-  out.print({ current, newest: target, updated: true, removed, server: now.server ? now.version : null, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
+  out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
 }
 

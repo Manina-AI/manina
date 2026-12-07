@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { Client, coded, goalWith, InputError, IPhone, maninaBrain, readAct, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { Client, coded, goalWith, InputError, IPhone, maninaBrain, readAct, removeCredential, saveCredential, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
@@ -966,4 +966,55 @@ test("a direct phone command refused for what the person can see to is a 409 wit
   // A place that is not on the picture is the asker's mistake, not a refusal.
   pickOne = async () => ({ phone: "android:test", device })
   expect((await act({ op: "tap", x: 100_000, y: 1 }))[0]).toBe(422)
+})
+
+/** A server of its own on `phone`, for a test that holds it at one moment of a run; its API, and its end. */
+function own(phone: Device): { api: Connection; [Symbol.dispose]: () => void } {
+  const { app: its } = createApp({ token: "t", pickDevice: async () => phone, resolveBrain: () => ({ actor }) })
+  const at = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: its.fetch })
+  return { api: new Connection({ url: `http://127.0.0.1:${at.port}`, token: "t" }), [Symbol.dispose]: () => void at.stop(true) }
+}
+
+/** Until `check` holds, or two seconds have gone by. */
+async function until(check: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 200 && !(await check()); i++) await Bun.sleep(10)
+}
+
+// The review of #121: a newer command replaced the server when /runs listed nothing, though a task was in it.
+test("a task is going on, as /health says, while it checks the phone it took, before /runs lists it", async () => {
+  let check!: (ok: boolean) => void
+  using server = own({ ...device, id: "checking", verify: () => new Promise<boolean>((resolve) => (check = resolve)) })
+  const started = server.api.post("/runs", { goal: "g" })
+  await until(async () => (await server.api.get("/health")).tasks > 0)
+  expect((await server.api.get("/health")).tasks).toBe(1)
+  expect((await server.api.get("/runs")).runs).toEqual([])
+  check(true)
+  const { id } = await started
+  for await (const event of server.api.events(id)) if (event.type === "end") break
+  await until(async () => (await server.api.get("/health")).tasks === 0)
+  expect((await server.api.get("/health")).tasks).toBe(0)
+})
+
+test("a task is going on, as /health says, while it syncs History after the phone is done, until its end is told", async () => {
+  let synced!: () => void
+  const syncing = new Promise<void>((resolve) => (synced = resolve))
+  let asked = false
+  const sync = spyOn(Client.prototype, "saveRun").mockImplementation(() => ((asked = true), syncing))
+  saveCredential("manina", { type: "oauth", refresh: "r", access: "", expires: 0, env: { name: "test", site: "", api: "http://127.0.0.1:1" }, firebaseApiKey: "" } as never)
+  try {
+    using server = own({ ...device, id: "syncing" })
+    const { id } = await server.api.post("/runs", { goal: "g" })
+    await until(async () => asked)
+    expect(asked).toBe(true)
+    expect((await server.api.get("/runs")).runs).toEqual([])
+    expect((await server.api.get("/health")).tasks).toBe(1)
+    synced()
+    for await (const event of server.api.events(id)) if (event.type === "end") break
+    await until(async () => (await server.api.get("/health")).tasks === 0)
+    expect((await server.api.get("/health")).tasks).toBe(0)
+  } finally {
+    synced()
+    sync.mockRestore()
+    removeCredential("manina")
+  }
 })

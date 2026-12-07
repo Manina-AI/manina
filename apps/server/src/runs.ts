@@ -193,6 +193,14 @@ export class Runs {
     return live
   }
 
+  /**
+   * How many tasks are going on: each from when it takes its phone, before the phone is checked, until its end has
+   * been told, after History is synced. `going` lists a run only once it has started and until it has a result.
+   */
+  tasks(): number {
+    return [...this.busy.values()].filter((owner) => owner === "run").length
+  }
+
   get(id: string): Live | undefined {
     return this.runs.get(id)
   }

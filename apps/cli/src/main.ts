@@ -77,9 +77,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
-                                   and made the one in use; --check only says which is the newest. Not while a task
-                                   may be going on, unless --force. A server running is replaced by the next command
-                                   that uses it
+                                   and made the one in use; --check only says which is the newest
   version
 
   --json on any command prints JSON.

@@ -11,6 +11,8 @@ export interface Health {
   pid: number
   /** Whether this server runs scheduled intents. */
   schedules: boolean
+  /** The tasks going on, from when each takes its phone until its end has been told; absent from older servers. */
+  tasks?: number
 }
 
 /** A refusal, with any status that is not 2xx. */
