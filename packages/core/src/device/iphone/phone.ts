@@ -771,7 +771,9 @@ export class IPhone implements Device {
       }
       const dx = Math.round(((x - seen[0]) * width) / 1000)
       const dy = Math.round(((y - seen[1]) * height) / 1000)
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return { frame, at: seen }
+      // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
+      // 11 thousandths across and 5 down, about half a line of text.
+      if (Math.abs(dx) < Math.min(6, (11 * width) / 1000) && Math.abs(dy) < Math.min(6, (5 * height) / 1000)) return { frame, at: seen }
       if (round === 2) return undefined
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
@@ -937,9 +939,18 @@ export class IPhone implements Device {
     let places = AIM.map((_, i) => i)
     // How far off each of the four places was aimed (-1: not seen, or not aimed at).
     const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
+    let halved = false
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       const aimed = await this.sweep(places.map((i) => unitsTo(travel, AIM[i]!)), round === 0)
       if (aimed.moving) throw fail(aimed.moving)
+      // A pointer much faster than the travel in use (a faster tracking speed) sends most places past the screen's
+      // edges, where nothing is seen: the first round is made again, once, with half the travel.
+      if (round === 0 && !halved && aimed.samples.filter(Boolean).length < 3) {
+        halved = true
+        travel = travel.map((v) => Math.round(v / 2)) as Travel
+        round--
+        continue
+      }
       aimedAt += places.length
       const off = aimed.samples.map((s, k) => (s ? aimOff(travel, AIM[places[k]!]!, s.seen) : Infinity))
       const byPlace: (number | undefined)[] = []

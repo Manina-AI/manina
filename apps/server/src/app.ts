@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -69,6 +69,29 @@ async function jsonBody(c: Context, empty = false): Promise<unknown> {
   } catch {
     throw new BadBody("bad request: the body is not JSON")
   }
+}
+
+/**
+ * Whether two pictures of the screen differ in no more than a pointer: on small gray copies, where the pointer is a
+ * few pixels, below the clock at the top.
+ */
+async function onlyPointerMoved(before: Uint8Array, after: Uint8Array): Promise<boolean> {
+  const small = async (picture: Uint8Array) => grayFromPng(await new Bun.Image(picture).resize(90, 195, { fit: "fill" }).png().bytes())
+  const [a, b] = await Promise.all([small(before), small(after)])
+  let changed = 0
+  for (let i = 10 * a.width; i < a.data.length; i++) if (Math.abs(a.data[i]! - b.data[i]!) > 14) changed++
+  return changed <= 40
+}
+
+/** How many letters to change, add or drop to make one text the other (Levenshtein). */
+function edits(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]!
 }
 
 /** The server's HTTP API: what the CLI calls, and what any other client can; and the page for a browser, which is one. */
@@ -335,11 +358,13 @@ export function createApp(options: AppOptions) {
         throw coded(new InputError(`the screen turned while ${quoted} was read, and nothing was tapped: look with \`manina screen FILE --text\` and try again`), "text_moving", "server")
       }
       size = [view.frameWidth, view.frameHeight]
-      return { view, hits: (await readText(view, signal, device)).filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
+      const all = await readText(view, signal, device)
+      return { view, all, hits: all.filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
     }
     const look = async () => {
       signal.throwIfAborted()
-      return read(await device.frame(signal))
+      const frame = await device.frame(signal)
+      return { ...(await read(frame)), frame }
     }
     const several = (hits: Seen[], when = "") => {
       const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
@@ -373,7 +398,8 @@ export function createApp(options: AppOptions) {
       )
     }
     // The last look, right before the tap: what was read may have gone since.
-    stillThere((await look()).hits, (piece) => same([hit], [piece]))
+    const final = await look()
+    stillThere(final.hits, (piece) => same([hit], [piece]))
     const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
     if (!device.tapConfirmed) {
       signal.throwIfAborted()
@@ -387,7 +413,12 @@ export function createApp(options: AppOptions) {
     // told from a miss of the control.
     await device.tapConfirmed(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
       const last = await read(frame)
-      const label = stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
+      // Windows' text recognition misreads a word the pointer only touches ("Bat!Éry"), or loses it: when it is read
+      // nowhere and what is read in its place, if anything, is at most half its letters off, the label is still the one
+      // read if nothing but the pointer changed since that last look.
+      const smudged = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => edits(piece.text.trim(), wanted) <= Math.ceil(wanted.length / 2))
+      const hidden = !last.hits.length && smudged && (await onlyPointerMoved(final.frame, frame))
+      const label = hidden ? hit : stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
       const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]
       if (covers(label, x, y)) return
       throw coded(

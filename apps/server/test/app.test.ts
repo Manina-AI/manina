@@ -11,7 +11,7 @@ import { Runs, TooLongError } from "../src/runs.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
-function blank(width: number, height: number): Uint8Array {
+function blank(width: number, height: number, gray = 0): Uint8Array {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
     return n >>> 0
@@ -28,7 +28,7 @@ function blank(width: number, height: number): Uint8Array {
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header[8] = 8
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height))), chunk("IEND", Buffer.alloc(0))])
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height, gray).map((v, i) => (i % (width + 1) ? v : 0)))), chunk("IEND", Buffer.alloc(0))])
 }
 
 const did: string[] = []
@@ -429,7 +429,7 @@ function pointerShown([x, y]: [number, number], [width, height]: [number, number
  * 1040 screen unless told) when moved, and back to the corner on `home`. Its frames are 480 x 1040, or the sizes
  * in `sizes` in turn while there are any. What it is sent is kept in `sent`.
  */
-function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520], sizes = [] }: { landing?: [number, number]; sizes?: [number, number][] } = {}) {
+function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520], sizes = [], moved }: { landing?: [number, number]; sizes?: [number, number][]; moved?: Uint8Array } = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
   const sent: string[] = []
   let pointer: [number, number] = [62, 20]
@@ -439,7 +439,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
     source: "iphone",
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     verify: async () => true,
-    frame: async () => blank(...(sizes.shift() ?? [480, 1040])),
+    frame: async () => (moved && pointer[1] !== 20 ? moved : blank(...(sizes.shift() ?? [480, 1040]))),
     gray: async (picture: Uint8Array) => {
       const { width, height } = await new Bun.Image(picture).metadata()
       return pointerShown(pointer, [width, height])
@@ -472,6 +472,18 @@ test("on an iPhone the label is read again on the picture that shows the pointer
   const moved = readable([[open], [open], [open], [piece("Open", 240, 600)]], undefined, undefined, slid.device)
   expect(await refusal(await moved.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("moved right before the tap")])
   expect(slid.sent).not.toContain("click")
+  // Misread under the pointer (Windows) or not read at all, and nothing but the pointer changed: clicked.
+  for (const under of [[piece("0p@n", 240, 520)], []]) {
+    const hidden = pointingIphone()
+    const covered = readable([[open], [open], [open], under], undefined, undefined, hidden.device)
+    expect((await covered.tap("Open")).status).toBe(200)
+    expect(hidden.sent.at(-1)).toBe("click")
+  }
+  // With the screen changed meanwhile: nothing is clicked.
+  const gone = pointingIphone(undefined, { moved: blank(480, 1040, 200) })
+  const changedScreen = readable([[open], [open], [open], []], undefined, undefined, gone.device)
+  expect(await refusal(await changedScreen.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
+  expect(gone.sent).not.toContain("click")
 }, 10_000)
 
 test("on an iPhone the click is made only with the measured pointer inside the label's box on that last picture", async () => {

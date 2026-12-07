@@ -6,11 +6,13 @@ import { runFailure } from "./tasks.ts"
 import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
 import { CHECK, checkInBackground, updateNotice } from "./update.ts"
 import { format } from "node:util"
+import { useSystemProxy } from "./proxy.ts"
 
 // In a terminal Bun paints everything `console.error` writes red. Most of what goes there is not an error (a page
 // to open, "Waiting for the browser…", doctor's report): it is written plain, and what is an error says so itself.
 console.error = (...parts: unknown[]) => void process.stderr.write(format(...parts) + "\n")
 
+useSystemProxy()
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()

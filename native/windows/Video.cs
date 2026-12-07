@@ -3,8 +3,8 @@
 // V = one H.264 access unit (Annex B), F = answer with the current JPEG (length, bytes; 0 = none), R = forget.
 //
 // Decoding is Windows' own H.264 decoder (Media Foundation), in this process, in low-latency mode: each access
-// unit's picture comes out as soon as it is fed, nothing is held back for reordering (Android's encoders do not
-// say there is none). Every frame is decoded; only a request turns the latest one into a JPEG.
+// unit's picture comes out as soon as it is fed, nothing is held back for reordering (the stream's SPS is made to say
+// there is none: H264.cs). Every frame is decoded; only a request turns the latest one into a JPEG.
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Windows.Graphics.Imaging;
@@ -238,6 +238,7 @@ unsafe sealed class Decoder : IDisposable
 
     public void Decode(byte[] unit)
     {
+        unit = H264.WithoutReordering(unit);
         Check(MFCreateMemoryBuffer((uint)unit.Length, out var buffer), "buffer");
         byte* p;
         ((delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(buffer, 3))(buffer, &p, null, null);
