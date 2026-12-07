@@ -15,7 +15,7 @@ export class ApiError extends Error {
   constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly retryAfter: string | null = null) {
     super(
       {
-        signin: "signed out: run `manina auth login manina`",
+        signin: "signed out: run `manina login manina`",
         topup: "out of credit: top up at manina.ai/account",
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
         soon: "Run a task isn't open on this account yet",
