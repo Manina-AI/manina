@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import type { Connection } from "@manina/client"
 import type { AuthState } from "@manina/contracts"
 import { UsageError } from "../src/args.ts"
+import { auth } from "../src/auth.ts"
 import { choices, model } from "../src/model.ts"
 import { Output } from "../src/output.ts"
 
@@ -53,4 +54,26 @@ test("model actor and model planner set one of the two by name, from a connected
   } finally {
     console.log = log
   }
+})
+
+test("auth says what each provider answered about its key: what is left, a refusal with what to do, or that it could not be asked", async () => {
+  const api = {
+    get: async (path: string) =>
+      path === "/auth" ? { ...state(), providers: [...state().providers.slice(1, 2), { id: "deepseek", name: "DeepSeek", method: "key", connected: true }, { id: "typesafe", name: "TypeSafe (Jev)", method: "key", connected: true }, { id: "openrouter", name: "OpenRouter", method: "key", connected: true }] }
+      : { checks: { deepseek: { state: "ok", balance: { amount: 39.96, currency: "CNY" } }, typesafe: { state: "refused", reason: "it turned the key away" }, openrouter: { state: "unknown", reason: "it did not answer in time" } } },
+  } as unknown as Connection
+  const log = console.log
+  const said: string[] = []
+  console.log = (text: string) => void said.push(text)
+  try {
+    await auth(api, new Output(false), [])
+  } finally {
+    console.log = log
+  }
+  expect(said[0]!.split("\n").slice(0, 4)).toEqual([
+    "● Mine                 mine             connected",
+    "● DeepSeek             deepseek         connected · balance ¥39.96",
+    "✗ TypeSafe (Jev)       typesafe         it turned the key away: manina login typesafe",
+    "● OpenRouter           openrouter       connected · not checked now (it did not answer in time)",
+  ])
 })

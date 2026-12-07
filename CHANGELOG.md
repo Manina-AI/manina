@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `manina auth` asks the connected providers that can be asked for free (DeepSeek, OpenRouter, TypeSafe) about
+  their keys, three seconds at most: it shows what is left to spend where the provider says (DeepSeek, OpenRouter),
+  and marks a provider that turned its key away, or has nothing left, with `✗` and what to do. A provider that
+  could not be reached is still shown as connected, with "not checked now". `manina model` leaves out the models
+  of a provider that just refused its key. A key that goes to an address of your own is not sent to the provider's.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
   logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
 - `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.

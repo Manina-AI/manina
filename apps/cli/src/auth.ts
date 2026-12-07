@@ -1,6 +1,6 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import type { Connection } from "@manina/client"
-import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
+import type { Account, AuthChecks, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
@@ -29,6 +29,8 @@ export function answered(value: unknown): string {
 
 const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
 const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
+export const SIGNS: Record<string, string> = { USD: "$", CNY: "¥", EUR: "€" }
+const money = (b: { amount: number; currency: string }) => (SIGNS[b.currency] ? `${SIGNS[b.currency]}${b.amount.toFixed(2)}` : `${b.amount.toFixed(2)} ${b.currency}`)
 export const roles = (config: AuthState["config"]) => `actor: ${config.actor ?? "(Manina when signed in, else TypeSafe)"} · planner: ${config.planner ?? "(the actor's own, else DeepSeek)"}`
 const describe = (text: string | undefined) => (!text || text === "stored credential" ? "connected" : text === "OAuth" ? "signed in" : `from ${text}`)
 
@@ -40,15 +42,24 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
   if (sub === "list" || sub === "ls") {
     const saved = state.providers.filter((p) => p.connected)
     // The Manina account's balance, when it is signed in and reachable.
-    const account = saved.some((p) => p.id === "manina") ? await api.get<Account>("/account").catch(() => undefined) : undefined
+    // And what the other providers say of their keys now, where they can be asked: a server from before this has none.
+    const [account, { checks }] = await Promise.all([
+      saved.some((p) => p.id === "manina") ? api.get<Account>("/account").catch(() => undefined) : undefined,
+      api.get<AuthChecks>("/auth/checks").catch((): AuthChecks => ({ checks: {} })),
+    ])
     const lines = saved.map((p) => {
+      const check = checks[p.id]
       let detail = p.id === "manina" ? (p.detail ?? "connected") : describe(p.detail)
       if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`
-      return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
+      if (check?.balance) detail += ` · balance ${money(check.balance)}`
+      // Refused is the provider's own no: the key is still saved here, so it is shown, with what to do about it.
+      if (check?.state === "refused") detail = `${check.reason}${check.balance ? ` (balance ${money(check.balance)})` : ""}: manina login ${p.id}`
+      if (check?.state === "unknown") detail += ` · not checked now (${check.reason})`
+      return `${check?.state === "refused" ? "✗" : "●"} ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
     if (lines.length === 0) lines.push("Nothing is connected: manina login")
     lines.push("", roles(state.config))
-    out.print({ connected: saved, config: state.config, account }, lines.join("\n"))
+    out.print({ connected: saved, config: state.config, account, checks }, lines.join("\n"))
     return
   }
 

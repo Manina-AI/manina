@@ -217,7 +217,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 
 | 命令 | |
 |---|---|
-| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login manina`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
+| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login manina`）、这台电脑接入了什么、退出登录。`auth` 还会问已接入的 DeepSeek、OpenRouter 和 TypeSafe 现在是否接受这个 key（最多三秒），各用自己的 key 问各自的地址：服务给出余额时显示余额，拒绝了 key 的用 `✗` 标出。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
 | `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |

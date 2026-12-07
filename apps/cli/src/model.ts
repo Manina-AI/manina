@@ -1,6 +1,6 @@
 import { autocomplete } from "@clack/prompts"
 import type { Connection } from "@manina/client"
-import type { AuthState, ModelInfo as Model } from "@manina/contracts"
+import type { AuthChecks, AuthState, ModelInfo as Model } from "@manina/contracts"
 import { UsageError } from "./args.ts"
 import { answered, interactive, roles } from "./auth.ts"
 import type { Output } from "./output.ts"
@@ -54,7 +54,9 @@ export async function model(api: Connection, out: Output, args: string[]): Promi
     return out.print(state.config, roles(state.config))
   }
 
-  const { models } = await api.get<{ models: Model[] }>("/models")
+  const [{ models: connected }, { checks }] = await Promise.all([api.get<{ models: Model[] }>("/models"), api.get<AuthChecks>("/auth/checks").catch((): AuthChecks => ({ checks: {} }))])
+  // A provider that turned its key away just now has nothing to choose: `manina auth` says why.
+  const models = connected.filter((m) => checks[m.id.split("/")[0]!]?.state !== "refused")
   const chosen: Partial<Record<Role, string>> = {}
   for (const role of sub ? [sub] : (["actor", "planner"] as const)) {
     const options = choices(role, state, models)
