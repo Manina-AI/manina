@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
-import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
+import { installService, phoneFor, running, serve, serveCommand, serviceConfigDir, stopServer, uninstallService, type Say } from "@manina/server"
 import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
@@ -368,22 +368,43 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
   return 0
 }
 
-export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>): Promise<void> {
+/** The login service that runs schedules in the background (a test gives its own: nothing is installed). */
+export interface Service {
+  install(command: string[]): string
+  uninstall(): void
+  /** The config dir of the server it runs; undefined when none is installed. */
+  configDir(): string | undefined
+}
+
+const SERVICE: Service = { install: installService, uninstall: uninstallService, configDir: serviceConfigDir }
+
+/**
+ * Stop the server the login service runs (its config dir may be another than this one's) and this config dir's,
+ * each once the tasks going on in it have ended: installing or removing the service would end them.
+ */
+async function stopForService(service: Service, say: Say): Promise<void> {
+  const dir = service.configDir()
+  if (dir !== undefined) await stopServer("wait", say, dir)
+  await stopServer("wait", say)
+}
+
+export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>, service = SERVICE): Promise<void> {
   const sub = args[0] ?? "list"
+  const say: Say = (line) => out.say(line)
   if (sub === "install") {
     await (await connect()).get("/intents") // the intents can be read: signed in, or kept here
-    await stopServer()
-    const where = installService(serveCommand(true))
+    await stopForService(service, say)
+    const where = service.install(serveCommand(true))
     for (let i = 0; i < 100 && !(await running()); i++) await Bun.sleep(100)
     out.print({ service: where }, `Schedules now run in the background (${where}). Keep the phone connected and the computer awake.`)
   } else if (sub === "uninstall") {
-    uninstallService()
-    await stopServer()
+    await stopForService(service, say)
+    service.uninstall()
     out.print({ removed: true }, "Background schedules removed.")
   } else if (sub === "run") {
     // Schedules in this terminal: this process becomes the server, with schedules on.
     if ((await running())?.schedules) throw new Error("schedules are already running in the background (manina schedule uninstall removes them)")
-    await stopServer()
+    await stopServer("wait", say)
     out.say("Ctrl-C stops")
     await serve({ schedules: true })
   } else if (sub === "list" || sub === "ls") {
