@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ApiError, asksFirst, chatPlanner, Client, coded, InvalidAnswerError, maninaBrain, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type ActResult, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
+import { ApiError, asksFirst, chatPlanner, Client, coded, credential, InvalidAnswerError, maninaBrain, removeCredential, saveCredential, Session, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type ActResult, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -2054,4 +2054,104 @@ test("the 20 s are on a monotonic clock: moving the wall clock back or forward c
   expect(performance.now()).toBeGreaterThan(0)
   void realPerf
   void realDate
+})
+
+// The review of #110 (round 6): the iPhone's decoder gave the step's picture, then held the screenshot taken to
+// compare; the run kept the phone after Stop, and past 20 s without it. Main's step with a slow actor had ended.
+test("a screenshot to compare that does not come back is left: Stop ends the run at once, and the 20 s end it on the 503", async () => {
+  const hung = () => {
+    const { device, did } = screens()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let frames = 0
+    const frame = device.frame
+    const hanging: Device = { ...device, frame: async (signal) => (frames++ ? (await held, frame(signal)) : frame(signal)) }
+    return { device: hanging, did, release }
+  }
+  const busyActor = () => {
+    const calls = { acts: 0 }
+    const actor: Actor = { id: "manina", act: async () => (calls.acts++, Promise.reject(busyError("1"))), locate: nowhere }
+    return { actor, calls }
+  }
+  // Stop 50 ms into the held screenshot, with the run's own bound.
+  {
+    const { device, did, release } = hung()
+    const { actor, calls } = busyActor()
+    const stop = new AbortController()
+    const live: string[] = []
+    const { busy } = clock()
+    const wait = async (ms: number) => (await busy.wait(ms), void setTimeout(() => stop.abort(), 50))
+    const started = Date.now()
+    const result = await run({ actor }, device, { goal: "g", signal: stop.signal, onShot: (s) => live.push(s.base64), busy: { ...busy, wait } })
+    expect([result.status, Date.now() - started < 1000, calls.acts, did, live.length]).toEqual(["stopped", true, 1, [], 1])
+    // The screenshot comes back later: nothing reads it.
+    release()
+    await Bun.sleep(20)
+    expect([calls.acts, did, live.length]).toEqual([1, [], 1])
+  }
+  // No Stop: the bound is what is left of the 20 s after a 1 s wait, 19 s; then the step ends on the actor's 503.
+  {
+    const { device, did, release } = hung()
+    const { actor, calls } = busyActor()
+    const { busy, waits } = clock()
+    const bounds: number[] = []
+    const result = await run({ actor }, device, { goal: "g", busy: { ...busy, bound: async (ms) => void bounds.push(ms) } })
+    expect(result).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
+    expect([waits, bounds, calls.acts, did]).toEqual([[1000], [19000], 1, []])
+    release()
+    await Bun.sleep(20)
+    expect([calls.acts, did]).toEqual([1, []])
+  }
+})
+
+// The review of #110 (round 6): logged out while the actor's request was pending, the ask again renewed the token
+// with the run's session, which saved the old account back. Main does the same with the run's next step: a run that
+// outlives a logout keeps its session, and its next request past the renewal saves it. A limit shared with main.
+async function afterLogout(variant: "next step" | "ask again", during: "logout" | "save B") {
+  const dir = process.env.MANINA_CONFIG_DIR
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  const real = globalThis.fetch
+  let renewals = 0
+  // Each ID token is good for 5 minutes, the renewal threshold: every request renews it, and the refresh rotates.
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (!String(input).startsWith("https://securetoken.googleapis.com/")) return real(input, init)
+    renewals++
+    return Response.json({ id_token: "id" + renewals, refresh_token: "rotated" + renewals, expires_in: "300" })
+  }) as typeof fetch
+  let acts = 0
+  const api = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      if (new URL(req.url).pathname === "/api/playground/plan") return Response.json({ plan: ["Tap WLAN"] })
+      acts++
+      if (acts === 1) {
+        if (during === "logout") removeCredential("manina")
+        else saveCredential("manina", { ...a, refresh: "b", email: "b@example.com" })
+        return variant === "ask again" ? busy("0")() : tapAt(270, 100)
+      }
+      return variant === "ask again" && acts === 2 ? tapAt(270, 100) : finished()
+    },
+  })
+  const a = { type: "oauth" as const, refresh: "a", access: "", expires: 0, env: { name: "test", site: "", api: `http://127.0.0.1:${api.port}` }, firebaseApiKey: "k", email: "a@example.com" }
+  try {
+    saveCredential("manina", a)
+    const brain = maninaBrain(new Client(new Session(a)))
+    const result = await run({ actor: brain }, screens().device, { goal: "g", busy: clock().busy })
+    const saved = credential("manina") as { email?: string; refresh?: string } | undefined
+    return { status: result.status, saved: saved && { email: saved.email, refresh: saved.refresh?.replace(/\d+$/, "") } }
+  } finally {
+    globalThis.fetch = real
+    api.stop(true)
+    process.env.MANINA_CONFIG_DIR = dir
+  }
+}
+
+test("on main, a run that outlives a logout saves the old account back with its next step's request", async () => {
+  expect(await afterLogout("next step", "logout")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
+  expect(await afterLogout("next step", "save B")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
+})
+
+test("an ask again after a logout does what main's next step does: the run's session saves the old account back", async () => {
+  expect(await afterLogout("ask again", "logout")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
+  expect(await afterLogout("ask again", "save B")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
 })

@@ -61,7 +61,13 @@ export interface RunOptions {
   /** Pauses in ms, for tests: after an action for the screen to settle (700), and a WAIT (1000). */
   pauses?: { settle: number; wait: number }
   /** For tests: how the run waits when the model was busy, the monotonic clock it measures that by (ms), and the jitter's random, in [0, 1). */
-  busy?: { wait?: (ms: number, signal?: AbortSignal) => Promise<void>; now?: () => number; random?: () => number }
+  busy?: {
+    wait?: (ms: number, signal?: AbortSignal) => Promise<void>
+    now?: () => number
+    random?: () => number
+    /** The timer that bounds the screenshot taken to compare: what is left of the 20 s. */
+    bound?: (ms: number, signal: AbortSignal) => Promise<void>
+  }
 }
 
 /**
@@ -685,13 +691,14 @@ class Loop {
    * actor (id "manina") gets 502, 503 or 504 as the direct answer to its request (`isBusy`), wait, then take a
    * screenshot only to see whether the screen still looks the same as `shot` (the same size, and not
    * `screenChanged`); if it does, ask again, about `shot` again: up to 3 more times, and no ask started later than
-   * 20 s after the first busy answer (a monotonic clock). That screenshot is used for nothing else. Ends with the busy
+   * 20 s after the first busy answer (a monotonic clock). That screenshot is used for nothing else, and is waited for
+   * only within those 20 s and until Stop. Ends with the busy
    * answer's error, as when nothing is asked again, when the limit is reached or the screen does not look the same.
    * Only what `ask` itself throws is looked at. Stop is looked at before and after each wait, after the screenshot and
    * after an answer asked again, which is then dropped; from that last look to the return there is no await.
    */
   private async whenBusy(shot: Shot, ask: () => Promise<ActResult>): Promise<ActResult> {
-    const { wait = sleep, now = () => performance.now(), random = Math.random } = this.o.busy ?? {}
+    const { wait = sleep, now = () => performance.now(), random = Math.random, bound = sleep } = this.o.busy ?? {}
     const hosted = this.brain.actor.id === "manina"
     const stopped = () => this.o.signal?.reason ?? new Error("stopped")
     let since: number | undefined
@@ -712,13 +719,23 @@ class Loop {
       await wait(ms, this.o.signal)
       if (this.stopped) throw stopped()
       if (now() - since > BUSY_WAIT_MS) throw busy
-      let look: Shot
+      // The screenshot to compare, within what is left of the 20 s and until Stop. One that has not come back by then
+      // is left: nothing reads it, and what it fails with goes nowhere.
+      const left = Math.max(0, BUSY_WAIT_MS - (now() - since))
+      const settled = new AbortController()
+      const capture = this.device.frame(this.o.signal).then(makeShot)
+      capture.catch(() => {})
+      let look: Shot | undefined
       try {
-        look = await makeShot(await this.device.frame(this.o.signal))
+        const over = bound(left, this.o.signal ? AbortSignal.any([this.o.signal, settled.signal]) : settled.signal)
+        look = await Promise.race([capture, over.then(() => undefined)])
       } catch {
         throw this.stopped ? stopped() : busy
+      } finally {
+        settled.abort()
       }
       if (this.stopped) throw stopped()
+      if (!look) throw busy
       const same = look.frameWidth === shot.frameWidth && look.frameHeight === shot.frameHeight && look.width === shot.width && look.height === shot.height
       if (!same || screenChanged(shot, look)) throw busy
       // No ask is started later than 20 s after the first busy answer.
