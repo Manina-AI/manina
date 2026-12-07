@@ -4,7 +4,8 @@ import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, 
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
-const USAGE = `manina login [PROVIDER] [--key KEY] [--env live|sandbox] [--no-browser] [--device]
+const USAGE = `manina login [--env live|sandbox] [--no-browser]   the Manina account
+manina login PROVIDER [--key KEY] [--no-browser] [--device]   a model provider of your own (--other: choose one from a list)
     (openai-codex signs in with a ChatGPT account and runs on its Codex allowance; --device: type a code on any device)
 manina login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
     (URL: the root with /chat/completions under it; with --anthropic, the one with /v1/messages under it)
@@ -46,15 +47,17 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`
       return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
-    if (lines.length === 0) lines.push("Nothing is connected: manina login")
+    if (lines.length === 0) lines.push("Nothing is connected: manina login signs in to Manina")
     lines.push("", roles(state.config))
     out.print({ connected: saved, config: state.config, account }, lines.join("\n"))
     return
   }
 
   if (sub === "login") {
-    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true, device: true }, USAGE)
-    let id = a.rest[0]?.toLowerCase()
+    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true, device: true, other: true }, USAGE)
+    // With no provider named it is the Manina account; --other, or a flag only other providers take, asks which one instead.
+    const other = a.flag("other") || (["key", "api", "model"] as const).some((f) => a.value(f)) || a.flag("vision") || a.flag("anthropic") || a.flag("device")
+    let id = a.rest[0]?.toLowerCase() ?? (other ? undefined : "manina")
     if (!id) {
       if (!interactive()) throw new UsageError("Pass a provider when running without an interactive terminal:\n" + USAGE)
       const order = (p: Provider) => (POPULAR.indexOf(p.id) + 1 || POPULAR.length + 1)

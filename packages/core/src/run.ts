@@ -5,8 +5,8 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep } from "./apps.ts"
+import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
@@ -432,6 +432,18 @@ class Loop {
   private plan: Tagged = untagged("")
   /** The person wrote the steps: the planner checks the screen, and writes no plan and no text or app for a step. */
   private own: boolean
+  /** The lines of the person's own steps file, as read from it; empty without one. */
+  private ownSteps: string[] = []
+  /**
+   * `typed` gives no more text this run: main's quoted-text fallback tried to type, or the person was asked something
+   * and may have typed (after a write of its own that reported failure, the run asks or ends). (Main's TYPE path types no text with the person's
+   * own steps: the planner is not asked for it.) An OPEN does not count: on an iPhone it types the app's name into
+   * Spotlight, and where the focus goes after it is a limit shared with main's fallback, which types into the focused
+   * field too. Never set back.
+   */
+  private ownTextOff = false
+  /** Lines whose text `typed` gave once, and every line with the same text: it gives none of them again. */
+  private ownTyped = new Set<number>()
   /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
   private out = false
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -519,6 +531,7 @@ class Loop {
     this.ios = device.source === "iphone"
     const own = Boolean(o.steps?.trim())
     this.own = own
+    if (own) this.ownSteps = planLines(o.steps!)
     if (own) this.plan = untagged(formatPlan(planLines(o.steps!)))
     this.result = {
       id: o.id ?? crypto.randomUUID(),
@@ -1040,6 +1053,7 @@ class Loop {
    * yes or no. The run then decides again from the next screen, for the goal as it now stands.
    */
   private async ask(question: string, final?: boolean): Promise<boolean | "changed"> {
+    this.ownTextOff = true
     const yes = await this.o.ask!(question, final)
     const sent = this.o.messages?.() ?? []
     if (sent.length === 0) return yes
@@ -1143,12 +1157,30 @@ class Loop {
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
       else if (quoted) {
-        try {
-          await this.device.type(quoted, signal)
-          step.value = quoted
-          this.record({ action: "type", text: quoted })
-          return true
-        } catch {}
+        this.ownTextOff = true
+        if (!(await this.typeQuoted(quoted, step, signal)).failed) return true
+      }
+    }
+    if (d.kind === "type") {
+      // A step of the person's own that is only text to type: its line's text, typed by main's quoted-text fallback's
+      // own code (see typed). When the phone says it could not, the text may still be there, all or part of it: the
+      // step is left to the person as main leaves a TYPE whose write failed, saying what was tried and what the
+      // phone said, so that they type only what is missing and leave the rest of the field as it is. (No latch is
+      // needed after it: the run either asks, which latches, or ends.)
+      const own = this.typed(answer)
+      if (own) {
+        const typing = await this.typeQuoted(own, step, signal)
+        if (!typing.failed) return true
+        step.value = own // what was tried, kept as main's TYPE path keeps it when its write fails or the run stops
+        if (this.stopped) throw typing.error
+        // The phone's own words: an Error's message, or a string it rejected with; nothing for false or 0.
+        const said = typing.error instanceof Error ? typing.error.message : typeof typing.error === "string" ? typing.error : ""
+        this.note("the phone couldn't" + (said ? ": " + said : ""))
+        const reason = `Manina tried to type "${own}" at the cursor, and the phone reported a failure${said ? ": " + said : ""}. Some or all of "${own}" may already be there: type only what is missing of it, and leave the rest of the field as it is`
+        const more = await this.handBack(reason, step, couldNot(typing.error))
+        // As main records a TYPE whose write failed and the person did: the text, as theirs.
+        if (step.by === "you") this.record({ action: "type", text: own }, true)
+        return more
       }
     }
     if (d.kind === "handback" && d.reason === "wait") return this.wait()
@@ -1220,6 +1252,44 @@ class Loop {
       throw error
     }
     return true
+  }
+
+  /**
+   * Main's quoted-text fallback: type the text where the focus is, with the signal the step took when it began.
+   * Failed on any rejection, whatever it rejects with (`false` and `""` too), as main's `catch {}` took it.
+   */
+  private async typeQuoted(text: string, step: Step, signal: AbortSignal | undefined): Promise<{ failed: false } | { failed: true; error: unknown }> {
+    try {
+      await this.device.type(text, signal)
+      step.value = text
+      this.record({ action: "type", text })
+      return { failed: false }
+    } catch (error) {
+      return { failed: true, error }
+    }
+  }
+
+  /**
+   * On a TYPE, the text the person's own step types, only when the step is certain:
+   * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
+   * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
+   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText);
+   * - nothing in this run could have put that text on the phone yet: main's quoted-text fallback never tried to
+   *   type, the person was never asked anything (ownTextOff; after a write of its own failed, the run asks or ends),
+   *   and no line with that text was given before (ownTyped).
+   * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
+   * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
+   * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
+   * The text given counts as tried, whether the phone then types it or fails: a failed write may still have landed.
+   * Lines count as having the same text only when their texts are equal, case and all: "Tea" is not "tea".
+   */
+  private typed(answer: ActResult): string {
+    if (this.ownTextOff || answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""
+    const lines = this.ownSteps
+    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
+    const text = no >= 1 && no <= lines.length && !this.ownTyped.has(no - 1) ? typedText(lines[no - 1]!) : ""
+    if (text) lines.forEach((line, i) => typedText(line) === text && this.ownTyped.add(i))
+    return text
   }
 
   private async wait(): Promise<boolean> {

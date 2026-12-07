@@ -45,6 +45,8 @@ test("Jev's answers become an action in the upload's pixels", async () => {
   const r = await typesafeActor("k", base).act({ goal: "g", shot, plan: "1. Open Settings\n2. Tap WLAN", history: "", runId: "r" })
   // The operation is as sure as its place: 0.9 for a tap whose box is 0.7.
   expect(r).toMatchObject({ op: "TAP", opProb: 0.7, step: "step 2", stepText: "Tap WLAN", presentProb: 0.7 })
+  // Jev's own choice, of the op and of the step: neither taken from the plan.
+  expect([r.fromPlan, r.stepFromPlan]).toEqual([undefined, undefined])
   expect(r.point!.x).toBeCloseTo(270)
   expect(r.point!.y).toBeCloseTo(643.5)
   expect(last.auth).toBe("Bearer k")
@@ -56,7 +58,7 @@ test("when Jev is unsure, the plan's own order and words decide", async () => {
   const plan = '1. Open "设置"\n2. Tap 通用'
   // Lost on a sheet that covers the screen: the step that is due says to open an app.
   reply = { answers: { step: { choice: "other", probabilities: { other: 0.6 } }, operation: { choice: "WAIT", probabilities: { WAIT: 0.5 } } } }
-  expect(await actor.act({ goal: "g", shot, plan, history: "", runId: "r1" })).toMatchObject({ op: "OPEN", opProb: 0.7, step: "step 1", stepText: 'Open "设置"' })
+  expect(await actor.act({ goal: "g", shot, plan, history: "", runId: "r1" })).toMatchObject({ op: "OPEN", opProb: 0.7, step: "step 1", stepText: 'Open "设置"', fromPlan: true, stepFromPlan: true })
   // A guessed step does not move the plan; the tap is found by its name, in one more question.
   reply = { answers: { step: { choice: "step 1", probabilities: { "step 1": 0.3 } }, operation: { choice: "TAP", probabilities: { TAP: 0.4 } }, box: { box: { left: 0, top: 0, right: 0.2, bottom: 0.2 }, confidence: 0.8 } } }
   const tap = await actor.act({ goal: "g", shot, plan, history: "", runId: "r1" })
@@ -369,7 +371,7 @@ test("what went wrong with a sign-in or a renewal is told without what the provi
   try {
     const error = await (await resolveBrain()).actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r" }).catch((e) => e)
     expect(error.message).not.toContain("rt_short")
-    expect(error.message).toContain("sign in again: manina login")
+    expect(error.message).toContain("sign in again: manina login openai-codex")
   } finally {
     globalThis.fetch = real
   }
