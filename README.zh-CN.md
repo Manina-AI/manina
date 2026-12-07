@@ -14,7 +14,7 @@ agent 可以自己一步步操作手机，也可以把整个任务交给 Manina 
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#2-配对-iphone)
 [![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
-[English](README.md) · 简体中文
+[manina.ai](https://manina.ai) · [English](README.md) · 简体中文
 
 </div>
 
@@ -43,7 +43,7 @@ curl -fsSL https://manina.ai/install.sh | sh
 ```
 
 它把最新的正式版装到 `~/.manina`，并把命令链接到 `~/.local/bin`（`MANINA_VERSION=X` 则安装 vX 这个发布版）。以后用
-`manina update` 更新到最新的正式版。
+`manina update` 更新到最新的正式版。官网是 [manina.ai](https://manina.ai)。
 
 同样的发布版也可以从 npm 安装（`npm i -g manina`，Node.js 18 或更新版本；用 `npm i -g manina@latest` 更新），或解压
 [发布页](https://github.com/Manina-AI/manina/releases)上的压缩包；Windows 上请用这两种之一。解压出的目录请保持完整并放在
@@ -434,7 +434,7 @@ docs                 给改动 Manina 的人和 Agent：手机与电脑的代码
   下的 `native/airplay/` 和它构建用的 UxPlay 压缩包），并在 release 页面写明源码在哪、每个 Mac 压缩包链接的 libplist 和 OpenSSL 版本；
 - 发布 npm 包：它是一个启动器，从 release 下载对应版本的压缩包并用 `SHA256SUMS` 校验。
 
-用安装脚本安装的人都从 `main` 读取 [`install.sh`](install.sh)，它下载最新的发布版（或指定的那个）：它必须一直能安装 0.2.1 及以后的每个发布版。
+用安装脚本安装的人都从 `main` 读取 [`install.sh`](install.sh)（https://manina.ai/install.sh 提供的就是这个文件），它下载最新的发布版（或指定的那个）：它必须一直能安装 0.2.1 及以后的每个发布版。
 
 CI 在 PR 上跑类型检查和测试，合并到 `main` 后不会重复跑。改动了发布流程文件、`scripts/`、`native/`、`npm/`、`install.sh` 或
 `third-party-licenses/` 的 PR 还会构建并运行 Linux x64 程序。改了 `native/` 或 `scripts/` 时，再加上 Apple Silicon Mac。PR 不会发布。

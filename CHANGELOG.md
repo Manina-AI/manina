@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Install
+
+- The one-line installer is now `curl -fsSL https://manina.ai/install.sh | sh`: the same `install.sh`, from `main`.
+
 ### Several iPhones
 
 - An iPhone can be named when it pairs and renamed later. With no iPhone paired yet, `manina iphone pair kitchen`
