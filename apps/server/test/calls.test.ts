@@ -235,9 +235,9 @@ test("the History record sent for a run is main's in every way a run ends: never
 })
 
 test("a run ends when it ended on main: a follower's message n microtasks after the last step is taken or refused as on main", async () => {
-  // Main's outcome for n = 1..8, measured on main at d730e42: taken and kept as late up to the third, refused from the
-  // fourth (the run has ended), and the eighth taken and kept nowhere. b05b922's added promise link moved the fourth.
-  const MAIN = ["taken:1", "taken:1", "taken:1", "refused:0", "refused:0", "refused:0", "refused:0", "taken:0"]
+  // Main's outcome for n = 1..8, measured on main at d730e42 and on this branch alike: taken and kept as late up to the
+  // third, refused from the fourth on (the run has ended) and kept nowhere. b05b922's added promise link moved the fourth.
+  const MAIN = ["taken:1", "taken:1", "taken:1", "refused:0", "refused:0", "refused:0", "refused:0", "refused:0"]
   const seen: string[] = []
   const device = (): Device => ({ name: "p", id: "p", source: "adb", frame: async () => png(390, 844, () => 0), tap: async () => {}, press: async () => {}, drag: async () => {}, swipe: async () => {}, back: async () => {}, home: async () => {}, type: async () => {}, open: async () => {} })
   for (let k = 1; k <= 8; k++) {
@@ -245,7 +245,9 @@ test("a run ends when it ended on main: a follower's message n microtasks after 
     const done: Actor = { id: "manina", act: async () => readAct({ op: "DONE", op_prob: 0.9, step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
     const runs = new Runs({ pickDevice: async () => device(), resolveBrain: () => ({ actor: done }), pauses: { settle: 0, wait: 0 } })
     const live = await runs.start({ goal: "g" }, { way: "run", agent: "none" })
-    let said = "taken"
+    // What the send did, once it has been tried: the run may be over before the n-th microtask comes.
+    let tried!: (said: string) => void
+    const said = new Promise<string>((resolve) => (tried = resolve))
     runs.follow(live, (event) => {
       if (event.type !== "step") return
       let n = 0
@@ -253,14 +255,15 @@ test("a run ends when it ended on main: a follower's message n microtasks after 
         if (++n < k) return void queueMicrotask(next)
         try {
           runs.message(live, "follow up")
+          tried("taken")
         } catch (error) {
-          said = error instanceof EndedError ? "refused" : String(error)
+          tried(error instanceof EndedError ? "refused" : String(error))
         }
       }
       queueMicrotask(next)
     })
     const result = await live.finished
-    seen.push(`${said}:${result.late?.length ?? 0}`)
+    seen.push(`${await said}:${result.late?.length ?? 0}`)
     if (k === 4) expect(sent.slice(from).find(([event]) => event === "run_ended")?.[1]).toMatchObject({ status: "done", late_messages: 0 })
   }
   expect(seen).toEqual(MAIN)
