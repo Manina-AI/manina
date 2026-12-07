@@ -3,7 +3,7 @@ import type { Account, AuthState, DeviceList, IPhoneStatus, Screen } from "@mani
 import type { Way } from "@manina/core"
 import { configDir } from "@manina/core"
 import { join } from "node:path"
-import { printable, type Output } from "./output.ts"
+import { colors, paint, printable, type Output } from "./output.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
 export interface Check {
@@ -42,18 +42,37 @@ export const pointerRefusedCheck = (): Check => ({
     "Then `manina iphone forget`, `manina serve --stop` and `manina iphone pair`: the phone is let in again only after that",
 })
 
+/** `text` in lines of `width` characters at most, broken between words: a word longer than that has its own line. */
+export function wrapped(text: string, width: number): string[] {
+  const lines: string[] = []
+  for (const word of text.split(" ")) {
+    const last = lines.at(-1)
+    if (last !== undefined && last.length + 1 + word.length <= width) lines[lines.length - 1] = last + " " + word
+    else lines.push(word)
+  }
+  return lines
+}
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
 export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<number> {
   const checks = await diagnose(connectTo, chosen)
-  const lines = checks.map((c) => `${c.ok ? "ok  " : c.optional ? "note" : "FAIL"}  ${c.name.padEnd(10)} ${c.saw}${c.next ? `\n${" ".repeat(17)}→ ${c.next}` : ""}`)
   const failed = checks.some((c) => !c.ok && !c.optional)
-  lines.push("", failed ? "Fix the first FAIL, then run `manina doctor` again." : "The phone is ready for `manina screen`, `tap` and the rest.")
+  // The report, with the mark of each check in its color where the stream takes colors: the rest stays plain.
+  const report = (on: boolean, columns?: number) =>
+    [
+      ...checks.map((c) => {
+        const mark = c.ok ? paint("green", "ok  ", on) : c.optional ? paint("yellow", "note", on) : paint("red", "FAIL", on)
+        return `${mark}  ${printable(`${c.name.padEnd(10)} ${c.saw}`)}${c.next ? `\n${" ".repeat(17)}→ ${wrapped(printable(c.next), columns ? columns - 19 : Infinity).join("\n" + " ".repeat(19))}` : ""}`
+      }),
+      "",
+      failed ? "Fix the first FAIL, then run `manina doctor` again." : "The phone is ready for `manina screen`, `tap` and the rest.",
+    ].join("\n")
   const data = { ready: !failed, checks }
-  if (!failed) return out.print(data, lines.join("\n")), 0
+  if (out.json) return failed ? out.fail(report(false), data) : (out.print(data, ""), 0)
   // A report that found something in the way: said where a failure is, and as it is, its first check too.
-  if (out.json) return out.fail(lines.join("\n"), data)
-  console.error(printable(lines.join("\n")))
-  return 1
+  if (failed) console.error(report(colors(process.stderr), process.stderr.columns))
+  else console.log(report(colors(process.stdout), process.stdout.columns))
+  return failed ? 1 : 0
 }
 
 export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<Check[]> {
@@ -155,7 +174,7 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
 
 async function accountCheck(api: Connection): Promise<Check> {
   const optional = true
-  const next = "only `manina run` and `manina find` need it: the person signs in with `manina auth login manina`"
+  const next = "only `manina run` and `manina find` need it: the person signs in with `manina login manina`"
   try {
     const state = await api.get<AuthState>("/auth")
     if (!state.providers.some((p) => p.id === "manina" && p.connected)) return { name: "account", ok: false, optional, saw: "not signed in to Manina", next }

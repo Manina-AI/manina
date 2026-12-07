@@ -201,7 +201,7 @@ test("a chat provider's model is asked as chat, though pi-ai lists screen models
 })
 
 test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek when connected", async () => {
-  expect(resolveBrain()).rejects.toThrow("manina auth login")
+  expect(resolveBrain()).rejects.toThrow("manina login")
   process.env.TYPESAFE_API_KEY = "t"
   expect(await resolveBrain()).toMatchObject({ actor: { id: "typesafe" }, planner: undefined })
   await saveKey("deepseek", "d")
@@ -326,7 +326,7 @@ test("OpenAI Codex is signed in to, not given a key: its models see, they are ca
   expired()
   expect(await listed()).toMatchObject({ connected: true, detail: "OAuth" })
   // a key is refused, and the sign-in is still there
-  expect(saveKey("openai-codex", "k")).rejects.toThrow('"openai-codex" takes no key: sign in with `manina auth login openai-codex`')
+  expect(saveKey("openai-codex", "k")).rejects.toThrow('"openai-codex" takes no key: sign in with `manina login openai-codex`')
   expect(credential("openai-codex")).toMatchObject({ type: "oauth", refresh: "refresh-1" })
   const models = await listModels("openai-codex")
   expect(models.length).toBeGreaterThan(0)
@@ -382,7 +382,7 @@ test("what went wrong with a sign-in or a renewal is told without what the provi
   try {
     const error = await (await resolveBrain()).actor.act({ goal: "g", shot, plan: "1. g", history: "", runId: "r" }).catch((e) => e)
     expect(error.message).not.toContain("rt_short")
-    expect(error.message).toContain("sign in again: manina auth login")
+    expect(error.message).toContain("sign in again: manina login")
   } finally {
     globalThis.fetch = real
   }

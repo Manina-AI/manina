@@ -8,7 +8,7 @@ import { ProviderError, tell, type Actor, type Planner, type Spent } from "./typ
  * such an error only what comes before the first colon is kept. It ends up in the run's record and the account's
  * History. Other errors are the provider's words about the request, with nothing long enough to be a token.
  */
-const scrubSecrets = (message: string) => (/token|oauth|credential|sign.?in/i.test(message) ? message.split(":")[0]! + " (sign in again: manina auth login)" : message).replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
+const scrubSecrets = (message: string) => (/token|oauth|credential|sign.?in/i.test(message) ? message.split(":")[0]! + " (sign in again: manina login)" : message).replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
 
 /**
  * One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. `spent` is

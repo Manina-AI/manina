@@ -3,12 +3,23 @@
 ## Unreleased
 
 - A run's record on this computer (`runs.jsonl`, `manina history show ID`) now counts its model calls under `calls`:
-  act calls, the iPhone's lookups that asked a model, planner calls by kind, the ids of Manina's answers, the first
-  and last valid readings of the account's balance and free credit, what Manina's planner charged, and for each model
-  of your own its calls, tokens and cost, with the calls that said no usage counted apart. Kept are numbers within
-  bounds, ids in Manina's form and a cost source of four fixed words; what an answer says of its cost never changes
-  how the run goes. Nothing else changes: the account's History and the usage stats get what they got before, and
-  older records read as they did.
+  act calls, the iPhone's lookups that asked a model, and planner calls by kind; the ids of Manina's act answers; the
+  first and last valid readings of the account's balance and free credit; and what Manina's planner charged. Tokens
+  and cost of a model of your own are not recorded yet. What an answer says of its cost never changes how the run
+  goes: the account's History and the usage stats get what they got before, and older records read as they did.
+- `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth
+  logout`, which are gone; `manina auth` (or `manina auth list`) still says what is connected.
+- `manina model` is how the models are chosen, in place of `manina auth use` and `manina models`, which are gone.
+  In a terminal, `manina model` asks for the actor (the model that looks at the screen and acts) and then the
+  planner, each from Manina, when signed in, and the models of the providers you connected; `manina model actor`
+  and `manina model planner` ask for one. With a name (`manina model actor openrouter/…`, `manina model planner
+  none`) it is set without asking, and a provider that is not connected is refused instead of saved. `manina model
+  list [PROVIDER]` lists the models. In the terminal interface, `/model` takes the place of `/models` and `/use`.
+- In a terminal, what `manina` writes beside its result is no longer all red: the page to sign in at, "Waiting for
+  the browser…", the server's first line and `manina doctor`'s report are plain. An error has only its `manina:`
+  red. `manina doctor` colors the mark of each check (`ok` green, `note` yellow, `FAIL` red) and breaks a long next
+  step between words at the terminal's width. `NO_COLOR` and `TERM=dumb` turn the colors off; piped output has none,
+  as before.
 - `manina history` starts each run with the start of its id, for `manina history show ID`; a start that several
   runs share is refused instead of showing one of them.
 - `manina intents add` refuses two kinds of schedule at once (`--daily 08:30 --every 30m`); before, one was kept

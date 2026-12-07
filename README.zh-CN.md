@@ -23,7 +23,7 @@ agent 可以自己一步步操作手机，也可以把整个任务交给 Manina 
 ```sh
 manina iphone pair             # 按提示在 iPhone 上配对并开启屏幕镜像
 manina skill install           # 给 Claude Code 和 Codex 安装 skill
-manina auth login manina       # 可选：把整个任务交给 Manina 自己的模型
+manina login manina            # 可选：把整个任务交给 Manina 自己的模型
 ```
 
 在这个终端里新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
@@ -98,10 +98,10 @@ manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：
 ### 4. 登录 Manina
 
 ```sh
-manina auth login manina      # 在浏览器里打开登录页
+manina login manina       # 在浏览器里打开登录页
 ```
 
-首次配置后，`manina run` 默认使用 Manina 自己的模型规划和执行，从你的账号扣费。`manina auth list` 显示已连接的账号和模型配置。直接操作手机无需 Manina 账号。
+首次配置后，`manina run` 默认使用 Manina 自己的模型规划和执行，从你的账号扣费。`manina auth` 显示已连接的账号和模型配置。直接操作手机无需 Manina 账号。
 
 ## 使用手机的两种方式
 
@@ -131,7 +131,7 @@ manina run "打开设置，进入 WLAN"
 </p>
 <p align="center"><sub>终端界面（<code>manina</code>）和浏览器页面（<code>manina web</code>）里的同一个任务：目标、计划、每个动作一行，发送前要输入四位确认码。图中的任务和手机画面是示意。</sub></p>
 
-你自己也可以发起和跟随运行。在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/models`、`/use`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；打开时如果只有一个任务在运行，它会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
+你自己也可以发起和跟随运行。在终端里单独执行 `manina`，会打开一个带输入框的界面。输入目标就开始任务，计划和步骤会一条条出现。任务执行中，输入的内容是修改它的消息，`? 问题` 是问它的情况，它自己的提问也在同一个输入框里回答；Esc 停止任务。`/help` 列出其余命令：`/phone`、`/mode`、`/model`、`/login`、`/intents`、`/run 名称`、`/schedule`、`/runs`、`/follow ID`、`/history`、`/quit`。它只是同一个服务进程的又一个客户端：在里面发起的任务，退出后会继续；打开时如果只有一个任务在运行，它会自动跟上。任务正在等你回答时，如果最后一个跟随它的客户端退出，就当作回答了“否”。
 
 也可以用浏览器：`manina web` 打开一个页面，同一个任务以窗口的形式展开；任务在 iPhone 上执行时，旁边显示手机画面。不用另外安装：页面是 `manina` 的一部分，由这台电脑上的服务进程发出。它同样只是又一个客户端，终端和页面可以跟随同一个任务。
 
@@ -186,7 +186,7 @@ manina run "打开设置，进入 WLAN"
 在 iPhone 上（Android 的运行不做以下任何一项）：
 
 - 目标以打开 Manina 识别的应用开头时，先回主屏幕。用 `--steps` 指定步骤时从当前画面开始。
-- 首次规划后和执行器报告完成时都会检查待处理的消息。规划器能看屏幕时，每次运行最多核对三次，自动规划和用 `--steps` 自定步骤都一样。Manina 账号的规划器会收到截图。聊天规划器只有在它就是执行器所用的模型且能看图时，才会在核对时收到截图。没有规划器（`--planner none`）、或聊天规划器不能看图或与执行器使用不同模型时，以执行器的完成判断为准。
+- 首次规划后和执行器报告完成时都会检查待处理的消息。规划器能看屏幕时，每次运行最多核对三次，自动规划和用 `--steps` 自定步骤都一样。Manina 账号的规划器会收到截图。聊天规划器只有在它就是执行器所用的模型且能看图时，才会在核对时收到截图。没有规划器（`manina model planner none`）、或聊天规划器不能看图或与执行器使用不同模型时，以执行器的完成判断为准。
 - 配置了完成核对的运行有两种方式以 `done` 结束：规划器核对确认；或者没有核对能确认时（规划器不可用，包括首次核对前配额耗尽；核对出错或超时；连续三次判定未完成后执行器又报告完成）由你确认。后者只在 `ask` 模式且有人跟随运行时才有：运行会问你目标是否已经完成，答是就以 `done` 结束，答否就请你在手机上做完再继续。`auto`、`always` 模式或无人可问时，以 `needs` 结束，原因是 `not_done`。规划器给出剩余步骤时，执行器从空的动作历史重新开始，规划器仍能看到最近五次动作。你自己的步骤不会被替换：核对判定未完成时，运行按你的步骤和原有的动作历史继续，规划器给出的剩余步骤不用。如果执行器没有再操作就又报告完成，也会交还给人。
 - 同一位置点两次无变化后又要再点，或执行器在同一屏连续两次给出的动作把握极低时，返回步骤会先尝试系统返回，随后可以重写计划并求助。反复往返两个页面、做完最后一步又回到较早步骤，也会触发完成检查。如果没有可看图的规划器或核对次数已用完，运行会求助，无人可问则以 `needs/stuck` 结束。如果核对出错，原因是 `not_done`。`--max-steps 0` 时同样生效。低把握的等待动作会继续等待。
 
@@ -217,8 +217,8 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 
 | 命令 | |
 |---|---|
-| `auth login [服务]`<br>`auth list`<br>`auth logout [服务]`<br>`auth use [--actor M] [--planner M\|none]` | 登录 Manina 账号（`auth login manina`）、这台电脑接入了什么、退出登录。`manina` 以外的服务和 `auth use` 用于[自己的模型服务](#高级自己的模型服务) |
-| `models [服务]` | 某个服务的模型，或所有已接入服务的模型 |
+| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login manina`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
+| `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它（它已经结束或已在停止时退出码为 1，什么都没停）；正在进行的运行及其 id |
@@ -297,13 +297,13 @@ CLI 会在允许发送统计之前把提示写入标准错误输出；统计内�
 - `manina web` 不把这个地址交给启动浏览器的程序（程序的参数可能被这台电脑上的其他账号读到）：它让浏览器打开配置目录里的 `web.html`（权限 0600），再由这个文件跳转过去。服务进程结束时删除该文件。服务进程的所有响应都不允许浏览器缓存。
 - 请求里对这台电脑的称呼不是 `127.0.0.1` 或 `localhost` 的，一律拒绝：别处的网页没法把自己的域名指向这台电脑来访问服务进程。
 
-`manina auth login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
+`manina login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
 ## 高级：自己的模型服务
 
 `manina run` 是为 Manina 账号做的。它也可以用你自己的模型服务（API key）运行。已有的服务商保留供开发使用，不再添加新的服务商。
 
-`manina auth login` 列出可以接入的服务，`manina auth login 名称` 直接接入某一个。
+`manina login` 列出可以接入的服务，`manina login 名称` 直接接入某一个。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
@@ -311,14 +311,15 @@ CLI 会在允许发送统计之前把提示写入标准错误输出；统计内�
 | `typesafe` | 执行（Jev） | API key，或环境变量 `TYPESAFE_API_KEY` |
 | `openai-codex` | 规划和执行，使用 ChatGPT 套餐里的 Codex 额度 | 浏览器里的 ChatGPT 登录页（`--device`：在任意设备上输入一个代码） |
 | 其他任意服务（`openai`、`anthropic`、`google`、`deepseek`、`openrouter` 等） | 规划；用能看图的模型执行 | API key；没有保存 key 时用该服务自己的环境变量（`OPENAI_API_KEY` 等） |
-| 自己的接口 | 同上 | `manina auth login ID --api 地址 --model 模型 [--vision]` |
+| 自己的接口 | 同上 | `manina login ID --api 地址 --model 模型 [--vision]` |
 
-模型写成 `服务/模型`。`manina models [服务]` 列出模型，并标出能看图的。
+模型写成 `服务/模型`。`manina model list [服务]` 列出模型，并标出能看图的。
 
 ```sh
-manina auth login deepseek
-manina auth login openrouter
-manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner deepseek/deepseek-flash
+manina login deepseek
+manina login openrouter
+manina model actor openrouter/qwen/qwen3-vl-235b-a22b-instruct
+manina model planner deepseek/deepseek-flash
 ```
 
 没有指定时：
@@ -326,15 +327,16 @@ manina auth use --actor openrouter/qwen/qwen3-vl-235b-a22b-instruct --planner de
 - **执行器**在已登录的情况下是 Manina，否则是已接入的 TypeSafe；
 - **规划器**在执行器是 Manina 时用账号的，否则用已接入的 DeepSeek。
 
-`--planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
+`manina model planner none` 表示不规划：目标本身就是唯一的一步，除非用 `--steps` 给出步骤。
 
 执行器会收到截图和任务上下文。聊天模型担任规划器时会收到目标，重新规划时还会收到计划和近期动作。在 iPhone 上，如果聊天规划器就是执行器所用的模型且能看图，它在核对任务是否完成时也会收到截图；其他聊天规划器不会收到屏幕。
 
-`manina auth login openai-codex` 用 ChatGPT 账号登录（和 Codex CLI 的登录方式一样），它的模型走这个套餐的 Codex 额度，而不是按 API key 计费。登录拿到的凭据保存在 `auth.json` 里并自动续期。这是一次独立的登录：不会动 Codex CLI 自己的登录，两边可以各自退出。登录页会让浏览器回到这台电脑的 1455 端口（Codex CLI 用的也是它）：端口被占用，或浏览器在另一台电脑上时，用 `--device` 改为输入代码登录。它的模型都能看图，所以都可以当执行器：
+`manina login openai-codex` 用 ChatGPT 账号登录（和 Codex CLI 的登录方式一样），它的模型走这个套餐的 Codex 额度，而不是按 API key 计费。登录拿到的凭据保存在 `auth.json` 里并自动续期。这是一次独立的登录：不会动 Codex CLI 自己的登录，两边可以各自退出。登录页会让浏览器回到这台电脑的 1455 端口（Codex CLI 用的也是它）：端口被占用，或浏览器在另一台电脑上时，用 `--device` 改为输入代码登录。它的模型都能看图，所以都可以当执行器：
 
 ```sh
-manina auth login openai-codex
-manina auth use --actor openai-codex/gpt-6.2-sol --planner openai-codex/gpt-5.6-luna
+manina login openai-codex
+manina model actor openai-codex/gpt-6.2-sol
+manina model planner openai-codex/gpt-5.6-luna
 ```
 
 向正在执行的任务提问（`manina ask "价格显示的是多少？"`，或在 `manina run` 的终端里输入 `? 问题`）时，由这次运行开始时就确定的那套模型用文字回答：执行器是聊天模型时由它回答，否则是规划器，再否则是已接入的 DeepSeek。（开始时这些都没有的运行，由之后接入的模型只根据步骤回答。）只有执行器会看到运行最近一次截取的屏幕，而且走的是这次运行自己每一步所用的同一个连接（地址和 key）：无论之后接入或改选了什么，提问都不会把一次运行的屏幕发到它原本不会去的地方。Manina 自己的模型和 Jev 不用文字回答。问题和回答不会保存。

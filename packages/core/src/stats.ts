@@ -29,7 +29,7 @@ export const AGENTS = ["claude_code", "codex", "other", "none"] as const
 export type Agent = (typeof AGENTS)[number]
 
 /** The commands, by name; anything else typed is "unknown". */
-export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "auth", "models", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
+export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
   // the phone by hand: a picture of the screen, and one thing done on it
   "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait",
   // a coding agent's skill for them, and what is in the way of using the phone
@@ -37,8 +37,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
-export const WITH_SUBCOMMAND: readonly string[] = ["auth", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
-export const SUBCOMMANDS = ["", "login", "list", "logout", "use", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
+export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
+export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
 
 /**
  * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,
