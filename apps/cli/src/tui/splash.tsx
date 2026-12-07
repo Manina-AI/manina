@@ -1,15 +1,16 @@
-// What the interface shows before anything has been done: the character from manina.ai, blinking now and then,
-// the name in the site's rainbow, the version and the phone. It goes once a task starts or a command answers.
+// What the interface shows before anything has been done: the name in the site's rainbow, the version and the
+// phone. It goes once a task starts or a command answers. One narrower than the name gets it on one line.
 //
-// A terminal without colour gets the character in lines; one narrower than the drawing gets the name alone.
+// The character from manina.ai is kept for /hi (Hello), which /help does not list. A terminal without colour gets
+// it in lines.
 
 import { Box, Text } from "ink"
 import { useEffect, useState } from "react"
 import { colorDepth, gray, ink, rainbow, signal } from "../theme.ts"
 import { MASCOT } from "./mascot-art.ts"
 
-/** The drawing is 14 cells wide; with the name beside it, this many columns are needed. */
-export const SPLASH_COLUMNS = 52
+/** The name drawn in pixels is 27 cells wide: narrower than this, it goes on one line. */
+export const SPLASH_COLUMNS = 32
 const ART = { full: MASCOT.full, "256": MASCOT.x256, "16": MASCOT.mono, none: MASCOT.mono }[colorDepth()]
 
 /** A blink: shut for a moment every few seconds, with a half-shut frame each way. */
@@ -129,15 +130,27 @@ export function Splash({ version, columns, phone, unconnected }: SplashProps) {
       </Box>
     )
   return (
+    <Box flexDirection="column" paddingX={2} marginBottom={1}>
+      <Wordmark />
+      <Text dimColor>The first opencode for phone use</Text>
+      <Text> </Text>
+      {where}
+      {next}
+    </Box>
+  )
+}
+
+/** /hi: the character, blinking, says hello for a moment. */
+export function Hello() {
+  return (
     <Box paddingX={2} marginBottom={1}>
       <Mascot />
-      {/* As tall as the drawing (seven rows), so nothing is centred: half a row would be rounded away from the name. */}
-      <Box flexDirection="column" marginLeft={3} flexShrink={1}>
-        <Wordmark />
-        <Text dimColor>The first opencode for phone use</Text>
-        <Text> </Text>
-        {where}
-        {next}
+      {/* As tall as the drawing (seven rows) from its third row, so nothing is centred: half a row would be lost. */}
+      <Box flexDirection="column" marginLeft={3} marginTop={2} flexShrink={1}>
+        <Text bold>
+          Hi, I am <WordmarkLine />.
+        </Text>
+        <Text dimColor>Give me a goal and I will do it on your phone.</Text>
       </Box>
     </Box>
   )

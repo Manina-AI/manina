@@ -12,7 +12,7 @@ import { clock, OUTCOME_MARK, planRows, type Line, type Session } from "@manina/
 import type { RunStatus } from "@manina/contracts"
 import { VERSION } from "@manina/core"
 import { gray, ink, signal } from "../theme.ts"
-import { Splash } from "./splash.tsx"
+import { Hello, Splash } from "./splash.tsx"
 import { StepCard, StepLine } from "./step.tsx"
 
 const ACT = signal("act")
@@ -21,6 +21,7 @@ const BAD = signal("bad")
 const OUTCOME_COLOR: Record<RunStatus, string | undefined> = { done: signal("good"), needs: TURN, error: BAD, stopped: undefined, max_steps: ACT }
 /** A chip in a signal's colour; reversed, with colour off. */
 const chip = (color: string | undefined) => (color ? { backgroundColor: color, color: "black" } : { inverse: true })
+const HELLO_MS = 6000
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 const DOING = { starting: "starting", planning: "planning", acting: "acting", asking: "your turn" }
 
@@ -163,6 +164,13 @@ export function App({ session, plain = false }: { session: Session; plain?: bool
   /** What was being typed when the arrow keys went back to an earlier line. */
   const [draft, setDraft] = useState("")
   const [tick, setTick] = useState(0)
+  /** When /hi was typed: the character stays HELLO_MS. */
+  const [hello, setHello] = useState(0)
+  useEffect(() => {
+    if (!hello) return
+    const timer = setTimeout(() => setHello(0), HELLO_MS)
+    return () => clearTimeout(timer)
+  }, [hello])
   /** When the first character of what is in the box was typed: an answer must be younger than its question. */
   const since = useRef<number | undefined>(undefined)
   /**
@@ -182,6 +190,8 @@ export function App({ session, plain = false }: { session: Session; plain?: bool
     const line = text.current
     const typedSince = since.current
     clear()
+    // /hi is not a command: the character comes to say hello for a moment, and nothing is sent.
+    if (line.trim() === "/hi") return setHello(Date.now())
     // A line that signs in may carry a key: it is not kept to be called back.
     if (line.trim() && !/^\s*\/login\b/.test(line)) setPast((lines) => [...lines.filter((old) => old !== line), line].slice(-50))
     setAt(0)
@@ -254,7 +264,8 @@ export function App({ session, plain = false }: { session: Session; plain?: bool
     <>
       <Static items={lines}>{(line) => <Said key={line.n} line={line} columns={columns} plain={plain} />}</Static>
       <Box flexDirection="column" marginTop={1} minHeight={plain ? undefined : Math.max(0, rows - 2 - drawn.seen)}>
-        {fresh && <Splash version={VERSION} columns={columns} phone={setup?.phone} unconnected={setup ? !setup.connected : false} />}
+        {hello > 0 && <Hello key={hello} />}
+        {fresh && !hello && <Splash version={VERSION} columns={columns} phone={setup?.phone} unconnected={setup ? !setup.connected : false} />}
         {run?.plan && !planInScrollback ? <Plan plan={run.plan} /> : null}
         {run && !asking && (
           <Text>
