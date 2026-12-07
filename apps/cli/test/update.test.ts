@@ -5,11 +5,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
-import type { LiveRun } from "@manina/contracts"
 import { Output } from "../src/output.ts"
 import { MARK, SKILL } from "../src/skill.ts"
 import { serviceProgram } from "@manina/server"
-import { checkInBackground, compareVersions, howInstalled, latestRelease, lock, NoStableRelease, noticeWanted, update, updateNotice, type Going, type UpdateDeps } from "../src/update.ts"
+import { checkInBackground, compareVersions, howInstalled, latestRelease, lock, NoStableRelease, noticeWanted, update, updateNotice, type UpdateDeps } from "../src/update.ts"
 import { fakeReleases, NAME, program } from "./fake-releases.ts"
 
 const [major] = VERSION.split(".").map(Number) as [number]
@@ -58,15 +57,13 @@ function managed(o: { marker?: string } = {}) {
   return { dir, root, exe }
 }
 
-const run = (id: string, goal: string): LiveRun => ({ id, at: "", goal, phone: "iPhone", steps: 3 })
-
-/** The made-up world for `update`: the install, GitHub, the server and the agents' skills; what each was asked. */
-function fake(o: { latest?: string | Error; going?: Going | Going[]; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object } = {}) {
+/** The made-up world for `update`: the install, GitHub and the agents' skills; what each was asked. */
+function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object } = {}) {
   const install = managed({ marker: o.marker })
   // The agents' skills are looked for here, never in this computer's own.
   process.env.CLAUDE_CONFIG_DIR = join(install.dir, "claude")
   process.env.CODEX_HOME = join(install.dir, "codex")
-  const did = { latest: 0, going: 0, capture: [] as string[][] }
+  const did = { latest: 0, capture: [] as string[][] }
   const deps: UpdateDeps = {
     env: { MANINA_MANAGED_INSTALL_ROOT: install.root, MANINA_RELEASE_URL: `${releases.url}/v{version}`, ...o.env },
     compiled: true,
@@ -76,11 +73,6 @@ function fake(o: { latest?: string | Error; going?: Going | Going[]; marker?: st
       did.latest++
       if (o.latest instanceof Error) throw o.latest
       return o.latest ?? NEWER
-    },
-    // Asked before the update, and again just before current-version changes: one answer each, the last one after.
-    going: async () => {
-      const answers = Array.isArray(o.going) ? o.going : [o.going ?? { server: false }]
-      return answers[Math.min(did.going++, answers.length - 1)]!
     },
     capture: async (argv) => (did.capture.push(argv), { code: 0, stdout: JSON.stringify(o.skill?.(argv.at(-2)!) ?? { status: "ok", data: {} }) }),
     checkFile: join(install.dir, "update-check.json"),
@@ -112,7 +104,7 @@ afterEach(() => {
 test("an update fetches the newest release, tries it in staging, moves it in, and names it in current-version", async () => {
   const { root, deps } = fake()
   const said = await updated(deps)
-  expect(said).toMatchObject({ code: 0, data: { current: VERSION, newest: NEWER, updated: true, removed: [], server: null } })
+  expect(said).toMatchObject({ code: 0, data: { current: VERSION, newest: NEWER, updated: true, removed: [] } })
   expect(pointer(root)).toBe(`${NEWER}\n`)
   expect(versions(root)).toEqual([VERSION, NEWER].sort())
   expect(readFileSync(join(root, "versions", NEWER, NAME, "native", "helper"), "utf8")).toBe(NEWER)
@@ -236,34 +228,6 @@ test("`manina update VERSION` installs that release: a prerelease, or an older o
   expect(await updated(deps, ["not-a-version"]).catch((error) => error.constructor.name)).toBe("UsageError")
 })
 
-test("a task going on, or a server that does not say, holds the update back; the server is said to be replaced later", async () => {
-  const going = { server: true as const, version: VERSION, runs: [run("1234abcd-0000", "Open Settings")] }
-  const busy = fake({ going })
-  const refused = await updated(busy.deps)
-  expect(refused).toMatchObject({ code: 1, status: "error", data: { updated: false, runs: ["1234abcd-0000"] } })
-  expect(refused.error).toContain("1234abcd  iPhone  3 steps  Open Settings")
-  expect(refused.error).toContain("manina stop")
-  expect(pointer(busy.root)).toBe(`${VERSION}\n`)
-  const silent = fake({ going: { server: true, version: VERSION } })
-  const unsure = await updated(silent.deps)
-  expect(unsure).toMatchObject({ code: 1, data: { updated: false } })
-  expect(unsure.error).toContain("cannot tell whether a task is going on")
-  // Nothing that could start another server in place of one that does not answer (the review of 5b1ae27).
-  expect(unsure.error).toContain("Try again later, or `manina update --force` updates now.")
-  expect(unsure.error).not.toMatch(/manina (runs|serve|stop)/)
-  expect(pointer(silent.root)).toBe(`${VERSION}\n`)
-  const old = fake({ going: { ...going, version: "0.1.0" } })
-  const forced = await updated(old.deps, ["--force"])
-  expect(forced).toMatchObject({ code: 0, data: { updated: true, server: "0.1.0" } })
-  // A task that starts while the new version is fetched: asked again just before current-version changes.
-  const late = fake({ going: [{ server: true, version: VERSION, runs: [] }, going] })
-  const started = await updated(late.deps)
-  expect(started).toMatchObject({ code: 1, data: { updated: false, runs: ["1234abcd-0000"] } })
-  expect(started.error).toContain(`manina is still ${VERSION}`)
-  expect(pointer(late.root)).toBe(`${VERSION}\n`)
-  expect(existsSync(join(late.root, "update.lock"))).toBe(false)
-})
-
 test("the program is tried with usage stats off, so its notice is neither spent nor anything sent", async () => {
   const { deps } = fake()
   const log = join(temp(), "probe.log")
@@ -346,60 +310,6 @@ test("after an update, the new program installs its skill for each agent Manina 
     [exe, "skill", "install", "claude", "--json"],
     [exe, "skill", "install", "codex", "--json"],
   ])
-})
-
-/**
- * `update` with this computer's own server client in a process of its own: HOME and the config dir are the test's,
- * the config dir's server.json names a stand-in that notes every request (update-worker.ts).
- */
-async function inWorker(runs: "none" | "404" | "task" | "503") {
-  const { dir, root, exe } = managed()
-  const newer = join(root, "versions", NEWER, NAME, "manina")
-  mkdirSync(join(newer, ".."), { recursive: true })
-  writeFileSync(newer, program(NEWER))
-  chmodSync(newer, 0o755)
-  const requests: string[] = []
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch(req) {
-      const path = new URL(req.url).pathname
-      requests.push(`${req.method} ${path}`)
-      if (path === "/health") return runs === "503" ? new Response("", { status: 503 }) : Response.json({ version: "0.1.0", pid: 1, schedules: false })
-      if (path === "/runs" && runs !== "404") return Response.json({ runs: runs === "task" ? [run("1234abcd-0000", "Open Settings")] : [] })
-      return new Response("", { status: 404 })
-    },
-  })
-  try {
-    mkdirSync(join(dir, "config"))
-    // The server's process is there (this one's pid stands in for it).
-    writeFileSync(join(dir, "config", "server.json"), JSON.stringify({ port: server.port, token: "t", pid: process.pid, version: "0.1.0", schedules: false }))
-    const child = Bun.spawn(["bun", join(import.meta.dir, "update-worker.ts")], {
-      env: { PATH: process.env.PATH ?? "", HOME: join(dir, "home"), MANINA_CONFIG_DIR: join(dir, "config"), CLAUDE_CONFIG_DIR: join(dir, "claude"), CODEX_HOME: join(dir, "codex"), ROOT: root, PROGRAM: exe, NEWER },
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-    const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
-    return { code, result: JSON.parse(stdout.trim().split("\n").pop()!), requests, pointer: pointer(root).trim() }
-  } finally {
-    server.stop(true)
-  }
-}
-
-test("with the real server client: a task, a /runs that fails, or a server that does not answer, holds the update back, and update never stops the server", async () => {
-  const unsure = await inWorker("404")
-  expect(unsure).toMatchObject({ code: 1, result: { status: "error" }, pointer: VERSION })
-  expect(unsure.result.error).toContain("cannot tell whether a task is going on")
-  // The review of 1cd0c9a: its process is there, but /health fails.
-  const unhealthy = await inWorker("503")
-  expect(unhealthy).toMatchObject({ code: 1, result: { status: "error" }, pointer: VERSION })
-  expect(unhealthy.result.error).toContain("cannot tell whether a task is going on")
-  const busy = await inWorker("task")
-  expect(busy).toMatchObject({ code: 1, result: { status: "error", data: { runs: ["1234abcd-0000"] } }, pointer: VERSION })
-  const idle = await inWorker("none")
-  expect(idle).toMatchObject({ code: 0, result: { status: "ok", data: { updated: true, server: "0.1.0" } }, pointer: NEWER })
-  // Asked, never told to end: nothing but questions.
-  expect(idle.requests.every((r) => r === "GET /health" || r === "GET /runs")).toBe(true)
 })
 
 test("the line about a newer release: only at a terminal, not with --json, in CI, from source, when turned off or after update, serve, version, help", () => {

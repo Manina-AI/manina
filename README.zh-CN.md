@@ -254,7 +254,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `telemetry [on\|off]` | [使用统计](#使用统计)：查看是否发送，或打开、关闭 |
 | `web [--no-open]` | 浏览器页面：服务进程没在运行就启动它，并打开页面；`--no-open` 只打印地址 |
 | `serve [--schedules] [--stop]` | 服务进程（需要时自动启动）；`serve --ensure` 打印供客户端使用的地址和访问令牌 |
-| `update [VERSION] [--check] [--force]` | 用于安装脚本装的 Manina：下载最新的正式版（或 VERSION 这个发布版，可以是预发布版或旧版本），用该发布版的 SHA256SUMS 校验，在正在使用的版本旁边试运行，确认无误后才让 `manina` 改用它；中途任何一步失败，正在使用的版本保持不变。它保留新版本和更新前的那个版本；对每个由 Manina 把 skill 装在 agent 自己 skill 目录里的 agent，装上新版本的 skill（用 `skill install --to 目录` 装到别处的找不到）。有任务正在进行、或服务进程说不出有没有任务时，什么都不做，除非加 `--force`。它不停任何服务进程：正在运行的那个会在下一个用到服务进程的命令运行时被换成新版本的。`--check` 只说最新的正式版是哪个，任何安装方式都可以用。从 npm 装的（`npm i -g manina@latest`）、解压的发布包和源码不会更新，只说该怎么做 |
+| `update [VERSION] [--check]` | 用于安装脚本装的 Manina：下载最新的正式版（或 VERSION 这个发布版，可以是预发布版或旧版本），用该发布版的 SHA256SUMS 校验，在正在使用的版本旁边试运行，确认无误后才让 `manina` 改用它；中途任何一步失败，正在使用的版本保持不变。它保留新版本和更新前的那个版本；对每个由 Manina 把 skill 装在 agent 自己 skill 目录里的 agent，装上新版本的 skill（用 `skill install --to 目录` 装到别处的找不到）。它不停任何服务进程：正在运行的那个，会在下一个用到服务进程、且发现其中没有任务在进行的命令运行时，被换成新版本的。`--check` 只说最新的正式版是哪个，任何安装方式都可以用。从 npm 装的（`npm i -g manina@latest`）、解压的发布包和源码不会更新，只说该怎么做 |
 | `help`<br>`version` | 命令列表（文本）；版本号 |
 
 | 设置 | |

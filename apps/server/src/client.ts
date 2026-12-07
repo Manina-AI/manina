@@ -3,6 +3,7 @@ import { openSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
+import type { LiveRuns } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
 import { alive, endpoint, readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
@@ -26,12 +27,23 @@ async function current(): Promise<ServerInfo | undefined> {
 }
 
 /**
- * Connect to the server on this computer, starting it when it is not running (or is another version). It
- * stays up after the client leaves: it is what holds the phone. Each request carries `statsHeaders`, the first
- * one (whether it is running) too.
+ * Connect to the server on this computer, starting it when it is not running (or is another version with no task
+ * going on). It stays up after the client leaves: it is what holds the phone. Each request carries `statsHeaders`,
+ * the first one (whether it is running) too. One of another version with a task going on is used as it is: that is
+ * said once on stderr, and with any refusal of it.
  */
 export async function connect(way?: Way): Promise<Connection> {
-  return new Connection(endpoint((await current()) ?? (await alone(start))), statsHeaders(way))
+  const info = (await current()) ?? (await alone(start))
+  if (info.version === VERSION) return new Connection(endpoint(info), statsHeaders(way))
+  const note = `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
+  process.stderr.write(`manina: ${note}\n`)
+  return new Connection(endpoint(info), statsHeaders(way), note)
+}
+
+/** Whether the server says a task is going on in it; a server that does not say has none. */
+async function busy(info: ServerInfo): Promise<boolean> {
+  const going = await new Connection(endpoint(info), statsHeaders()).get<LiveRuns>("/runs", AbortSignal.timeout(2000)).catch(() => undefined)
+  return Boolean(going?.runs?.length)
 }
 
 /**
@@ -52,14 +64,16 @@ async function alone<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Start the server, in place of one of another version, and wait until it answers. What the old one did in the
- * background goes on: one that ran schedules is started with them, by the installed service when it was the
+ * Start the server, in place of one of another version, and wait until it answers. One of another version with a
+ * task going on is not replaced: it is the one to use, until a command finds it with none. What the old one did in
+ * the background goes on: one that ran schedules is started with them, by the installed service when it was the
  * service's (it ended cleanly, so the service would not start it again before the next login).
  */
 async function start(): Promise<ServerInfo> {
   let info = await current() // another client may have started it while this one waited
   if (info) return info
   const old = await alive(readServerInfo())
+  if (old && (await busy(old))) return old
   const service = old?.schedules && servicePid() === old.pid
   if (old) await stopServer()
   if (service) installService(serveCommand(true))

@@ -12,11 +12,12 @@ export class ServerError extends Error {
   }
 }
 
-/** The refusal in a server's answer. */
-async function refusal(res: Response): Promise<ServerError> {
+/** The refusal in a server's answer, with `note` after its words when there is one. */
+async function refusal(res: Response, note?: string): Promise<ServerError> {
   const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; stage?: unknown }
   const word = (value: unknown) => (typeof value === "string" ? value : undefined)
-  return new ServerError(word(body.error) ?? `the server answered ${res.status}`, res.status, word(body.code), word(body.stage))
+  const said = word(body.error) ?? `the server answered ${res.status}`
+  return new ServerError(note ? `${said} (${note})` : said, res.status, word(body.code), word(body.stage))
 }
 
 /** Where a server is and the token it takes. */
@@ -32,9 +33,9 @@ export interface Endpoint {
  */
 export const STATS_HEADERS = { way: "X-Manina-Way", agent: "X-Manina-Agent", off: "X-Manina-Stats-Off" } as const
 
-/** A connection to a server; `headers` go with every request. */
+/** A connection to a server; `headers` go with every request, and `note` with every refusal. */
 export class Connection {
-  constructor(private endpoint: Endpoint, private headers: Record<string, string> = {}) {}
+  constructor(private endpoint: Endpoint, private headers: Record<string, string> = {}, private note?: string) {}
 
   private async fetch(path: string, init: RequestInit = {}) {
     const res = await fetch(this.endpoint.url + path, {
@@ -51,7 +52,7 @@ export class Connection {
 
   private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
-    if (!res.ok) throw await refusal(res)
+    if (!res.ok) throw await refusal(res, this.note)
     // An answer that breaks off, or is given up on, is no answer: the failure is the caller's to see.
     return (await res.json()) as T
   }
@@ -64,14 +65,14 @@ export class Connection {
   /** The body of a GET as bytes (a picture). */
   async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
     const res = await this.fetch(path, { signal })
-    if (!res.ok) throw await refusal(res)
+    if (!res.ok) throw await refusal(res, this.note)
     return new Uint8Array(await res.arrayBuffer())
   }
 
   /** A run's events from its start, until it ends. */
   async *events(runId: string, signal?: AbortSignal): AsyncGenerator<ServerEvent> {
     const res = await this.fetch(`/runs/${runId}/events`, { signal })
-    if (!res.ok || !res.body) throw new ServerError("couldn't follow the run", res.status)
+    if (!res.ok || !res.body) throw new ServerError(this.note ? `couldn't follow the run (${this.note})` : "couldn't follow the run", res.status)
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ""
     try {

@@ -1,0 +1,59 @@
+// `connect` against a stand-in server of this or another version (connect-worker.ts), each in a config dir and HOME
+// of the test's own: no real server is started, and none of this computer's is reached.
+import { expect, test } from "bun:test"
+import { mkdtempSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { VERSION } from "@manina/core"
+
+const WORKER = join(import.meta.dir, "connect-worker.ts")
+
+/** A stand-in server of `version`, with a task going on or not, then one command's `connect`: what each saw. */
+async function connectTo(version: string, task: boolean) {
+  const dir = mkdtempSync(join(tmpdir(), "manina-connect-"))
+  const env = { PATH: process.env.PATH ?? "", HOME: dir, MANINA_HOME: join(dir, "manina"), MANINA_CONFIG_DIR: join(dir, "config"), CLAUDE_CONFIG_DIR: join(dir, "claude"), CODEX_HOME: join(dir, "codex"), MANINA_TELEMETRY: "0" }
+  const old = Bun.spawn(["bun", WORKER, "serve"], { env: { ...env, SERVE_VERSION: version, ...(task ? { SERVE_RUNS: "1" } : {}) }, stdout: "pipe" })
+  const serverJson = join(dir, "config", "server.json")
+  const named = () => {
+    try {
+      return JSON.parse(readFileSync(serverJson, "utf8"))
+    } catch {
+      return undefined
+    }
+  }
+  while (named()?.pid !== old.pid) await Bun.sleep(20)
+  let replacement: number | undefined
+  try {
+    const client = Bun.spawn(["bun", WORKER], { env, stdout: "pipe", stderr: "pipe" })
+    const [code, stdout, stderr] = await Promise.all([client.exited, new Response(client.stdout).text(), new Response(client.stderr).text()])
+    const now = named()
+    if (now?.pid !== old.pid) replacement = now?.pid
+    return { code, ...JSON.parse(stdout), stderr, oldEnded: old.exitCode !== null || (await Promise.race([old.exited.then(() => true), Bun.sleep(200).then(() => false)])), server: now?.version, old }
+  } finally {
+    old.kill()
+    if (replacement) process.kill(replacement)
+  }
+}
+
+const requests = async (old: Bun.Subprocess<"ignore", "pipe">) => (await new Response(old.stdout).text()).trim().split("\n")
+
+test("a server of another version with a task going on is used as it is, and that is said once", async () => {
+  const seen = await connectTo("0.0.1", true)
+  expect(seen).toMatchObject({ code: 0, oldEnded: false, server: "0.0.1" })
+  const note = `the Manina server running is 0.0.1, not ${VERSION}: it is replaced once its task ends`
+  expect(seen.stderr).toBe(`manina: ${note}\n`)
+  expect(seen.error).toBe(`no such thing (${note})`)
+  expect(await requests(seen.old)).not.toContain("POST /shutdown")
+})
+
+test("a server of another version with no task going on is replaced", async () => {
+  const seen = await connectTo("0.0.1", false)
+  expect(seen).toMatchObject({ code: 0, oldEnded: true, server: VERSION, stderr: "", error: "no such thing" })
+  expect(await requests(seen.old)).toContain("POST /shutdown")
+})
+
+test("a server of this version is used, and is not asked about its tasks", async () => {
+  const seen = await connectTo(VERSION, true)
+  expect(seen).toMatchObject({ code: 0, oldEnded: false, server: VERSION, stderr: "", error: "no such thing" })
+  expect(await requests(seen.old)).not.toContain("GET /runs")
+})

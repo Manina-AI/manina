@@ -9,11 +9,13 @@
 - `manina update` brings an install made by the installer to the newest release, the way pi updates itself: the
   new version is fetched, checked, tried and moved in beside the one in use, and only then made the one `manina`
   runs; a failure on the way leaves the version in use as it was. `manina update VERSION` installs that release (a
-  prerelease, or an older one). It does nothing while a task is going on, or while the server does not say whether
-  one is, unless `--force`. It stops no server: one that is running is replaced by the next command that uses it.
-  Afterwards it keeps that version and the one before, installs the new version's skill for each agent Manina
-  installed it for, and says so. `manina update --check` only says which release is the newest. An install from
-  npm, an unpacked archive or a checkout is not updated: it says how.
+  prerelease, or an older one). It stops no server: one that is running is replaced by the next command that uses
+  it and finds no task going on in it. Afterwards it keeps that version and the one before, installs the new
+  version's skill for each agent Manina installed it for, and says so. `manina update --check` only says which
+  release is the newest. An install from npm, an unpacked archive or a checkout is not updated: it says how.
+- A command no longer ends a task going on in a server of another version (after an update, say): it uses that
+  server as it is, says so in one line on stderr, and the server is replaced by the first command that finds no task
+  going on in it.
 - After a command in a terminal, about once a day, a line says when a newer release is out. GitHub is asked in the
   background, with nothing about you; `MANINA_NO_UPDATE_CHECK=1` turns it off, and it is off in CI and with `--json`.
 - With Manina's own actor, a busy model no longer ends the run as `error` at once. When Manina answers the actor's
