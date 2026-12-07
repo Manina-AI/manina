@@ -5,6 +5,15 @@ import { join } from "node:path"
 import { ApiError, asksFirst, chatPlanner, coded, finalQuestion, InputError, isFinalStep, MODES, planLines, readRisks, ProviderError, listRuns, readAct, run as runTask, saveRun, type Actor, type Device, type Planner, type RunEvent, type Mode, type Risk, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
+// The settings folder this file was started with, put back after every test (one that fails too): a test that
+// sets its own leaves neither it nor an unset one (the real folder) to the tests after it.
+import { afterEach } from "bun:test"
+const configBefore = process.env.MANINA_CONFIG_DIR
+afterEach(() => {
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
+})
+
 /** A run without the real pauses for the screen to settle and for a WAIT. */
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
 

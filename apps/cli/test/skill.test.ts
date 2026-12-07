@@ -2,9 +2,10 @@ import { expect, test } from "bun:test"
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, posix, win32 } from "node:path"
 import type { Connection } from "@manina/client"
-import { main } from "../src/main.ts"
+import { parse } from "../src/args.ts"
+import { commandArgs, main } from "../src/main.ts"
 import { Output } from "../src/output.ts"
 import { PHONE_COMMANDS } from "../src/phone.ts"
 import { MARK, SKILL, SKILL_FILES, skillCommand } from "../src/skill.ts"
@@ -92,16 +93,43 @@ const NOT_COMMANDS = new Set(["screens", "open"])
 
 const STEPS = "Open Settings\nTap General\nTap About\n"
 
+/**
+ * The options `run` and `intents add|save` take, as tasks.ts gives them to `parse` (runCommand, intents): with them
+ * the CLI's own parsing says what `--steps` is. An option missing here makes the example unreadable, so it is not run.
+ */
+const RUN_OPTIONS = { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" } as const
+const INTENT_OPTIONS = { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true } as const
+
+/** The file `--steps` makes the CLI read, as it reads its command line: after `commandArgs`, through `parse`. */
+function stepsRead(command: string, args: string[]): string | undefined {
+  if (command === "run") return parse(args, RUN_OPTIONS, "run").value("steps")
+  if ((command === "intents" || command === "intent") && (args[0] === "add" || args[0] === "save")) return parse(args.slice(1), INTENT_OPTIONS, "intents").value("steps")
+  return undefined
+}
+
+/**
+ * A path read from somewhere other than the run's own home: stdin, absolute on any system, on a drive (`C:x` is
+ * relative to drive C's own folder), the user's home, or up.
+ */
+const outsideHome = (file: string) =>
+  file === "-" || posix.isAbsolute(file) || win32.isAbsolute(file) || /^[A-Za-z]:/.test(file) || file.startsWith("~") || file.split(/[\\/]/).includes("..")
+
 /** Why a command line is not run against the stand-in, or undefined when it may be. */
 function notForStandIn(line: string): string | undefined {
-  const [program, command = "", ...rest] = words(line)
+  const [program, ...argv] = words(line)
+  // The command and what it takes, as `main` takes them.
+  const [command = "", ...args] = commandArgs(argv)
   if (!(program === "manina" && (STAND_IN.has(command) || PRINTS_ONLY.has(command) || NOT_COMMANDS.has(command)))) {
     return `"${line}" is not run here: \`${command}\` may act on this computer without asking the server. Add it to the test only with a check of its own`
   }
   // `--steps` is read before the server is asked: only a file in the run's own home, never stdin (`-`) or elsewhere.
-  const steps = rest.flatMap((word, i) => (word === "--steps" ? [rest[i + 1] ?? ""] : word.startsWith("--steps=") ? [word.slice(8)] : []))
-  const outside = steps.find((file) => file === "-" || file.startsWith("/") || file.startsWith("~") || file.split(/[\\/]/).includes(".."))
-  if (outside !== undefined) return `"${line}" is not run here: --steps ${outside} would be read from outside the run's own home (use steps.txt)`
+  let steps: string | undefined
+  try {
+    steps = stepsRead(command, args)
+  } catch {
+    return `"${line}" is not run here: its options could not be read as the CLI reads them, so what --steps reads is not known`
+  }
+  if (steps !== undefined && outsideHome(steps)) return `"${line}" is not run here: --steps ${steps} would be read from outside the run's own home (use steps.txt)`
   return undefined
 }
 
@@ -128,10 +156,30 @@ test("a skill example the stand-in cannot take fails the test without being run"
 test("an example that would read steps from stdin or from outside its own home is not run", async () => {
   let runs = 0
   const run = async () => (runs++, { code: 0, asked: [], said: "" })
-  for (const line of ["manina run go --steps -", "manina run go --steps=-", "manina run go --steps /etc/hosts", "manina run go --steps ~/notes.txt", "manina intents add a go --steps ../steps.txt", "manina run go --steps=sub/../../x"]) {
+  for (const line of [
+    "manina run go --steps -",
+    "manina run go --steps=-",
+    "manina run go --steps /etc/hosts",
+    "manina run go --steps ~/notes.txt",
+    "manina run go --steps=sub/../../x",
+    "manina intents add a go --steps ../steps.txt",
+    "manina intent save a go --steps=/etc/hosts",
+    // Windows: a drive, a drive's root, a share
+    "manina run go --steps C:\\Users\\x\\steps.txt",
+    "manina run go --steps C:/x.txt",
+    "manina run go --steps C:x.txt",
+    "manina run go --steps \\\\server\\share\\x.txt",
+    // what the CLI reads after taking out --json, not the word after --steps
+    "manina run go --steps --json -",
+    "manina --json run go --steps /etc/hosts",
+  ]) {
     await expect(dryRunAll([line], run)).rejects.toThrow("would be read from outside the run's own home")
   }
+  // Options the CLI's parsing does not take (here or in a future version of the command) are not guessed at.
+  await expect(dryRunAll(["manina run go --steps steps.txt --somewhere x"], run)).rejects.toThrow("could not be read as the CLI reads them")
   expect(runs).toBe(0)
+  // After `--` it is the goal's text, not an option: nothing is read, and the example may run.
+  expect(await dryRunAll(["manina run go -- --steps /etc/hosts", "manina run go --steps steps.txt --json"], run)).toHaveLength(2)
 })
 
 test("an example runs in a home of its own: its working directory, its settings, and the one steps file there", async () => {
