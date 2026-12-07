@@ -20,6 +20,11 @@ export interface Planner {
 export interface Actor {
   readonly id: string
   act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
+  /**
+   * Manina's own actor: whether the account saved on this computer is still the one it was made with (not logged
+   * out, not another account). One read of the saved credentials.
+   */
+  sameAccount?: () => boolean
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
 }
 

@@ -2105,9 +2105,11 @@ test("a screenshot to compare that does not come back is left: Stop ends the run
   }
 })
 
-// The review of #110 (round 6): logged out while the actor's request was pending, the ask again renewed the token
-// with the run's session, which saved the old account back. Main does the same with the run's next step: a run that
-// outlives a logout keeps its session, and its next request past the renewal saves it. A limit shared with main.
+// The review of #110 (rounds 6 and 7): logged out while the actor's request was pending, the ask again renewed the
+// token with the run's session, which saved the old account back. Main does the same with the run's next step: a run
+// that outlives a logout keeps its session, and its next request past the renewal saves it. But the ask again comes
+// sooner than main's next step, and the token service can be down by then (main then fails and leaves the change):
+// so no ask again is made once the saved account changed; the step ends on the 503, as main ends on it.
 async function afterLogout(variant: "next step" | "ask again", during: "logout" | "save B") {
   const dir = process.env.MANINA_CONFIG_DIR
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
@@ -2152,9 +2154,9 @@ test("on main, a run that outlives a logout saves the old account back with its 
   expect(await afterLogout("next step", "save B")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
 })
 
-test("an ask again after a logout does what main's next step does: the run's session saves the old account back", async () => {
-  expect(await afterLogout("ask again", "logout")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
-  expect(await afterLogout("ask again", "save B")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
+test("no ask again after the saved account changed: the step ends on the 503, and the logout or account B stays", async () => {
+  expect(await afterLogout("ask again", "logout")).toEqual({ status: "error", saved: undefined })
+  expect(await afterLogout("ask again", "save B")).toEqual({ status: "error", saved: { email: "b@example.com", refresh: "b" } })
 })
 
 /**
@@ -2825,4 +2827,78 @@ test("own steps: a TYPE for a step that does not exist types none of the person'
     // Handed back to the person, as main does with a step it has no text for.
     expect(questions).toEqual(["Needs you: type the text (type into the field). Do it on the phone, then continue?"])
   }
+})
+
+// The review of #110 (round 7): an Android screencap taken to compare went on after the run had returned, and kept
+// the process alive 5 s past main's.
+test("the screenshot taken to compare has its own signal, aborted once it is not waited for", async () => {
+  for (const ending of ["bound", "stop"] as const) {
+    const { device, did } = screens()
+    const stop = new AbortController()
+    const frame = device.frame
+    let frames = 0
+    let guard: AbortSignal | undefined
+    const held: Device = {
+      ...device,
+      frame: (signal) => (frames++ ? ((guard = signal), new Promise<Uint8Array>(() => {})) : frame(signal)),
+    }
+    const actor: Actor = { id: "manina", act: async () => Promise.reject(busyError("1")), locate: nowhere }
+    const { busy } = clock()
+    const bound = async (ms: number, signal: AbortSignal) => {
+      if (ending === "bound") return
+      // Stop comes while the screenshot is held; the bound ends with it, as the run's own does.
+      stop.abort()
+      if (signal.aborted) throw signal.reason
+    }
+    const result = await run({ actor }, held, { goal: "g", signal: stop.signal, busy: { ...busy, bound } })
+    expect([ending, result.status, did, guard?.aborted]).toEqual([ending, ending === "bound" ? "error" : "stopped", [], true])
+  }
+})
+
+// The review of #110 (round 7): a device that threw at once when asked for the screenshot to compare ended the run as
+// model_error with no status; one that rejected kept the actor's 503.
+test("a screenshot to compare that fails, thrown or rejected, ends the step on the actor's 503 with main's code", async () => {
+  for (const how of ["thrown", "rejected"] as const) {
+    const { device } = screens()
+    const frame = device.frame
+    let frames = 0
+    const failing: Device = {
+      ...device,
+      frame: ((signal?: AbortSignal) => {
+        if (frames++ === 0) return frame(signal)
+        if (how === "thrown") throw new Error("capture transport is closed")
+        return Promise.reject(new Error("capture transport is closed"))
+      }) as Device["frame"],
+    }
+    let acts = 0
+    const actor: Actor = { id: "manina", act: async () => (acts++, Promise.reject(busyError("1"))), locate: nowhere }
+    let stats: RunStats | undefined
+    const result = await run({ actor }, failing, { goal: "g", busy: clock().busy, onStats: (s) => (stats = s) })
+    expect([how, result.status, result.text, acts]).toEqual([how, "error", "Manina is unavailable right now (503)", 1])
+    expect(stats).toMatchObject({ failure_code: "account_unavailable", failure_stage: "manina.api", error_class: "ApiError", http_status: 503 })
+  }
+})
+
+// With #104: a step of the person's own that only types text types it, without the planner. An answer asked again goes
+// through that once, as the same answer does without the 503.
+test("with your own steps, an answer asked again types the step's text once, as without the busy answer", async () => {
+  const runOf = async (first503: boolean) => {
+    let acts = 0
+    const actor: Actor = {
+      id: "manina",
+      act: async () => {
+        acts++
+        if (first503 && acts === 1) throw busyError("1")
+        return acts <= (first503 ? 2 : 1) ? answer({ op: "TYPE", step: "step 1", step_text: 'Type "hello"' }) : answer({ op: "DONE", step: "done" })
+      },
+      locate: nowhere,
+    }
+    const asked: string[] = []
+    const { device, did } = screens()
+    const result = await run({ actor }, device, { goal: "g", steps: 'Type "hello"', ask: async (q) => (asked.push(q), true), busy: clock().busy })
+    return { status: result.status, did, asked, ops: result.steps.map((s) => s.op) }
+  }
+  const plain = await runOf(false)
+  expect(plain).toEqual({ status: "done", did: ["type hello"], asked: [], ops: ["TYPE", "DONE"] })
+  expect(await runOf(true)).toEqual(plain)
 })

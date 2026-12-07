@@ -6,8 +6,9 @@
   request for a step with 502, 503 or 504, the run waits (the seconds of `Retry-After`, or else about 1, 2 and 4
   seconds; no ask is started later than 20 seconds after the first busy answer), then asks the actor again about the
   same screenshot, provided the screen still looks the same (a new screenshot is taken only to compare), up to three
-  times. Nothing else of the step is done again, and it is still one step. If the model is still busy, or the screen
-  no longer looks the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further
+  times. Nothing else of the step is done again, and it is still one step. If the model is still busy, the screen no
+  longer looks the same, or the Manina account on this computer changed meanwhile (logged out, or another account),
+  the run ends as `error` as before. Stopping the run ends a wait at once, and no further
   ask is made. A call that cannot connect, gets no answer in time or is refused is not asked again, and nothing else
   is: the planner, finding an element, your account, saved tasks and history are tried once, as before. Each ask
   again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost
