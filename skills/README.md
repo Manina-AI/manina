@@ -4,13 +4,11 @@ This plugin lets Claude use a real iPhone or Android phone through the [manina](
 command line: look at the screen, tap, type, swipe and open apps, or hand a whole goal to Manina's own phone model.
 It adds one skill, `phone`, and nothing else: no MCP server, hooks or commands.
 
-![Manina](icon.png)
-
 ## Before you use it
 
 Install the manina command line on the computer the phone is connected to, then connect a phone:
 
-    curl -fsSL https://manina.ai/install.sh | sh     # or: npm i -g manina
+    npm i -g manina                                  # other ways: https://github.com/Manina-AI/manina#install
     manina iphone pair                               # iPhone: AirPlay mirroring + Bluetooth, from a Mac
     manina doctor                                    # says what is missing, with the next step
 

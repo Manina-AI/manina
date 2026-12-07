@@ -21,7 +21,7 @@ Use either the plugin or `manina skill install claude`, not both, or Claude Code
 | `.claude-plugin/marketplace.json` | this repository as a marketplace named `manina-ai` with one plugin, `manina`, from `./skills` (the name `manina` is taken by the ESP32 iPhone Agent's marketplace) |
 | `skills/.claude-plugin/plugin.json` | the plugin's manifest: name, version, description, links the directory lists |
 | `skills/README.md` | the listing's description in Anthropic's directory: what the plugin runs, sends and fetches |
-| `skills/icon.png` | the listing's icon (a copy of `assets/logo.png`) |
+| `skills/.claude-plugin/icon.png` | the listing's icon (a copy of `assets/logo.png`), where the directory looks for it |
 
 ## Versions and updates
 
@@ -41,3 +41,8 @@ claude plugin validate .claude-plugin/marketplace.json
 ```
 
 then **Validate** in the portal. Each new commit on `main` is scanned again before the directory serves it.
+
+The portal's checks are stricter than `claude plugin validate`: give it the `skills` folder, not the repository
+root (the root holds code, `AGENTS.md` and `package.json` files, which only verified organizations may ship), and
+keep download-and-run lines such as `curl … | sh` out of `skills/README.md` (they are shown to reviewers and users as
+an install-time risk; link to the README's install section instead).
