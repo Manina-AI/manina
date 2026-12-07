@@ -2105,11 +2105,10 @@ test("a screenshot to compare that does not come back is left: Stop ends the run
   }
 })
 
-// The review of #110 (rounds 6 and 7): logged out while the actor's request was pending, the ask again renewed the
-// token with the run's session, which saved the old account back. Main does the same with the run's next step: a run
-// that outlives a logout keeps its session, and its next request past the renewal saves it. But the ask again comes
-// sooner than main's next step, and the token service can be down by then (main then fails and leaves the change):
-// so no ask again is made once the saved account changed; the step ends on the 503, as main ends on it.
+// The review of #110 (round 6): logged out while the actor's request was pending, the ask again renewed the token
+// with the run's session, which saved the old account back. Main does the same with the run's next step: a run that
+// outlives a logout keeps its session, and its next request past the renewal saves it. A limit shared with main; its
+// cause, the session saving a renewed token without looking at what is saved now, is for its own change.
 async function afterLogout(variant: "next step" | "ask again", during: "logout" | "save B") {
   const dir = process.env.MANINA_CONFIG_DIR
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
@@ -2154,9 +2153,9 @@ test("on main, a run that outlives a logout saves the old account back with its 
   expect(await afterLogout("next step", "save B")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
 })
 
-test("no ask again after the saved account changed: the step ends on the 503, and the logout or account B stays", async () => {
-  expect(await afterLogout("ask again", "logout")).toEqual({ status: "error", saved: undefined })
-  expect(await afterLogout("ask again", "save B")).toEqual({ status: "error", saved: { email: "b@example.com", refresh: "b" } })
+test("an ask again after a logout does what main's next step does: the run's session saves the old account back", async () => {
+  expect(await afterLogout("ask again", "logout")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
+  expect(await afterLogout("ask again", "save B")).toEqual({ status: "done", saved: { email: "a@example.com", refresh: "rotated" } })
 })
 
 /**

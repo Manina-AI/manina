@@ -704,9 +704,8 @@ class Loop {
    * actor (id "manina") gets 502, 503 or 504 as the direct answer to its request (`isBusy`), wait, then take a
    * screenshot only to see whether the screen still looks the same as `shot` (the same size, and not
    * `screenChanged`); if it does, ask again, about `shot` again: up to 3 more times, and no ask started later than
-   * 20 s after the first busy answer (a monotonic clock), and none once the account saved on this computer is no
-   * longer the actor's. That screenshot is used for nothing else, and is waited for only within those 20 s and until
-   * Stop; its own signal then ends it. Ends with the busy
+   * 20 s after the first busy answer (a monotonic clock). That screenshot is used for nothing else, and is waited for
+   * only within those 20 s and until Stop; its own signal then ends it. Ends with the busy
    * answer's error, as when nothing is asked again, when the limit is reached or the screen does not look the same.
    * Only what `ask` itself throws is looked at. Stop is looked at before and after each wait, after the screenshot and
    * after an answer asked again, which is then dropped; from that last look to the return there is no await.
@@ -757,9 +756,8 @@ class Loop {
       if (!look) throw busy
       const same = look.frameWidth === shot.frameWidth && look.frameHeight === shot.frameHeight && look.width === shot.width && look.height === shot.height
       if (!same || screenChanged(shot, look)) throw busy
-      // No ask is started later than 20 s after the first busy answer, nor after the account saved on this computer
-      // changed (a logout, another account): the session would save itself back over it.
-      if (now() - since > BUSY_WAIT_MS || this.brain.actor.sameAccount?.() === false) throw busy
+      // No ask is started later than 20 s after the first busy answer: the last thing before the ask.
+      if (now() - since > BUSY_WAIT_MS) throw busy
     }
   }
 

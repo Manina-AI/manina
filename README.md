@@ -297,9 +297,8 @@ request for a step with 502, 503 or 504, the run waits, then asks the actor agai
 provided the screen still looks the same (it takes a new screenshot only to compare), up to three times. It waits the
 seconds of the answer's `Retry-After`, or else about 1, 2 and 4 seconds, and starts no ask later than 20 seconds
 after the first busy answer; a `Retry-After` that would end past that is not waited. Nothing else of the step is
-done again, and it is still one step toward `--max-steps`. If the model is still busy, the screen no longer looks the
-same, or the Manina account on this computer changed meanwhile (logged out, or another account), the run ends as
-`error` as before. Stopping the run ends a wait at once, and no further ask is made. A
+done again, and it is still one step toward `--max-steps`. If the model is still busy, or the screen no longer looks
+the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further ask is made. A
 call that cannot connect, gets no answer in time or is refused (such as 402, out of credit) is not asked again. Each
 ask again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was
 lost on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges
