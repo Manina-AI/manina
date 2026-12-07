@@ -15,8 +15,8 @@ manina doctor
 
 It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
 failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
-With several phones, pass `--phone iphone` (or `--phone android:SERIAL`, `--phone simulator:UDID`) to the direct
-commands, `doctor` and `run`.
+With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
+`--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
 
 ## Two ways to work
 
@@ -56,8 +56,8 @@ A refusal exits with code 1 and says what to do next on stderr. `--json` on any 
 (设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
 and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
 
-Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md) (short notes on
-what has gone wrong before, such as the floating AssistiveTouch button covering a control).
+Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md): what has gone
+wrong before.
 
 ## When to stop
 

@@ -1,10 +1,10 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
-import { NotReadyError } from "./phones.ts"
+import { isAny, NotReadyError } from "./phones.ts"
 
 /** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
 export interface Origin {
@@ -17,6 +17,12 @@ interface Live {
   at: string
   goal: string
   phone: string
+  /** Which of this Mac's iPhones (`LiveRun.local`). */
+  local?: string
+  /** The `Device.id` it holds. */
+  device: string
+  /** For `--phone iphone:any`: the --phone value of the iPhone it took. */
+  chosen?: string
   /** What the person sent that the run has not taken up yet. */
   messages: string[]
   /** The person's own steps as a plan; "" when a planner writes it. */
@@ -43,6 +49,8 @@ interface Live {
 
 export interface RunDeps {
   pickDevice: (spec?: string) => Promise<Device>
+  /** For `--phone iphone:any`: the iPhones a run may take, in the order they are tried (Phones.anyIphones). */
+  anyIphones?: () => { phone: string; device?: Device; why?: string }[]
   resolveBrain: () => Brain | Promise<Brain>
   /** A run's pauses, for tests; else the run's own. */
   pauses?: RunOptions["pauses"]
@@ -51,8 +59,8 @@ export interface RunDeps {
 /** Another run is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
-  constructor(owner: "run" | "command" = "run", stage: Stage = "run.start") {
-    super(owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again")
+  constructor(readonly owner: "run" | "command" = "run", stage: Stage = "run.start", said?: string) {
+    super(said ?? (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
     coded(this, "busy", stage)
   }
 }
@@ -119,22 +127,57 @@ export class Runs {
     const brain = await Promise.resolve()
       .then(() => this.deps.resolveBrain())
       .catch(refused("no_model"))
-    const device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
-    // Busy is said on the error itself; a phone found not to be the one that mirrors is not ready.
-    const held = await this.hold(device, "run").catch(refused("no_phone"))
+    let device: Device, held: Disposable, chosen: string | undefined
+    if (isAny(request.phone)) ({ device, held, chosen } = await this.holdAny().catch(refused("no_phone")))
+    else {
+      device = await this.deps.pickDevice(request.phone).catch(refused("no_phone"))
+      // Busy is said on the error itself; a phone found not to be the one that mirrors is not ready.
+      held = await this.hold(device, "run").catch(refused("no_phone"))
+    }
     try {
-      return this.startOn(request, origin, brain, device, held)
+      return this.startOn(request, origin, brain, device, held, chosen)
     } catch (error) {
       held[Symbol.dispose]()
       throw error
     }
   }
 
-  private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable): Live {
+  /**
+   * `--phone iphone:any`: the first iPhone, in the order given, that is ready and that nothing holds. It is held in
+   * the same step it is chosen (no wait between seeing it free and holding it), so two runs asking at once never
+   * get the same one. Taken by none: refused, with what each one is doing; nothing waits for one to be free.
+   */
+  private async holdAny(): Promise<{ device: Device; held: Disposable; chosen: string }> {
+    const offered = this.deps.anyIphones?.() ?? []
+    const why: string[] = []
+    let busy = false
+    for (const { phone, device, why: not } of offered) {
+      const owner = device && this.busy.get(device.id)
+      if (!device || owner) {
+        busy ||= Boolean(owner)
+        const running = owner === "run" && [...this.runs.values()].find((live) => !live.result && live.device === device!.id)
+        why.push(`${phone} ${not ? "is " + not : running ? `is running "${running.goal}"` : `is in use by ${owner === "run" ? "a run" : "another manina command"}`}`)
+        continue
+      }
+      try {
+        return { device, held: await this.hold(device, "run"), chosen: phone }
+      } catch (error) {
+        // Not the phone that mirrors, or taken while it was checked: the next one is tried.
+        // A check that did not see its pointer (a sheet over it, say) is one phone's: the next one may be ready.
+        if (!(error instanceof NotReadyError || error instanceof BusyError || error instanceof InputError)) throw error
+        busy ||= error instanceof BusyError
+        why.push(`${phone}: ${(error as Error).message}`)
+      }
+    }
+    if (!offered.length) throw new NotReadyError("not_paired", "no iPhone has paired with this computer: run `manina iphone pair`")
+    throw coded(new Error(`no iPhone is free for iphone:any: ${why.join("; ")}. Wait for one (\`manina runs\`), or name one with --phone`), busy ? "busy" : "no_phone", "run.start")
+  }
+
+  private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable, chosen?: string): Live {
     stat("phone_used", { via: origin.way, agent: origin.agent })
     const mode = request.mode ?? readConfig().mode
     let counted: RunStats | undefined
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, ...localName(device), device: device.id, ...(chosen ? { chosen } : {}), own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -175,6 +218,7 @@ export class Runs {
         // Sent too late: the run ended before its next step. They are kept with it all the same.
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late
+        if (live.local) result.local = live.local
         saveRun(result)
         const outcome = counted && ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length })
         if (outcome) stat("run_ended", outcome)
@@ -205,6 +249,14 @@ export class Runs {
     return this.runs.get(id)
   }
 
+  /** What holds the phone held as `id`, said for a refusal: the run by its goal and id, or a command. */
+  holder(id: string): string | undefined {
+    const owner = this.busy.get(id)
+    if (!owner) return undefined
+    const live = owner === "run" ? [...this.runs.values()].find((run) => !run.result && run.device === id) : undefined
+    return live ? `the run "${live.goal}" (${live.id.slice(0, 8)}) is using it: wait for it, or stop it with \`manina stop --run ${live.id.slice(0, 8)}\`` : owner === "run" ? "a run is using it: wait for it, or stop it" : "another manina command is using it: wait a few seconds, then try again"
+  }
+
   /** The runs that are going on, oldest first. */
   going(): LiveRun[] {
     return [...this.runs.values()]
@@ -216,6 +268,7 @@ export class Runs {
           at: live.at,
           goal: live.goal,
           phone: live.phone,
+          ...(live.local ? { local: live.local } : {}),
           steps: live.events.filter((event) => event.type === "step").length,
           ...(asked?.type === "ask" ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
         }
@@ -409,6 +462,15 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     model_ms: c.model_ms,
     phone_ms: c.phone_ms,
   } as const
+}
+
+/**
+ * Which of this Mac's iPhones a run is on, by the name the person gave it, for what this computer shows (`manina
+ * runs`, its own history), when it has several. Never in what is synced, counted, or told a model.
+ */
+export function localName(device: Pick<Device, "id" | "source">, several = pairedIphones().length > 1): { local?: string } {
+  if (device.source !== "iphone" || !several) return {}
+  return { local: device.id === "iphone" ? `iphone:${firstIphone()}` : device.id }
 }
 
 /** A finished run as the account's History shows it, next to browser runs. */

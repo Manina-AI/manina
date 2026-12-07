@@ -15,7 +15,7 @@ if (process.argv[2] === "serve") {
     fetch(req) {
       const path = new URL(req.url).pathname
       console.log(`${req.method} ${path}`)
-      if (path === "/health") return Response.json({ version, pid: process.pid, schedules: false, tasks: process.env.SERVE_TASKS ? 1 : 0 })
+      if (path === "/health") return Response.json({ version, pid: process.pid, schedules: false, tasks: process.env.SERVE_TASKS ? 1 : 0, iphones: true })
       if (path === "/shutdown") setTimeout(() => process.exit(0), 10)
       return Response.json({ error: "no such thing" }, { status: 404 })
     },

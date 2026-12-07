@@ -53,6 +53,7 @@ manina iphone pair
 3. **设置 > 辅助功能 > 触控 > 辅助触控**：打开，让指针显示出来；在 **指针设备** 下关闭 **始终显示菜单**。
 
 配对只需一次；之后只要手机在镜像，Manina 就能使用它。
+支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
 ### Android
 

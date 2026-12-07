@@ -20,10 +20,14 @@ export function serveCommand(schedules = false): string[] {
   return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", BACKGROUND, ...(schedules ? ["--schedules"] : [])]
 }
 
-/** The running server of this version, if there is one. */
+/** The running server of this version, if there is one: one of this version from before several iPhones is not. */
 async function current(): Promise<ServerInfo | undefined> {
   const info = await alive(readServerInfo())
-  return info?.version === VERSION ? info : undefined
+  return info?.version === VERSION && (await health(info))?.iphones ? info : undefined
+}
+
+function health(info: ServerInfo): Promise<Health | undefined> {
+  return new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000)).catch(() => undefined)
 }
 
 /**
@@ -33,17 +37,20 @@ async function current(): Promise<ServerInfo | undefined> {
  * said once on stderr, and with any refusal of it.
  */
 export async function connect(way?: Way): Promise<Connection> {
-  const info = (await current()) ?? (await alone(start))
-  if (info.version === VERSION) return new Connection(endpoint(info), statsHeaders(way))
-  const note = `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
+  const now = await current()
+  if (now) return new Connection(endpoint(now), statsHeaders(way))
+  const info = await alone(start)
+  const said = await health(info)
+  if (info.version === VERSION && said?.iphones) return new Connection(endpoint(info), statsHeaders(way))
+  // One of another version, or of this one from before several iPhones, kept while its task goes on.
+  const note = info.version === VERSION ? "the Manina server running is from before several iPhones: it is replaced once its task ends" : `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
   process.stderr.write(`manina: ${note}\n`)
-  return new Connection(endpoint(info), statsHeaders(way), note)
+  return new Connection(endpoint(info), statsHeaders(way), note, !said?.iphones)
 }
 
 /** Whether the server says a task is going on in it; a server that does not say has none. */
 async function busy(info: ServerInfo): Promise<boolean> {
-  const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000)).catch(() => undefined)
-  return Boolean(health?.tasks)
+  return Boolean((await health(info))?.tasks)
 }
 
 /**

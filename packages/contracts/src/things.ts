@@ -43,6 +43,13 @@ export interface DeviceInfo {
 }
 
 export interface IPhoneStatus {
+  /**
+   * What the phone is called on this Mac (`--phone iphone:NAME`): "main" for the first one unless it was paired or
+   * renamed under another name.
+   */
+  name: string
+  /** What the phone chooses under Screen Mirroring for it: "Manina", or "Manina NAME" for another phone. */
+  receiver: string
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean
@@ -58,6 +65,19 @@ export interface IPhoneStatus {
   phoneIp: string | null
   /** Seconds left in which a new phone may pair and start mirroring; 0 when closed. */
   pairingSeconds: number
+  /**
+   * Another of this Mac's iPhones mirrors to this one's receiver now, by its name: the picture is not this phone's
+   * (`mirroring` is false), and nothing was turned away for it.
+   */
+  otherPicture?: string
+  /** The receiver that other iPhone mirrors to, to be chosen on it instead. */
+  otherReceiver?: string
+  /**
+   * The pointer's travel on this phone ("x0 width height" in `move` units) and where it comes from: an environment
+   * key, set by hand with `manina iphone pointer` (`saved`), measured by Manina on this phone, or the iPhone 15 Pro
+   * Max's (`default`, until it is measured). `note`: what the last measurement here came to.
+   */
+  pointer?: { travel: readonly [number, number, number]; from: "env" | "saved" | "measured" | "default"; note?: string }
 }
 
 export interface ProviderInfo {

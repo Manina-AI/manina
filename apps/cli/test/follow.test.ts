@@ -272,3 +272,31 @@ test("only a run that ends as done exits 0: needs (a goal the planner did not co
   expect(report(new Output(true), result)).toBe(0)
   expect(report(new Output(true), { ...result, status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })).toBe(1)
 })
+
+test("a run on iphone:any says which iPhone it took when it starts and when it ends, and --json has it as chosen", async () => {
+  const api = {
+    post: async () => ({ id: "run", phone: "iPhone (iPhone 12)", chosen: "iphone:twelve" }),
+    async *events() {
+      yield { type: "end", result } satisfies ServerEvent
+    },
+  } as unknown as Connection
+  const said: string[] = []
+  const [log, error] = [console.log, console.error]
+  console.log = console.error = (text: string) => void said.push(text)
+  try {
+    const followed = await follow(api, new Output(false), { goal: "g", phone: "iphone:any" }, { attended: false })
+    expect(followed).toEqual({ ...result, chosen: "iphone:twelve" })
+    report(new Output(false), followed)
+    report(new Output(true), followed)
+    // Without iphone:any nothing is added.
+    report(new Output(false), result)
+  } finally {
+    ;[console.log, console.error] = [log, error]
+  }
+  expect(said).toEqual([
+    "iphone:twelve · iPhone (iPhone 12) · g",
+    "done · 0 steps · 1s · on iphone:twelve",
+    JSON.stringify({ status: "ok", data: { ...result, chosen: "iphone:twelve" } }),
+    "done · 0 steps · 1s",
+  ])
+})

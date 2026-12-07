@@ -162,7 +162,10 @@ static double volume(void *ctx) { return 0; }
 static void register_client(void *ctx, const char *id, const char *pk, const char *name) {}
 static bool registered(void *ctx, const char *key) { return false; }
 static const char *password(void *ctx, int *len) { *len = 0; return NULL; }
+// The sender's own id (its deviceID, the same whichever receiver it chooses) and model, as a session begins:
+// what ties a mirroring session to one phone, whatever address it came from.
 static void client(void *ctx, char *id, char *model, char *name, bool *admit) {
+    if (id) event('D', id, strnlen(id, 64), 0);
     if (model) event('M', model, strnlen(model, 50), 0);
 }
 static void quiet(void *ctx, int level, const char *msg) {}

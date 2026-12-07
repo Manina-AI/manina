@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { Client, coded, goalWith, InputError, IPhone, maninaBrain, readAct, removeCredential, saveCredential, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { Client, coded, goalWith, InputError, IPhone, NoEffectError, maninaBrain, readAct, removeCredential, saveCredential, Session, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord, SeveralError } from "../src/index.ts"
@@ -66,6 +66,7 @@ const pickOne = async (spec = "") => {
 const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }) })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
+const configBefore = process.env.MANINA_CONFIG_DIR
 beforeAll(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   delete process.env.TYPESAFE_API_KEY
@@ -73,7 +74,11 @@ beforeAll(() => {
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
   api = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" })
 })
-afterAll(() => server.stop(true))
+afterAll(() => {
+  server.stop(true)
+  if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = configBefore
+})
 
 async function follow(id: string, onAsk?: (ask: ServerEvent & { type: "ask" }) => Promise<void>): Promise<ServerEvent[]> {
   const events: ServerEvent[] = []
@@ -242,6 +247,24 @@ test("cancelling a screen request stops capture and releases the phone", async (
   expect(await stopped.json()).toMatchObject({ error: expect.stringMatching(/abort/i) })
   const next = await app.request("/phones/act", { method: "POST", headers, body: JSON.stringify({ op: "home" }) })
   expect(next.status).toBe(200)
+})
+
+test("home or back that the phone saw change nothing is refused with what to do, not answered ok", async () => {
+  const still: Device = {
+    ...device,
+    home: async () => {
+      throw coded(new NoEffectError("the screen did not change and the Home Screen was not seen"), "no_effect", "iphone.input")
+    },
+    back: async () => {
+      throw coded(new NoEffectError("nothing went back"), "no_effect", "iphone.input")
+    },
+  }
+  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone:twelve", device: still }) })
+  const headers = { Authorization: "Bearer test" }
+  for (const [op, said] of [["home", "the screen did not change"], ["back", "nothing went back"]] as const) {
+    const answer = await app.request("/phones/act", { method: "POST", headers, body: JSON.stringify({ op, phone: "iphone:twelve" }) })
+    expect([answer.status, await answer.json()]).toEqual([422, { error: expect.stringContaining(said), code: "no_effect", stage: "iphone.input" }])
+  }
 })
 
 test("a phone a run is driving is not acted on by hand", async () => {
@@ -940,6 +963,92 @@ test("a request refused for what the person can see to (no phone, a phone not re
   // Signed out of the Manina account: the person's to see to as well, and not a 401, which says the token was refused.
   const account = await refusing.request("http://127.0.0.1/account", { headers: { Authorization: "Bearer secret" } })
   expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
+})
+
+test("a run on one of several iPhones named with --phone says which, as with iphone:any; with one iPhone it says none", async () => {
+  const file = join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
+  const twelve: Device = { ...device, id: "iphone:twelve", name: "phone twelve", source: "iphone" }
+  const { app: pool, runs } = createApp({ token: "secret", pickDevice: async () => twelve, resolveBrain: () => ({ actor }) })
+  const post = async () => {
+    const res = await pool.request("http://127.0.0.1/runs", { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify({ goal: "g", phone: "iphone:twelve" }) })
+    const body = (await res.json()) as Record<string, string>
+    await runs.stopAll()
+    return body
+  }
+  try {
+    writeFileSync(file, JSON.stringify({ identity: "02:00:00:00:00:01", owner: "A", phones: [{ name: "twelve", identity: "02:00:00:00:00:02", owner: "B" }] }))
+    expect(await post()).toMatchObject({ chosen: "iphone:twelve", phone: "phone twelve" })
+    writeFileSync(file, JSON.stringify({ identity: "02:00:00:00:00:01", owner: "A" }))
+    expect("chosen" in (await post())).toBe(false)
+  } finally {
+    rmSync(file, { force: true })
+  }
+})
+
+test("--phone iphone:any takes the first iPhone that is ready and free and says which; two asking at once never get the same one", async () => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const phone = (id: string): Device => ({ ...device, id, name: "phone " + id, source: "iphone" })
+  const offered = [{ phone: "iphone:main", device: phone("iphone") }, { phone: "iphone:twelve", device: phone("iphone:twelve") }, { phone: "iphone:mini", why: "not mirroring" }]
+  const picked: (string | undefined)[] = []
+  const { app: pool, runs } = createApp({
+    token: "secret",
+    pickDevice: async (spec) => (picked.push(spec), offered[1]!.device!),
+    anyIphones: () => offered,
+    resolveBrain: () => ({ actor: { ...actor, act: async (o) => (await held, actor.act(o)) } }),
+  })
+  const post = async (body: object) => {
+    const res = await pool.request("http://127.0.0.1/runs", { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    return [res.status, await res.json()] as [number, Record<string, string>]
+  }
+  try {
+    // Asked at the same instant: each gets its own, in the order they were added.
+    const both = await Promise.all([post({ goal: "one", phone: "iphone:any" }), post({ goal: "two", phone: "iphone:any" })])
+    expect(both.map(([status, body]) => [status, body.chosen, body.phone])).toEqual([[200, "iphone:main", "phone iphone"], [200, "iphone:twelve", "phone iphone:twelve"]])
+    // None left: refused at once, with what each one is doing; nothing waits.
+    const [status, refused] = await post({ goal: "three", phone: "iphone:any" })
+    expect([status, refused.code]).toEqual([409, "busy"])
+    expect(refused.error).toBe('no iPhone is free for iphone:any: iphone:main is running "one"; iphone:twelve is running "two"; iphone:mini is not mirroring. Wait for one (`manina runs`), or name one with --phone')
+    // Without it nothing changes: the phone named is the one picked, and no `chosen` is said.
+    expect(picked).toEqual([])
+    const [named, body] = await post({ goal: "four", phone: "iphone:twelve" })
+    expect([named, body.error, "chosen" in body, picked]).toEqual([409, expect.stringContaining("another manina run is using this phone"), false, ["iphone:twelve"]])
+  } finally {
+    release()
+    await runs.stopAll()
+  }
+})
+
+test("iphone:any passes over an iPhone that a command holds or that is not the one that mirrors; with one iPhone it is that one", async () => {
+  const phone = (id: string): Device => ({ ...device, id, name: "phone " + id, source: "iphone" })
+  let offered: { phone: string; device?: Device; why?: string }[] = []
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const gated: Actor = { ...actor, act: async (o) => (await held, actor.act(o)) }
+  const runs = new Runs({ pickDevice: async () => { throw new Error("not asked for iphone:any") }, anyIphones: () => offered, resolveBrain: () => ({ actor: gated }) })
+  try {
+    // The first one's pointer is hidden (a sheet over it): its check says so, and the next one is taken.
+    const hidden = async () => {
+      throw coded(new InputError("the pointer of iphone:main did not show on the mirrored picture"), "pointer_unseen", "phones.ready")
+    }
+    offered = [{ phone: "iphone:main", device: { ...phone("iphone"), verify: hidden } }, { phone: "iphone:twelve", device: phone("iphone:spare") }]
+    expect(await runs.start({ goal: "g", phone: "iphone:any" })).toMatchObject({ chosen: "iphone:twelve", device: "iphone:spare" })
+    offered = [{ phone: "iphone:main", device: { ...phone("iphone"), verify: async () => false } }, { phone: "iphone:twelve", device: phone("iphone:twelve") }]
+    expect(await runs.start({ goal: "g", phone: "iphone:any" })).toMatchObject({ chosen: "iphone:twelve", device: "iphone:twelve" })
+    // A command holds the first; the second is running: both said.
+    offered = [{ phone: "iphone:main", device: phone("iphone") }, offered[1]!]
+    using _command = await runs.hold(phone("iphone"))
+    const refused = await runs.start({ goal: "g", phone: "iphone:any" }).catch((error) => error)
+    expect(refused.message).toStartWith('no iPhone is free for iphone:any: iphone:main is in use by another manina command; iphone:twelve is running "g"')
+    // One iPhone: `iphone:any` (in any case) is that one, under the name `manina devices` lists it by.
+    offered = [{ phone: "iphone", device: phone("iphone:solo") }]
+    expect(await runs.start({ goal: "g", phone: "iPhone:ANY" })).toMatchObject({ chosen: "iphone", device: "iphone:solo" })
+    offered = []
+    await expect(runs.start({ goal: "g", phone: "iphone:any" })).rejects.toThrow("no iPhone has paired")
+  } finally {
+    release()
+    await runs.stopAll()
+  }
 })
 
 test("a direct phone command refused for what the person can see to is a 409 with its code too", async () => {

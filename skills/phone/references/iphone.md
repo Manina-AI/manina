@@ -7,7 +7,7 @@ have to be up before anything works. `manina doctor` says which is not, and `man
 |---|---|
 | `paired: false` | It has never been paired with this Mac. The person runs `manina iphone pair` and follows it on the phone. Do not start it for them without saying so: it opens three minutes in which a phone may pair. |
 | `keyboard: false` | Wait ten seconds and ask again: the Mac reaches for its phone by itself, also while the phone is locked. Still false: ask the person to bring the phone near and unlock it. If `stage` speaks of pairing, they pair again from Settings > Bluetooth while `manina iphone pair` is open. |
-| `keyboard: true`, `mirroring: false` | There is no picture, so `screen` fails. Ask the person to open Control Centre and choose Screen Mirroring > Manina. It has to be chosen again each time the manina server restarts. |
+| `keyboard: true`, `mirroring: false` | There is no picture, so `screen` fails. Ask the person to open Control Centre and choose Screen Mirroring > Manina (for another iPhone of several, the `receiver` in its status: Manina NAME). It has to be chosen again each time the manina server restarts. |
 | all three true | Go on. |
 
 Do not try to choose Screen Mirroring yourself: without a picture you cannot see where the row is.
@@ -16,7 +16,13 @@ When `doctor` fails on `pointer`, Manina could not see the Bluetooth pointer and
 person to check, in this order: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch: an iPhone
 shows no pointer without it); a still screen (a playing video or a game can hide the pointer); no other device on
 their Apple Account holding the Manina keyboard. Then follow the rest of what `doctor` says (pairing again needs the
-person, as above) and run it again. When taps land nowhere and no pointer shows in the picture, ask the person
+person, as above) and run it again. A command that says `the pointer of iphone:NAME did not show ... the pairing
+is kept` turned nothing away: look with `manina iphone shot FILE`, close what is over the screen (a menu, a sheet,
+Control Centre) or wait for a still screen, and try again.
+
+The first command on an iPhone that moves the pointer (a tap, a swipe) may take about twelve seconds longer: Manina measures how far its pointer travels
+(the pointer moves around; nothing is tapped). You never type pointer numbers. If taps keep needing corrections
+after the person changed the pointer's tracking speed, `manina iphone pointer NAME measure`. When taps land nowhere and no pointer shows in the picture, ask the person
 whether AssistiveTouch is on, whatever `doctor` says.
 
 ## What the screen may be when you first look
@@ -28,9 +34,11 @@ whether AssistiveTouch is on, whatever `doctor` says.
 
 ## Ways around
 
-- **`home`** leaves an app. It does **not** close Control Centre or Notification Centre: tap an empty place.
-- **`back`** is a swipe from the left edge. Where a page turns instead (photos), tap the back arrow you see at the
-  top left.
+- **`home`** leaves an app, and closes Spotlight. It does **not** close Control Centre or Notification Centre: tap
+  an empty place. When it says the screen did not change, look: something is in the way.
+- **`back`** is a swipe from the left edge, or on a phone that takes none (iOS 16) a tap on the back button read at
+  the top left: a chevron, Back or 返回, never a word alone such as New. When it says nothing went back, or where a page turns instead (photos), tap the back arrow or
+  Close you see.
 - **An app** is opened by tapping its icon on the Home Screen. `swipe left` turns the page; past the last page is
   the App Library. Only type after you see the intended field focused and the keyboard up.
 - **Control Centre:** there is no command for it. If the task needs it, say so and ask the person.

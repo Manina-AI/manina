@@ -55,6 +55,8 @@ Then, on the iPhone:
    **Always Show Menu** off.
 
 Pairing is once; after that, Manina can use the phone whenever it is mirroring.
+It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run
+`manina iphone pair NAME`, then use `--phone iphone:NAME` ([more](docs/cli.md#pairing-an-iphone)).
 
 ### Android
 
