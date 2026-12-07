@@ -159,7 +159,7 @@ One program, `manina-helper.exe`, with the three commands in [native-programs.md
 - [ ] `native/build.ps1` beside `build.sh`; `scripts/build.ts` puts `native/` in the Windows archive as it does
       for the Mac (`withHelpers`); the release workflow builds it on the Windows runner; the firewall rule is
       explained or added at first run.
-- [ ] README: "Pair the iPhone" and "Limits", which say a Mac.
+- [ ] [cli.md](cli.md): "Pairing an iPhone" and "Limits", which say a Mac.
 
 #### If 2a fails
 

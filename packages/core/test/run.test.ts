@@ -2589,7 +2589,7 @@ const weakBody = (no: number, text: string) => answer({ op: "TAP", step: `step $
 // analogue is main's (c3a12f5), as replayed on an export of it.
 
 // Class (b): main's fallback appends to a field that already holds the text, as the new path does. A limit of the
-// product's typing, stated in the README.
+// product's typing, stated in docs/cli.md.
 test("own steps, round 6: a field that already holds the text gets it again, as main's fallback types it", async () => {
   const limit = { status: "needs", fields: { body: "teatea" }, questions: 1, checks: 1 }
   expect(await keyed('type "tea"', [weakBody(1, 'type "tea"')], keyboard({ body: "tea" }, { start: { body: "tea" } }), () => {})).toEqual(limit)
@@ -2731,7 +2731,7 @@ test("own steps: a line typed from the file is recorded as a type of its text", 
   expect(stats).toMatchObject({ types: 1, waits: 0 })
 })
 
-// The forms, as the README states them from typedText's pattern: `type` in any case or 输入, then a colon (: or ：)
+// The forms, as docs/cli.md states them from typedText's pattern: `type` in any case or 输入, then a colon (: or ：)
 // and the text, or the text in quotes ("…" for both, “…” and 「…」 for 输入), spaces allowed before the colon or quote.
 // Other natural ways of writing it go as on main: with the person's own steps, handed back.
 test("own steps: a line in another form is not typed from the file", async () => {
