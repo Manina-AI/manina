@@ -6,20 +6,29 @@ import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes); NAME: another
-                              iPhone beside the first (letters, digits, - and _), used as --phone iphone:NAME
+                              iPhone beside the first (up to 20 letters, digits and -), used as --phone iphone:NAME
 manina iphone status [NAME]   every iPhone, or the one named
 manina iphone shot FILE [--phone iphone:NAME]       the mirrored screen now, as a JPEG
 manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer command: click, move DX DY, home, key cmd+space, type TEXT, ...
-manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)`
+manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
+manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default]
+                              how far the pointer travels on that iPhone, in move units (see manina iphone status)`
 
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
+const FROM = { env: "from the environment", saved: "set with manina iphone pointer", default: "measured on an iPhone 15 Pro Max" }
+
 function describe(s: IPhoneStatus): string {
+  // Another phone's picture on this one's receiver: what to choose on each is the stage.
+  const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.phoneIp ? `off (waiting for ${s.phoneIp})` : "off"
   return [
     `Bluetooth   ${s.bluetooth}${s.advertising ? ", visible as Manina" : ""}`,
-    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage ? "" : ` (${s.stage})`}`,
-    `Mirroring   ${s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.phoneIp ? `off (waiting for ${s.phoneIp})` : "off"}`,
+    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
+    `Mirroring   ${mirroring}`,
+    // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
+    ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
+    ...(s.pointer && s.pointer.from !== "default" ? [`Travel      ${s.pointer.travel.join(" ")} (${FROM[s.pointer.from]})`] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
 }
@@ -38,6 +47,22 @@ function privateFile(file: string): void {
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
+  if (sub === "pointer") {
+    // NAME, then the three numbers (X0 is negative, so these are no options), or `default`; neither: what it is.
+    const withName = rest.length === 2 || rest.length === 4 || (rest.length === 1 && rest[0] !== "default")
+    const [name, values] = withName ? [rest[0], rest.slice(1)] : [undefined, rest]
+    if (values.length && values.length !== 3 && !(values.length === 1 && values[0] === "default")) throw new UsageError(USAGE)
+    const phone = named(name)
+    let status: IPhoneStatus
+    if (!values.length) status = await api.get<IPhoneStatus>("/iphone" + (phone ? "?" + new URLSearchParams({ phone }) : ""))
+    else {
+      const travel = values[0] === "default" ? null : values.map(Number)
+      if (travel && !travel.every(Number.isInteger)) throw new UsageError(USAGE)
+      status = await api.post<IPhoneStatus>("/iphone/pointer", { phone, travel })
+    }
+    const p = status.pointer
+    return out.print(p ?? {}, p ? `iphone:${status.name}  ${p.travel.join(" ")}  (${FROM[p.from]})` : "unknown: the server is older than this command"), 0
+  }
   if (sub === "status") {
     if (rest.length) {
       const status = await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: named(rest[0])! }))

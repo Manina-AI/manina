@@ -174,7 +174,8 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
 /** The runs going on now. */
 export async function runs(api: Connection, out: Output): Promise<void> {
   const { runs: going } = await api.get<LiveRuns>("/runs")
-  const lines = going.map((r) => `${r.id.slice(0, 8)}  ${r.phone.padEnd(16)} ${String(r.steps).padStart(2)} steps  ${r.goal}${r.asking ? `\n          asking: ${r.asking.question}` : ""}`)
+  // With several iPhones, each by the name it has here: two of one model look alike otherwise.
+  const lines = going.map((r) => `${r.id.slice(0, 8)}  ${(r.local ? `${r.local} ${r.phone}` : r.phone).padEnd(16)} ${String(r.steps).padStart(2)} steps  ${r.goal}${r.asking ? `\n          asking: ${r.asking.question}` : ""}`)
   out.print(going, lines.join("\n") || "No run is going on.")
 }
 
@@ -294,7 +295,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
   const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.goal}`)
+    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.local ? `[${r.local}] ` : ""}${r.goal}`)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")

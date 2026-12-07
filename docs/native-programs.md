@@ -30,13 +30,13 @@ phone. Runs for as long as the server holds an iPhone. One JSON object per line 
 
 | Line | Meaning |
 |---|---|
-| `{"op":"init","name":S,"owners":[ID],"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. An older `"owner":ID\|null` is taken as one owner. |
+| `{"op":"init","name":S,"owners":[ID],"owner":ID\|null,"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. `owner` is the one owner when there is one, for a helper from before there could be several phones, which reads that alone. An `init` without `owners` comes from a server from before: see below. |
 | `{"op":"owners","ids":[ID]}` | The phones that are paired from now on (one was forgotten, or another took its place). |
 | `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing. |
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
 | `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
-| `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask a connected, unbonded phone to pair. |
+| `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
 | `{"op":"stop"}` | Stop advertising and exit. |
 
 `ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID). The server
@@ -67,7 +67,14 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |
 
 What it must enforce itself: a report goes only to the device it is addressed to, and only when that device is
-bonded, listening, an owner (or any, while accepting) and not denied.
+bonded, listening, an owner (or any, while accepting) and not denied. A phone that reads a report characteristic
+gets what was last sent to it (nothing held, once it stopped listening), never what was sent to another phone.
+
+**A server from before there could be several phones** sends `init` with `owner` and no `owners`, and `hid` with no
+`to`. The helper then behaves as that server's helper did: one owner, replaced by the device that pairs or listens
+while the window is open; `hid` out as `{"event":"hid","ready":B,"id":ID|null,"detail":S}` for the device listening
+that subscribed last; and each report to that device. The other way round, a server that gets `ready` as true or
+false knows the helper is from before, uses it for one phone, and for none once it has two.
 
 ### `manina-helper video`
 

@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, MAIN_IPHONE, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { NotReadyError } from "./phones.ts"
@@ -17,6 +17,8 @@ interface Live {
   at: string
   goal: string
   phone: string
+  /** Which of this Mac's iPhones (`LiveRun.local`). */
+  local?: string
   /** What the person sent that the run has not taken up yet. */
   messages: string[]
   /** The person's own steps as a plan; "" when a planner writes it. */
@@ -134,7 +136,7 @@ export class Runs {
     stat("phone_used", { via: origin.way, agent: origin.agent })
     const mode = request.mode ?? readConfig().mode
     let counted: RunStats | undefined
-    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
+    const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, ...localName(device), own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
       live.events.push(event)
       for (const listener of live.listeners) listener(event)
@@ -175,6 +177,7 @@ export class Runs {
         // Sent too late: the run ended before its next step. They are kept with it all the same.
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late
+        if (live.local) result.local = live.local
         saveRun(result)
         const outcome = counted && ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length })
         if (outcome) stat("run_ended", outcome)
@@ -208,6 +211,7 @@ export class Runs {
           at: live.at,
           goal: live.goal,
           phone: live.phone,
+          ...(live.local ? { local: live.local } : {}),
           steps: live.events.filter((event) => event.type === "step").length,
           ...(asked?.type === "ask" ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
         }
@@ -401,6 +405,15 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     model_ms: c.model_ms,
     phone_ms: c.phone_ms,
   } as const
+}
+
+/**
+ * Which of this Mac's iPhones a run is on, by the name the person gave it, for what this computer shows (`manina
+ * runs`, its own history), when it has several. Never in what is synced, counted, or told a model.
+ */
+export function localName(device: Pick<Device, "id" | "source">, several = pairedIphones().length > 1): { local?: string } {
+  if (device.source !== "iphone" || !several) return {}
+  return { local: device.id === "iphone" ? `iphone:${MAIN_IPHONE}` : device.id }
 }
 
 /** A finished run as the account's History shows it, next to browser runs. */

@@ -1,0 +1,198 @@
+import { afterAll, beforeEach, expect, test } from "bun:test"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { IPhone, iphoneNames, pairedIphones } from "../src/device/iphone/phone.ts"
+
+// Pairing beside phones that are already paired, forgetting one of several, and iphone.json as an older Manina reads
+// it. No phone and no native program: an IPhone's radio, receiver and looks are stand-ins.
+const before = process.env.MANINA_CONFIG_DIR
+beforeEach(() => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-pairing-"))
+})
+afterAll(() => {
+  if (before === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = before
+})
+const file = () => join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
+const raw = () => JSON.parse(readFileSync(file(), "utf8"))
+const write = (body: object) => writeFileSync(file(), JSON.stringify(body))
+const MAIN = { identity: "02:00:00:00:00:01", owner: "A", phoneIp: "192.168.1.9" }
+const TWELVE = { name: "twelve", identity: "02:00:00:00:00:02", owner: "B", phoneIp: "192.168.1.10" }
+
+type Fake = Record<string, any> & Pick<IPhone, "pair" | "forget" | "verify" | "setPointer" | "status" | "swipe" | "exclusive" | "gone">
+
+/**
+ * The phone `name` as iphone.json has it. `listening`: the Bluetooth device that listens now (by default its own,
+ * null for none);
+ * `moves`: its pointer shows on the picture.
+ */
+function phone(name: string, { listening, moves = false, mirroring = true }: { listening?: string | null; moves?: boolean; mirroring?: boolean } = {}) {
+  const { phones = [], former: _, ...first } = raw()
+  const me = name === "main" ? { ...first, name } : phones.find((p: { name: string }) => p.name === name)
+  const log = { denied: [] as string[], admitted: [] as string[], checks: 0, gone: 0, input: [] as string[] }
+  let shown = 0
+  const fake = Object.create(IPhone.prototype) as Fake
+  const radio = {
+    status: { ready: true, phone: undefined as string | undefined, radio: "powered on", advertising: true, stage: "" },
+    deny: (id: string) => log.denied.push(id),
+    owners: () => {},
+    accept: () => {},
+  }
+  const now = () => (listening === undefined ? fake.saved.owner : (listening ?? undefined))
+  Object.defineProperty(radio.status, "phone", { get: now })
+  Object.defineProperty(radio.status, "ready", { get: () => Boolean(now()) })
+  Object.assign(fake, {
+    saved: me,
+    receiver: name === "main" ? "Manina" : `Manina ${name}`,
+    mirroring,
+    session: 1,
+    checkNote: "",
+    pairingUntil: 0,
+    radio,
+    air: { admit: (ip: string) => log.admitted.push(ip), close: () => log.admitted.push("closed") },
+    input: async (line: string) => void log.input.push(line),
+    point: async () => {},
+    frame: async () => new Uint8Array(),
+    gray: async () => ({ width: 100, height: 200, data: new Uint8Array(100 * 200).fill(moves ? shown++ * 50 : 0) }),
+    gone: () => log.gone++,
+  })
+  return {
+    fake,
+    log,
+    listen: (id: string | null) => (listening = id),
+  }
+}
+
+test("one phone is written as the file it was before there could be several, so an older Manina reads it", () => {
+  write(MAIN)
+  const main = phone("main")
+  main.fake.setPointer([-64, 493, 1066])
+  expect(raw()).toEqual({ ...MAIN, pointer: [-64, 493, 1066] })
+  main.fake.forget()
+  // Forgotten: its device is remembered as main's, beside the fields an older Manina reads.
+  expect(raw()).toEqual({ identity: MAIN.identity, pointer: [-64, 493, 1066], former: { A: "main" } })
+})
+
+test("with a second phone, the first stays the file's own fields, the second is in `phones`, and what an older Manina writes is read back", () => {
+  // The list an earlier build of this wrote is read as it is.
+  write({ phones: [{ name: "main", ...MAIN }, TWELVE] })
+  expect([iphoneNames(), pairedIphones()]).toEqual([["main", "twelve"], ["main", "twelve"]])
+  phone("twelve").fake.setPointer([-64, 493, 1066])
+  expect(raw()).toEqual({ ...MAIN, phones: [{ ...TWELVE, pointer: [-64, 493, 1066] }] })
+  // An older Manina reads main's fields and writes them back with what it changed, and the rest as it found it.
+  write({ ...raw(), owner: "Z", phoneIp: "192.168.1.20" })
+  expect(phone("main").fake.saved).toMatchObject({ owner: "Z", phoneIp: "192.168.1.20" })
+  expect(pairedIphones()).toEqual(["main", "twelve"])
+})
+
+test("a first phone paired under a name of its own leaves an identity at the top, so an older Manina never writes the file anew", () => {
+  write({ phones: [TWELVE] })
+  phone("twelve").fake.setPointer(undefined)
+  const body = raw()
+  expect(body).toMatchObject({ identity: expect.stringMatching(/^02:/), phones: [TWELVE] })
+  expect(body.owner).toBeUndefined()
+  // That placeholder is no phone to choose from.
+  expect([iphoneNames(), pairedIphones()]).toEqual([["main", "twelve"], ["twelve"]])
+})
+
+test("forgetting one of two: it leaves the file, its receiver stops, and its device is never taken by the other's pairing", async () => {
+  write({ ...MAIN, phones: [TWELVE] })
+  const twelve = phone("twelve")
+  twelve.fake.forget()
+  expect(twelve.log.gone).toBe(1)
+  expect(raw()).toEqual({ ...MAIN, former: { B: "twelve" } })
+
+  // Later a third phone pairs while twelve's old device, still bonded with this Mac, listens: not taken.
+  write({ ...raw(), phones: [{ name: "work", identity: "02:00:00:00:00:03" }] })
+  const work = phone("work", { listening: "B" })
+  ;(work.fake as any).offered("B")
+  expect(work.fake.saved.owner).toBeUndefined()
+  expect(work.fake.status().stage).toContain('was the iPhone "twelve", which was forgotten')
+  // Paired again under its own name, it is taken, and no longer remembered as forgotten.
+  write({ ...raw(), phones: [{ name: "twelve", identity: "02:00:00:00:00:02" }] })
+  const again = phone("twelve", { listening: "B" })
+  ;(again.fake as any).offered("B")
+  expect(again.fake.saved.owner).toBe("B")
+  expect(raw().former).toBeUndefined()
+
+  // The first phone forgotten beside another keeps its identity at the top (unpaired), and is let go too.
+  write({ ...MAIN, phones: [TWELVE] })
+  const main = phone("main")
+  main.fake.forget()
+  expect([main.log.gone, raw().identity, raw().owner, pairedIphones()]).toEqual([1, MAIN.identity, undefined, ["twelve"]])
+})
+
+test("pairing a phone that is paired and works: its device keeps its place, its address is kept, and the timed check leaves it alone", async () => {
+  write(MAIN)
+  const main = phone("main")
+  let checks = 0
+  main.fake.exclusive = async (check) => (checks++, check())
+  main.fake.pair()
+  // Mirroring from its own address: not opened to any sender, which would drop the picture.
+  expect(main.log.admitted).toEqual([])
+  // Another device paired meanwhile (one on the same Apple Account): the one that listens stays.
+  ;(main.fake as any).offered("X")
+  expect(main.fake.saved.owner).toBe("A")
+  await Bun.sleep(2300)
+  expect(checks).toBe(0)
+  ;(main.fake as any).closeWindow()
+  expect(main.log.admitted).toEqual(["192.168.1.9"])
+  expect([main.fake.saved.owner, main.log.gone, main.log.denied]).toEqual(["A", 0, []])
+}, 20_000)
+
+test("a new device in the window: a first miss of its pointer is only 'not yet'; the second turns it away and gives the phone back its own", async () => {
+  write(MAIN)
+  // The phone's own device does not listen (out of range): another that paired in the window takes its place.
+  const main = phone("main", { listening: null })
+  main.fake.pair()
+  ;(main.fake as any).offered("X")
+  expect(main.fake.saved.owner).toBe("X")
+  main.listen("X")
+  expect(await main.fake.verify(true)).toBe(false)
+  expect([main.log.denied, main.fake.saved.owner, main.fake.status().stage]).toEqual([[], "X", expect.stringContaining("did not show on the picture yet: looking again")])
+  expect(await main.fake.verify(true)).toBe(false)
+  expect(main.log.denied).toEqual(["X"])
+  expect(raw()).toMatchObject({ owner: "A", denied: ["X"] })
+  // No third look at it.
+  expect(await main.fake.verify(true)).toBe(false)
+  ;(main.fake as any).closeWindow()
+}, 30_000)
+
+test("at first use, a pointer that does not show turns the device away at once, as before", async () => {
+  write(MAIN)
+  const main = phone("main")
+  expect(await main.fake.verify()).toBe(false)
+  expect(main.log.denied).toEqual(["A"])
+}, 20_000)
+
+test("a name that nothing paired as is let go when its window closes; the first phone's is kept", () => {
+  write({ ...MAIN, phones: [{ name: "wrok", identity: "02:00:00:00:00:09" }] })
+  const wrok = phone("wrok", { mirroring: false })
+  wrok.fake.pair()
+  ;(wrok.fake as any).closeWindow()
+  expect([wrok.log.gone, raw().phones, iphoneNames()]).toEqual([1, undefined, ["main"]])
+
+  write({ identity: MAIN.identity })
+  const main = phone("main", { mirroring: false })
+  main.fake.pair()
+  ;(main.fake as any).closeWindow()
+  expect([main.log.gone, raw()]).toEqual([0, { identity: MAIN.identity }])
+})
+
+test("swipes and the edge swipe back scale with the phone's pointer travel; the first phone's stay as they were", async () => {
+  write({ ...MAIN, phones: [{ ...TWELVE, pointer: [-64, 493, 1066] }] })
+  const twelve = phone("twelve")
+  await twelve.fake.swipe("up")
+  await twelve.fake.swipe("left")
+  const main = phone("main")
+  await main.fake.swipe("up")
+  expect([...twelve.log.input, ...main.log.input]).toEqual(["flick 0 -408 10", "flick -318 0 10", "flick 0 -450 10"])
+})
+
+test("an iPhone's pointer travel is three whole numbers that can be a screen's", () => {
+  write(MAIN)
+  const main = phone("main")
+  for (const bad of [[0, 0, 0], [600, 543, 1177], [-71.5, 543, 1177]] as [number, number, number][]) expect(() => main.fake.setPointer(bad)).toThrow("three whole numbers")
+  expect(main.fake.status().pointer).toEqual({ travel: [-71, 543, 1177], from: "default" })
+})

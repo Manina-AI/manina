@@ -31,6 +31,11 @@ export interface RunResult {
   at: string
   goal: string
   phone: string
+  /**
+   * Which of this computer's iPhones it was, as --phone takes it ("iphone:NAME"), when it has several: the name is
+   * the person's own, kept here and never sent anywhere (the record synced to the account has no phone at all).
+   */
+  local?: string
   /** "auto": a planner wrote the steps. "own": the person did. */
   planner: "auto" | "own"
   plan: string

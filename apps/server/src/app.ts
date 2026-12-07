@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, providerBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
@@ -61,6 +61,8 @@ export function createApp(options: AppOptions) {
   const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
   const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), resolveBrain: brain, pauses: options.pauses }
   const runs = new Runs(deps)
+  // A check an iPhone makes by itself while it pairs takes it as any use does.
+  phones.holdFor = (device) => runs.hold(device)
   /** The run a request names in its path. */
   const liveRun = (id: string) => {
     const live = runs.get(id)
@@ -220,6 +222,10 @@ export function createApp(options: AppOptions) {
   app.get("/iphones", (c) => c.json({ phones: phones.statuses() }))
   app.post("/iphone/pair", async (c) => c.json(phones.pair(await named(c))))
   app.post("/iphone/forget", async (c) => c.json(phones.forget(await named(c))))
+  app.post("/iphone/pointer", async (c) => {
+    const { phone, travel } = pointerBody.parse(await c.req.json())
+    return c.json(phones.pointer(iphoneOf(phone), travel))
+  })
   app.get("/iphone/frame", async (c) => new Response(await phones.iphone(await named(c)).frame(), { headers: { "Content-Type": "image/jpeg" } }))
   // The same picture for a client that only shows it (the page in a browser): it never makes this server hold an iPhone.
   app.get("/iphone/screen", async (c) => {

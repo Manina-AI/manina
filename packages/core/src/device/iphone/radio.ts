@@ -4,7 +4,9 @@ import { InputError } from "./hid.ts"
 import { coded } from "../../stats.ts"
 
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
-const OUTDATED = "the Bluetooth helper is older than this Manina: build it again (./native/build.sh), or install Manina again"
+/** Said when the helper is one from before there could be several phones and this computer has more than one. */
+export const HELPER_OUTDATED =
+  "the Bluetooth helper is older than this Manina and drives one iPhone only: build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"
 
 export interface RadioStatus {
   /** The computer's Bluetooth: "powered on", "powered off", "permission denied", … */
@@ -58,6 +60,11 @@ export class Radio {
   private offered: string[] = []
   /** The phones listening now, by their Bluetooth identities. */
   private listening: string[] = []
+  /**
+   * The helper is one from before there could be several phones: it says whether its one phone listens, and sends
+   * every report to that one. It is used as it was while this computer has one phone, and for none beside others.
+   */
+  private single = false
   readonly status = { radio: "starting", advertising: false, stage: "starting" }
 
   /** The radio this computer's phones share, started for the first one. */
@@ -68,7 +75,8 @@ export class Radio {
   constructor(o: RadioOptions) {
     this.owners = [...o.owners]
     this.child = Bun.spawn([nativePath(o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
-    this.send({ op: "init", name: o.name, owners: this.owners, accepting: false, denied: o.denied ?? [] })
+    // `owner` for a helper from before there could be several phones, which knows that alone.
+    this.send({ op: "init", name: o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: false, denied: o.denied ?? [] })
     void this.read()
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
@@ -97,7 +105,6 @@ export class Radio {
         } catch {
           continue
         }
-        if (this.status.radio === OUTDATED) continue
         if (m.event === "radio") {
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
@@ -107,10 +114,10 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") this.status.stage = m.stage
         else if (m.event === "hid") {
-          // A helper built before there could be several phones says `ready` as true or false, and sends every report
-          // to the one device it took: nothing is sent through it.
-          if (!Array.isArray(m.ready)) this.status.radio = OUTDATED
-          this.listening = Array.isArray(m.ready) ? m.ready : []
+          // A helper built before there could be several phones says `ready` as true or false, with the one device
+          // its reports go to.
+          this.single = typeof m.ready === "boolean"
+          this.listening = Array.isArray(m.ready) ? m.ready : m.ready === true && typeof m.id === "string" ? [m.id] : []
           this.offerAgain()
         }
         else if (m.event === "paired") this.paired(m.id)
@@ -151,8 +158,14 @@ export class Radio {
     return view
   }
 
+  /** An old helper (`single`) beside a second phone: it could send one phone's reports to another. */
+  private get outdated(): boolean {
+    return this.single && (this.views.size > 1 || this.owners.length > 1)
+  }
+
   /** What the radio is doing for the phone whose device is `owner`. */
   statusOf(owner: string | undefined): RadioStatus {
+    if (this.outdated) return { ...this.status, radio: HELPER_OUTDATED, advertising: false, ready: false }
     const ready = Boolean(owner && this.listening.includes(owner))
     return { ...this.status, ready, phone: ready ? owner : undefined }
   }
@@ -183,6 +196,7 @@ export class Radio {
 
   /** Send one input report to the device `to`; an InputError when the phone does not take it. */
   async report(to: string | undefined, report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
+    if (this.outdated) throw coded(new InputError(HELPER_OUTDATED), "helper_missing", "iphone.radio")
     if (!to) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer: wait ten seconds and try again; if it stays so, `manina doctor` says what to do"), "bluetooth_lost", "iphone.radio")
     const ticket = ++this.ticket
     const accepted = new Promise<boolean | undefined>((resolve) => {

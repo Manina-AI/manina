@@ -9,11 +9,21 @@
   share this Mac's one Bluetooth keyboard and pointer, and each report goes to its own phone. With several paired,
   `--phone iphone` is refused and names them; `manina iphone status` shows each, `manina devices` lists each as
   `iphone:NAME`, and `manina iphone forget NAME` forgets one. One iPhone pairs at a time. With one iPhone nothing
-  changes: it is still `--phone iphone` and **Manina**, and iphone.json is read as it is (it is written as a list
-  of phones the next time something in it changes). Not yet tried with two phones.
+  changes: it is still `--phone iphone` and **Manina**, and iphone.json keeps the shape an older Manina reads.
+  After a second iPhone is added, an older Manina still drives the first one and leaves the others alone. Four
+  iPhones at most on one Mac. Not yet tried with two phones.
   A picture on one phone's receiver that comes from another of them (chosen under the wrong name) is not taken
-  for that phone's and never costs it its pairing: `manina iphone status` says which name to choose. Each iPhone
-  can have its own pointer travel: `MANINA_POINTER_WORK="x0 width height"` for `iphone:work`.
+  for that phone's and never costs it its pairing: `manina iphone status` and `manina doctor` say which name to
+  choose. Each iPhone can have its own pointer travel, `manina iphone pointer NAME X0 WIDTH HEIGHT` (or
+  `MANINA_POINTER_WORK="x0 width height"` for `iphone:work`); swipes follow it. A forgotten iPhone leaves Screen
+  Mirroring at once and its Bluetooth device is never taken as another iPhone's; a name nothing paired as is let
+  go when its three minutes end. `manina runs` and `manina history` show which iPhone, by its name here (never
+  sent to the account). A Bluetooth helper from before this drives one iPhone as before, and with more says to
+  build it again.
+- `manina iphone pair` on an iPhone that is already paired and working no longer costs it its pairing: the
+  device it has keeps its place while it listens, mirroring from its own address is not cut off, and the pointer
+  check during pairing looks only at a device that is new, twice before turning it away, and waits for any task or
+  command on the phone. The phone's own device is checked at its first use, as before.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth

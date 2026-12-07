@@ -14,14 +14,19 @@ afterAll(() => {
   else process.env.MANINA_CONFIG_DIR = before
 })
 const file = () => join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
-const saved = () => JSON.parse(readFileSync(file(), "utf8")).phones
+/** The phones as iphone.json has them now: the first one is the file's own fields (as an older Manina reads it). */
+const saved = () => {
+  const { phones = [], former: _, ...first } = JSON.parse(readFileSync(file(), "utf8"))
+  const isMain = (p: { name: string }) => p.name === "main"
+  return [...(first.identity ? [{ ...first, name: "main" }] : phones.filter(isMain)), ...phones.filter((p: { name: string }) => !isMain(p))]
+}
 
 /**
  * The phone `name` as iphone.json has it, with no phone behind it: Bluetooth device `owner` listens, the receiver
  * says a session began from `sender`, and the pointer never shows on the picture (`moves`: it does).
  */
 function phone(name: string, sender: string | undefined, { moves = false, pairing = false } = {}) {
-  const me = JSON.parse(readFileSync(file(), "utf8")).phones.find((p: { name: string }) => p.name === name)
+  const me = saved().find((p: { name: string }) => p.name === name)
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
   const denied: string[] = []
   let shown = 0
@@ -95,18 +100,22 @@ test("one phone alone is turned away as before, whatever the receiver says", asy
   expect(denied).toEqual(["A"])
 }, 20_000)
 
-test("the pointer's travel: the phone's own MANINA_POINTER_NAME, else MANINA_POINTER, else the 15 Pro Max's", () => {
+test("the pointer's travel: the phone's own MANINA_POINTER_NAME, else MANINA_POINTER, else its saved setting, else the 15 Pro Max's", () => {
   const keep = { ...process.env }
+  const travel = (name: string, saved?: number[]) => pointerTravel(name, saved).travel
   try {
     delete process.env.MANINA_POINTER
     delete process.env.MANINA_POINTER_TWELVE
-    expect(pointerTravel("twelve")).toEqual([-71, 543, 1177])
+    expect(pointerTravel("twelve")).toEqual({ travel: [-71, 543, 1177], from: "default" })
+    expect(pointerTravel("twelve", [-64, 493, 1066])).toEqual({ travel: [-64, 493, 1066], from: "saved" })
+    // A saved value that cannot be a screen's is not used.
+    expect(travel("twelve", [0, 0, 0])).toEqual([-71, 543, 1177])
     process.env.MANINA_POINTER = "-70 540 1170"
-    expect(pointerTravel("twelve")).toEqual([-70, 540, 1170])
+    expect(pointerTravel("twelve", [-64, 493, 1066])).toEqual({ travel: [-70, 540, 1170], from: "env" })
     process.env.MANINA_POINTER_TWELVE = "-64 493 1066"
-    expect([pointerTravel("twelve"), pointerTravel("main")]).toEqual([[-64, 493, 1066], [-70, 540, 1170]])
+    expect([travel("twelve"), travel("main")]).toEqual([[-64, 493, 1066], [-70, 540, 1170]])
     process.env.MANINA_POINTER_MY_PHONE = "-60 480 1000"
-    expect(pointerTravel("my-phone")).toEqual([-60, 480, 1000])
+    expect(travel("my-phone")).toEqual([-60, 480, 1000])
   } finally {
     for (const key of ["MANINA_POINTER", "MANINA_POINTER_TWELVE", "MANINA_POINTER_MY_PHONE"]) {
       if (keep[key] === undefined) delete process.env[key]

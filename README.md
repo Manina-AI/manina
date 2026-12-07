@@ -79,11 +79,12 @@ For three minutes a phone may pair, and the first one that starts mirroring beco
 
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring.
 
-**More than one iPhone:** `manina iphone pair NAME` pairs another one, called NAME (letters, digits, `-` and `_`),
-the same way, except that it mirrors to **Manina NAME**. Each is then `--phone iphone:NAME` (the first is
+**More than one iPhone:** `manina iphone pair NAME` pairs another one, called NAME (up to 20 letters, digits and
+`-`), the same way, except that it mirrors to **Manina NAME**. Each is then `--phone iphone:NAME` (the first is
 `iphone:main`), and each can run a task at the same time as the others. With several paired, `--phone iphone`
-is refused and the names are listed. One iPhone pairs at a time. Two iPhones at once are not yet tried on real
-phones.
+is refused and the names are listed. One iPhone pairs at a time, four at most on one Mac. A model other than the
+15 Pro Max needs its pointer travel: `manina iphone pointer NAME X0 WIDTH HEIGHT` (see below). Two iPhones at once
+are not yet tried on real phones.
 
 | Command | |
 |---|---|
@@ -99,8 +100,9 @@ phones.
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
   A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
   Its travel was measured on an iPhone 15 Pro Max at the default tracking speed; for another phone or speed set
-  `MANINA_POINTER="x0 width height"` (in pointer units); for one of several iPhones only, `MANINA_POINTER_NAME`
-  (`MANINA_POINTER_WORK` for `iphone:work`).
+  `manina iphone pointer [NAME] X0 WIDTH HEIGHT` (in pointer units; `default` goes back), which is kept for that
+  iPhone; `MANINA_POINTER="x0 width height"`, or for one of several iPhones `MANINA_POINTER_NAME`
+  (`MANINA_POINTER_WORK` for `iphone:work`), comes before it.
 - **Opening an app**, in a `manina run`, goes home with a swipe up from the home bar, brings up Spotlight with
   Cmd+Space, types the app's name and taps the icon if it can locate it, otherwise pressing Return.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the

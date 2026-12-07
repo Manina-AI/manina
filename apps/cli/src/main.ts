@@ -29,6 +29,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   devices                          phones this computer reaches (Android over adb; the iPhones paired with this Mac)
   iphone pair | status | forget    an iPhone, from a Mac: it mirrors its screen here, and this Mac is its keyboard and pointer
                                    (iphone pair NAME: another iPhone beside the first, then --phone iphone:NAME)
+  iphone pointer [NAME] [X0 W H]   how far the pointer travels on an iPhone other than a 15 Pro Max (docs: phones.md)
   iphone shot FILE                 the mirrored screen now
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)

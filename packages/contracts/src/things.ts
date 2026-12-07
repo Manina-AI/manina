@@ -62,6 +62,16 @@ export interface IPhoneStatus {
   phoneIp: string | null
   /** Seconds left in which a new phone may pair and start mirroring; 0 when closed. */
   pairingSeconds: number
+  /**
+   * Another of this Mac's iPhones mirrors to this one's receiver now, by its name: the picture is not this phone's
+   * (`mirroring` is false), and nothing was turned away for it.
+   */
+  otherPicture?: string
+  /**
+   * The pointer's travel on this phone ("x0 width height" in `move` units) and where it comes from: an environment
+   * key, `manina iphone pointer`, or the iPhone 15 Pro Max's it was measured on.
+   */
+  pointer?: { travel: readonly [number, number, number]; from: "env" | "saved" | "default" }
 }
 
 export interface ProviderInfo {

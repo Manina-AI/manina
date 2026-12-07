@@ -105,6 +105,8 @@ export interface LiveRun {
   goal: string
   /** The phone's name. */
   phone: string
+  /** Which of this Mac's iPhones, as --phone takes it ("iphone:NAME"), when it is not the only one: for this computer alone. */
+  local?: string
   /** How many steps it has done. */
   steps: number
   /** The question it waits on, if any. */
@@ -226,6 +228,12 @@ export const phoneBody = z.object({ phone: z.string().optional() })
  * it: while a run or a direct command has the iPhone, it is refused with 409 and code `busy`, and nothing is sent.
  */
 export const inputBody = z.object({ line: z.string().min(1), phone: z.string().optional() })
+
+/**
+ * POST /iphone/pointer: set an iPhone's pointer travel ("x0 width height" in `move` units, as MANINA_POINTER takes
+ * it), or with null go back to the one it was measured with. Answered with the phone's status.
+ */
+export const pointerBody = z.object({ phone: z.string().optional(), travel: z.tuple([z.number().int(), z.number().int(), z.number().int()]).nullable() })
 
 /**
  * GET /phones/screen: the phone's screen now, for whoever looks at it and decides themselves. No model sees it.

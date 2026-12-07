@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection } from "@manina/client"
-import { VERSION } from "@manina/core"
+import { HELPER_OUTDATED, VERSION } from "@manina/core"
 import type { DeviceInfo, IPhoneStatus } from "@manina/contracts"
 import { iphoneChecks } from "../src/doctor.ts"
 import { Output } from "../src/output.ts"
@@ -225,6 +225,14 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("wait ten seconds")])
+  // Several iPhones: what to choose on each, by its own name.
+  expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring > Manina twelve")]])
+  expect(iphoneChecks({ ...base, name: "twelve", receiver: "Manina twelve", mirroring: false, otherPicture: "main" }).find((c) => c.name === "mirroring")).toMatchObject({
+    ok: false,
+    saw: 'the picture on "Manina twelve" is the iPhone "main"',
+    next: 'ask the person to choose, under Screen Mirroring, Manina on the iPhone "main" and Manina twelve on this one',
+  })
+  expect(failing({ bluetooth: HELPER_OUTDATED, keyboard: false })[0]).toEqual(["bluetooth", "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"])
 })
 
 

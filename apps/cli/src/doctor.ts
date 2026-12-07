@@ -1,7 +1,7 @@
 import { ServerError, type Connection } from "@manina/client"
 import type { Account, AuthState, DeviceInfo, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
-import { configDir } from "@manina/core"
+import { configDir, HELPER_OUTDATED } from "@manina/core"
 import { join } from "node:path"
 import { colors, paint, printable, type Output } from "./output.ts"
 
@@ -142,6 +142,11 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
         }
       }
       const said = message(error)
+      // Several iPhones, and this one's pointer did not show on a picture not known to be its own: nothing was turned away.
+      if (d.platform === "iphone" && error instanceof ServerError && error.code === "other_device" && said.startsWith("the pointer of iphone:")) {
+        checks.push({ name: "pointer", ok: false, saw: `${phone}: ${said}`, next: "the person checks that each iPhone mirrors to its own name (Screen Mirroring > Manina NAME) and that AssistiveTouch is on; then `manina doctor` again" })
+        continue
+      }
       const readerMissing = error instanceof ServerError && error.stage === "iphone.ocr" && (error.code === "unsupported" || error.code === "helper_missing")
       checks.push({
         name: "screen",
@@ -165,7 +170,8 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
 export function iphoneChecks(s: IPhoneStatus): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
-  checks.push({ name: "bluetooth", ok: on, saw: s.bluetooth, ...(on ? {} : { next: "turn Bluetooth on in this Mac's Control Centre (and allow Manina to use it in System Settings > Privacy & Security > Bluetooth)" }) })
+  const outdated = s.bluetooth === HELPER_OUTDATED
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? "the Bluetooth helper is older than this Manina" : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : "turn Bluetooth on in this Mac's Control Centre (and allow Manina to use it in System Settings > Privacy & Security > Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (pointerRefused(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired) {
@@ -176,7 +182,10 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
   checks.push(
     s.mirroring
       ? { name: "mirroring", ok: true, saw: `on${s.model ? ` (${s.model})` : ""}` }
-      : { name: "mirroring", ok: false, saw: "off: there is no picture", next: "ask the person to open Control Centre on the iPhone and choose Screen Mirroring > Manina (needed again after every server restart)" },
+      : s.otherPicture
+        ? // Nothing was turned away for it: the person chooses the right name on each phone.
+          { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `ask the person to choose, under Screen Mirroring, ${s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`} on the iPhone "${s.otherPicture}" and ${s.receiver} on this one` }
+        : { name: "mirroring", ok: false, saw: "off: there is no picture", next: `ask the person to open Control Centre on the iPhone and choose Screen Mirroring > ${s.receiver ?? "Manina"} (needed again after every server restart)` },
   )
   return checks
 }

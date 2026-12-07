@@ -185,17 +185,46 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
 - **Bluetooth: one helper for all.** A Mac has one Bluetooth address and one GATT database, so two `radio`
   processes cannot both be a keyboard. The one helper serves every phone that paired (`owners`), and each report
   names the phone it goes to (`"to"`); `hid` says which phones listen. `radio.ts` is one `Radio` for the computer
-  and a `RadioView` for each phone.
+  and a `RadioView` for each phone. What a phone reads back of a report is what was sent to it, never another's.
+- **Old and new side by side**, for while an update leaves one of them behind: a server from before (it sends
+  `owner`, no `owners`) gets from the new helper what it knew, one phone, and its reports, which name none, go to
+  that phone. The new server with a helper from before drives one iPhone as before; with a second, the helper is
+  said to be out of date (rebuild it, restart the server) and no report goes through it.
+- **Names**: 1 to 20 letters, digits and `-`, beginning with a letter or a digit (never taken for an option, and
+  one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Four iPhones at most (`MAX_IPHONES`):
+  each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at 5 frames a
+  second each), and a Bluetooth link to the one helper. Four is a guess at what a Mac's Bluetooth controller holds
+  beside its own keyboard, mouse and headphones; only two were meant to be tried.
 - **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
   phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
-- **iphone.json** is `{"phones": [{name, identity, owner, phoneIp, denied}]}`. The one-phone file from before is
-  read as the phone `main`, and written in the new shape when something in it changes.
+- **iphone.json** keeps the first phone (`main`) as the file's own fields, exactly the one-phone file from before
+  (`{identity, owner, phoneIp, denied}`), so that an older Manina reads it; the other phones are beside them in
+  `phones` (`[{name, identity, owner, ...}]`), and `former` keeps the Bluetooth device of each phone forgotten
+  under the name it had. With one phone the file is the old one. **Going back** to an older Manina after a second
+  phone was added: it reads and drives `main` alone, keeps the rest of the file as it found it (this version reads
+  back whatever it changed in `main`), and the other phones are not driven until this version runs again. If
+  `main` was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
+  (`{"phones": [{"name": "main", ...}]}`) is read too.
+- **Leftovers and forgetting**: a name nothing paired as is let go when its window closes (a mistyped `pair wrok`
+  leaves nothing behind); one not paired is never among the phones `--phone iphone` or `pair`/`forget` without a
+  name choose from. `forget NAME` beside other paired phones stops that phone's receiver at once (it leaves Screen
+  Mirroring) and takes it out of the file (`main` keeps its identity there); its Bluetooth device, still bonded with
+  the Mac, is never taken as another name's in a later pairing (it is said to pair it again under its old name).
 - **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
   NAME's window is open (one window at a time), the new Bluetooth device that pairs is NAME's, unless it is already
   another phone's; the first new IPv4 sender on NAME's receiver is NAME's address, unless it is another phone's
   (that one is dropped and the next waited for); and `verify` (the pointer moved on that device, looked for on
   NAME's picture) turns the device away if they are not one phone, as with one phone. A device turned away gives
   way to the one that paired before it in the same window.
+- **Pairing a phone that is already paired** (`pair NAME` again, `pair` with one phone) changes nothing that works,
+  and here this version differs from the one before on purpose: the device the phone has keeps its place while it
+  listens (before, any device that paired in the window took it); a phone mirroring from its own address keeps it
+  (before, the receiver was opened to any sender, which also cut off the picture); the timed check every two seconds
+  looks only at a device new in this window, never at the one the phone had (that one is checked at its first use,
+  as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
+  under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
+  (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
+  it had. A check at first use still turns a device away at once, as before.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
   IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
   begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
@@ -204,7 +233,15 @@ Written, **not tried**. One Mac holds several iPhones, each with a name (`manina
   session is surely this phone's: the only phone, or its own AirPlay id, or (pairing for the first time) every other
   phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
 - **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
-  `MANINA_POINTER`, else the 15 Pro Max's.
+  `MANINA_POINTER`, else what `manina iphone pointer NAME X0 WIDTH HEIGHT` kept for that phone (`pointer` in
+  iphone.json), else the 15 Pro Max's. Swipes (`FLICKS`), the edge swipe back and drags scale with it. An iPhone 12
+  should be about `-64 493 1066` (390×844 points against 430×932): read, not measured.
+- **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
+  synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
+  of a run says the model of phone, not its name.
+- **The web page** shows one iPhone: `/iphone/screen` without a name is refused with several (409, `several_phones`),
+  not said to be missing. It still needs a choice of iPhone (`?phone=iphone:NAME` on `/iphone/screen`, the phone
+  for a run), the list from `/iphones`, and the name on each run.
 
 To do, with two phones in hand:
 
@@ -217,6 +254,13 @@ To do, with two phones in hand:
       `main`'s, and nothing is turned away.
 - [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, and on Wi-Fi and on a cable.
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
+- [ ] `manina iphone pair` on the first phone while it works: nothing about it changes, and it is not turned away.
+- [ ] `manina iphone forget work`: **Manina work** leaves Screen Mirroring at once; then `pair third` with work still
+      in range: work's device is not taken.
+- [ ] Both dragging or swiping at once: does one phone's traffic change how far the other's pointer goes (iOS
+      accelerates by the pace of the reports)? Cut one phone's Bluetooth mid-drag: is a button left down after it
+      comes back?
+- [ ] A server from main with this helper, and this server with main's helper, one phone each: as on main.
 
 ### 3. Worth trying on the Mac first: touches instead of a pointer
 
