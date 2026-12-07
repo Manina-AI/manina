@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina login` with no provider signs in to the Manina account straight away, instead of asking which provider to
+  connect; `/login` in the terminal interface does the same. `manina login manina` still works. The list of
+  providers is now `manina login --other`, and comes up too when `--key`, `--api`, `--model`, `--vision`,
+  `--anthropic` or `--device` is given without a provider.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth

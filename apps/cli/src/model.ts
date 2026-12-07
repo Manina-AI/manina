@@ -75,7 +75,7 @@ async function list(api: Connection, out: Output, args: string[]): Promise<void>
   // The Manina account is one choice, not a list of models: it is said with the others when it is signed in.
   const manina = !args[0] && (await api.get<AuthState>("/auth")).providers.some((p) => p.id === "manina" && p.connected)
   if (manina) lines.unshift(`${"manina".padEnd(48)} sees  Manina (your account: it acts and plans)`)
-  if (lines.length === 0) lines.push("No models: connect Manina or a provider with `manina login`, or name one: manina model list PROVIDER")
+  if (lines.length === 0) lines.push("No models: sign in to Manina with `manina login` or connect a provider with `manina login --other`, or name one: manina model list PROVIDER")
   else lines.push("", '"sees": it takes pictures, so it can be the actor (manina model actor PROVIDER/MODEL).')
   out.print(manina ? [{ id: "manina", name: "Manina", vision: true, chat: true }, ...models] : models, lines.join("\n"))
 }

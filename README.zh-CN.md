@@ -23,7 +23,7 @@ agent 可以自己一步步操作手机，也可以把整个任务交给 Manina 
 ```sh
 manina iphone pair             # 按提示在 iPhone 上配对并开启屏幕镜像
 manina skill install           # 给 Claude Code 和 Codex 安装 skill
-manina login manina            # 可选：把整个任务交给 Manina 自己的模型
+manina login                   # 可选：把整个任务交给 Manina 自己的模型
 ```
 
 在这个终端里新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
@@ -98,7 +98,7 @@ manina skill install      # 同时装给 Claude Code 和 Codex；只装一个：
 ### 4. 登录 Manina
 
 ```sh
-manina login manina       # 在浏览器里打开登录页
+manina login              # 在浏览器里打开登录页
 ```
 
 首次配置后，`manina run` 默认使用 Manina 自己的模型规划和执行，从你的账号扣费。`manina auth` 显示已连接的账号和模型配置。直接操作手机无需 Manina 账号。
@@ -217,7 +217,7 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 
 | 命令 | |
 |---|---|
-| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login manina`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
+| `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
 | `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
 | `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
@@ -289,13 +289,13 @@ CLI 会在允许发送统计之前把提示写入标准错误输出；统计内�
 - `manina web` 不把这个地址交给启动浏览器的程序（程序的参数可能被这台电脑上的其他账号读到）：它让浏览器打开配置目录里的 `web.html`（权限 0600），再由这个文件跳转过去。服务进程结束时删除该文件。服务进程的所有响应都不允许浏览器缓存。
 - 请求里对这台电脑的称呼不是 `127.0.0.1` 或 `localhost` 的，一律拒绝：别处的网页没法把自己的域名指向这台电脑来访问服务进程。
 
-`manina login manina` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
+`manina login` 打开登录页；你允许这台电脑之后，页面把会话发到 `127.0.0.1` 上一个一次性端口。凭据保存在配置目录的 `auth.json`（权限 0600）。
 
 ## 高级：自己的模型服务
 
 `manina run` 是为 Manina 账号做的。它也可以用你自己的模型服务（API key）运行。已有的服务商保留供开发使用，不再添加新的服务商。
 
-`manina login` 列出可以接入的服务，`manina login 名称` 直接接入某一个。
+`manina login 名称` 接入某一个服务，`manina login --other` 列出可以接入的服务。
 
 | 服务 | 作用 | 接入方式 |
 |---|---|---|
