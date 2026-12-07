@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { Radio } from "../src/device/iphone/radio.ts"
 
 // A stand-in for the helper's `radio`: it writes down every line it is sent, says phones A and B listen, takes
-// every report, and when a window opens says that A (a phone already) and then C paired.
+// every report, and when a window opens says that A (a phone already) and then C paired. A stand-in started while
+// many other tests run can take over a second to say its first line: it is given five.
 const dir = mkdtempSync(join(tmpdir(), "manina-radio-"))
 writeFileSync(
   join(dir, "fake-helper"),
@@ -36,7 +37,7 @@ test("one radio for several phones: each report goes to its own phone, and a new
   const b = radio.view({ owner: () => "B", paired: () => {} })
   let mine: string | undefined
   const c = radio.view({ owner: () => mine, paired: (id) => (offered.push(id), (mine = id)) })
-  for (let i = 0; i < 100 && !a.status.ready; i++) await Bun.sleep(10)
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
   expect([a.status.ready, b.status.ready, c.status.ready]).toEqual([true, true, false])
 
   await Promise.all([a.report(2, new Uint8Array(5)), b.report(1, new Uint8Array(8))])
@@ -70,7 +71,7 @@ done
   chmodSync(join(dir, "old-helper"), 0o755)
   const radio = new Radio({ host: { helper: "old-helper", receiver: "receiver", lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
   const a = radio.view({ owner: () => "A", paired: () => {} })
-  for (let i = 0; i < 100 && !a.status.ready; i++) await Bun.sleep(10)
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
   expect(a.status).toMatchObject({ ready: true, phone: "A" })
   await a.report(2, new Uint8Array(5))
   const sent = readFileSync(join(dir, "old-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
