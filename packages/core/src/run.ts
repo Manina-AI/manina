@@ -681,27 +681,34 @@ class Loop {
   }
 
   /**
-   * The actor's answer for this step's screen, `shot`. When Manina's model answers the actor's request with 502, 503
-   * or 504 (`isBusy`), wait, take a new screenshot and, if it is the same screen as `shot` (`screenChanged`), ask
-   * again with it: up to 3 more times, within 20 s of the first busy answer in real time. Nothing else of the step
-   * is done again. Ends with the busy answer's error, as when nothing is asked again, when the limit is reached, the
-   * wait would pass it or did, or the screen changed while it waited: the step goes on only from the screen it
-   * recorded. Stop is looked at before and after each wait, after the new screenshot and after an answer asked
-   * again, which is then dropped.
+   * The actor's answer for this step's screen, `shot`, and the screen it answered for. When Manina's own actor (id
+   * "manina") gets 502, 503 or 504 as the direct answer to its request (`isBusy`), wait, take a new screenshot and, if
+   * it is the same screen as `shot` (the same size, and not `screenChanged`), ask again with it: up to 3 more times,
+   * and no ask started later than 20 s after the first busy answer, in real time. Nothing else of the step is done
+   * again. An answer to an ask again comes with its screenshot, which the step goes on with: it is made the run's
+   * current picture, the live picture and the last of the screens seen. Ends with the busy answer's error, as when
+   * nothing is asked again, when the limit is reached or the screen is not the same. Stop is looked at before and
+   * after each wait, after the new screenshot and after an answer asked again, which is then dropped; from that
+   * last look to the return there is no await.
    */
-  private async whenBusy(shot: Shot, ask: (shot: Shot) => Promise<ActResult>): Promise<ActResult> {
+  private async whenBusy(shot: Shot, ask: (shot: Shot) => Promise<ActResult>): Promise<{ answer: ActResult; shot: Shot }> {
     const { wait = sleep, now = Date.now, random = Math.random } = this.o.busy ?? {}
+    const hosted = this.brain.actor.id === "manina"
     const stopped = () => this.o.signal?.reason ?? new Error("stopped")
     let look = shot
     let since: number | undefined
     for (let repeats = 0; ; repeats++) {
-      let busy: ApiError
+      let busy: ApiError & { answer: { retryAfter: string | null } }
       try {
         const answer = await ask(look)
-        if (repeats > 0 && this.stopped) throw stopped()
-        return answer
+        if (repeats === 0) return { answer, shot }
+        if (this.stopped) throw stopped()
+        this.current = look
+        this.o.onShot?.(look)
+        if (this.seen.at(-1) === shot) this.seen = [...this.seen.slice(0, -1), look]
+        return { answer, shot: look }
       } catch (error) {
-        if (!isBusy(error) || this.stopped) throw error
+        if (!hosted || !isBusy(error) || this.stopped) throw error
         busy = error
       }
       since ??= now()
@@ -716,7 +723,10 @@ class Loop {
         throw this.stopped ? stopped() : busy
       }
       if (this.stopped) throw stopped()
-      if (screenChanged(shot, look)) throw busy
+      const same = look.frameWidth === shot.frameWidth && look.frameHeight === shot.frameHeight && look.width === shot.width && look.height === shot.height
+      if (!same || screenChanged(shot, look)) throw busy
+      // No ask is started later than 20 s after the first busy answer.
+      if (now() - since > BUSY_WAIT_MS) throw busy
     }
   }
 
@@ -793,7 +803,7 @@ class Loop {
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     try {
-      answer = await this.whenBusy(shot, (shot) =>
+      ({ answer, shot } = await this.whenBusy(shot, (shot) =>
         this.brain.actor.act({
           goal: this.goal,
           shot,
@@ -802,7 +812,7 @@ class Loop {
           runId: this.result.id,
           signal: this.o.signal,
         }),
-      )
+      ))
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
     }

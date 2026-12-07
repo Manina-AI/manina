@@ -4,14 +4,15 @@
 
 - With Manina's own actor, a busy model no longer ends the run as `error` at once. When Manina answers the actor's
   request for a step with 502, 503 or 504, the run waits (the seconds of `Retry-After`, or else about 1, 2 and 4
-  seconds, giving up 20 seconds after the first busy answer), takes a new screenshot and, if the screen is the same,
-  asks the actor again with it, up to three times. Nothing else of the step is done again, and it is still one step.
-  If the model is still busy, or the screen changed while the run waited, the run ends as `error` as before.
-  Stopping the run during a wait ends the wait at once: no further call to the model, and nothing done on the phone.
-  A call that cannot connect, gets no answer in time or is refused is not asked again, and nothing else is: the
-  planner, finding an element, your account, saved tasks and history are tried once, as before. Each ask again is a
-  new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was lost on its
-  way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges for one step.
+  seconds; no ask is started later than 20 seconds after the first busy answer), takes a new screenshot and, if it
+  shows the same screen at the same size, asks the actor again with it, up to three times; the rest of the step goes
+  on with that screenshot. Nothing else of the step is done again, and it is still one step. If the model is still
+  busy, or the screen changed while the run waited, the run ends as `error` as before. Stopping the run ends a wait
+  at once, and no further ask is made. A call that cannot connect, gets no answer in time or is refused is not asked
+  again, and nothing else is: the planner, finding an element, your account, saved tasks and history are tried once,
+  as before. Each ask again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but
+  if an answer was lost on its way back after Manina had charged for it, the next ask is charged too: up to three
+  extra actor charges for one step.
 - The provider `openai` is listed as "OpenAI API key" instead of "OpenAI", beside "OpenAI Codex" (the ChatGPT plan):
   the two names now say how each is connected. Its id is still `openai`.
 - `manina login [PROVIDER]` and `manina logout [PROVIDER]` take the place of `manina auth login` and `manina auth

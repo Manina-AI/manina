@@ -1467,7 +1467,8 @@ const tapAt = (x: number, y: number) => Response.json({ op: "TAP", op_prob: 0.95
 const finished = () => Response.json({ op: "DONE", op_prob: 0.95, step: "done" })
 const busy = (after?: string | string[], status = 503) => () =>
   new Response("{}", { status, headers: new Headers([after ?? []].flat().map((value) => ["Retry-After", value] as [string, string])) })
-const busyError = (after: string | null = "1") => new ApiError("unavailable", 503, false, after)
+/** A 503 that answered the hosted actor's own request. */
+const busyError = (after: string | null = "1", status = 503) => new ApiError("unavailable", status, false, { retryAfter: after })
 
 /** A test clock: each wait moves it on by its length, plus `late` ms. */
 function clock(late = 0) {
@@ -1497,14 +1498,21 @@ function account(acts: ((image: string) => Response)[], plans: (() => Response)[
 
 /**
  * A phone whose screen is screen `screen.now` (0 or 1, two pages far apart), counting the pictures taken of it. Each
- * picture differs in the status bar (as its clock would), which the test for the same screen leaves out.
+ * picture differs in the status bar (as its clock would), which the test for the same screen leaves out. `dots`
+ * small squares (one thumbnail pixel each) differ from the page; `scale` 2 is the same screen at twice the size.
  */
-function screens() {
-  const { device, did } = phone()
-  const screen = { now: 0, frames: 0 }
+function screens(source = "adb") {
+  const { device, did } = phone(false, source)
+  const screen = { now: 0, frames: 0, dots: 0, scale: 1 }
   const frame = async () => {
     const n = ++screen.frames
-    return png(540, 1170, (x, y) => (y < 20 ? (x < n * 20 ? 255 : 0) : (y < 585) === (screen.now === 0) ? 255 : 0))
+    const { now, dots, scale } = screen
+    return png(540 * scale, 1170 * scale, (px, py) => {
+      const [x, y] = [Math.floor(px / scale), Math.floor(py / scale)]
+      if (y < 20) return x < n * 20 ? 255 : 0
+      if (y >= 600 && y < 606 && x < dots * 6) return 255
+      return (y < 585) === (now === 0) ? 255 : 0
+    })
   }
   return { device: { ...device, frame } as Device, did, screen }
 }
@@ -1541,27 +1549,24 @@ test("a busy model's step asks again with a new screenshot of the same screen, a
 // The review of #110 (round 3): the screen went A, A, then B with a 503, then A again. The look at B had left its
 // traces, and A was tapped a third time. Now a screen that changed while the run waited ends the run as main does.
 test("a screen that changed while the run waited ends the run on that 503, as main; nothing of the failed look is kept", async () => {
-  for (const order of [[1, 0], [0, 1]]) {
-    const { device, did, screen } = screens()
+  // The screen is A for two taps, B at step 3 (503), then A while the run waits; and the reverse, A then B.
+  for (const [third, during] of [[1, 0], [0, 1]] as const) {
+    const { device, did, screen } = screens("iphone")
     let acts = 0
     const actor: Actor = {
-      id: "a",
+      id: "manina",
       act: async () => {
         acts++
-        if (acts === 3) {
-          screen.now = order[1]!
-          throw busyError()
-        }
-        if (acts === 2) screen.now = order[0]!
+        if (acts === 2) screen.now = third
+        if (acts === 3) throw busyError()
         return answer({ point: { x: 15, y: 25 }, present_prob: 0.9 })
       },
       locate: nowhere,
     }
     const { busy, waits } = clock()
     let stats: RunStats | undefined
-    // The screen changes during the wait.
-    const changing = { ...busy, wait: async (ms: number) => (await busy.wait(ms), void (screen.now = order[1] === 0 ? 0 : 1)) }
-    screen.now = 0
+    // The screen changes 30 ms into the wait.
+    const changing = { ...busy, wait: async (ms: number) => (await busy.wait(ms), await Bun.sleep(30), void (screen.now = during)) }
     const result = await run({ actor }, device, { goal: "g", busy: changing, onStats: (s) => (stats = s) })
     expect(result).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
     expect(stats).toMatchObject({ failure_code: "account_unavailable", failure_stage: "manina.api", error_class: "ApiError", http_status: 503, failed_step: 3 })
@@ -1668,7 +1673,7 @@ test("the 20 s are real time since the first busy answer: a late wake asks no mo
   // Time the actor takes counts too: two asks of 9 s each after the first.
   let acts = 0
   const { busy: fake, waits, tick } = clock()
-  const actor: Actor = { id: "a", act: async () => (acts++ && tick(9_000), Promise.reject(busyError(null))), locate: nowhere }
+  const actor: Actor = { id: "manina", act: async () => (acts++ && tick(9_000), Promise.reject(busyError(null))), locate: nowhere }
   expect((await run({ actor }, screens().device, { goal: "g", busy: fake })).status).toBe("error")
   expect([acts, waits]).toEqual([3, [1000, 2000]])
 })
@@ -1678,9 +1683,10 @@ test("the 20 s are real time since the first busy answer: a late wake asks no mo
 test("only an HTTP 502, 503 or 504 answering the actor's request is asked again", async () => {
   const refused = Object.assign(new TypeError("Unable to connect"), { code: "ConnectionRefused" })
   const cases: [string, () => Error, number][] = [
-    ["502", () => new ApiError("unavailable", 502), 4],
-    ["503", () => new ApiError("unavailable", 503), 4],
-    ["504", () => new ApiError("unavailable", 504), 4],
+    ["502", () => busyError(null, 502), 4],
+    ["503", () => busyError(null, 503), 4],
+    ["504", () => busyError(null, 504), 4],
+    ["503 after a redirect", () => new ApiError("unavailable", 503), 1],
     ["refused", () => refused, 1],
     ["timed out", () => new ApiError("unavailable", 0, true), 1],
     ["DOMException timeout", () => new DOMException("The operation timed out.", "TimeoutError"), 1],
@@ -1694,17 +1700,22 @@ test("only an HTTP 502, 503 or 504 answering the actor's request is asked again"
   ]
   for (const [name, error, expected] of cases) {
     let acts = 0
-    const actor: Actor = { id: "a", act: async () => (acts++, Promise.reject(error())), locate: nowhere }
+    const actor: Actor = { id: "manina", act: async () => (acts++, Promise.reject(error())), locate: nowhere }
     const { busy, waits } = clock()
     const result = await run({ actor }, screens().device, { goal: "g", busy })
     expect([name, result.status, acts, waits.length]).toEqual([name, "error", expected, expected - 1])
   }
+  // Any other actor, even one throwing the hosted client's 503 (an adapter that calls it, and may try again itself): one ask.
+  let other = 0
+  const adapter: Actor = { id: "custom", act: async () => (other++, Promise.reject(busyError())), locate: nowhere }
+  expect((await run({ actor: adapter }, screens().device, { goal: "g", busy: clock().busy })).status).toBe("error")
+  expect(other).toBe(1)
   // The phone failing to tap is not asked again, nor is the actor.
   let acts = 0
   let taps = 0
-  const actor: Actor = { id: "a", act: async () => (acts++, answer({ point: { x: 15, y: 25 }, present_prob: 0.9 })), locate: nowhere }
+  const actor: Actor = { id: "manina", act: async () => (acts++, answer({ point: { x: 15, y: 25 }, present_prob: 0.9 })), locate: nowhere }
   const { device } = screens()
-  const failing: Device = { ...device, tap: async () => (taps++, Promise.reject(new ApiError("unavailable", 503, false, "1"))) }
+  const failing: Device = { ...device, tap: async () => (taps++, Promise.reject(busyError())) }
   expect((await run({ actor }, failing, { goal: "g", busy: clock().busy })).status).toBe("error")
   expect([acts, taps]).toEqual([1, 1])
 })
@@ -1769,7 +1780,7 @@ test("Stop before, during or after a wait, after the new screenshot or during an
     let acts = 0
     // The actor does not look at the signal: Stop during its second ask leaves its answer to be dropped.
     const actor: Actor = {
-      id: "a",
+      id: "manina",
       act: async () => {
         acts++
         if (acts === 1 && when === "before") stop.abort()
@@ -1799,11 +1810,136 @@ test("Stop before, during or after a wait, after the new screenshot or during an
 // The review of #110 (round 3): the step's time was the last ask's alone, 0 where the step took 1.35 s.
 test("a step asked again reports its whole time: the asks and the waits", async () => {
   let acts = 0
-  const actor: Actor = { id: "a", act: async () => (acts++ ? Promise.reject(busyError("25")) : Promise.reject(busyError("1"))), locate: nowhere }
+  const actor: Actor = { id: "manina", act: async () => (acts++ ? Promise.reject(busyError("25")) : Promise.reject(busyError("1"))), locate: nowhere }
   let stats: RunStats | undefined
   const real = { wait: (ms: number) => Bun.sleep(250 + ms * 0), random: () => 0 }
   await run({ actor }, screens().device, { goal: "g", busy: real, onStats: (s) => (stats = s) })
   expect(acts).toBe(2)
   expect(stats!.last_step_ms).toBeGreaterThanOrEqual(200)
   expect(stats!.model_ms).toBeGreaterThanOrEqual(200)
+})
+
+// The review of #110 (round 4): the actor answered for the new picture and the step went on with the old one. Twice
+// the size, the same layout: the actor's point on the new picture was scaled with the old one's size, onto another
+// control. A different size is a changed screen: the step ends on that 503, as main.
+test("a new screenshot of another size is a changed screen: the run ends on that 503, with nothing tapped", async () => {
+  const { device, did, screen } = screens()
+  const { api, brain, calls } = account([busy("1"), () => tapAt(270, 540)])
+  const { busy: fake, waits } = clock()
+  try {
+    const busy = { ...fake, wait: async (ms: number) => (await fake.wait(ms), void (screen.scale = 2)) }
+    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", busy })
+    expect(result).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
+    expect([did, calls.act, waits]).toEqual([[], 1, [1000]])
+  } finally {
+    api.stop(true)
+  }
+})
+
+// The review of #110 (round 4): a digit went from 1 to 7 while the run waited, within what counts as the same screen.
+// The actor was asked with the 7 and said to type it; the planner was given the 1 and the phone typed 1.
+test("an answer asked again comes with its screenshot, and the rest of the step uses that one: the planner and the live picture", async () => {
+  const { device, did, screen } = screens()
+  const images: { act: string[]; type: string[] } = { act: [], type: [] }
+  const acts = [
+    busy("1"),
+    () => Response.json({ op: "TYPE", op_prob: 0.95, step: "step 1", step_text: "Type the digit" }),
+    finished,
+  ]
+  const api = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const body = (await req.json()) as { image: string; kind?: string }
+      if (new URL(req.url).pathname === "/api/playground/plan") {
+        if (body.kind !== "type") return Response.json({ plan: ["Type the digit"] })
+        images.type.push(body.image)
+        // The digit the picture shows: 7 on the new one.
+        return Response.json({ text: body.image === images.act[1] ? "7" : "1" })
+      }
+      images.act.push(body.image)
+      return acts.shift()!()
+    },
+  })
+  const { busy: fake } = clock()
+  // Twelve small squares change: within the same screen (at most 16 of the thumbnail).
+  const waiting = { ...fake, wait: async (ms: number) => (await fake.wait(ms), void (screen.dots = 12)) }
+  const live: string[] = []
+  try {
+    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
+    const result = await run({ actor: brain, planner: brain }, device, { goal: "copy the digit", busy: waiting, onShot: (shot) => live.push(shot.base64) })
+    expect(result.status).toBe("done")
+    expect(did).toEqual(["type 7"])
+    expect(images.type).toEqual([images.act[1]!])
+    // The live picture follows: the first, then the one asked again, then step 2's.
+    expect(live.slice(0, 2)).toEqual([images.act[0]!, images.act[1]!])
+  } finally {
+    api.stop(true)
+  }
+})
+
+test("each new screenshot is compared with the step's own, not with the one before it: a screen that drifts ends on the 503", async () => {
+  const { device, did, screen } = screens()
+  const { api, brain, calls } = account([busy("1"), busy("1"), finished])
+  const { busy: fake, waits } = clock()
+  try {
+    // 0, then 10, then 20 small squares: each 10 from the one before, 20 from the step's.
+    const busy = { ...fake, wait: async (ms: number) => (await fake.wait(ms), void (screen.dots += 10)) }
+    const result = await run({ actor: brain, planner: brain }, device, { goal: "g", busy })
+    expect(result).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
+    expect([did, calls.act, waits]).toEqual([[], 2, [1000, 1000]])
+  } finally {
+    api.stop(true)
+  }
+})
+
+// The review of #110 (round 4): Retry-After: 19, then a screenshot that took 1.5 s; the next ask went out at 20.5 s.
+test("no ask is started later than 20 s after the first busy answer, however long the new screenshot took", async () => {
+  const { device, did } = screens()
+  const { api, brain, calls } = account([busy("19"), () => tapAt(270, 100)])
+  const { busy: fake, waits, tick } = clock()
+  const frame = device.frame
+  let frames = 0
+  const slow: Device = { ...device, frame: async (signal) => (frames++ && tick(1_500), frame(signal)) }
+  try {
+    const result = await run({ actor: brain, planner: brain }, slow, { goal: "g", busy: fake })
+    expect(result).toMatchObject({ status: "error", text: "Manina is unavailable right now (503)" })
+    expect([did, calls.act, waits, frames]).toEqual([[], 1, [19000], 2])
+  } finally {
+    api.stop(true)
+  }
+})
+
+// The review of #110 (round 4): a 303 to another endpoint that answered 503 asked the actor four times.
+test("a 503 after a redirect is not the actor's own answer: the actor is asked once, as on main", async () => {
+  const calls: string[] = []
+  const api = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname
+      calls.push(req.method + " " + path)
+      if (path === "/api/playground/plan") return Response.json({ plan: ["Tap WLAN"] })
+      if (path === "/api/playground/act") return new Response(null, { status: 303, headers: { Location: "/api/account" } })
+      return new Response("{}", { status: 503, headers: { "Retry-After": "0" } })
+    },
+  })
+  try {
+    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
+    const { busy, waits } = clock()
+    expect((await run({ actor: brain, planner: brain }, screens().device, { goal: "g", busy })).status).toBe("error")
+    expect(calls.filter((c) => !c.endsWith("/plan"))).toEqual(["POST /api/playground/act", "GET /api/account"])
+    expect(waits).toEqual([])
+  } finally {
+    api.stop(true)
+  }
+})
+
+// A limit shared with every step on main: Stop that comes after the actor answered and before the phone is driven
+// does not hold that action back. whenBusy adds no wait between its last look at Stop and its answer.
+test("as on main, Stop that comes as the actor answers a step's first ask lets that step's action out", async () => {
+  const stop = new AbortController()
+  const { device, did } = screens()
+  const actor: Actor = { id: "manina", act: async () => (stop.abort(), answer({ point: { x: 15, y: 25 }, present_prob: 0.9 })), locate: nowhere }
+  const result = await run({ actor }, device, { goal: "g", signal: stop.signal, busy: clock().busy })
+  expect(result.status).toBe("stopped")
+  expect(did).toEqual(["tap 15 25"])
 })

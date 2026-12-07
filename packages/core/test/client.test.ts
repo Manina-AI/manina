@@ -120,18 +120,34 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
   delete process.env.MANINA_CONFIG_DIR
 })
 
-// For the run, which decides whether to look again: a refusal carries its status and its Retry-After as it came. The
-// call itself is as it was: one request, the same error.
-test("a refusal carries its status and Retry-After, and is not tried again", async () => {
-  let calls = 0
-  const api = Bun.serve({ port: 0, fetch: () => (calls++, new Response("{}", { status: 503, headers: { "Retry-After": "7" } })) })
+// For the run, which decides whether to ask the actor again: a refusal that is the direct answer to the request made
+// carries its Retry-After as it came; one after a redirect carries nothing. The call itself is as it was: one request,
+// the same error.
+test("a direct refusal carries its Retry-After, one after a redirect does not, and neither is tried again", async () => {
+  const calls: string[] = []
+  const api = Bun.serve({
+    port: 0,
+    fetch: (req) => {
+      const path = new URL(req.url).pathname
+      calls.push(req.method + " " + path)
+      if (path === "/api/playground/act" && req.headers.get("x-test") !== "direct") return new Response(null, { status: 303, headers: { Location: "/elsewhere" } })
+      return new Response("{}", { status: 503, headers: { "Retry-After": "7" } })
+    },
+  })
   try {
-    const error = await new Client(Session.fake(`http://127.0.0.1:${api.port}`)).act("goal", "img", "", "", "run1").catch((e) => e)
-    expect(error).toBeInstanceOf(ApiError)
-    expect(error).toMatchObject({ kind: "unavailable", status: 503, retryAfter: "7", message: "Manina is unavailable right now (503)" })
-    expect(calls).toBe(1)
+    const client = new Client(Session.fake(`http://127.0.0.1:${api.port}`))
+    const real = globalThis.fetch
+    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => real(input, { ...init, headers: { ...(init?.headers as object), "x-test": "direct" } })) as typeof fetch
+    const direct = await client.act("goal", "img", "", "", "run1").catch((e) => e)
+    globalThis.fetch = real
+    expect(direct).toBeInstanceOf(ApiError)
+    expect(direct).toMatchObject({ kind: "unavailable", status: 503, answer: { retryAfter: "7" }, message: "Manina is unavailable right now (503)" })
+    const redirected = await client.act("goal", "img", "", "", "run1").catch((e) => e)
+    expect(redirected).toMatchObject({ kind: "unavailable", status: 503, message: "Manina is unavailable right now (503)" })
+    expect(redirected.answer).toBeUndefined()
+    expect(calls).toEqual(["POST /api/playground/act", "POST /api/playground/act", "GET /elsewhere"])
   } finally {
     api.stop(true)
   }
-  expect(new ApiError("topup", 402).retryAfter).toBeNull()
+  expect(new ApiError("topup", 402).answer).toBeUndefined()
 })
