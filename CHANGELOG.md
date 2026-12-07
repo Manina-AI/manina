@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Android
+
+- Android phones work, tried on a Redmi Note 11 (Android 13), a Mi Note (Android 6) and the emulator. On a Mac the
+  screen comes as a video stream from scrcpy's server, run on the phone through adb and decoded by the helper:
+  a frame takes about 40 ms where a screenshot took 400 to 1400 ms on the Note 11 and about 3 s on the Mi Note.
+  Without the helper (Windows, Linux) or with `MANINA_ANDROID_STREAM=0` it is screenshots, as before.
+- Where the phone lets adb's shell use `/dev/uhid`, taps, swipes, Back and Home come from a touch screen and keys
+  of the phone's own, timed like a finger's, instead of injected events.
+- Text in any language is pasted on Android 7 and later, and the clipboard put back; ADBKeyBoard is needed only on
+  Android 6 and earlier, and typing through it takes one adb round trip instead of five.
+- Apps are opened by package or by the name the phone shows; a step waits for the screen to settle instead of a
+  fixed pause.
+- `manina android` says whether the phone takes input, video or screenshots and how taps arrive; `manina android
+  pair` and `connect` set up Wi-Fi. `manina doctor` checks the same, and says how to allow input on Xiaomi phones
+  (USB debugging (Security settings)).
+- `screen --text`, `tap --text` and `wait` read an Android phone's text from its accessibility tree where there is
+  no helper to read the picture.
+
+### iOS Simulator
+
+- A booted iOS Simulator on a Mac is a phone: `--phone simulator[:UDID]`, listed by `manina devices`. Touches,
+  Home and keys go through the helper's new `sim` command; no Simulator window is needed.
+
 ## 0.2.1 · 2026-12-07
 
 Manina becomes a plugin that lets Claude Code and Codex use an iPhone from a Mac, with a one-line installer and

@@ -6,10 +6,11 @@ four routes:
 | Route | State | What is left |
 |---|---|---|
 | Mac → iPhone | Works. Tried on an iPhone 15 Pro Max. | — |
-| Mac → Android | Written, the same code as below. **Not tried on a phone** by the current maintainers. | [Try it](#1-android-from-a-mac-and-from-windows) |
-| Windows → Android | Written, the same code. **Not tried.** | [Try it](#1-android-from-a-mac-and-from-windows) |
+| Mac → Android | Works. Tried on a Redmi Note 11 (Android 13), a Mi Note (Android 6) and the Android emulator. | — |
+| Windows → Android | The same code; the screen comes as screenshots (no video decoder there yet). **Not tried.** | [Try it](#1-android-from-windows) |
 | Windows → iPhone | Not written. | [Two native programs and one file](#2-iphone-from-windows) |
 
+An **iOS Simulator** on a Mac is a fifth, smaller route (`--phone simulator`): for trying Manina without a phone.
 Linux drives Android with the same code and is in the same state as Windows → Android. An iPhone from Linux is
 the Windows plan with BlueZ in place of WinRT; nobody has asked for it.
 
@@ -26,7 +27,12 @@ packages/core/src/device/
   view.ts         the screen for whoever looks at it themselves (`manina screen`, `tap`, ...): the picture
                   shown, places on it as places on the frame, and the text on it (`ocr`, which the iPhone's
                   typing reads the keyboard with too)
-  android.ts      an Android phone, through adb. Nothing in it depends on the computer.
+  android.ts      an Android phone, through adb: the video stream when there is one, screenshots when not
+  android/
+    scrcpy.ts     scrcpy's server on the phone (native/android): its video socket and control messages
+    touch.ts      the phone's own touch screen (UHID) and gestures timed like a finger's
+    texts.ts      the screen's text from the phone's accessibility tree, where no helper reads the picture
+  simulator.ts    an iOS Simulator: simctl for the screen, the helper's `sim` for touches and keys
   iphone/
     phone.ts      the iPhone as a Device: pointing, typing (English and pinyin), opening apps, checking that
                   the keyboard reaches the phone that mirrors
@@ -40,14 +46,18 @@ packages/core/src/device/
     macos.ts      the Mac's Host
 native/
   airplay/        C: the AirPlay receiver, from UxPlay. Portable source; built for macOS today.
-  macos/          Swift: the Mac's helper (Bluetooth keyboard and pointer, video decoding, text recognition)
+  android/        scrcpy-server, run on an Android phone through adb (Apache-2.0; README says which and why)
+  macos/          Swift: the Mac's helper (Bluetooth keyboard and pointer, video decoding, text recognition,
+                  a simulator's input)
   build.sh        builds both for a Mac
 apps/server/src/phones.ts   which phones this server reaches, and which one a run gets
 ```
 
 The rules that keep it this way:
 
-1. **Nothing about a computer in `android.ts`.** It runs `adb`, and `adb` is the same everywhere.
+1. **Nothing about a computer in `android.ts`.** It runs `adb`, and `adb` is the same everywhere. The one thing
+   it borrows is the host's video decoder (the helper's `video`, as the iPhone's mirroring uses): where there is
+   none, the phone gives screenshots instead.
 2. **Nothing about a computer in `device/iphone/` outside `host.ts` and the per-system file** (`macos.ts`). If
    `phone.ts` needs something that differs by computer, it becomes a member of `Host`.
 3. **No `process.platform` to decide about phones anywhere else.** The server asks `iphoneHost()`: it is
@@ -62,38 +72,28 @@ beside `macos.ts`, and one line in `HOSTS` in `host.ts`.
 
 In the order it should be done. Each step says how to know it is finished.
 
-### 1. Android, from a Mac and from Windows
+### 1. Android, from Windows
 
-No new design. What is needed is a phone, and then small things found by using it.
+How an Android phone is driven, on any computer:
 
-**Over a cable:** turn on USB debugging, plug in, `manina devices`, `manina run "..."`.
+- **Screen.** scrcpy's server (`native/android`) is pushed to the phone and started with `app_process`; its H.264
+  stream comes back over an `adb forward` and is decoded by the helper's `video`. A frame then takes about 40 ms
+  where `screencap` took 400 to 1400 ms (Redmi Note 11, the same task four times, ABBA). Without a decoder, or
+  with `MANINA_ANDROID_STREAM=0`, it is `screencap`.
+- **Touches.** Where `/dev/uhid` is writable by adb's shell (the Note 11 and the emulator; not the Mi Note), the phone gets a touch screen and a
+  Home/Back key device of its own, through scrcpy's UHID messages: taps arrive from a touch screen, like a
+  finger's, with no injected events. Otherwise scrcpy injects them; without a stream, `input`.
+- **Text.** ASCII through scrcpy's text message; anything else is pasted (Android 7+) and the clipboard put back.
+  Android 6 and earlier need ADBKeyBoard for Chinese.
+- **Refused input.** MIUI refuses injected input until Developer options > USB debugging (Security settings) is on;
+  `manina android` and `manina doctor` say so.
+- **Wi-Fi.** `manina android pair HOST:PORT CODE` (Android 11+, Wireless debugging), then `manina android connect
+  HOST:PORT`; Android 10 and earlier: `adb tcpip 5555` over a cable once, then `connect`.
 
-**Over Wi-Fi** (phone and computer on the same network; this is `adb`, not keyboard-and-mouse emulation, and
-needs nothing installed on the phone):
+To do, on Windows:
 
-- Android 11 or later: Settings > Developer options > Wireless debugging > Pair device with pairing code, then
-  `adb pair IP:PORT` with the code, once. `adb` then finds the phone by itself (mDNS), or `adb connect IP:PORT`.
-- Android 10 or earlier: once over a cable `adb tcpip 5555`, then `adb connect IP:5555`.
-- The phone then appears in `manina devices` with the serial `IP:PORT`, and `--phone android:IP:PORT` picks it.
-
-To do, with a phone in hand:
-
-- [ ] Run the README's first task over a cable from a Mac. Then from Windows.
-- [ ] The same over Wi-Fi. Note how long one `frame()` takes: `screencap` over Wi-Fi may be slow enough to
-      matter (see scrcpy below).
-- [ ] Type Chinese: this needs ADBKeyBoard on the phone (`android.ts`, `type`). Confirm the keyboard the person
-      had comes back afterwards.
-- [ ] `open`: `packages/core/src/apps.ts` maps app names to packages. Check the ones the README's examples use.
-- [ ] Decide whether `manina android pair IP:PORT CODE` (a wrapper over `adb pair`) is worth having, so the
-      README's Wi-Fi setup is one command like `manina iphone pair`.
-- [ ] On Windows: confirm `adb.exe` is found on the PATH, and the message when it is not.
-
-Only if `screencap` proves too slow: scrcpy's server gives a video stream and input injection over the same
-`adb` connection. It would replace `frame()` and the `input` calls inside `android.ts`, nothing outside it.
-Do not start here.
-
-Not needed: Android also accepts a Bluetooth keyboard and mouse, so the iPhone's method would work on it. `adb`
-is simpler, exact (taps go to coordinates, no pointer to aim) and already written.
+- [ ] Run the README's first task over a cable. Confirm `adb.exe` is found on the PATH, and the message when not.
+- [ ] A video decoder for Windows (Media Foundation) speaking the helper's `video` pipe, so the stream works there.
 
 ### 2. iPhone, from Windows
 

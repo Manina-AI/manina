@@ -369,10 +369,19 @@ When using the phone:
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server
   refuses a second run or direct agent command on a busy phone. Separate servers do not share that lock.
 
-Android support uses `adb` on macOS, Linux or Windows and still needs a real-device trial. To connect, install
-[platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in. Typing
-non-ASCII text (Chinese, for one) on Android needs [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard). With both
-kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
+**Android** goes through `adb` on macOS, Linux or Windows. Install
+[platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in (Wi-Fi:
+`manina android pair HOST:PORT CODE`, then `manina android connect HOST:PORT`). On a Mac the screen arrives as a
+video stream ([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb), about 40 ms a
+frame instead of 400 to 1400 ms for a screenshot; elsewhere it is screenshots. Where the phone allows it, taps
+come from a touch screen of the phone's own (UHID), not injected events. Text in any language is pasted on
+Android 7 and later; Android 6 and earlier need [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) for it.
+Xiaomi phones also need Developer options > USB debugging (Security settings); `manina android` says how the phone
+is driven and what is missing. The Android emulator works the same way.
+
+**iOS Simulator**: on a Mac with Xcode, a booted simulator is a phone too (`--phone simulator[:UDID]`), for
+trying Manina without one. With several kinds connected, `--phone android[:SERIAL]`, `--phone iphone` or
+`--phone simulator[:UDID]` says which one.
 
 ## Commands
 
@@ -381,15 +390,16 @@ kinds connected, `--phone android[:SERIAL]` or `--phone iphone` says which one.
 | `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
-| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
+| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done` |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
 | `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still, reads it once more right before the tap, and on iPhone clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said. To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the macOS helper |
-| `doctor [--phone iphone\|android:SERIAL]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), reading the screen's text, the Manina account; each failure with the next step. Exit 1 when the phone cannot be used |
+| `doctor [--phone iphone\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step. Exit 1 when the phone cannot be used |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer; the list starts each with its id, and `show` takes its start |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
+| `android [status] [--phone android:SERIAL]`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT` | an Android phone: whether it takes input, video or screenshots, how taps arrive; pairing and connecting over Wi-Fi (a wrapper over `adb pair` and `adb connect`) |
 | `iphone pair\|status\|forget`<br>`iphone shot FILE`<br>`iphone input COMMAND` | the iPhone, from a Mac. `iphone input` waits for no one: while a run or another command has the iPhone it is refused as busy |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](#3-give-the-phone-to-your-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
 | `telemetry [on\|off]` | [usage stats](#usage-stats): whether they are sent, or turn them on or off |

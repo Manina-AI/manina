@@ -44,6 +44,8 @@ export async function notices(metafiles: string[]): Promise<string> {
       return `${name} ${version}${typeof license === "string" ? ` (${license})` : ""}\n\n${[...new Set(found)].join("\n\n")}`
     })
     .sort()
+  // scrcpy's server is carried as a file and run on Android phones (native/android/README.md).
+  parts.push(`scrcpy-server 3.3.3 (Apache-2.0), run on an Android phone for its screen and input\n\n${readFileSync(join(root, "native/android/LICENSE.scrcpy"), "utf8").trim()}`)
   // Bun's licence file lists what its runtime links, and is not installed with it.
   const bun = await fetch(`https://raw.githubusercontent.com/oven-sh/bun/bun-v${Bun.version}/LICENSE.md`)
   if (!bun.ok) throw new Error(`Bun ${Bun.version}'s licence: HTTP ${bun.status}`)

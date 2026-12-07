@@ -1,5 +1,5 @@
 import { ServerError, type Connection } from "@manina/client"
-import type { Account, AuthState, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
+import type { Account, AndroidStatus, AuthState, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
 import { configDir } from "@manina/core"
 import { join } from "node:path"
@@ -7,7 +7,7 @@ import { colors, paint, printable, type Output } from "./output.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
 export interface Check {
-  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "pointer" | "screen" | "account"
+  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "pointer" | "input" | "stream" | "screen" | "account"
   ok: boolean
   /** An unavailable feature that still allows the person to use the phone directly. */
   optional?: boolean
@@ -93,7 +93,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     checks.push({ name: "phone", ok: false, saw: `could not list devices: ${message(error)}`, next: "check the device list with `manina devices`" })
     return checks
   }
-  const devices = list.devices.filter((d) => !chosen || chosen === d.platform || (d.platform === "android" && chosen === `android:${d.id}`))
+  const devices = list.devices.filter((d) => !chosen || chosen === d.platform || (d.platform !== "iphone" && chosen.toLowerCase() === `${d.platform}:${d.id}`.toLowerCase()))
   if (chosen === "android" && devices.length > 1) {
     checks.push({ name: "phone", ok: false, saw: "several Android phones", next: "choose one with --phone android:SERIAL from `manina devices`" })
     return checks
@@ -116,9 +116,19 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: "on a Mac, the person pairs an iPhone with `manina iphone pair`; an Android phone needs a USB cable and USB debugging" })
   }
 
+  // An Android phone that is ready: whether it takes input from here (Xiaomi phones refuse it until a setting is on),
+  // and whether its screen comes as video or as slower screenshots.
+  for (const d of ready.filter((d) => d.platform === "android")) {
+    try {
+      checks.push(...androidChecks(await api.get<AndroidStatus>(`/android?phone=${encodeURIComponent(`android:${d.id}`)}`)))
+    } catch (error) {
+      checks.push({ name: "input", ok: false, saw: `android:${d.id}: ${message(error)}`, next: "run `manina doctor` again in ten seconds; if it says the same, ask the person to look at the phone" })
+    }
+  }
+
   // One look at each phone that is ready, with its text read: the picture and the text reader both work.
   for (const d of ready) {
-    const phone = d.platform === "iphone" ? "iphone" : `android:${d.id}`
+    const phone = d.platform === "iphone" ? "iphone" : `${d.platform}:${d.id}`
     try {
       const screen = await api.get<Screen>(`/phones/screen?text=1&phone=${encodeURIComponent(phone)}`)
       checks.push({ name: "screen", ok: true, saw: `${phone}: ${screen.width} x ${screen.height}, ${screen.text?.length ?? 0} pieces of text read` })
@@ -150,6 +160,18 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
 
   checks.push(await accountCheck(api))
   return checks
+}
+
+/** An Android phone: input from this computer, and the stream. */
+export function androidChecks(s: AndroidStatus): Check[] {
+  return [
+    s.input
+      ? { name: "input", ok: true, saw: `${s.phone}: takes taps and keys${s.touchscreen ? " (through a touch screen of its own)" : ""}` }
+      : { name: "input", ok: false, saw: `${s.phone}: refuses taps and keys from this computer`, next: s.help },
+    s.screen === "stream"
+      ? { name: "stream", ok: true, saw: `${s.phone}: the screen arrives as video` }
+      : { name: "stream", ok: false, optional: true, saw: `${s.phone}: screenshots`, next: s.note },
+  ]
 }
 
 /** The iPhone's three links: Bluetooth on this Mac, the phone listening to it, and its screen arriving. */

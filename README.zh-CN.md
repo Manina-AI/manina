@@ -224,7 +224,9 @@ manina run "打开设置，进入 WLAN"
 - 锁屏密码、密码、面容 ID 和验证码界面由你自己处理：skill 要求 agent 停在那里问你。
 - 同一部 iPhone 请交给一个服务进程。客户端通过同一配置目录找到服务。一个任务或 agent 的直接命令占用手机期间，同一服务会拒绝第二个任务或直接命令。不同服务之间不共享这把锁。
 
-Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真机验证。连接时安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。Android 输入中文等非 ASCII 字符需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。两种手机都连着时，用 `--phone android[:序列号]` 或 `--phone iphone` 指定。
+**Android** 通过 macOS、Linux 或 Windows 上的 `adb` 连接。安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机（Wi-Fi：先 `manina android pair 地址:端口 配对码`，再 `manina android connect 地址:端口`）。在 Mac 上屏幕以视频流传回（[scrcpy](https://github.com/Genymobile/scrcpy) 的服务端，经 adb 在手机上运行），每帧约 40 ms，截图则要 400 到 1400 ms；其他系统用截图。手机允许时，点按来自手机自己的触摸屏（UHID），而不是注入事件。Android 7 及以上任何语言的文字都用粘贴输入；Android 6 及以下输入中文需要 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)。小米手机还要打开 开发者选项 > USB 调试（安全设置）；`manina android` 会说明手机怎么被驱动、缺什么。Android 模拟器用法相同。
+
+**iOS 模拟器**：Mac 上装了 Xcode 时，已启动的模拟器也算一台手机（`--phone simulator[:UDID]`），没有手机也能试 Manina。连着多种手机时，用 `--phone android[:序列号]`、`--phone iphone` 或 `--phone simulator[:UDID]` 指定。
 
 ## 命令
 
@@ -233,11 +235,11 @@ Android 支持通过 macOS、Linux 或 Windows 上的 `adb` 连接，尚待真�
 | `login [服务]`<br>`auth`<br>`logout [服务]` | 登录 Manina 账号（`login`）、这台电脑接入了什么、退出登录。`manina` 以外的服务用于[自己的模型服务](#高级自己的模型服务) |
 | `model`<br>`model actor [模型]`<br>`model planner [模型\|none]`<br>`model list [服务]` | 由哪个模型看屏幕并操作（执行器）、哪个模型写计划（规划器）。在终端里，`model` 依次让你选这两个，`model actor` 或 `model planner` 只选其中一个：可选的是 Manina（已登录时）和已接入服务的模型。带上名字就直接设置，不再询问；没有接入的服务会被拒绝。`model list` 列出可选的模型，或某个服务的模型 |
 | `devices` | 这台电脑能连到的手机 |
-| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
+| `run "目标"`<br>`[--steps 文件\|-]`<br>`[--phone android[:序列号]\|iphone\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save 名称]` | 执行一个任务；只有以 `done` 结束时退出码为 0 |
 | `send "消息" [--run ID]`<br>`ask ["问题"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | 修改正在执行的任务；它做到哪了，或回答关于它的问题；停止它（它已经结束或已在停止时退出码为 1，什么都没停）；正在进行的运行及其 id |
 | `find "找什么" [--tap] [--phone P]` | 某样东西现在在屏幕的什么位置；`--tap` 会点它 |
 | `screen [文件] [--text]`<br>`tap X Y`<br>`tap --text "标签"`<br>`press X Y [--for 毫秒]`<br>`drag X Y 终点X 终点Y [--hold 毫秒]`<br>`swipe up\|down\|left\|right`<br>`back`、`home`<br>`type "文字"`<br>`wait "文字" [--gone] [--timeout 秒]` | 给自己看屏幕、自己做决定的人或程序（coding agent、脚本、你）用：一张屏幕截图（长边最多 1560 像素；`--text` 列出图上的文字和位置，在本机识别），以及在手机上做一件事。坐标是这张图的像素。`tap --text` 点屏幕上唯一一处写着该标签的文字：服务端读屏直到标签不再移动，点之前再读一次，在 iPhone 上要同一张画面里再认出这个标签、且测得的指针在它的框内才点，整个过程都占着这部手机；iPhone 上的 `drag` 按下、停留（300 毫秒）、移动再松开；`wait` 等到文字出现，加 `--gone` 则等到它消失（默认 10 秒，`--timeout` 可改）。不调用任何模型，不写入运行记录，任务正在使用的手机不会被动到。都可以加 `--phone`；连着多部手机时必须写。输入以 `--` 开头的文字可用 `manina type -- "--example"`。`screen --text`、`tap --text` 和 `wait` 需要 macOS 辅助程序 |
-| `doctor [--phone iphone\|android:SERIAL]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
+| `doctor [--phone iphone\|android:SERIAL\|simulator:UDID]` | 什么挡着用手机：服务进程、蓝牙、iPhone 连接、镜像、iPhone 因看不到指针被拒绝（先查辅助触控）、Android 手机拒绝输入或只能截图、读屏文字、Manina 账户；每项失败都给出下一步。手机用不了时退出码为 1 |
 | `intents [list]`<br>`intents add 名称 "目标" [--steps 文件] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--off]`<br>`intents run 名称`<br>`intents rm 名称` | 保存的意图 |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | 这台电脑上的定时任务 |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output 文件]` | 这台电脑上的运行记录；列表每行以运行的 ID 开头，`show` 只需给出 ID 的开头 |

@@ -112,7 +112,9 @@ final class Decoder {
       sampleTimingArray: nil, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &buffer) == noErr,
       let buffer
     else { return }
-    // No flags: the frame is decoded before this returns, and the handler has run.
+    // No flags: the frame is decoded before this returns, and the handler has run. A stream whose parameter sets do
+    // not say it has no reordered frames (Android's encoders) has its pictures held back by the decoder, one or more
+    // frames late: finishing the delayed frames hands each one out now. Apple's streams say so, and nothing is held.
     var decoded = false
     let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: buffer, flags: [], infoFlagsOut: nil) {
       status, _, image, _, _ in
@@ -120,6 +122,10 @@ final class Decoder {
         self.latest = image
         decoded = true
       }
+    }
+    if status == noErr, !decoded {
+      VTDecompressionSessionFinishDelayedFrames(session)
+      VTDecompressionSessionWaitForAsynchronousFrames(session)
     }
     if status != noErr || !decoded { waitingForKey = true }
   }

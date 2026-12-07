@@ -273,9 +273,10 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
 
 export async function devices(api: Connection, out: Output): Promise<void> {
   const found = await api.get<DeviceList>("/devices")
-  const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
+  const idWidth = Math.max(20, ...found.devices.map((d) => d.id.length))
+  const lines = found.devices.map((d) => `${d.platform.padEnd(9)} ${d.id.padEnd(idWidth)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
-  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
+  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on (or start an emulator); for an iPhone, `manina iphone pair` on a Mac, or boot an iOS Simulator.")
   out.print(found, lines.join("\n"))
 }
 

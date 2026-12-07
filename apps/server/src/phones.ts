@@ -1,4 +1,4 @@
-import { androidDevices, coded, IPhone, iphoneHost, iphonePaired, InputError, makeShot, meterOf, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, closeAndroid, closeSimulators, coded, openSimulator, simulators, IPhone, iphoneHost, iphonePaired, InputError, makeShot, meterOf, openAndroid, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /** Whether this computer can hold an iPhone, and one has paired with it. */
 const hostsIphone = () => iphoneHost() !== undefined && iphonePaired()
@@ -186,6 +186,7 @@ export class Phones {
       problems.push("android: " + (error as Error).message)
       return [] as DeviceInfo[]
     })
+    devices.push(...(await simulators()))
     if (this.held || hostsIphone()) {
       try {
         const status = this.iphone().status()
@@ -198,14 +199,20 @@ export class Phones {
     return { devices, problems }
   }
 
-  /** Pick the phone: "android[:SERIAL]", "iphone", or "" for the only Android phone, else the paired iPhone. */
+  /**
+   * Pick the phone: "android[:SERIAL]", "iphone", "simulator[:UDID]", or "" for the only Android phone, else the
+   * paired iPhone, else the only booted iOS Simulator.
+   */
   async pick(spec = ""): Promise<Device> {
     const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
     if (kind === "iphone") return this.ready()
-    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL] or iphone`), "no_phone", "phones.pick")
+    if (kind === "simulator") return openSimulator(id)
+    if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone or simulator[:UDID]`), "no_phone", "phones.pick")
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
-    if (android.some((phone) => phone.state === "device") || !hostsIphone()) return openAndroid("")
+    if (android.some((phone) => phone.state === "device")) return openAndroid("")
+    if (!hostsIphone() && (await simulators()).length) return openSimulator("")
+    if (!hostsIphone()) return openAndroid("")
     return this.ready()
   }
 
@@ -217,7 +224,7 @@ export class Phones {
     let chosen = spec
     if (chosen === undefined) {
       const { devices, problems } = await this.list()
-      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "android" ? "android:" + d.id : "iphone"))
+      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? "iphone" : `${d.platform}:${d.id}`))
       if (names.length > 1) throw new SeveralError(names)
       if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
       chosen = names[0]!
@@ -226,9 +233,10 @@ export class Phones {
       if (!this.held && !hostsIphone()) throw new NotReadyError("not_paired", "no paired iPhone: see `manina devices`")
       return { phone: chosen, device: this.ready().unaided() }
     }
-    if (phoneSpec(chosen)[0] !== "android") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL] or iphone`), "no_phone", "phones.pick")
+    const kind = phoneSpec(chosen)[0]
+    if (kind !== "android" && kind !== "simulator") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL], iphone or simulator[:UDID]`), "no_phone", "phones.pick")
     const device = await this.pick(chosen)
-    return { phone: device.source === "adb" ? "android:" + device.id.replace(/^android-/, "") : chosen, device }
+    return { phone: device.id.replace(/^(android|simulator)-/, `${kind}:`), device }
   }
 
   private ready(): IPhone {
@@ -244,6 +252,6 @@ export class Phones {
 
   async stop(): Promise<void> {
     this.watch?.stop()
-    await this.held?.stop()
+    await Promise.all([this.held?.stop(), closeAndroid(), closeSimulators()])
   }
 }
