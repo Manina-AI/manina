@@ -4,6 +4,7 @@ import { InputError } from "./hid.ts"
 import { coded } from "../../stats.ts"
 
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
+const OUTDATED = "the Bluetooth helper is older than this Manina: build it again (./native/build.sh), or install Manina again"
 
 export interface RadioStatus {
   /** The computer's Bluetooth: "powered on", "powered off", "permission denied", … */
@@ -96,6 +97,7 @@ export class Radio {
         } catch {
           continue
         }
+        if (this.status.radio === OUTDATED) continue
         if (m.event === "radio") {
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
@@ -105,6 +107,9 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") this.status.stage = m.stage
         else if (m.event === "hid") {
+          // A helper built before there could be several phones says `ready` as true or false, and sends every report
+          // to the one device it took: nothing is sent through it.
+          if (!Array.isArray(m.ready)) this.status.radio = OUTDATED
           this.listening = Array.isArray(m.ready) ? m.ready : []
           this.offerAgain()
         }

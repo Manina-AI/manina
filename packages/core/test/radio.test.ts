@@ -53,3 +53,17 @@ test("one radio for several phones: each report goes to its own phone, and a new
   expect(sent.filter((m) => m.op === "accept")).toEqual([{ op: "accept", on: true }, { op: "accept", on: false }])
   expect(sent.at(-1)).toEqual({ op: "stop" })
 })
+
+test("a helper from before there could be several phones (ready: true) is said to be out of date, and gets no report", async () => {
+  writeFileSync(join(dir, "old-helper"), `#!/bin/sh
+echo '{"event":"hid","ready":true,"id":"A"}'
+while IFS= read -r line; do case "$line" in *'"op":"stop"'*) exit 0 ;; esac; done
+`)
+  chmodSync(join(dir, "old-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "old-helper", receiver: "receiver", lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  for (let i = 0; i < 100 && !a.status.radio.includes("older"); i++) await Bun.sleep(10)
+  expect(a.status).toMatchObject({ radio: expect.stringContaining("the Bluetooth helper is older than this Manina"), ready: false })
+  await expect(a.report(2, new Uint8Array(5))).rejects.toThrow("not connected as a keyboard and pointer")
+  await a.stop()
+})
