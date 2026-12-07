@@ -193,6 +193,22 @@ export interface AuthState {
   config: Config
 }
 
+/**
+ * What a connected provider said when it was asked about its key: "ok" (it takes it), "refused" (it turned the key
+ * away, or there is nothing left to spend), "unknown" (it could not be asked now, which says nothing about the key).
+ */
+export interface ProviderCheck {
+  state: "ok" | "refused" | "unknown"
+  /** Why it is refused or unknown, in words. */
+  reason?: string
+  /** What is left to spend there, where the provider says. */
+  balance?: { amount: number; currency: string }
+}
+/** GET /auth/checks: by provider id, for the connected providers that can be asked. */
+export interface AuthChecks {
+  checks: Record<string, ProviderCheck>
+}
+
 /** GET /account: the Manina account that is signed in. The amounts are passed on as the account's API gave them. */
 export interface Account {
   email?: string

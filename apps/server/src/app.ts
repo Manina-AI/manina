@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, providerBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, coded, describeFailure, InputError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, checkProviders, Client, coded, describeFailure, InputError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -129,6 +129,8 @@ export function createApp(options: AppOptions) {
       config: readConfig(),
     })
   })
+  // Asked of the providers themselves, now: a few seconds at most, and nothing is kept.
+  app.get("/auth/checks", async (c) => c.json({ checks: await checkProviders() }))
   app.put("/auth/:id", async (c) => {
     await saveKey(c.req.param("id"), keyBody.parse(await c.req.json()).key)
     return c.json({ ok: true })
