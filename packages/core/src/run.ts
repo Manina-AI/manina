@@ -1378,12 +1378,13 @@ class Loop {
     // Opened just now (at most two actions ago) and asked for again: the app is in front, on a page it was left on
     // that the actor does not take for it (on the real phone, TikTok on its photo picker: opened six times, to
     // the step limit). Once a run the planner is told so, and writes the way on from this screen.
-    const reopened = Boolean(app) && this.lastOpen === app && this.acted - this.openedAt <= 2
+    // The name it was opened by may be the planner's (an app Manina has no list of): the step's text names it.
+    const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? this.lastOpen === app : d.kind === "open" && text.toLowerCase().includes(this.lastOpen.toLowerCase()))
     if (app && d.kind !== "type" && !reopened) d = { kind: "open" }
     if (reopened && d.kind === "open" && this.ios && this.auto && !this.toldOpen) {
       this.toldOpen = true
       step.op = "CHECK"
-      return this.checkRepeat(shot, step, "reopen", `${app} was opened just now and is asked for again`)
+      return this.checkRepeat(shot, step, "reopen", `${this.lastOpen} was opened just now and is asked for again`)
     }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
     // mode says not to (see asksFirst). With nobody to ask, the run ends with the step left for them.
