@@ -420,6 +420,12 @@ type Failure = { code: FailureCode; stage: Stage; errorClass?: ErrorClass; statu
  * What the phone could not do, from its error: the code and the place it gave, with its retries, else that the
  * phone could not (`phone_couldnt`, where the run decides).
  */
+/**
+ * What the phone says of something no other plan gets past: an app it does not have, characters its keyboard cannot
+ * type. The run ends there (on the real phone, with 抖音 not installed, the next plan opened TikTok, liked a video
+ * there and the run ended done; with an emoji in the text, the same step was written again).
+ */
+const NO_WAY = /shows no app named|keyboard cannot type/
 const couldNot = (error: unknown): Failure => describeFailure(error, { code: "phone_couldnt", stage: "run.decide" })
 
 /** What ended a run that ends with nothing more to say. */
@@ -1425,6 +1431,7 @@ class Loop {
         const said = typing.error instanceof Error ? typing.error.message : typeof typing.error === "string" ? typing.error : ""
         this.note("the phone couldn't" + (said ? ": " + said : ""))
         const reason = `Manina tried to type "${own}" at the cursor, and the phone reported a failure${said ? ": " + said : ""}. Some or all of "${own}" may already be there: type only what is missing of it, and leave the rest of the field as it is`
+        if (NO_WAY.test(said)) this.retried = true
         const more = await this.handBack(reason, step, couldNot(typing.error))
         // As main records a TYPE whose write failed and the person did: the text, as theirs.
         if (step.by === "you") this.record({ action: "type", text: own }, true)
@@ -1478,6 +1485,7 @@ class Loop {
         if (this.stopped) throw error
         this.note("the phone couldn't: " + (error as Error).message)
         // Left to the person: what the phone said of why it could not, where it said it.
+        if (NO_WAY.test((error as Error).message)) this.retried = true
         const more = await this.handBack(`${kind} "${value}": ${(error as Error).message}`, step, couldNot(error))
         // Done by the person, it is as much a part of the run's history as when the phone did it, and is theirs.
         if (step.by !== "you") return more
