@@ -101,21 +101,28 @@ async function sameLabel(before: Uint8Array, after: Uint8Array, box: { left: num
 
 /**
  * Whether a text read where a label is may be that label misread under the pointer: at most half its letters off,
- * or, with marks the label does not have (digits, "!"), anything short of all of them. A one-letter label never
- * passes for another letter, and a clean other word ("Cancel" for "Confirm") never for the label.
+ * or, with marks the label does not have (digits, "!"), anything short of all of them. While at least half of its
+ * letters are read, one not read at all counts half: the pointer hides letters ("Bage" for Battery). A one-letter
+ * label never passes for another letter, and a clean other word ("Cancel" for "Confirm", "Close" for "Clear") never
+ * for the label.
  */
 function misread(text: string, label: string): boolean {
-  const n = edits(text, label)
+  // Accents the label has none of are the recognition's ("Bäféry" for Battery): compared without them, and a sign
+  // of a misreading like a digit or a "!".
+  const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "")
+  const [t, l] = [bare(text), bare(label)]
+  const n = edits(t, l, 2 * t.length >= l.length ? 0.5 : 1)
   if (n >= label.length) return false
-  return n <= Math.floor(label.length / 2) || [...text].some((ch) => !/[\p{L}\s]/u.test(ch) && !label.includes(ch))
+  const marks = [...text.normalize("NFC")].some((ch) => (!/[\p{L}\s]/u.test(ch) || bare(ch) !== ch) && !label.includes(ch))
+  return n <= Math.floor(label.length / 2) || marks
 }
 
-/** How many letters to change, add or drop to make one text the other (Levenshtein). */
-function edits(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+/** How many letters to change, add or drop to make one text the other (Levenshtein); a letter of `b` missing from `a` costs `missing`. */
+function edits(a: string, b: string, missing = 1): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j * missing)
   for (let i = 1; i <= a.length; i++) {
     const next = [i]
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + missing, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
     row = next
   }
   return row[b.length]!
@@ -398,13 +405,14 @@ export function createApp(options: AppOptions) {
       return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
     }
     const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
-    let { view, hits } = await look()
+    let latest = await look()
+    let { view, hits } = latest
     let still = false
     for (let n = 1; n < STILL.looks && hits.length === 1 && !still; n++) {
       await Bun.sleep(STILL.gap)
-      const again = await look()
-      still = same(hits, again.hits)
-      ;({ view, hits } = again)
+      latest = await look()
+      still = same(hits, latest.hits)
+      ;({ view, hits } = latest)
     }
     if (hits.length === 0) {
       throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
@@ -424,9 +432,10 @@ export function createApp(options: AppOptions) {
         "server",
       )
     }
-    // The last look, right before the tap: what was read may have gone since.
-    const final = await look()
-    stillThere(final.hits, (piece) => same([hit], [piece]))
+    // The last look, right before the tap: what was read may have gone since. On an iPhone the look that found it
+    // standing still is that one: the picture with the pointer on the label is read again before the click.
+    const final = device.tapConfirmed ? latest : await look()
+    if (final !== latest) stillThere(final.hits, (piece) => same([hit], [piece]))
     const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
     if (!device.tapConfirmed) {
       signal.throwIfAborted()

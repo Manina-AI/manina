@@ -476,7 +476,7 @@ sealed class Radio
 
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var everStarted = false;
-        hid.AdvertisementStatusChanged += (_, a) =>
+        hid.AdvertisementStatusChanged += (sender, a) =>
         {
             Program.Log($"advertisement: {a.Status} ({a.Error})");
             lock (gate) if (hid != hidProvider) return; // from a publishing that failed and was undone

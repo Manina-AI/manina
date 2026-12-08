@@ -368,8 +368,9 @@ test("a tap on a label reads, checks and taps it while the phone is held: nothin
   const done = await phone.tap(" Open ")
   expect([done.status, await done.json()]).toEqual([200, { ok: true, phone: "iphone", text: "Open", x: 40, y: 40 }])
   expect([statuses, phone.inputs]).toEqual([[409, 409, 409, 409], []])
-  // two looks that agree, one more right before the tap, and on an iPhone one of the picture with the pointer there
-  expect([phone.reads(), phone.taps]).toEqual([4, ["exact 40 40"]])
+  // two looks that agree (on an iPhone the second is the last before the pointer moves), and one of the picture
+  // with the pointer there
+  expect([phone.reads(), phone.taps]).toEqual([3, ["exact 40 40"]])
   // once it is let go, the phone is free again
   expect((await phone.request("POST", "/phones/act", { op: "home" })).status).toBe(200)
   expect((await phone.request("POST", "/iphone/input", { line: "key esc" })).status).toBe(200)
@@ -398,22 +399,27 @@ test("raw iPhone input waits for a run on the iPhone", async () => {
 })
 
 test("a label that leaves the screen after it was read twice is not tapped, and the refusal says what to do", async () => {
-  // the page changes after the second read: Cancel is now where Open was
-  const phone = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Cancel", 40, 40)]])
+  // the page changes after the second read: Cancel is now where Open was (a phone that taps at the place, as Android,
+  // looks once more right before the tap; an iPhone reads the picture with the pointer there)
+  const phone = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Cancel", 40, 40)]], undefined, null)
   expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap, and nothing was tapped: look with `manina screen FILE --text`")])
   expect([phone.reads(), phone.taps]).toEqual([3, []])
   // moved, rather than gone, in the last look
-  const moved = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 90)]])
+  const moved = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 90)]], undefined, null)
   expect(await refusal(await moved.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("moved right before the tap")])
   expect(moved.taps).toEqual([])
   // still there, but a second one came up in the last look: which is meant cannot be told
-  const twice = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40), piece("Open", 40, 300)]])
+  const twice = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40), piece("Open", 40, 300)]], undefined, null)
   expect(await refusal(await twice.tap("Open"))).toEqual([422, "text_ambiguous", expect.stringContaining("2 times right before the tap (at 40 40, 40 300)")])
   expect(twice.taps).toEqual([])
   // the same on the picture that shows the pointer on it
-  const late = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40), piece("Open", 40, 300)]])
+  const late = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Open", 40, 40), piece("Open", 40, 300)]])
   expect(await refusal(await late.tap("Open"))).toEqual([422, "text_ambiguous", expect.stringContaining("2 times right before the tap")])
-  expect([late.reads(), late.taps]).toEqual([4, []])
+  expect([late.reads(), late.taps]).toEqual([3, []])
+  // and gone there
+  const gone = readable([[piece("Open", 40, 40)], [piece("Open", 40, 40)], [piece("Cancel", 40, 40)]])
+  expect(await refusal(await gone.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
+  expect(gone.taps).toEqual([])
 })
 
 /** A gray picture of `size` with the pointer (a disc 21 pixels across) at (x, y): measured at (x + 0.5, y + 0.5). */
@@ -458,18 +464,18 @@ test("on an iPhone the label is read again on the picture that shows the pointer
   const open = piece("Open", 240, 520)
   // Open in three looks, then Cancel in its place by the time the pointer is there: nothing is clicked.
   const changed = pointingIphone()
-  const phone = readable([[open], [open], [open], [piece("Cancel", 240, 520)]], undefined, undefined, changed.device)
+  const phone = readable([[open], [open], [piece("Cancel", 240, 520)]], undefined, undefined, changed.device)
   expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap, and nothing was tapped")])
   expect(changed.sent.some((line) => line.startsWith("move "))).toBe(true)
   expect(changed.sent).not.toContain("click")
   // Still Open under the pointer (read a pixel off, with the pointer on it): clicked.
   const stayed = pointingIphone()
-  const tapped = readable([[open], [open], [open], [piece("Open", 241, 519)]], undefined, undefined, stayed.device)
+  const tapped = readable([[open], [open], [piece("Open", 241, 519)]], undefined, undefined, stayed.device)
   expect((await tapped.tap("Open")).status).toBe(200)
-  expect([tapped.reads(), stayed.sent.at(-1)]).toEqual([4, "click"])
+  expect([tapped.reads(), stayed.sent.at(-1)]).toEqual([3, "click"])
   // Moved off the place under the pointer: nothing is clicked.
   const slid = pointingIphone()
-  const moved = readable([[open], [open], [open], [piece("Open", 240, 600)]], undefined, undefined, slid.device)
+  const moved = readable([[open], [open], [piece("Open", 240, 600)]], undefined, undefined, slid.device)
   expect(await refusal(await moved.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("moved right before the tap")])
   expect(slid.sent).not.toContain("click")
   // Misread under the pointer (Windows) or not read at all, and its box unchanged where the pointer leaves it to be
@@ -477,36 +483,47 @@ test("on an iPhone the label is read again on the picture that shows the pointer
   const word = { ...open, left: 190, right: 290 }
   for (const under of [[piece("0p@n", 240, 520)], []]) {
     const hidden = pointingIphone()
-    const covered = readable([[word], [word], [word], under], undefined, undefined, hidden.device)
+    const covered = readable([[word], [word], under], undefined, undefined, hidden.device)
     expect((await covered.tap("Open")).status).toBe(200)
     expect(hidden.sent.at(-1)).toBe("click")
   }
   // With the screen changed meanwhile: nothing is clicked.
   const gone = pointingIphone(undefined, { moved: blank(480, 1040, 200) })
-  const changedScreen = readable([[word], [word], [word], []], undefined, undefined, gone.device)
+  const changedScreen = readable([[word], [word], []], undefined, undefined, gone.device)
   expect(await refusal(await changedScreen.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
   expect(gone.sent).not.toContain("click")
   // A sheet come up below it meanwhile, the label's own box untouched: nothing is clicked.
   const sheet = pointingIphone(undefined, { moved: blank(480, 1040, 0, { from: 700, gray: 60 }) })
-  const under = readable([[word], [word], [word], []], undefined, undefined, sheet.device)
+  const under = readable([[word], [word], []], undefined, undefined, sheet.device)
   expect(await refusal(await under.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
   expect(sheet.sent).not.toContain("click")
   // A label the pointer covers nearly whole: too little shows to tell, nothing is clicked.
   const covered = pointingIphone()
-  const small = readable([[open], [open], [open], []], undefined, undefined, covered.device)
+  const small = readable([[open], [open], []], undefined, undefined, covered.device)
   expect(await refusal(await small.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
   // Another word read in its place: nothing is clicked.
   const other = pointingIphone()
-  const cancel = readable([[word], [word], [word], [piece("Cancel", 240, 520)]], undefined, undefined, other.device)
+  const cancel = readable([[word], [word], [piece("Cancel", 240, 520)]], undefined, undefined, other.device)
   expect(await refusal(await cancel.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
   // A clean word sharing a letter or two with a longer label is another word too; marks the label has none of are a misreading.
   const confirm = { ...word, text: "Confirm" }
   const notIt = pointingIphone()
-  const read = readable([[confirm], [confirm], [confirm], [piece("Cancel", 240, 520)]], undefined, undefined, notIt.device)
+  const read = readable([[confirm], [confirm], [piece("Cancel", 240, 520)]], undefined, undefined, notIt.device)
   expect(await refusal(await read.tap("Confirm"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
   const smudged = pointingIphone()
-  const marks = readable([[confirm], [confirm], [confirm], [piece("C0#f1!m", 240, 520)]], undefined, undefined, smudged.device)
+  const marks = readable([[confirm], [confirm], [piece("C0#f1!m", 240, 520)]], undefined, undefined, smudged.device)
   expect((await marks.tap("Confirm")).status).toBe(200)
+  // Accents the label has none of are the recognition's too ("Bäféry" for Battery).
+  const accented = pointingIphone()
+  const accents = readable([[confirm], [confirm], [piece("Cäxfipé", 240, 520)]], undefined, undefined, accented.device)
+  expect((await accents.tap("Confirm")).status).toBe(200)
+  // Letters the pointer hides are not read at all ("Bage" for Battery): each counts half, while half the label is read.
+  const hiding = pointingIphone()
+  const hidden = readable([[confirm], [confirm], [piece("Cofrm", 240, 520)]], undefined, undefined, hiding.device)
+  expect((await hidden.tap("Confirm")).status).toBe(200)
+  const allow = { ...word, text: "Don't Allow" }
+  const shorter = readable([[allow], [allow], [piece("Allow", 240, 520)]], undefined, undefined, pointingIphone().device)
+  expect(await refusal(await shorter.tap("Don't Allow"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
 }, 10_000)
 
 test("on an iPhone the click is made only with the measured pointer inside the label's box on that last picture", async () => {
@@ -515,34 +532,34 @@ test("on an iPhone the click is made only with the measured pointer inside the l
   // and on that picture Open reads x 240 to 340. The place asked for (240, 524) is inside; the pointer is not.
   const off = pointingIphone(undefined, { landing: [236, 524] })
   const edge: Seen = { text: "Open", x: 290, y: 525, left: 240, top: 504, right: 340, bottom: 546 }
-  const missed = readable([[open], [open], [open], [edge]], undefined, undefined, off.device)
+  const missed = readable([[open], [open], [edge]], undefined, undefined, off.device)
   expect(await refusal(await missed.tap("Open"))).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
-  expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([4, true, false])
+  expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([3, true, false])
   // The same with the pointer measured at (240.5, 524.5), on the label: clicked.
   const on = pointingIphone(undefined, { landing: [240, 524] })
-  const hit = readable([[open], [open], [open], [edge]], undefined, undefined, on.device)
+  const hit = readable([[open], [open], [edge]], undefined, undefined, on.device)
   expect((await hit.tap("Open")).status).toBe(200)
   expect(on.sent.at(-1)).toBe("click")
   // And centred on a label around it: clicked.
   const centred = pointingIphone(undefined, { landing: [240, 524] })
-  const middle = readable([[open], [open], [open], [{ ...open, left: 190, right: 290, top: 503, bottom: 545 }]], undefined, undefined, centred.device)
+  const middle = readable([[open], [open], [{ ...open, left: 190, right: 290, top: 503, bottom: 545 }]], undefined, undefined, centred.device)
   expect((await middle.tap("Open")).status).toBe(200)
   expect(centred.sent.at(-1)).toBe("click")
 }, 10_000)
 
 test("on an iPhone a frame of another size while the pointer is on its way clicks nothing", async () => {
   const open = piece("Open", 240, 324)
-  // The review's second case: three portrait reads, then one landscape frame (the look before the pointer moves),
+  // The review's second case: two portrait reads, then one landscape frame (the look before the pointer moves),
   // then portrait again. The place is never worked out on the landscape frame: it is refused there.
-  const turned = pointingIphone(undefined, { landing: [111, 702], sizes: [[480, 1040], [480, 1040], [480, 1040], [1040, 480]] })
+  const turned = pointingIphone(undefined, { landing: [111, 702], sizes: [[480, 1040], [480, 1040], [1040, 480]] })
   const phone = readable([[open]], undefined, undefined, turned.device)
   expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned while the pointer was on its way")])
-  expect([phone.reads(), turned.sent.some((line) => line.startsWith("move ")), turned.sent.includes("click")]).toEqual([3, false, false])
+  expect([phone.reads(), turned.sent.some((line) => line.startsWith("move ")), turned.sent.includes("click")]).toEqual([2, false, false])
   // Landscape on the look that would show the pointer there: refused before that look is read for the label.
-  const late = pointingIphone(undefined, { sizes: [[480, 1040], [480, 1040], [480, 1040], [480, 1040], [1040, 480]] })
+  const late = pointingIphone(undefined, { sizes: [[480, 1040], [480, 1040], [480, 1040], [1040, 480]] })
   const lateTap = readable([[piece("Open", 240, 520)]], undefined, undefined, late.device)
   expect(await refusal(await lateTap.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
-  expect([lateTap.reads(), late.sent.includes("click")]).toEqual([3, false])
+  expect([lateTap.reads(), late.sent.includes("click")]).toEqual([2, false])
 }, 10_000)
 
 test("a label tap cancelled while the iPhone's pointer is on its way clicks nothing", async () => {
@@ -573,10 +590,10 @@ test("a label tapped only when it is there once, whole, and standing still", asy
     const refused = await phone.tap("Allow")
     expect([refused.status, ((await refused.json()) as { error: string }).error, phone.taps]).toEqual([422, expect.stringContaining(why), []])
   }
-  // A page still sliding in: the tap waits until two looks find the label in one place, then looks once more.
+  // A page still sliding in: the tap waits until two looks find the label in one place.
   const sliding = readable([[piece("Allow", 245, 460)], [piece("Allow", 590, 460)], [piece("Allow", 507, 461)], [piece("Allow", 507, 461)]])
   expect((await sliding.tap("Allow")).status).toBe(200)
-  expect([sliding.reads(), sliding.taps]).toEqual([6, ["exact 507 461"]])
+  expect([sliding.reads(), sliding.taps]).toEqual([5, ["exact 507 461"]])
   // A phone that taps at the place itself (Android) has no pointer to confirm.
   const android = readable([[piece("Allow", 40, 40)]], undefined, null)
   expect((await android.tap("Allow")).status).toBe(200)
