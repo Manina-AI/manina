@@ -1303,6 +1303,10 @@ export class IPhone implements Device {
     return this.goBack(this.locate, signal)
   }
 
+  async pressKey(key: "enter" | "backspace"): Promise<void> {
+    await this.input("key " + key)
+  }
+
   /** The question of an iOS permission alert on the screen now, or undefined. No tap of the pointer answers one. */
   async blocked(signal?: AbortSignal): Promise<string | undefined> {
     return permissionAlert(await this.textOn(await this.frame(), signal))
@@ -1400,17 +1404,21 @@ export class IPhone implements Device {
     // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
     // Return would open the first result whatever it is (on the real phone, with 抖音 not installed, a web search
     // in Safari, and the task went on in the web page).
-    // The app's own row under "Apps", when the results have that list: the Top Hit may be the app's page in
-    // Settings, with the same name and icon and a small gear on it (on the real phone, after that page had been
-    // looked at, "open TikTok" opened it six times running).
-    const listed = appRow(await this.textOn(await this.frame(), signal), app)
-    if (listed) return this.tapAt(Math.round(500 * (listed.left + listed.right)), Math.round(500 * (listed.top + listed.bottom)))
-    const icon = `the app icon of "${app}" in the search results`
+    // The app's own place in the results, read off them: its page in Settings is there too, with the same name and
+    // icon and a small gear on it (on the real phone, after that page had been looked at, "open TikTok" opened it
+    // six times running).
+    const results = await this.textOn(await this.frame(), signal)
+    const listed = appPlace(results, app)
+    if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]))
+    const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of "${app}" in the search results` : `the app icon of "${app}" in the search results (not the one with a small gear on it, under "Settings")`
     let spot = await this.locate(await this.frame(), icon)
-    if (!spot) {
+    // Settings itself is found under that heading too (on the real phone, "open Settings" found no app).
+    const pages = (y: number) => !/^(?:settings|设置)$/i.test(app.trim()) && underSettings(results, y / 1000)
+    if (!spot || pages(spot[1])) {
       await Bun.sleep(1500)
       spot = await this.locate(await this.frame(), icon)
     }
+    if (spot && pages(spot[1])) spot = undefined
     if (spot) return this.tapAt(...spot)
     await this.home(signal).catch(() => {})
     throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
@@ -1617,15 +1625,31 @@ function untypeable(chars: string[]): string {
   )
 }
 
+const same = (text: string, app: string) => text.trim().toLowerCase() === app.trim().toLowerCase()
+const heading = (tokens: Token[], name: RegExp) => tokens.find((t) => name.test(t.text.trim()) && t.left < 0.12)
+
 /**
- * In Spotlight's results, the name of the app `app` in the list headed "Apps" (应用): the first line under that
- * heading, when it is the app's name. Undefined when the results have no such list or another app leads it.
+ * In Spotlight's results, where to tap for the app `app` itself, as fractions of the screen; undefined when the
+ * text read does not say. Its row heads the list "Apps" (应用); or it is the Top Hit shown as a tile, the name
+ * under the icon with the app's own shortcuts beside it (the Top Hit shown as a row, "TikTok" over "Apps", may be
+ * the app's page in Settings).
  */
-export function appRow(tokens: Token[], app: string): Token | undefined {
-  const head = tokens.find((t) => /^(?:Apps?|应用|应用程序|App)$/.test(t.text.trim()) && t.left < 0.12)
-  if (!head) return undefined
-  const under = tokens.filter((t) => t.top > head.bottom && t.top - head.bottom < 0.09).sort((a, b) => a.top - b.top)[0]
-  return under && under.text.trim().toLowerCase() === app.trim().toLowerCase() ? under : undefined
+export function appPlace(tokens: Token[], app: string): [x: number, y: number] | undefined {
+  const below = (head: Token, far: number) => tokens.filter((t) => t.top > head.bottom && t.top - head.bottom < far).sort((a, b) => a.top - b.top)
+  const apps = heading(tokens, /^(?:Apps?|应用|应用程序)$/)
+  const row = apps && below(apps, 0.09)[0]
+  if (row && same(row.text, app)) return [(row.left + row.right) / 2, (row.top + row.bottom) / 2]
+  const top = heading(tokens, /^(?:Top Hit|最佳.*结果|热门.*结果)$/)
+  const tile = top && below(top, 0.13).find((t) => same(t.text, app) && t.left < 0.15)
+  if (!tile) return undefined
+  const kind = tokens.some((t) => /^(?:Apps?|应用|应用程序|Settings|设置)$/.test(t.text.trim()) && t.top > tile.top && t.top - tile.bottom < 0.03 && Math.abs(t.left - tile.left) < 0.06)
+  return kind ? undefined : [(tile.left + tile.right) / 2, tile.top - 0.03]
+}
+
+/** Whether a place at height `y` (a fraction of the screen) is in the results' list headed "Settings" (设置). */
+export function underSettings(tokens: Token[], y: number): boolean {
+  const head = heading(tokens, /^(?:Settings|设置)$/)
+  return head !== undefined && y > head.top && y - head.bottom < 0.11
 }
 
 /**

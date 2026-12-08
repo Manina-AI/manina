@@ -99,5 +99,6 @@ test("started again, the helper is told the phones and refusals there are now, a
   expect(a.status.ready).toBe(true)
   await a.stop()
   const sent = readFileSync(join(dir, "sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
-  expect(sent.find((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
+  // The last init: the first helper may write its own after the file was emptied, if it reads it late.
+  expect(sent.findLast((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
 })

@@ -5,6 +5,9 @@ import { join } from "node:path"
 import { backButton, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
 import { NoEffectError } from "../src/device/types.ts"
 import type { Token } from "../src/device/view.ts"
+import { fastClockInTests } from "./clock.ts"
+
+fastClockInTests()
 
 // How `home` and `back` find a way that works on a phone, say when none did, and keep the one that did. No phone:
 // a screen that is one of a few states, changed by the inputs the phone takes.

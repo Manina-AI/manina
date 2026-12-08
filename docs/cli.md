@@ -38,8 +38,8 @@ would replace that server and end its task.
 
 ## Pairing an iPhone
 
-On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`: with no phone ready it shows the steps to connect an
-iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
+On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`: with no phone ready it shows the steps
+to connect an iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` prints them). Each step says where (Mac, PC or iPhone) and the exact menu path, ticks by itself
 when it is done, and when one has waited half a minute the most common cause is said under it. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
@@ -119,7 +119,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 - **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
-  taps the app's row under "Apps" in the results, or else its icon (the Top Hit can be the app's page in Settings). With no such icon there (looked for twice), the app is taken as not
+  taps the app itself in the results: its row under "Apps", or the Top Hit shown as a tile, or else its icon as
+  located, never the one under "Settings" (the app's page in Settings has the same name and icon). With no such icon there (looked for twice), the app is taken as not
   installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens
   the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates). Where
   going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
@@ -128,6 +129,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 - **An app that opens on a page it was left on** may not look opened to the model, which then asks to open it
   again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
   and plans from the page shown.
+- **A key of the keyboard** a step names (换行, Return, the field's search or send key; delete) is pressed on the
+  Mac's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
   finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
@@ -404,9 +407,9 @@ When using the phone:
   nothing), or hands the task to `manina run`.
 - `tap --text` and `wait` match what the computer's text recognition reads (the Mac's, or Windows OCR), which can
   misread small or stylised text; they need the computer's helper. On Windows, Chinese text needs the Chinese
-  (Simplified) language added in Windows' settings. `tap --text` taps nothing when the label is missing, there twice, still moving, gone
-  in the last look before the tap, or, on iPhone, when the screen turns or the pointer is not seen inside the
-  label on the picture that shows both. On iPhone, `drag` moves at one fixed speed.
+  (Simplified) language added in Windows' settings. `tap --text` taps nothing when the label is missing, there
+  twice, still moving, gone in the last look before the tap, or, on iPhone, when the screen turns or the pointer
+  is not seen inside the label on the picture that shows both. On iPhone, `drag` moves at one fixed speed.
 - On iPhone every actual newline in `type` presses Return and can send a message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters.
 - On iOS 16, `back` has no gesture: it taps the back button it reads at the top left. Where there is none with
   text (an icon alone), it says nothing went back; tap the way back you see.
@@ -439,7 +442,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still, reads it once more right before the tap, and on iPhone clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `doctor [--phone iphone[:NAME]\|iphone:any\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step, said to you (`on the iPhone: Control Centre → Screen Mirroring → Manina`); a phone a task is driving shows as `busy`, with the task and that `manina stop` ends it, and is not a failure; `iphone:any` checks every iPhone. Exit 1 when the phone cannot be used or no Manina account is signed in |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |

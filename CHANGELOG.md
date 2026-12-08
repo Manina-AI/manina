@@ -104,11 +104,17 @@
 
 ### Runs on an iPhone
 
+- An app the phone does not have, or text with characters its keyboard cannot type, ends the run there: no other
+  plan is written (one had opened another app in its place and ended done).
+- A step that presses a key of the keyboard (a new line, the field's search or send key, delete) is carried out.
+  Manina's model answers such a step with `KEY`, which this program did not know: the run ended at once as an
+  error, "the model's answer could not be read" (on the real phone, adding a line to a note, twice, at step 0).
 - An app opened just now is not opened again and again when it shows a page it was left on (on the real phone,
   TikTok on its photo picker was opened six times, to the step limit): the planner is told it is open and writes
   the way on from that page.
-- Opening an app taps its row under "Apps" in Spotlight when there is one: the Top Hit was at times the app's page
-  in Settings (same name and icon), and that was opened instead.
+- Opening an app taps the app itself in Spotlight's results, read off them (its row under "Apps", or the Top Hit
+  shown as a tile), and never the one under "Settings": the app's page in Settings has the same name and icon, and
+  was opened instead.
 - Opening an app no longer ends in the app switcher with "Spotlight did not come up". After an app opened from
   Spotlight, iOS 26 comes back to Spotlight when going home, and the swipe meant for a text field of an app was
   made on it. Escape is tried first now.

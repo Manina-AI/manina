@@ -132,7 +132,7 @@ const HELP: [string, string, "terminal"?][] = [
   ["y or n", "answers its questions; before a step that sends, pays, publishes or deletes: the code shown"],
   ["Esc twice, /stop", "stops it"],
   ["/phone [android[:SERIAL]|iphone[:NAME]|auto]", "the phones, or which one the next task uses"],
-  ["/connect [NAME]", "connect an iPhone to this Mac, step by step (Esc hides the steps)"],
+  ["/connect [NAME]", "connect an iPhone to this computer, step by step (Esc hides the steps)"],
   ["/mode [ask|auto|always]", "how much a task does without asking"],
   ["/model [actor|planner MODEL]", "which model looks at the screen, and which plans"],
   ["/model list [PROVIDER]", "the models"],
@@ -304,7 +304,7 @@ export class Session {
   async connect(name?: string, itself = false): Promise<void> {
     const list = await this.api.get<DeviceList>("/devices")
     this.phones(list)
-    if (!list.mac) return this.say("problem", "an iPhone is connected from a Mac; plug in an Android phone with USB debugging on")
+    if (!list.mac) return this.say("problem", "an iPhone is connected from a Mac or a Windows PC; plug in an Android phone with USB debugging on")
     const spec = name ? `iphone:${name}` : undefined
     const device = name ? list.devices.find((d) => d.platform === "iphone" && d.iphone?.name === name) : connecting(list)
     const status = device?.iphone

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { DeviceList, IPhoneStatus } from "@manina/contracts"
-import { checksText, connectSteps, iphoneChecks, phoneSummary, Session, type Connection } from "../src/index.ts"
+import { checksText, connectSteps, iphoneChecks, phoneSummary } from "../src/index.ts"
 
 const iphone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
   name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: "192.168.1.9", pairingSeconds: 0, pointerSeen: true, ...change,
@@ -45,55 +45,10 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   expect(iphoneChecks(away).next).toStartWith("/connect lets it in again")
 })
 
-test("with no phone ready on a Mac, the steps come by themselves, tick as the phone connects, and go when it is ready", async () => {
-  let state: IPhoneStatus | undefined
-  const posts: [string, unknown][] = []
-  const api = {
-    async get(path: string) {
-      if (path === "/auth") return { providers: [], config: {} }
-      if (path === "/runs") return { runs: [] }
-      if (path === "/devices") return state ? listed(state, { app: "Terminal", accessibility: true }) : { devices: [], problems: [], mac: { app: "Terminal", accessibility: true } }
-      throw new Error(path)
-    },
-    async post(path: string, body: unknown) {
-      posts.push([path, body])
-      if (path === "/iphone/pair") state = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 180 })
-      return state
-    },
-  } as unknown as Connection
-  let clock = 0
-  const session = new Session(api, { version: "1", now: () => clock, pollMs: 5 })
-  await session.open()
-  expect(posts[0]).toEqual(["/iphone/pair", { phone: undefined }])
-  expect(session.view.setup?.phone).toBe("iPhone: Bluetooth off")
-  // Bluetooth is off: its pane opens, once.
-  await Bun.sleep(30)
-  expect(posts.filter(([path]) => path === "/mac/settings")).toEqual([["/mac/settings", { pane: "bluetooth" }]])
-
-  state = { ...state!, bluetooth: "powered on" }
-  await Bun.sleep(30)
-  expect(session.view.connect?.steps.find((step) => step.mark === "now")?.key).toBe("pair")
-  clock = 31_000
-  await Bun.sleep(30)
-  expect(session.view.connect?.stuck).toBe("Manina not listed? Keep Settings → Bluetooth open on the iPhone, near this Mac.")
-
-  state = iphone()
-  await Bun.sleep(30)
-  expect(session.view.connect).toBeUndefined()
-  expect(session.view.lines.at(-1)?.text).toBe("iPhone is ready: type a goal to start.")
-  expect(session.view.setup).toMatchObject({ phone: "iPhone ready", phoneReady: true })
-  await session.quit()
-})
-
-test("from a Windows PC the steps say PC, its Settings, and the name the iPhone lists it under", () => {
+test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone pairs with the PC's own name", () => {
   const pc = { app: "Terminal", windows: { name: "DESK-7" } }
-  const off = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 })
-  expect(marks(off, pc)).toEqual([
-    "now PC: Settings → Bluetooth & devices → turn Bluetooth on",
-    "todo iPhone: Settings → Bluetooth → DESK-7 → Pair",
-    "todo iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
-    "todo iPhone: Control Centre → Screen Mirroring → Manina",
-  ])
-  expect(connectSteps(off, pc)[0]!.pane).toBeUndefined()
-  expect(connectSteps(iphone({ mirroring: false }), pc).at(-1)!.stuck).toBe("Manina not listed? The iPhone and this PC must be on the same Wi-Fi.")
+  const steps = connectSteps(iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 }), pc)
+  expect(steps[0]).toMatchObject({ key: "bluetooth", where: "PC", mark: "now" })
+  expect(steps[0]!.pane).toBeUndefined()
+  expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
 })

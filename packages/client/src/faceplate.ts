@@ -39,6 +39,7 @@ const DID: Record<string, string> = {
   WAIT: "waited",
   DONE: "checked if done",
   TYPE: "typed",
+  KEY: "pressed a key",
   OPEN: "opened an app",
 }
 

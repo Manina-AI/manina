@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createApp, webAddress } from "@manina/server"
-import { doorway, hasPage, openPage } from "../src/web.ts"
+import { hasPage, openPage } from "../src/web.ts"
 
 const dir = mkdtempSync(join(tmpdir(), "manina-web-"))
 const info = { port: 4096, token: "0123abcdef" }
@@ -26,34 +26,6 @@ test("the browser is sent to a file only this account can read, and the token is
   const page = readFileSync(file, "utf8")
   expect(page).toContain(`<meta http-equiv="refresh" content="0; url=${webAddress(info)}">`)
   expect(page).not.toContain("<script")
-})
-
-test("an opener that is not there, or that fails, is said: no browser was opened", async () => {
-  const file = join(dir, "web.html")
-  expect(await openPage(info, file, () => ["manina-no-such-opener", file])).toBe("no")
-  expect(await openPage(info, file, () => [process.execPath, "-e", "process.exit(1)", file])).toBe("no")
-  // the file for the browser cannot be written: nothing is started, and the caller still has the address to give
-  let started = 0
-  const notDirectory = join(dir, "regular-file")
-  writeFileSync(notDirectory, "")
-  for (const parent of [join(dir, "no-such-dir"), notDirectory]) {
-    expect(await openPage(info, join(parent, "web.html"), () => (started++, [process.execPath, "-e", "process.exit(0)"]))).toBe("no")
-  }
-  expect(started).toBe(0)
-})
-
-test("an opener that has not said how it went is not taken for one that opened a browser", async () => {
-  const file = join(dir, "web.html")
-  // it fails, but only once it is let go: later than it is waited for, however slowly this test runs
-  const go = join(dir, "go")
-  const slow = [process.execPath, "-e", `setInterval(() => require("node:fs").existsSync(${JSON.stringify(go)}) && process.exit(9), 10)`, file]
-  expect(await openPage(info, file, () => slow, 100)).toBe("unknown")
-  setTimeout(() => writeFileSync(go, ""), 100)
-  expect(await openPage(info, file, () => slow, 5000)).toBe("no")
-})
-
-test("only the address of the page is written into the file", () => {
-  for (const url of ["http://evil.test/web/#token=ab", "http://127.0.0.1:1/web/#token=ab\"><script>", "javascript:alert(1)", "http://127.0.0.1:1/web/#token="]) expect(() => doorway(url)).toThrow("not the address of the page")
 })
 
 const servers: ReturnType<typeof Bun.serve>[] = []

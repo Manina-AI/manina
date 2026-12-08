@@ -420,6 +420,12 @@ type Failure = { code: FailureCode; stage: Stage; errorClass?: ErrorClass; statu
  * What the phone could not do, from its error: the code and the place it gave, with its retries, else that the
  * phone could not (`phone_couldnt`, where the run decides).
  */
+/**
+ * What the phone says of something no other plan gets past: an app it does not have, characters its keyboard cannot
+ * type. The run ends there (on the real phone, with 抖音 not installed, the next plan opened TikTok, liked a video
+ * there and the run ended done; with an emoji in the text, the same step was written again).
+ */
+const NO_WAY = /shows no app named|keyboard cannot type/
 const couldNot = (error: unknown): Failure => describeFailure(error, { code: "phone_couldnt", stage: "run.decide" })
 
 /** What ended a run that ends with nothing more to say. */
@@ -1043,7 +1049,7 @@ class Loop {
     this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
     this.pressedAt = there?.action === "tap" ? there : undefined
     const pressing = this.ios && this.pressed > PRESSED
-    this.kind = decision.kind
+    this.kind = decision.kind === "key" ? "type" : decision.kind // counted with typing
     this.confidence = answer.confidence ?? undefined
     this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
     this.attempts = this.streak
@@ -1337,7 +1343,7 @@ class Loop {
       this.acted++
       this.counts.actions++
     }
-    const kind = ({ tap: "taps", swipe: "swipes", type: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
+    const kind = ({ tap: "taps", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
     this.counts[kind]++
   }
 
@@ -1378,12 +1384,13 @@ class Loop {
     // Opened just now (at most two actions ago) and asked for again: the app is in front, on a page it was left on
     // that the actor does not take for it (on the real phone, TikTok on its photo picker: opened six times, to
     // the step limit). Once a run the planner is told so, and writes the way on from this screen.
-    const reopened = Boolean(app) && this.lastOpen === app && this.acted - this.openedAt <= 2
+    // The name it was opened by may be the planner's (an app Manina has no list of): the step's text names it.
+    const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? this.lastOpen === app : d.kind === "open" && text.toLowerCase().includes(this.lastOpen.toLowerCase()))
     if (app && d.kind !== "type" && !reopened) d = { kind: "open" }
     if (reopened && d.kind === "open" && this.ios && this.auto && !this.toldOpen) {
       this.toldOpen = true
       step.op = "CHECK"
-      return this.checkRepeat(shot, step, "reopen", `${app} was opened just now and is asked for again`)
+      return this.checkRepeat(shot, step, "reopen", `${this.lastOpen} was opened just now and is asked for again`)
     }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
     // mode says not to (see asksFirst). With nobody to ask, the run ends with the step left for them.
@@ -1424,6 +1431,7 @@ class Loop {
         const said = typing.error instanceof Error ? typing.error.message : typeof typing.error === "string" ? typing.error : ""
         this.note("the phone couldn't" + (said ? ": " + said : ""))
         const reason = `Manina tried to type "${own}" at the cursor, and the phone reported a failure${said ? ": " + said : ""}. Some or all of "${own}" may already be there: type only what is missing of it, and leave the rest of the field as it is`
+        if (NO_WAY.test(said)) this.retried = true
         const more = await this.handBack(reason, step, couldNot(typing.error))
         // As main records a TYPE whose write failed and the person did: the text, as theirs.
         if (step.by === "you") this.record({ action: "type", text: own }, true)
@@ -1456,6 +1464,15 @@ class Loop {
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
 
+    if (d.kind === "key") {
+      // A key of the keyboard the step names: delete, or else Return (a new line; in a search or comment field, its
+      // own key: search, send, go).
+      const key = /删除|退格|backspace|delete|⌫/i.test(`${line} ${text}`) ? "backspace" : "enter"
+      if (!this.device.pressKey) return this.handBack(`press the ${key} key (${text || line})`, step)
+      await this.device.pressKey(key, signal)
+      this.record({ action: "key", key })
+      return true
+    }
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
       let value = kind === "open" ? app : ""
@@ -1468,6 +1485,7 @@ class Loop {
         if (this.stopped) throw error
         this.note("the phone couldn't: " + (error as Error).message)
         // Left to the person: what the phone said of why it could not, where it said it.
+        if (NO_WAY.test((error as Error).message)) this.retried = true
         const more = await this.handBack(`${kind} "${value}": ${(error as Error).message}`, step, couldNot(error))
         // Done by the person, it is as much a part of the run's history as when the phone did it, and is theirs.
         if (step.by !== "you") return more
