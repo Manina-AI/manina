@@ -40,6 +40,8 @@ export interface DeviceInfo {
   platform: "android" | "iphone" | "simulator"
   name?: string
   state?: string
+  /** An iPhone's status, for the checks a client shows beside it. */
+  iphone?: IPhoneStatus
 }
 
 export interface IPhoneStatus {
@@ -61,6 +63,17 @@ export interface IPhoneStatus {
   stage: string
   /** The phone's screen is arriving. */
   mirroring: boolean
+  /**
+   * Why it does not mirror, when that is known: `restart`, the server started again since it last mirrored, and
+   * the receiver is to be chosen again on the phone; `stopped`, it mirrored and stopped (the phone was locked, or
+   * mirroring was stopped on it).
+   */
+  mirroringLost?: "restart" | "stopped"
+  /**
+   * This phone's pointer was seen moving its mirrored picture: AssistiveTouch is on. Until then, and while a new
+   * device is being checked, false. Absent from an older server.
+   */
+  pointerSeen?: boolean
   model: string
   phoneIp: string | null
   /** Seconds left in which a new phone may pair and start mirroring; 0 when closed. */

@@ -12,6 +12,17 @@
   K, U, Y). Ctrl+C clears the box, twice leaves, and so does Ctrl+D on an empty box. A command is shown as typed
   above its answer, and one that only sets something (`/mode auto`) shows the new setting in the line under the
   box. `--plain` and `MANINA_PLAIN` are gone.
+- Connecting an iPhone is guided. With no phone ready on a Mac, `manina` shows the steps under the box, one line
+  each with where (Mac or iPhone) and the exact menu path, and each ticks by itself when it is done; Esc hides
+  them, `/connect` brings them back, `manina web` shows the same steps, and `manina iphone pair` prints them. It
+  opens System Settings where Bluetooth or Accessibility for the terminal is missing (Accessibility lets the Mac's
+  pairing prompt be clicked for you), says the same Wi-Fi and Always Show Menu where they matter, and after half a
+  minute on one step says its most common cause. A phone turned away because its pointer did not show is let in
+  again by `/connect` or `manina iphone pair` alone: no `forget` or `serve --stop` first.
+- The line under the box follows the phone without a command typed: green `iPhone ready`, or in yellow what it
+  lacks (`iPhone: not mirroring`, `iPhone: Bluetooth off`); it no longer shows a green dot for a phone that is not
+  ready. `/phone` and the page's phone list show an iPhone's three checks (Bluetooth, keyboard & pointer, mirroring)
+  with the one thing to do next, which says when the server started again and mirroring is to be chosen again.
 
 ### Runs on an iPhone
 

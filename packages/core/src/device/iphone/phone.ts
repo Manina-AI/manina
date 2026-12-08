@@ -239,6 +239,18 @@ export function loadIphone(name: string): Saved {
   return saved
 }
 
+/**
+ * Start the Bluetooth helper again with what iphone.json says now: a device refused for a phone that was forgotten
+ * since may pair again. Without this, only a new server lets it in.
+ */
+export function restartRadio(): Promise<void> {
+  const phones = loadAll()
+  return Radio.restart(
+    phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))),
+    phones.flatMap((p) => p.denied ?? []),
+  )
+}
+
 /** The name of the first phone, whose fields are the file's own: MAIN_IPHONE when the file holds none yet. */
 export function firstIphone(): string {
   return readFile().first ?? MAIN_IPHONE
@@ -533,6 +545,9 @@ export class IPhone implements Device {
       stage: (this.foreign && this.wrongPicture()) || this.checkNote || radio.stage,
       // Another phone's picture on this receiver is no picture of this one.
       mirroring: this.mirroring && !this.foreign,
+      // A mirroring session began and ended in this server; else one before it started (its address is known).
+      ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       ...(this.foreign ? { otherPicture: this.foreign, otherReceiver: iphoneReceiver(this.foreign) } : {}),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,

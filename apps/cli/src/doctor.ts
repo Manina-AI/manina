@@ -1,4 +1,4 @@
-import { ServerError, type Connection } from "@manina/client"
+import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, IPhoneStatus, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
 import { configDir, HELPER_OUTDATED } from "@manina/core"
@@ -23,7 +23,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * dropped with it (`checkNote` in the driver's phone.ts, read as `missing` in the server's phones.ts does). A
  * check that failed without a refusal (the Bluetooth device changed while it looked) leaves neither.
  */
-export const pointerRefused = (s: IPhoneStatus) => !s.paired && s.stage.startsWith("turned away")
+export const pointerRefused = (s: IPhoneStatus) => turnedAway(s)
 
 /**
  * What doctor says for a phone turned away for its pointer. From the picture alone, AssistiveTouch being off
@@ -39,7 +39,7 @@ export const pointerRefusedCheck = (): Check => ({
     "1) AssistiveTouch is on (Settings > Accessibility > Touch > AssistiveTouch): without it an iPhone shows no pointer; " +
     "2) the screen is still: a playing video, a game or an animation can hide the pointer, so go to the Home Screen; " +
     "3) no other device on the same Apple Account has the Manina keyboard: turn its Bluetooth off. " +
-    "Then `manina iphone forget`, `manina serve --stop` and `manina iphone pair`: the phone is let in again only after that",
+    "Then `manina iphone pair` (or /connect in `manina`): it lets the phone in again and opens the window to pair",
 })
 
 /** `text` in lines of `width` characters at most, broken between words: a word longer than that has its own line. */
@@ -216,7 +216,12 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
       : s.otherPicture
         ? // Nothing was turned away for it: the person chooses the right name on each phone.
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `ask the person to choose, under Screen Mirroring, ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)} on the iPhone "${s.otherPicture}" and ${s.receiver} on this one` }
-        : { name: "mirroring", ok: false, saw: "off: there is no picture", next: `ask the person to open Control Centre on the iPhone and choose Screen Mirroring > ${s.receiver ?? "Manina"} (needed again after every server restart)` },
+        : {
+            name: "mirroring",
+            ok: false,
+            saw: s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture",
+            next: `ask the person to open Control Centre on the iPhone and choose Screen Mirroring > ${s.receiver ?? "Manina"} (needed again after every server restart)`,
+          },
   )
   return checks
 }

@@ -266,7 +266,7 @@ test("a phone turned away for its pointer while doctor looks: AssistiveTouch fir
   expect(pointer.next).toMatch(/^the person checks, most likely first: 1\) AssistiveTouch is on \(Settings > Accessibility > Touch > AssistiveTouch\)/)
   expect(pointer.next).toContain("2) the screen is still")
   expect(pointer.next).toContain("3) no other device on the same Apple Account")
-  expect(pointer.next).toContain("`manina iphone forget`, `manina serve --stop` and `manina iphone pair`")
+  expect(pointer.next).toContain("`manina iphone pair` (or /connect in `manina`): it lets the phone in again")
   expect(checks.some((c) => c.name === "screen")).toBe(false)
 
   iphone = { paired: false, keyboard: false, stage: AWAY, mirroring: true }

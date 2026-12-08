@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
@@ -254,7 +254,12 @@ export function createApp(options: AppOptions) {
   app.post("/iphone/pair", async (c) => {
     const name = phones.pairTarget(await named(c))
     using _ = await changing(name, "paired again")
-    return c.json(phones.pair(name))
+    return c.json(await phones.openPairing(name))
+  })
+  // A pane of System Settings, opened for the person to turn on or allow what an iPhone needs there.
+  app.post("/mac/settings", async (c) => {
+    phones.openSettings(settingsBody.parse(await jsonBody(c)).pane)
+    return c.json({ ok: true })
   })
   app.post("/iphone/forget", async (c) => {
     const name = phones.forgetTarget(await named(c))

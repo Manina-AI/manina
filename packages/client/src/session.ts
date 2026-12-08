@@ -2,9 +2,10 @@
 // what was typed. The terminal interface (apps/cli/src/tui) and the page in a browser (apps/web) are views of it.
 
 import { ServerError, type Connection } from "./connection.ts"
-import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import type { AuthState, DeviceList, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
 export function whenNext(row: ScheduleState["schedules"][number]): string {
@@ -49,6 +50,8 @@ export interface Following {
 /** What a task would be done with: the parts of `View.status`, for a view that sets them apart. */
 export interface Setup {
   phone: string
+  /** That phone can be used now: when not, `phone` says what it lacks ("iPhone: not mirroring"). */
+  phoneReady: boolean
   actor: string
   planner: string
   mode: Mode
@@ -67,6 +70,15 @@ export interface Ended {
   seconds: number
 }
 
+/** The steps to connect an iPhone, while they are shown: each ticks by itself when it is seen to be done. */
+export interface Connecting {
+  steps: ConnectStep[]
+  /** The most common cause for the step waited on, once it has been waited on for a while. */
+  stuck?: string
+  /** Said above the steps once: what was done to get here ("let in again: …"). */
+  note?: string
+}
+
 export interface View {
   lines: Line[]
   run?: Following
@@ -78,6 +90,10 @@ export interface View {
   setup?: Setup
   /** Questions about the run that a model is answering. */
   answering: number
+  /** The phones, read again every few seconds while the interface is open. */
+  devices?: DeviceList
+  /** The steps to connect an iPhone, while they are shown (/connect, or by themselves when no phone is ready). */
+  connect?: Connecting
   /** The program should end. */
   quit: boolean
 }
@@ -89,6 +105,8 @@ export interface SessionOptions {
   now?: () => number
   /** The code to type for a final step. */
   code?: () => string
+  /** How often the phones are read again, in ms (0: only when something changes here). */
+  pollMs?: number
 }
 
 export const HELP = `Type a goal and press Enter to start a task on the phone.
@@ -96,6 +114,7 @@ While it runs:  type a message to change it · ? QUESTION to ask about it · ? a
                 y or n answers its questions (a step that sends, pays, publishes or deletes: the code shown)
                 Esc or /stop stops it
 /phone [android[:SERIAL]|iphone[:NAME]|auto]   the phones, or which one the next task uses
+/connect [NAME]                         connect an iPhone to this Mac, step by step (Esc hides the steps)
 /mode [ask|auto|always]                 how much a task does without asking
 /model [actor|planner MODEL]  /model list [PROVIDER]   which model looks at the screen or plans; the models
 /auth  /login [PROVIDER]                what is connected; sign in to Manina, or connect a provider
@@ -124,6 +143,18 @@ export class Session {
   private echo?: string
   /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
   suspend?: (work: () => Promise<void>) => Promise<void>
+  /** Reads the phones again every few seconds. */
+  private poller?: ReturnType<typeof setInterval>
+  /** A reading of the phones is on its way. */
+  private polling = false
+  /** The iPhone the steps follow (--phone value), when one was named. */
+  private connectFor?: string
+  /** The steps were hidden (Esc): they do not come back by themselves in this session. */
+  private hidden = false
+  /** The step waited on, and since when. */
+  private waited?: { key: string; since: number }
+  /** System Settings panes opened in this session: each once. */
+  private opened = new Set<string>()
 
   constructor(private api: SessionApi, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
@@ -180,19 +211,111 @@ export class Session {
       const { runs } = await this.api.get<LiveRuns>("/runs")
       if (runs.length === 1) this.follow(runs[0]!)
       else if (runs.length > 1) this.say("info", `${runs.length} tasks are going on: /runs lists them, /follow ID follows one`)
+      // No phone ready, on a Mac, and no task: the steps to connect an iPhone come by themselves.
+      const list = this.view.devices
+      if (list?.mac && !list.devices.some(isReady) && !this.view.run) await this.connect(undefined, true)
     })
+    const every = this.options.pollMs ?? 2000
+    if (every > 0 && !this.view.quit) {
+      clearInterval(this.poller)
+      this.poller = setInterval(() => void this.poll(), every)
+      ;(this.poller as { unref?: () => void }).unref?.()
+    }
+  }
+
+  /** The phones again: the line under the box, and the steps while they are shown, follow them without a word typed. */
+  private async poll(): Promise<void> {
+    if (this.polling) return
+    this.polling = true
+    try {
+      this.phones(await this.api.get<DeviceList>("/devices"))
+    } catch {
+      // The server is away for a moment: what was read last stays until it answers.
+    } finally {
+      this.polling = false
+    }
+  }
+
+  /** The phones as read: the line under the box and the steps follow them. */
+  private phones(devices: DeviceList): void {
+    const summary = phoneSummary(devices, this.phone)
+    const setup = this.view.setup ? { ...this.view.setup, phone: summary.text, phoneReady: summary.ready } : undefined
+    this.set({ devices, ...(setup ? { setup, status: this.statusOf(setup) } : {}) })
+    if (this.view.connect) this.followSteps()
+  }
+
+  private statusOf(setup: Setup): string {
+    return setup.connected ? `${setup.phone} · actor ${setup.actor} · planner ${setup.planner} · mode ${setup.mode}` : `${setup.phone} · nothing is connected: /login`
   }
 
   /** The line under the input box. */
   private async refresh(): Promise<void> {
     const [auth, devices] = await Promise.all([this.api.get<AuthState>("/auth"), this.api.get<DeviceList>("/devices").catch(() => ({ devices: [], problems: [] }) as DeviceList)])
-    const ready = devices.devices.filter((d) => d.state === "device")
-    const phone = this.phone || (ready.length ? ready.map((d) => d.name ?? d.platform).join(", ") : devices.devices.length ? `${devices.devices[0]!.platform}: ${devices.devices[0]!.state}` : "no phone")
+    const summary = phoneSummary(devices, this.phone)
     const connected = auth.providers.some((p) => p.connected)
     const actor = auth.config.actor ?? "default"
     const planner = auth.config.planner ?? "default"
     const mode = auth.config.mode ?? "ask"
-    this.set({ setup: { phone, actor, planner, mode, connected }, status: connected ? `${phone} · actor ${actor} · planner ${planner} · mode ${mode}` : `${phone} · nothing is connected: /login` })
+    const setup = { phone: summary.text, phoneReady: summary.ready, actor, planner, mode, connected }
+    this.set({ devices, setup, status: this.statusOf(setup) })
+    if (this.view.connect) this.followSteps()
+  }
+
+  /**
+   * Show the steps to connect an iPhone, and do what can be done for them from here: open the window to pair when
+   * no iPhone has paired, and let one that was turned away in again (forgotten, the Bluetooth helper started again,
+   * the window opened). `name`: an iPhone to pair beside the others. `itself`: shown because no phone is ready.
+   */
+  async connect(name?: string, itself = false): Promise<void> {
+    const list = await this.api.get<DeviceList>("/devices")
+    this.phones(list)
+    if (!list.mac) return this.say("problem", "an iPhone is connected from a Mac; plug in an Android phone with USB debugging on")
+    const spec = name ? `iphone:${name}` : undefined
+    const device = name ? list.devices.find((d) => d.platform === "iphone" && d.iphone?.name === name) : connecting(list)
+    const status = device?.iphone
+    let note: string | undefined
+    if (!name && device && isReady(device) && !itself) return this.say("info", `${iphoneLabel(device)} is ready. To add another: /connect NAME`)
+    // The window opens for a phone that has not paired; one turned away is let in again by it (the server sees to that).
+    if (!status || (!status.paired && !status.pairingSeconds)) {
+      const pairing = await this.api.post<Pairing>("/iphone/pair", { phone: spec ?? device?.id })
+      if (pairing.again) note = `Letting ${device ? iphoneLabel(device) : "the iPhone"} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${pairing.receiver} on it again.`
+    }
+    this.connectFor = spec ?? device?.id
+    this.hidden = false
+    this.waited = undefined
+    this.set({ connect: { steps: [], note } })
+    await this.poll()
+    this.followSteps()
+  }
+
+  /** Hide the steps (Esc): they come back with /connect. */
+  hideConnect(): void {
+    if (!this.view.connect) return
+    this.hidden = true
+    this.set({ connect: undefined })
+  }
+
+  /** The steps as the phones are now: ticked when done, the most common cause said when one is waited on long. */
+  private followSteps(): void {
+    const list = this.view.devices
+    const device = connecting(list, this.connectFor)
+    const steps = connectSteps(device?.iphone, list?.mac)
+    if (device && allDone(steps)) {
+      this.set({ connect: undefined })
+      this.connectFor = undefined
+      return this.say("info", `${iphoneLabel(device)} is ready: type a goal to start.`)
+    }
+    const now = currentStep(steps)
+    const at = this.now()
+    if (now?.key !== this.waited?.key) this.waited = now ? { key: now.key, since: at } : undefined
+    const stuck = now && this.waited && at - this.waited.since > STUCK_MS ? now.stuck : undefined
+    this.set({ connect: { ...this.view.connect, steps, stuck } })
+    // Where something is to be turned on or allowed on this Mac, its pane opens: once in a session.
+    const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
+    if (pane && !this.opened.has(pane)) {
+      this.opened.add(pane)
+      void this.api.post("/mac/settings", { pane }).catch(() => {})
+    }
   }
 
   /**
@@ -262,6 +385,7 @@ export class Session {
   async quit(): Promise<void> {
     await Promise.race([this.sending, new Promise((resolve) => setTimeout(resolve, 5000))])
     this.unfollow?.abort()
+    clearInterval(this.poller)
     this.set({ quit: true })
   }
 
@@ -396,10 +520,17 @@ export class Session {
           return this.refresh()
         }
         const found = await this.api.get<DeviceList>("/devices")
-        const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
+        this.phones(found)
+        const lines = found.devices.flatMap((d) =>
+          d.iphone ? checksText(iphoneLabel(d), iphoneChecks(d.iphone, found.mac)) : [`${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`],
+        )
         lines.push(...found.problems.map((p) => `(${p})`))
-        return this.say("info", lines.join("\n") || "No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
+        return this.say("info", lines.join("\n") || (found.mac ? "No phones. /connect connects an iPhone, step by step; an Android phone needs USB debugging on." : "No phones. Plug in an Android phone with USB debugging on."))
       }
+      case "connect":
+        if (args.length > 1) return this.say("problem", "/connect [NAME]   (NAME: an iPhone to add beside the others)")
+        if (this.view.run) return this.say("problem", "a task is going on: connect a phone when it has ended")
+        return this.connect(rest || undefined)
       case "mode": {
         if (rest && !MODES.includes(rest as Mode)) return this.say("problem", "/mode ask | auto | always")
         if (rest) {

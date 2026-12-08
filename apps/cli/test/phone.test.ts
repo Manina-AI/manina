@@ -68,7 +68,7 @@ test("iphone pair: a phone already paired is said so without the steps; a window
     pairing = { ...status, paired: false, keyboard: false, mirroring: false, stage: "waiting for the iPhone to pair" }
     const none = await run("iphone", "pair", "twelve")
     expect(none.code).toBe(1)
-    expect(none.said).toContain("Settings > Bluetooth: choose Manina")
+    expect(none.said).toContain("iPhone: Settings → Bluetooth → Manina → Pair")
     expect(none.said).toContain("No iPhone paired within three minutes. To try again, run `manina iphone pair twelve`")
     expect(none.said).not.toContain("unknown phone")
   } finally {
