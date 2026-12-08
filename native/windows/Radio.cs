@@ -107,14 +107,18 @@ sealed class Radio
         var set = new HashSet<int>();
         if (!Connected(id)) return set;
         foreach (var (number, ch) in reports)
-            if (ch.SubscribedClients.Any(c => Same(c.Session.DeviceId.Id, id))) set.Add(number);
+            if (Live(ch).Any(c => Same(c.Session.DeviceId.Id, id))) set.Add(number);
         return set;
     }
+
+    /// The phones subscribed to a report on a session that is still open: Windows can list one whose session closed.
+    static IEnumerable<GattSubscribedClient> Live(GattLocalCharacteristic ch) =>
+        ch.SubscribedClients.Where(c => c.Session.SessionStatus == GattSessionStatus.Active);
 
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     IEnumerable<string> Subscribers() =>
-        reports.Values.SelectMany(ch => ch.SubscribedClients.Select(c => c.Session.DeviceId.Id))
+        reports.Values.SelectMany(ch => Live(ch).Select(c => c.Session.DeviceId.Id))
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// A phone's HID host listens: it subscribed on its bonded link, as Radio.swift's `ready`.
@@ -129,6 +133,7 @@ sealed class Radio
             ? (SinglePhone() is { } one ? [one] : new List<string>())
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var key = string.Join("\n", now);
+        Explain(now);
         if (!always && lastReady == key) return;
         lastReady = key;
         if (single)
@@ -139,6 +144,25 @@ sealed class Radio
             });
         else
             Program.Emit(new JsonObject { ["event"] = "hid", ["ready"] = new JsonArray(now.Select(x => (JsonNode?)x).ToArray()) });
+    }
+
+    string lastWhy = "";
+
+    /// Why an owner is not listening, in the helper's log when that changes: what tells a link that is up from one
+    /// that is not, and a phone that never subscribed from one that said it is suspended.
+    void Explain(List<string> listening)
+    {
+        var why = string.Join("; ", owners.Where(id => !listening.Contains(id, StringComparer.OrdinalIgnoreCase)).Select(id =>
+        {
+            var link = devices.TryGetValue(id, out var d) ? d.ConnectionStatus.ToString() : "unknown";
+            var session = sessions.TryGetValue(id, out var gs) ? (gs == null ? "opening" : gs.SessionStatus.ToString()) : "none";
+            var subs = string.Join(",", Subscriptions(id));
+            var heard = Subscribers().Any(s => Same(s, id));
+            return $"{(id.Length > 17 ? id[^17..] : id)}: link {link}, session {session}, subscribed [{subs}]{(heard ? "" : " (none at all)")}{(suspended.Contains(id) ? ", suspended" : "")}";
+        }));
+        if (why == lastWhy) return;
+        lastWhy = why;
+        if (why.Length > 0) Program.Log($"not listening: {why}");
     }
 
     void Adopt()
@@ -175,7 +199,16 @@ sealed class Radio
             if (devices.TryGetValue(id, out var raced)) { d.Dispose(); return raced; }
             devices[id] = d;
         }
-        d.ConnectionStatusChanged += (_, _) => { lock (gate) { Dropped(); ReachPhones(); } };
+        d.ConnectionStatusChanged += (_, _) =>
+        {
+            lock (gate)
+            {
+                // A suspend said on a link that is gone is not carried to the next: iOS need not say it is back.
+                if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected) suspended.Remove(id);
+                Dropped();
+                ReachPhones();
+            }
+        };
         return d;
     }
 
@@ -184,7 +217,15 @@ sealed class Radio
     {
         foreach (var id in owners.ToList())
         {
-            if (sessions.ContainsKey(id)) continue;
+            // A session Windows closed (Bluetooth turned off, a long drop) never opens again by itself: a new one is
+            // made. Kept, the phone stayed "reaching" until the helper was started again.
+            if (sessions.TryGetValue(id, out var held))
+            {
+                if (held == null || held.SessionStatus != GattSessionStatus.Closed) continue;
+                held.Dispose();
+                sessions.Remove(id);
+                Program.Log($"reach {id}: the link Windows kept was closed, making a new one");
+            }
             sessions[id] = null!;
             _ = Task.Run(async () =>
             {
@@ -336,7 +377,11 @@ sealed class Radio
             if (!published)
             {
                 try { published = await Publish(); }
-                catch (Exception e) { Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not publish the keyboard: {e.Message}" }); }
+                catch (Exception e)
+                {
+                    if (State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not publish the keyboard: {e.Message}" });
+                    else Program.Log($"publish: {e.Message}");
+                }
                 if (!published) { Unpublish(); return false; }
             }
             else
@@ -441,13 +486,20 @@ sealed class Radio
             {
                 everStarted = true;
                 started.TrySetResult(true);
-                Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
-                Program.Emit(new JsonObject { ["event"] = "advertising" });
+                if (State() == 5)
+                {
+                    Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+                    Program.Emit(new JsonObject { ["event"] = "advertising" });
+                }
             }
             // An Aborted before Started is passing (Windows reports one while it sets advertising up): wait it out.
-            // With Bluetooth off, the radio's state says so already.
+            // With Bluetooth off, the radio's state says so already. With it on, advertising is started again a few
+            // seconds later: stopped for good, no phone could come back.
             else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted && State() == 5)
+            {
                 Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
+                _ = Task.Run(async () => { await Task.Delay(5000); await Advertise(); });
+            }
         };
         var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
         hid.StartAdvertising(parameters);
@@ -459,7 +511,7 @@ sealed class Radio
         if (hid.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
         {
             lock (gate) hidProvider = null; // a Started coming late is not told: this publishing is undone
-            Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise: {hid.AdvertisementStatus}" });
+            if (State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise: {hid.AdvertisementStatus}" });
             return false;
         }
         Setup($"advertising as {Environment.MachineName} (Windows uses the computer's name)");
@@ -557,7 +609,7 @@ sealed class Radio
 
     void Subscribed(GattLocalCharacteristic ch, int number)
     {
-        var ids = ch.SubscribedClients.Select(c => c.Session.DeviceId.Id).ToList();
+        var ids = Live(ch).Select(c => c.Session.DeviceId.Id).ToList();
         foreach (var id in ids) _ = Device(id);
         lock (gate)
         {
@@ -661,7 +713,7 @@ sealed class Radio
             ch = reports.GetValueOrDefault((int?)m["report"] ?? 0);
             try { data = Convert.FromBase64String((string?)m["data"] ?? ""); }
             catch (FormatException) { Ack(ticket.Value, false); return; }
-            client = ch?.SubscribedClients.FirstOrDefault(c => to != null && Same(c.Session.DeviceId.Id, to));
+            client = ch == null ? null : Live(ch).FirstOrDefault(c => to != null && Same(c.Session.DeviceId.Id, to));
             if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length)
             {
                 Ack(ticket.Value, false);

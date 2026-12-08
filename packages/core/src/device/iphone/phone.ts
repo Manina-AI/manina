@@ -822,7 +822,7 @@ export class IPhone implements Device {
         }
       }
       if (!settled) [seen, anywhere] = [undefined, undefined]
-      if (round === 0) {
+      if (round === 0 && settled) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).
         const first = seen ?? anywhere ?? pointerAnywhere(before, after).at
