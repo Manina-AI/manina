@@ -66,7 +66,7 @@ export class Header implements Component {
       rule("  ·  ") +
       (phone === undefined ? dim("looking for a phone…") : `${found ? signal("good")("●") : hue(gray.soft)("○")} ${found ? phone : dim(phone)}`)
     const next = this.setup && !this.setup.connected ? `${signal("turn")("▌")} Nothing is connected yet: ${bold("/login")}` : `${dim("Type a goal, or")} ${bold("/help")}`
-    const name = width < SPLASH_COLUMNS ? [wordmarkLine()] : [...wordmark(), dim("The first opencode for phone use"), ""]
+    const name = width < SPLASH_COLUMNS ? [wordmarkLine()] : [...wordmark(), ""]
     return ["", ...name, where, next].map((row) => (row ? truncateToWidth("  " + row, width) : ""))
   }
   invalidate() {}
