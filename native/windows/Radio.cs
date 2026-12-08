@@ -61,6 +61,8 @@ sealed class Radio
     /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
     Windows.Devices.Radios.Radio? radio;
     bool published;
+    /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
+    readonly SemaphoreSlim advertiseGate = new(1, 1);
 
     public async Task Run()
     {
@@ -147,6 +149,7 @@ sealed class Radio
             var phone = SinglePhone();
             if (phone == null || owners.Contains(phone)) return;
             owners = new(StringComparer.OrdinalIgnoreCase) { phone };
+            LetGo();
             Program.Emit(new JsonObject { ["event"] = "paired", ["id"] = phone });
             return;
         }
@@ -188,11 +191,12 @@ sealed class Radio
                 try
                 {
                     var d = await Device(id);
-                    if (d == null) { lock (gate) sessions.Remove(id); return; }
+                    if (d == null) { lock (gate) Unreached(id); return; }
                     var s = await GattSession.FromDeviceIdAsync(d.BluetoothDeviceId);
                     lock (gate)
                     {
-                        if (!owners.Contains(id)) { s.Dispose(); sessions.Remove(id); return; } // let go meanwhile
+                        // Let go meanwhile, or reached by another try (let go and taken again): this one is not kept.
+                        if (!owners.Contains(id) || !sessions.TryGetValue(id, out var held) || held != null) { s.Dispose(); Unreached(id); return; }
                         s.MaintainConnection = true;
                         sessions[id] = s;
                     }
@@ -200,11 +204,17 @@ sealed class Radio
                 }
                 catch (Exception e)
                 {
-                    lock (gate) sessions.Remove(id);
+                    lock (gate) Unreached(id);
                     Program.Log($"reach {id}: {e.Message}");
                 }
             });
         }
+    }
+
+    /// A try to reach a phone ended without a link: its place is freed, unless another try's link holds it.
+    void Unreached(string id)
+    {
+        if (sessions.TryGetValue(id, out var held) && held == null) sessions.Remove(id);
     }
 
     /// Asked for while a phone may pair, and again while it is not bonded (iOS ignores a request that follows a
@@ -301,10 +311,10 @@ sealed class Radio
         if (radio != null) radio.StateChanged += (_, _) =>
         {
             Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
-            if (State() == 5) _ = Task.Run(Resume);
+            if (State() == 5) _ = Task.Run(() => Advertise());
         };
         Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
-        return State() == 5 && await Publish();
+        return State() == 5 && await Advertise();
     }
 
     int State() => radio?.State switch
@@ -315,22 +325,48 @@ sealed class Radio
         _ => 0,
     };
 
-    async Task Resume()
+    /// Publishes the GATT database and advertises it, the first time; again after Bluetooth was off, advertises what
+    /// stopped and reaches the phones again. A first publishing that fails leaves nothing behind, so the next tries anew.
+    async Task<bool> Advertise()
     {
+        await advertiseGate.WaitAsync();
         try
         {
-            if (!published) { if (await Publish()) lock (gate) { ReachPhones(); ReportState(always: true); } return; }
-            foreach (var p in providers)
-                if (p.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
-                    p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hidProvider });
+            if (!published)
+            {
+                try { published = await Publish(); }
+                catch (Exception e) { Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not publish the keyboard: {e.Message}" }); }
+                if (!published) { Unpublish(); return false; }
+            }
+            else
+            {
+                foreach (var p in providers)
+                    if (p.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
+                        try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hidProvider }); }
+                        catch (Exception e) { Program.Log($"advertise again: {e.Message}"); }
+            }
+            lock (gate) { ReachPhones(); ReportState(always: true); }
+            return true;
         }
-        catch (Exception e) { Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise again: {e.Message}" }); }
+        finally { advertiseGate.Release(); }
+    }
+
+    /// What a failed publishing made, dropped.
+    void Unpublish()
+    {
+        lock (gate)
+        {
+            foreach (var p in providers) try { p.StopAdvertising(); } catch { }
+            providers.Clear();
+            reports.Clear();
+            reportLength.Clear();
+            hidProvider = null;
+        }
     }
 
     /// The GATT database and its advertising; once.
     async Task<bool> Publish()
     {
-        lock (gate) { if (published) return true; published = true; }
         var enc = GattProtectionLevel.EncryptionRequired;
         var hid = await Provider(Sig(0x1812));
         hidProvider = hid;
@@ -353,8 +389,9 @@ sealed class Radio
             await Reference(ch, shape.wire, 1, enc);
             var empty = new byte[shape.length];
             Serve(ch, empty);
-            ch.SubscribedClientsChanged += (c, _) => Subscribed(c);
             reports[shape.id] = ch;
+            var number = shape.id;
+            ch.SubscribedClientsChanged += (c, _) => Subscribed(c, number);
             reportLength[ch] = shape.length;
         }
         var led = await Writable(service, 0x2A4D,
@@ -382,13 +419,18 @@ sealed class Radio
         hid.AdvertisementStatusChanged += (_, a) =>
         {
             Program.Log($"advertisement: {a.Status} ({a.Error})");
+            // Each start, the first or after Bluetooth was turned off and on, is told: the server counts advertising
+            // from it.
             if (a.Status == GattServiceProviderAdvertisementStatus.Started)
             {
                 everStarted = true;
                 started.TrySetResult(true);
+                Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+                Program.Emit(new JsonObject { ["event"] = "advertising" });
             }
             // An Aborted before Started is passing (Windows reports one while it sets advertising up): wait it out.
-            else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted)
+            // With Bluetooth off, the radio's state says so already.
+            else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted && State() == 5)
                 Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
         };
         var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
@@ -401,7 +443,6 @@ sealed class Radio
             Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise: {hid.AdvertisementStatus}" });
             return false;
         }
-        Program.Emit(new JsonObject { ["event"] = "advertising" });
         Setup($"advertising as {Environment.MachineName} (Windows uses the computer's name)");
         return true;
     }
@@ -495,9 +536,8 @@ sealed class Radio
         return ch;
     }
 
-    void Subscribed(GattLocalCharacteristic ch)
+    void Subscribed(GattLocalCharacteristic ch, int number)
     {
-        var number = reports.First(kv => kv.Value == ch).Key;
         var ids = ch.SubscribedClients.Select(c => c.Session.DeviceId.Id).ToList();
         foreach (var id in ids) _ = Device(id);
         lock (gate)
@@ -537,7 +577,7 @@ sealed class Radio
                     foreach (var d in m["denied"]?.AsArray() ?? []) denied.Add((string)d!);
                     accepting = (bool?)m["accepting"] == true;
                 }
-                if (await Start()) lock (gate) { ReachPhones(); ReportState(always: true); }
+                await Start(); // reaches the phones once advertising
                 break;
             case "owners":
                 lock (gate)

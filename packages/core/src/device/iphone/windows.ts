@@ -8,6 +8,8 @@ import type { Host } from "./host.ts"
 export const windows: Host = {
   helper: "manina-helper.exe",
   receiver: "receiver.exe",
+  /** Windows decodes and shows each picture up to 250 ms after a Mac would. */
+  pictureLag: 250,
 
   /** None: the receiver's own mDNS responder (lib/mdnsd) chooses the interface on Windows. */
   lanAddress: () => undefined,

@@ -114,15 +114,6 @@ const POINTER = [-71, 543, 1177] as const
  * (`saved`), what Manina measured on it (`measured`), or POINTER (`default`).
  */
 export type TravelFrom = "env" | "saved" | "measured" | "default"
-/**
- * How long the pointer is let rest at home before it is sent on, in ms. Sent at once, the move after `home` lost up
- * to 8 units now and then (iPhone X, 2 of 3); after 50 ms or more, never (8 of 8). The picture taken then must show it
- * at home too: Windows' mirrored picture comes up to 250 ms later than a Mac's, and a picture of the pointer still on
- * its way made the place it was seen in the wrong one.
- */
-const HOME_REST = process.platform === "win32" ? 250 : 100
-/** Whether the mirrored picture comes late enough that a look right after a move may show the pointer on its way. */
-const LAGGING_PICTURE = process.platform === "win32"
 /** How many times a phone's travel is measured by itself while the server runs, at most. */
 const MEASURE_TRIES = 3
 /** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
@@ -401,6 +392,8 @@ export class IPhone implements Device {
   private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
   private settleMs?: number
+  /** How much later than the phone the mirrored picture shows a change, at most, in ms (the host's `pictureLag`). */
+  private pictureLag = 100
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -411,6 +404,7 @@ export class IPhone implements Device {
     if (!host) throw coded(new Error("an iPhone is driven from a Mac or a Windows PC: this computer can drive Android phones"), "no_phone", "iphone.host")
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
+    this.pictureLag = host.pictureLag
     const receiver = nativePath(host.receiver)
     this.saved = loadIphone(name)
     this.first = firstIphone() === name
@@ -741,6 +735,16 @@ export class IPhone implements Device {
   }
 
   /**
+   * How long the pointer is let rest at home before it is sent on, in ms. Sent at once, the move after `home` lost up
+   * to 8 units now and then (iPhone X, 2 of 3); after 50 ms or more, never (8 of 8). The picture taken then must show it
+   * at home too: one of the pointer still on its way (Windows' comes up to 250 ms late) made the place it was seen in
+   * the wrong one.
+   */
+  private homeRest(): number {
+    return Math.max(100, this.pictureLag)
+  }
+
+  /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
    * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the look that
    * saw the pointer on the place, and where on it the pointer is, in thousandths: never without `correct`, and
@@ -763,7 +767,7 @@ export class IPhone implements Device {
     }
     signal?.throwIfAborted()
     await this.input("home")
-    await Bun.sleep(HOME_REST)
+    await Bun.sleep(this.homeRest())
     const home = correct ? await this.frame() : undefined
     const before = home ? await look(home) : undefined
     signal?.throwIfAborted()
@@ -772,30 +776,45 @@ export class IPhone implements Device {
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
     // `confirm` adds after the last correction is not counted.
+    // Where a look shows the pointer: near the place (`seen`), or, with a late picture, far from it (`anywhere`), only
+    // where nothing pointer-sized changed near the place: a control the pointer lit up there, beside some small
+    // change elsewhere, is not taken for the pointer being elsewhere.
+    const lagging = this.pictureLag > 100
+    const find = (after: Gray) => {
+      const seen = pointerAt(before, after, x, y)
+      if (seen || !lagging || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
+      return { seen, anywhere: pointerAnywhere(before, after).at }
+    }
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
       signal?.throwIfAborted()
       let frame = await this.frame()
       let after = await look(frame)
-      let seen = pointerAt(before, after, x, y)
-      // Windows' picture can still show the pointer on its way 300 ms after a move (it comes up to 250 ms later than a
-      // Mac's): a place seen then, corrected from, sent it past the place by about as far. Looked at again until two
-      // looks agree, a few times at most.
-      for (let again = 0; LAGGING_PICTURE && again < 4; again++) {
+      let { seen, anywhere } = find(after)
+      // A late picture can still show the pointer on its way 300 ms after a move: a place seen then, corrected from,
+      // sent it past the place by about as far. Looked at again until two pictures agree, a few times at most. The
+      // same picture again is no second look: it agrees only once no new one came for longer than the lag (the
+      // pointer moving brings new ones).
+      let since = Date.now()
+      for (let again = 0; lagging && again < 4; again++) {
         await Bun.sleep(100)
         signal?.throwIfAborted()
         const nextFrame = await this.frame()
+        if (Buffer.from(nextFrame).equals(Buffer.from(frame))) {
+          if (Date.now() - since > this.pictureLag) break
+          continue
+        }
         const next = await look(nextFrame)
-        const there = pointerAt(before, next, x, y)
-        const agree = there && seen ? Math.abs(there[0] - seen[0]) < 2 && Math.abs(there[1] - seen[1]) < 2 : !there && !seen
-        ;[frame, after, seen] = [nextFrame, next, there]
+        const there = find(next)
+        const [a, b] = [seen ?? anywhere, there.seen ?? there.anywhere]
+        const agree = a && b ? Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 : !a && !b && again > 0
+        ;[frame, after, seen, anywhere, since] = [nextFrame, next, there.seen, there.anywhere, Date.now()]
         if (agree) break
       }
-      const anywhere = seen ? undefined : pointerAnywhere(before, after).at
       if (round === 0) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).
-        const first = seen ?? anywhere
+        const first = seen ?? anywhere ?? pointerAnywhere(before, after).at
         const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= FAR_UNITS
         this.farAims = far ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
@@ -1057,7 +1076,7 @@ export class IPhone implements Device {
     for (const [i, units] of stops.entries()) {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
       if (i) await this.input("home")
-      await Bun.sleep(HOME_REST)
+      await Bun.sleep(this.homeRest())
       await this.input(`move ${units[0]} ${units[1]} 10`)
       // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
       await Bun.sleep((settle * 7) / 6)

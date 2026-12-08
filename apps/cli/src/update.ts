@@ -226,12 +226,15 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
     await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
-    try {
-      rename(stage, dir)
-    } catch (error) {
-      if (!existsSync(dir)) throw error
-      await tryIt(program, version) // the installer put it there at the same moment
-    }
+    // The installer may have put it there meanwhile: then Windows refuses the rename, and waiting does not help.
+    if (existsSync(dir)) await tryIt(program, version)
+    else
+      try {
+        rename(stage, dir)
+      } catch (error) {
+        if (!existsSync(dir)) throw error
+        await tryIt(program, version) // the installer put it there at the same moment
+      }
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }
@@ -363,6 +366,7 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   }
 
   const notes: string[] = []
+  if (WINDOWS) notes.push(...(await allowReceiver(deps, install.root, target, removed, (line) => out.say(line))))
   // The skill text is in each version: where Manina installed it before, the new version installs its own, for
   // each agent on its own, so that one changed by someone does not hold back another.
   const skills: { agent: string; ok: boolean; said?: string }[] = []
@@ -374,6 +378,30 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   }
   out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
+}
+
+/**
+ * On Windows, the firewall rule that lets the iPhone's screen in to the new version's receiver: a rule names its
+ * program by path, and each version has its own folder. The rules of the versions removed go with them. Making one
+ * needs an administrator, and Windows asks, as it did when Manina was installed. What to tell the person, if anything.
+ */
+async function allowReceiver(deps: UpdateDeps, root: string, version: string, removed: string[], say: (line: string) => void): Promise<string[]> {
+  const powershell = join(deps.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  // Single-quoted for PowerShell, where the curly quotes close a string too.
+  const quote = (text: string) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+  const rule = (v: string) => quote(`Manina AirPlay receiver ${v}`)
+  const run = (script: string) => deps.capture([powershell, "-NoProfile", "-NonInteractive", "-Command", script])
+  if ((await run(`if (Get-NetFirewallRule -DisplayName ${rule(version)} -ErrorAction SilentlyContinue) { exit 0 } else { exit 3 }`)).code === 0) return []
+  const receiver = join(root, "versions", version, NAME, "native", "receiver.exe")
+  // Only from this network (the phone is on it), on any network profile: Windows marks many home networks Public.
+  const make = [
+    ...removed.map((v) => `Remove-NetFirewallRule -DisplayName ${rule(v)} -ErrorAction SilentlyContinue`),
+    `New-NetFirewallRule -DisplayName ${rule(version)} -Direction Inbound -Program ${quote(receiver)} -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null`,
+  ].join("; ")
+  const encoded = Buffer.from(make, "utf16le").toString("base64")
+  say("Windows asks for an administrator once, to let the iPhone's screen in through the firewall to the new version.")
+  const made = await run(`try { $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', '${encoded}'; exit $p.ExitCode } catch { exit 1 }`)
+  return made.code === 0 ? [] : ["No firewall rule was made for the new version: Windows asks the first time the iPhone mirrors (choose Allow, on every network)."]
 }
 
 /** The newest release, noted for the line after a command. */

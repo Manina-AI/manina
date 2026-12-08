@@ -31,7 +31,7 @@ afterAll(() => {
 })
 
 test("one radio for several phones: each report goes to its own phone, and a new device to the phone whose window is open", async () => {
-  const radio = new Radio({ host: { helper: "fake-helper", receiver: "receiver", lanAddress: () => undefined }, name: "Manina", owners: ["A", "B"] })
+  const radio = new Radio({ host: { helper: "fake-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A", "B"] })
   const offered: string[] = []
   const a = radio.view({ owner: () => "A", paired: () => {} })
   const b = radio.view({ owner: () => "B", paired: () => {} })
@@ -69,7 +69,7 @@ while IFS= read -r line; do
 done
 `)
   chmodSync(join(dir, "old-helper"), 0o755)
-  const radio = new Radio({ host: { helper: "old-helper", receiver: "receiver", lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
+  const radio = new Radio({ host: { helper: "old-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
   const a = radio.view({ owner: () => "A", paired: () => {} })
   for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
   expect(a.status).toMatchObject({ ready: true, phone: "A" })

@@ -11,7 +11,7 @@ import { Runs, TooLongError } from "../src/runs.ts"
 
 
 /** A black PNG, as small as one can be written by hand. */
-function blank(width: number, height: number, gray = 0): Uint8Array {
+function blank(width: number, height: number, gray = 0, sheet?: { from: number; gray: number }): Uint8Array {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
     return n >>> 0
@@ -28,7 +28,7 @@ function blank(width: number, height: number, gray = 0): Uint8Array {
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header[8] = 8
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height, gray).map((v, i) => (i % (width + 1) ? v : 0)))), chunk("IEND", Buffer.alloc(0))])
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height, gray).map((v, i) => (i % (width + 1) ? (sheet && i / (width + 1) >= sheet.from ? sheet.gray : v) : 0)))), chunk("IEND", Buffer.alloc(0))])
 }
 
 const did: string[] = []
@@ -486,6 +486,11 @@ test("on an iPhone the label is read again on the picture that shows the pointer
   const changedScreen = readable([[word], [word], [word], []], undefined, undefined, gone.device)
   expect(await refusal(await changedScreen.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
   expect(gone.sent).not.toContain("click")
+  // A sheet come up below it meanwhile, the label's own box untouched: nothing is clicked.
+  const sheet = pointingIphone(undefined, { moved: blank(480, 1040, 0, { from: 700, gray: 60 }) })
+  const under = readable([[word], [word], [word], []], undefined, undefined, sheet.device)
+  expect(await refusal(await under.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
+  expect(sheet.sent).not.toContain("click")
   // A label the pointer covers nearly whole: too little shows to tell, nothing is clicked.
   const covered = pointingIphone()
   const small = readable([[open], [open], [open], []], undefined, undefined, covered.device)
@@ -494,6 +499,14 @@ test("on an iPhone the label is read again on the picture that shows the pointer
   const other = pointingIphone()
   const cancel = readable([[word], [word], [word], [piece("Cancel", 240, 520)]], undefined, undefined, other.device)
   expect(await refusal(await cancel.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
+  // A clean word sharing a letter or two with a longer label is another word too; marks the label has none of are a misreading.
+  const confirm = { ...word, text: "Confirm" }
+  const notIt = pointingIphone()
+  const read = readable([[confirm], [confirm], [confirm], [piece("Cancel", 240, 520)]], undefined, undefined, notIt.device)
+  expect(await refusal(await read.tap("Confirm"))).toEqual([422, "text_not_found", expect.stringContaining("left the screen right before the tap")])
+  const smudged = pointingIphone()
+  const marks = readable([[confirm], [confirm], [confirm], [piece("C0#f1!m", 240, 520)]], undefined, undefined, smudged.device)
+  expect((await marks.tap("Confirm")).status).toBe(200)
 }, 10_000)
 
 test("on an iPhone the click is made only with the measured pointer inside the label's box on that last picture", async () => {

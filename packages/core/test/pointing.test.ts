@@ -90,6 +90,7 @@ async function aimed(
   exact = false,
   first = screen([HOME]),
   confirmed: { signal?: AbortSignal; check?: (frame: Uint8Array) => Promise<void>; onInput?: (line: string) => void } = {},
+  pictureLag = 100,
 ) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
@@ -101,7 +102,9 @@ async function aimed(
       sent.push(line)
       confirmed.onInput?.(line)
     },
-    frame: async () => blank,
+    pictureLag,
+    // a late picture (Windows') is looked at again only when it is a new one
+    frame: async () => (pictureLag > 100 ? Uint8Array.of(sent.length, looks.length) : blank),
     gray: async () => {
       const look = looks.shift()
       if (!look) throw new Error("the mirrored picture could not be read")
@@ -132,6 +135,18 @@ test("the pointer's aim is corrected twice at most, from one look each, and the 
   // Not seen at first, or after a correction: nothing more is corrected.
   expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
   expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0 })
+}, 10_000)
+
+test("a late picture is looked at until two agree: the pointer seen on its way is not corrected from", async () => {
+  // Two pictures of the pointer far off and still moving, then two of it on the place: no correction.
+  const moving = await aimed([[330, 640], [300, 600], [240, 520], [240, 520]], false, screen([HOME]), {}, 250)
+  expect(moving.aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0 })
+  expect(moving.sent.at(-1)).toBe("click")
+  // Far off and standing there: corrected from there.
+  const far = await aimed([[330, 640], [330, 640], [240, 520], [240, 520]], false, screen([HOME]), {}, 250)
+  expect(far.aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
+  // With a Mac's picture, a pointer far off is not looked for: not seen.
+  expect((await aimed([[330, 640]])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
 }, 10_000)
 
 test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {

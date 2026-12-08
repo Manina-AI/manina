@@ -17,10 +17,13 @@ export function pointerAt(before: Gray, after: Gray, x: number, y: number): [num
   if (before.width !== after.width || before.height !== after.height) return undefined
   // The video's compression shifts the edges of text the pointer sits beside by a little: when that makes what
   // differs too wide for the pointer, it is looked for again among the pixels that differ by much (the disc itself).
-  return discNear(before, after, x, y, STEP) ?? discNear(before, after, x, y, 34)
+  // The video's compression redraws text edges beside the pointer a little, which can widen what differs past a
+  // disc: only then is it looked at again, counting only what differs more.
+  const found = discNear(before, after, x, y, STEP)
+  return found.wide ? discNear(before, after, x, y, 34).at : found.at
 }
 
-function discNear(before: Gray, after: Gray, x: number, y: number, step: number): [number, number] | undefined {
+function discNear(before: Gray, after: Gray, x: number, y: number, step: number): { at?: [number, number]; wide?: boolean } {
   const { width: w, height: h } = before
   const { left, top, right, bottom } = near(before, x, y)
   // `before` has the pointer where `home` leaves it, at the top a little in from the left: not the one sought.
@@ -37,13 +40,14 @@ function discNear(before: Gray, after: Gray, x: number, y: number, step: number)
       if (py > maxY) maxY = py
     }
   }
-  if (maxX < 0) return undefined
+  if (maxX < 0) return {}
   // The pointer is a disc 4.5% of the width across. Anything else that differs is the screen changing, or
   // the pointer melted into a control it hovers; a correction from that sent it off a circle it was on.
   const across = maxX + 1 - minX
   const down = maxY + 1 - minY
-  if (across < w * 0.033 || across > w * 0.058 || Math.abs(across - down) > w * 0.009) return undefined
-  return [((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)]
+  if (across < w * 0.033 || down < w * 0.033) return {}
+  if (across > w * 0.058 || down > w * 0.058 || Math.abs(across - down) > w * 0.009) return { wide: true }
+  return { at: [((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)] }
 }
 
 /** Whether two screens differ by more than the pointer and the clock: thumbnails of 90 x 195. */

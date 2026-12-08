@@ -7,6 +7,7 @@ const BUNDLE = "ai.manina.helper"
 export const macos: Host = {
   helper: "Manina.app/Contents/MacOS/manina-helper",
   receiver: "receiver",
+  pictureLag: 100,
 
   /** The address of the first network service that has one, in the order System Settings lists them. */
   lanAddress() {

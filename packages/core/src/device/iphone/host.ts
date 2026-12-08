@@ -16,6 +16,11 @@ export interface Host {
   helper: string
   /** The AirPlay receiver, under the native directory. */
   receiver: string
+  /**
+   * How much later than the phone this computer's mirrored picture shows a change, at most, in ms: a picture taken
+   * that soon after the pointer moved may still show it on its way. A Mac's comes within 100 ms.
+   */
+  pictureLag: number
   /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
   lanAddress(): string | undefined
   /**

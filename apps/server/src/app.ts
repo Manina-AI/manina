@@ -75,11 +75,18 @@ async function jsonBody(c: Context, empty = false): Promise<unknown> {
  * Whether a label's box (in the pictures' pixels) shows the same on both pictures where the pointer (a disc at
  * `pointer`, `radius` across half) does not cover it, and enough of it is left uncovered to tell: two fifths of the
  * box, outside the disc and the blur the video's compression leaves round it. Another label in its place shows there.
+ * And the screen as a whole is the same, but for the pointer and the clock: a sheet, an alert's dimming or another
+ * page shows on it.
  */
 async function sameLabel(before: Uint8Array, after: Uint8Array, box: { left: number; top: number; right: number; bottom: number }, pointer: [number, number], radius: number): Promise<boolean> {
   const gray = async (picture: Uint8Array) => grayFromPng(await new Bun.Image(picture).png().bytes())
-  const [a, b] = await Promise.all([gray(before), gray(after)])
+  const small = async (picture: Uint8Array) => grayFromPng(await new Bun.Image(picture).resize(90, 195, { fit: "fill" }).png().bytes())
+  const [a, b, wholeA, wholeB] = await Promise.all([gray(before), gray(after), small(before), small(after)])
   if (a.width !== b.width || a.height !== b.height) return false
+  // On the small copies: the pointer, the clock and the AssistiveTouch button lighting up are about 1% of them.
+  let moved = 0
+  for (let i = 0; i < wholeA.data.length; i++) if (Math.abs(wholeA.data[i]! - wholeB.data[i]!) > 24) moved++
+  if (moved > 0.02 * wholeA.data.length) return false
   const [x0, y0] = [Math.max(0, Math.floor(box.left)), Math.max(0, Math.floor(box.top))]
   const [x1, y1] = [Math.min(a.width, Math.ceil(box.right)), Math.min(a.height, Math.ceil(box.bottom))]
   let [seen, changed] = [0, 0]
@@ -89,7 +96,18 @@ async function sameLabel(before: Uint8Array, after: Uint8Array, box: { left: num
       seen++
       if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 30) changed++
     }
-  return seen >= 0.4 * (x1 - x0) * (y1 - y0) && changed <= 0.03 * seen
+  return seen > 0 && seen >= 0.4 * (x1 - x0) * (y1 - y0) && changed <= 0.03 * seen
+}
+
+/**
+ * Whether a text read where a label is may be that label misread under the pointer: at most half its letters off,
+ * or, with marks the label does not have (digits, "!"), anything short of all of them. A one-letter label never
+ * passes for another letter, and a clean other word ("Cancel" for "Confirm") never for the label.
+ */
+function misread(text: string, label: string): boolean {
+  const n = edits(text, label)
+  if (n >= label.length) return false
+  return n <= Math.ceil(label.length / 2) || [...text].some((ch) => !/[\p{L}\s]/u.test(ch) && !label.includes(ch))
 }
 
 /** How many letters to change, add or drop to make one text the other (Levenshtein). */
@@ -423,12 +441,11 @@ export function createApp(options: AppOptions) {
     await device.tapConfirmed(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
       const last = await read(frame)
       // Windows' text recognition misreads a word the pointer sits on ("Bat!Éry", "ué30th" for Bluetooth), or loses
-      // it. Read nowhere, the label is still the one there when what is read at its middle, if anything, is not wholly
-      // another word (fewer changes than it has letters: a one-letter label never passes for another letter), and its
-      // box, where the pointer leaves it to be seen, is unchanged since the last look read it.
+      // it. Read nowhere, the label is still the one there when what is read at its middle, if anything, is a misreading
+      // of it (`misread`), and its box, where the pointer leaves it to be seen, is unchanged since the last look read it.
       const [fx, fy] = [last.view.frameWidth / last.view.width, last.view.frameHeight / last.view.height]
       const box = { left: hit.left * fx, top: hit.top * fy, right: hit.right * fx, bottom: hit.bottom * fy }
-      const partly = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => edits(piece.text.normalize("NFC").trim(), wanted) < wanted.length)
+      const partly = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => misread(piece.text.normalize("NFC").trim(), wanted))
       const hidden = !last.hits.length && partly && (await sameLabel(final.frame, frame, box, pointer, last.view.frameWidth * 0.0225))
       const label = hidden ? hit : stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
       const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]

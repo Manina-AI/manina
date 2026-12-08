@@ -48,9 +48,11 @@
         & "$env:SystemRoot\System32\tar.exe" -xf "$stage\$archive" -C $stage
         if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
         Remove-Item "$stage\$archive"
+        # Set for this one run, then put back as they were.
+        $kept = $env:MANINA_TELEMETRY, $env:MANINA_NO_UPDATE_CHECK
         $env:MANINA_TELEMETRY = '0'; $env:MANINA_NO_UPDATE_CHECK = '1'
         try { $said = "$(& "$stage\$name\manina.exe" version 2>$null)".Trim() }
-        finally { Remove-Item Env:MANINA_TELEMETRY, Env:MANINA_NO_UPDATE_CHECK -ErrorAction SilentlyContinue }
+        finally { $env:MANINA_TELEMETRY, $env:MANINA_NO_UPDATE_CHECK = $kept }
         if ($LASTEXITCODE -ne 0 -or $said -notmatch '^manina (\d[0-9A-Za-z.+-]*)$') { Fail "the downloaded program did not run on this computer ($said)" }
         $version = $Matches[1]
         if ($wanted -and $version -ne $wanted) { Fail "the release v$wanted holds manina $version" }
@@ -63,8 +65,8 @@
             Move-Item "$stage\$name" "$stage\version"
             Move-Item "$stage\version" $target
         }
-        Set-Content "$home_\current-version.$PID" $version -Encoding ascii -NoNewline
-        Move-Item -Force "$home_\current-version.$PID" (Join-Path $home_ 'current-version')
+        Set-Content "$stage\current-version" $version -Encoding ascii -NoNewline
+        Move-Item -Force "$stage\current-version" (Join-Path $home_ 'current-version')
         Set-Content (Join-Path $home_ 'managed-install.json') '{"kind":"manina-managed-install","schemaVersion":1,"layout":"versions-v1"}' -Encoding ascii
     } finally { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
 
@@ -90,7 +92,7 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
     $rule = "Manina AirPlay receiver $version"
     # Only from this network (the phone is on it), on any network profile: Windows marks many home networks Public.
     # Quoted for PowerShell and passed encoded, so no folder name changes the command run as administrator.
-    $quote = { "'" + ($args[0] -replace "'", "''") + "'" }
+    $quote = { "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($args[0]) + "'" }
     $make = "New-NetFirewallRule -DisplayName $(& $quote $rule) -Direction Inbound -Program $(& $quote $receiver) -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($make))
     if (-not (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue)) {
