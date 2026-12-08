@@ -9,9 +9,31 @@
   or clears the window when it opens. `/` lists the commands, filtered as you type, and offers what each takes:
   the modes, the phones, the models, the providers. The box takes several lines (Shift+Enter or Ctrl+J), keeps
   line breaks in what is pasted, brings back earlier lines with Up, and has the usual editing keys (Ctrl+A, E, W,
-  K, U, Y). Ctrl+C clears the box, twice leaves, and so does Ctrl+D on an empty box. A command is shown as typed
+  K, U, Y). Ctrl+C clears the box; on an empty box it says `press ctrl+c again to quit`, and a second within a second
+  and a half leaves, as Ctrl+D does. A command is shown as typed
   above its answer, and one that only sets something (`/mode auto`) shows the new setting in the line under the
   box. `--plain` and `MANINA_PLAIN` are gone.
+- Esc no longer stops a task at once: with something typed it clears it, and with nothing typed the first Esc says
+  `press esc again to stop the task` and a second within two seconds stops it; the same on the page of `manina web`.
+  Before, Esc pressed to clear a draft stopped the task, even one started elsewhere that the interface only followed.
+- A message typed while a task runs shows at once as waiting for the next step, in `manina` and on the page; one the
+  task ended before taking is said at the end (`too late, the task had ended: not done "…"`) instead of dropped.
+- At 80 columns the keys stay on the line under the box: the phone is called `iPhone` and the models lose their
+  provider, or are left out, first. While the `/` menu is open it says its keys. The empty box says dim what typing
+  does now, and the line with the four-digit code says `or n to refuse`.
+- In the `/` menu, Enter on a command with choices after it (`/mode`, `/model`, `/phone`, `/login`, `/run`,
+  `/follow`) opens them instead of running it bare. `/model actor`, `/model planner` and `/model list` offer `manina`
+  first when the account is signed in, and long model names are no longer cut in the menu.
+- Commands typed quickly each answer under their own line, in the order typed. `/help`, `/model list` and `/auth`
+  are set to the width of the terminal, and a question shown again after a `?` answer wraps instead of being cut.
+  `/auth` shows the Manina account's balance, as `manina auth` does.
+- A step's time is never cut off: a long step wraps inside its card, and on a narrow terminal its text is cut
+  before the time. Notes no longer start three spaces in.
+- The interface, the page, `manina run` and `manina history` say how a task ended in the same words (`done`,
+  `needs you`, `step limit`, `stopped`, `error`); the interface and the page no longer point at `--max-steps`, which
+  they do not have. When the phone could not do a step, what it says no longer tells you to run `manina screen`.
+- The page hides `One line per action` once a task has started, and its `/help` leaves out `/login` and `/quit`,
+  which do nothing in a browser.
 - Connecting an iPhone is guided. With no phone ready on a Mac, `manina` shows the steps under the box, one line
   each with where (Mac or iPhone) and the exact menu path, and each ticks by itself when it is done; Esc hides
   them, `/connect` brings them back, `manina web` shows the same steps, and `manina iphone pair` prints them. It
@@ -39,6 +61,11 @@
 - The last line of a run gives its id (`run 1a2b3c4d`, for `manina history show`), and a run that was not done says
   what happened and what to do next on a second line: what is left for you on the phone, or a higher `--max-steps`.
   `max_steps` is said as `step limit`, and `needs` as `needs you`.
+- Ctrl-C in `manina run` is taken as soon as the command starts: one pressed before the run is under way stops it
+  once it is. It prints `stopping…` until the run ends, and when the stop cannot be sent it says so, with
+  `manina stop --run ID` and `manina ask --run ID` for that run.
+- A run that ended in error because the model gave no usable answer says so in words, with the step and
+  `manina history show ID`, instead of `invalid_answer`.
 - `? QUESTION` is offered while a run goes only when a chat model of your own can answer it; otherwise `?` alone,
   for how far it is. The error for a question nobody can answer no longer names an internal model.
 
@@ -49,12 +76,19 @@
   whole number`, `unknown option --x`, `iphone shot needs the FILE to write the picture to`. A mistyped command
   or iPhone command suggests the nearest (`unknown command "rnu": did you mean run?`), and `manina COMMAND --help`
   prints that command's usage and exits 0.
+- An option given an empty value (`--phone=`, `--steps=`, or a script's empty `"$VAR"`) is refused, naming the
+  option, and nothing is sent: before, `run --phone=` ran on the default phone and `--steps=` let the planner plan.
+- `manina run --json` for a run that was not done prints `"status":"error"`, as its exit code 1 says, with the
+  ending line as `error`, what ended it as `code`, and the run's own ending still in `data.status`. Any refusal
+  from the server carries its code in `--json` (`"code":"no_phone"` for a phone that does not exist).
 
 ### Checking and looking back
 
 - `manina doctor` speaks to you: each next step is what to do, with the same menu paths as the guided connect
   (`on the iPhone: Control Centre → Screen Mirroring → Manina`), and when all is well it says to run `manina` and
-  type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it. A
+  type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it.
+  Signed in but offline, or with the account service down, it says the balance is unknown and to check the
+  network; with nothing left, that no task can run and to top up at manina.ai/account. A
   phone a task is driving is shown as `busy`, with the task's id and goal and that `manina stop` ends it from any
   terminal, and doctor no longer fails for it; the message a busy phone gives elsewhere says `manina stop` too.
 - `manina feedback ["what went wrong"]` tells the developers about a run: it opens a new GitHub issue in your
@@ -62,6 +96,8 @@
   how it ended, for you to read, change and submit; nothing is sent until you do. A run that does not finish ends
   with `Not what you expected? Tell the developers: manina feedback ID`; the interface has `/feedback`, and the page
   a link.
+- `manina iphone status` with a paired phone's mirroring off says why and what to do on the phone, as doctor does,
+  instead of `off (waiting for 192.168.1.9)`.
 - `manina history` and `/history` show times on this computer's clock and the start of each id, and a run that
   did not finish says how it ended (handed back, max steps, stopped, error) and why. `manina history show ID` tells
   the run in words (goal, when, plan, each step, how it ended); `--json` still gives the record as kept.

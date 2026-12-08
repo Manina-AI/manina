@@ -90,7 +90,7 @@ manina
 ```
 
 opens the interface: type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
-change it; Esc stops it; `/help` lists the rest. Or in one line:
+change it; Esc twice stops it; `/help` lists the rest. Or in one line:
 
 ```sh
 manina run "Open Settings and go to Wi-Fi"

@@ -6,13 +6,14 @@
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // ready and done, red for stop and for what broke.
 
-import { clock, FEEDBACK_ASK, iphoneChecks, planRows, Session, stepParts, type Checks, type ConnectStep, type Connecting, type Line } from "@manina/client"
+import { clock, escapeKey, FEEDBACK_ASK, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line } from "@manina/client"
 import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
 
 const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", asking: "Your turn" }
-const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", error: "Error", stopped: "Stopped", max_steps: "Out of steps" }
+/** How a task ended, in the words the terminal says it with. */
+const endedWord = (status: RunStatus) => OUTCOME_WORD[status].replace(/^./, (c) => c.toUpperCase())
 /** What each mode does without asking: in the few words there is room for under the input, and in full. */
 const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
   ask: ["asks if unsure or about to send, pay, publish or delete", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
@@ -221,6 +222,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   /** The phone picked here for the next task; "" lets the server choose. */
   const [picked, setPicked] = useState("")
   const [, setTick] = useState(0)
+  /** When Esc was pressed with nothing typed while the task ran: a second soon after stops it. */
+  const [escAt, setEscAt] = useState<number | undefined>(undefined)
   const logBox = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLInputElement>(null)
   const run = view.run
@@ -275,7 +278,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const pictured = Boolean(iphone) && (run ? run.phone.startsWith("iPhone") : ended ? ended.phone.startsWith("iPhone") : chosen === iphone)
   const picture = useFrame(frame, pictured, Boolean(run), (run?.id ?? "") + (ended?.status ?? ""))
   const state = run ? (asking ? "wait" : "act") : ended ? { done: "ok", needs: "wait", error: "stop", stopped: "off", max_steps: "act" }[ended.status] : "off"
-  const word = run ? DOING[run.phase] : ended ? ENDED[ended.status] : "At rest"
+  const word = run ? DOING[run.phase] : ended ? endedWord(ended.status) : "At rest"
   const plan = planRows(run?.plan || ended?.plan || "")
   // The log is the task's: what was said since its goal. Its ending is told above, under the goal.
   const from = view.lines.findLastIndex((line) => line.kind === "goal")
@@ -286,8 +289,15 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   return (
     <div className="app" onKeyDown={(event) => {
       if (event.key !== "Escape" || event.nativeEvent.isComposing) return
-      if (run?.id) void session.stop()
-      else if (!run && event.target === box.current) setInput(empty)
+      // As in the terminal: Esc clears what is typed; with nothing typed, a first Esc asks and a second stops the task.
+      const inCode = event.target !== box.current && Boolean(code.text) && event.target instanceof HTMLInputElement
+      const typed = event.target === box.current ? Boolean(input.text) : inCode
+      const now = performance.now()
+      const what = escapeKey({ typed, running: Boolean(run?.id), armedAt: escAt, now })
+      setEscAt(what === "arm" ? now : undefined)
+      if (what === "clear") (inCode ? setCode : setInput)(empty)
+      else if (what === "stop") void session.stop()
+      else if (what === "arm") setTimeout(() => setEscAt((at) => (at === now ? undefined : at)), STOP_TWICE_MS)
     }}>
       <header className="tb">
         <span className="wm">manina</span>
@@ -395,7 +405,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   <div>
                     <span className={"l " + state}>
                       <i className={"om " + ended.status} />
-                      {ENDED[ended.status]} · {ended.steps} steps · {clock(ended.seconds)}
+                      {endedWord(ended.status)} · {ended.steps} steps · {clock(ended.seconds)}
                     </span>
                     {ended.text && <p>{ended.text}</p>}
                     {ended.feedback && (
@@ -431,9 +441,18 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 <span className="mono">action · target · time</span>
               </div>
               <div className="log" ref={logBox}>
-                {log.length === 0 && <div className="none">One line per action taken on the phone.</div>}
+                {log.length === 0 && !run && <div className="none">One line per action taken on the phone.</div>}
                 {log.map((line) => (
                   <Row key={line.n} line={line} />
+                ))}
+                {/* Sent, and not taken yet: the task takes them before its next step. */}
+                {run?.queued.map((text, n) => (
+                  <div className="w you" key={"queued" + n}>
+                    <i>›</i>
+                    <pre>
+                      {text} <span className="dim">· waiting for the next step</span>
+                    </pre>
+                  </div>
                 ))}
                 {run && !asking && (
                   <div className="s c">
@@ -514,7 +533,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   aria-label="A goal, a message to the task, or a question about it"
                   aria-describedby="entry-hint"
                 />
-                <span id="entry-hint">{!run ? "/help lists the commands" : asking && !asking.code ? "y or n to answer · ? to ask · Enter to send" : "Start with ? to ask · Enter to send"}</span>
+                <span id="entry-hint">{escAt !== undefined && run ? "Press Esc again to stop the task" : !run ? "/help lists the commands" : asking && !asking.code ? "y or n to answer · ? to ask · Enter to send" : "Start with ? to ask · Enter to send"}</span>
               </div>
               {run ? (
                 <button className="go stop" type="button" onClick={() => void session.stop()} disabled={!run.id}>

@@ -2,7 +2,7 @@
 // a task's progress is told. The command line, the terminal interface and the page in a browser go by these.
 
 import type { Progress, RunResult } from "@manina/contracts"
-import { stepWords } from "./faceplate.ts"
+import { OUTCOME_WORD, stepWords } from "./faceplate.ts"
 
 /**
  * Text for a person, made safe to print: no control characters that move the cursor or repaint the terminal.
@@ -68,8 +68,9 @@ export function localTime(at: string): string {
 
 /** How a run ended, in words: the status, then what it said of itself when it did not finish. */
 export function runEnding(r: RunResult): { word: string; reason?: string } {
-  const word = { done: "done", needs: "handed back", max_steps: "max steps", stopped: "stopped", error: "error" }[r.status] ?? r.status
-  const said = r.status !== "done" && r.text && r.text !== r.status ? printable(r.text).replace(/\s+/g, " ").trim() : ""
+  const word = OUTCOME_WORD[r.status] ?? r.status
+  // A step limit says all there is in its word and its count of steps.
+  const said = r.status !== "done" && r.status !== "max_steps" && r.text && r.text !== r.status ? printable(r.text).replace(/\s+/g, " ").trim() : ""
   return { word, ...(said ? { reason: said } : {}) }
 }
 

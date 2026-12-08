@@ -20,7 +20,7 @@ test("feedback opens an issue filled in with the run, with steps left out from t
   const about = { version: "1.2.3", os: "macOS (darwin 25.6.0, arm64)", actor: "manina", planner: "manina", words: "it kept tapping the same switch" }
   const url = new URL(feedbackUrl(run(3), about))
   expect(url.origin + url.pathname).toBe("https://github.com/Manina-AI/manina/issues/new")
-  expect(url.searchParams.get("title")).toBe("Run did not finish: max steps")
+  expect(url.searchParams.get("title")).toBe("Run did not finish: step limit")
   expect(url.searchParams.get("labels")).toBe("feedback")
   const body = url.searchParams.get("body")!
   expect(body.split("\n").slice(0, 8)).toEqual([
@@ -29,7 +29,7 @@ test("feedback opens an issue filled in with the run, with steps left out from t
     "- Manina 1.2.3 on macOS (darwin 25.6.0, arm64)",
     "- Phone: iPhone (iPhone16,2)",
     "- Actor: manina · planner: manina",
-    "- Ended: max steps (failure code: max_steps)",
+    "- Ended: step limit (failure code: max_steps)",
     "- 3 steps · 61s · run 61fa92e3-a192-470b-8b06-25764e9ed4f3",
     "",
   ])

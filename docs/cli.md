@@ -147,7 +147,8 @@ manina run "Open Settings and go to Wi-Fi"
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
 the current screen, and the phone does it. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
-long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read. The agent spends none of
+long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read
+(`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
 its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). The skill has the agent
 plan before it hands over: one specific goal per run, a bigger task split into several runs, its own steps
 (`--steps`) when it knows the way, and a look at the screen when a run ends.
@@ -155,11 +156,15 @@ plan before it hands over: one specific goal per run, a bigger task split into s
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
 While it runs, what you type is a message that changes it, `?` alone says how far it is, `? QUESTION` asks about it
-(answered by a chat model of your own only), and its own questions are answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
-what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab or Enter puts a choice in, and Enter runs it. They are `/phone`,
+(answered by a chat model of your own only), and its own questions are answered in the same box. A message shows
+at once as waiting until the task takes it before its next step; one it ended before taking is said to be not done.
+Esc clears what is typed; with nothing typed, Esc twice stops the task (the line under the box says so after the
+first). `/` at the start of the box lists the commands, and after a command's name, what it takes (`/mode `,
+`/phone `, `/model `, `/login `): Enter on such a command opens its choices, Tab or Enter puts a choice in, and Enter
+runs it. They are `/phone`,
 `/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
-and Ctrl+C twice or Ctrl+D on an empty box leaves. It is one more client of the same server: a task started in it
+and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
 goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
 phone without a command typed. With no phone ready on a Mac, the steps to connect an iPhone are shown under the box
@@ -177,7 +182,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask` |
-| Stop a running task | `manina stop` from any terminal; Ctrl-C in the terminal of `manina run`; Esc or `/stop` in `manina`; Stop or Esc on the page of `manina web` |
+| Stop a running task | `manina stop` from any terminal; Ctrl-C in the terminal of `manina run`; Esc twice or `/stop` in `manina`; Stop or Esc twice on the page of `manina web` |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
@@ -287,7 +292,7 @@ A run ends as one of:
 | `done` | the task is finished; the only one that exits 0 |
 | `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
-| `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
+| `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc twice or `/stop` in `manina`, Stop or Esc twice on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps (said as `step limit`) |
 
 With Manina's own actor, a busy model does not end the run as `error` at once. When Manina answers the actor's
@@ -422,7 +427,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act |
 | `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |

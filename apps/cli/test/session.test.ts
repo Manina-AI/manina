@@ -285,3 +285,40 @@ test("a failed start or a lost stream never inherits the preceding ending", asyn
   expect(session.view.ended).toBeUndefined()
   expect(session.view.lines.at(-1)?.text).toStartWith("lost the task")
 })
+
+test("a message shows at once as waiting, one the task ended before taking is said, and quick commands each answer under their own line", async () => {
+  const slow = new Map<string, number>([["/runs/run-1/message", 50]])
+  const { session, say, texts } = server([], slow)
+  await session.open()
+  await session.submit("a goal")
+  const sent = session.submit("the 5 GHz one")
+  expect(session.view.run!.queued).toEqual(["the 5 GHz one"])
+  await sent
+  await say({ type: "message", text: "the 5 GHz one" })
+  expect(session.view.run!.queued).toEqual([])
+  // a note reads from the left edge; the commands it names for an agent are not a person's to run
+  await say({ type: "note", text: `the phone couldn't: no candidate starts "拍得真好" (saw: none): look at the field with \`manina screen\`, and type what is missing in shorter parts` })
+  expect(texts().at(-1)).toBe(`note: the phone couldn't: no candidate starts "拍得真好" (saw: none)`)
+  await say({ type: "end", result: { ...result("max_steps"), late: ["go back"] } })
+  expect(texts().slice(-2)).toEqual(["problem: step limit · 1 step · 12s · run run-1\nIt took 1 step without finishing. Look at the phone; if it was getting there, run it again.\nNot what you expected? Tell the developers: /feedback run-1", 'problem: too late, the task had ended: not done "go back"'])
+  void session.submit("/intents")
+  void session.submit("/runs")
+  await session.submit("/history")
+  expect(session.view.lines.slice(-6).map((line) => line.kind + ": " + line.text.split("\n")[0])).toEqual([
+    "you: /intents",
+    "info: Wi-Fi check          Open Wi-Fi",
+    "you: /runs",
+    expect.stringMatching(/^info: run-1/),
+    "you: /history",
+    expect.stringMatching(/^info: run-1 /),
+  ])
+})
+
+test("/help in a browser leaves out what does nothing there", async () => {
+  const session = new Session({} as Connection, { version: "test" })
+  await session.submit("/help")
+  const rows = session.view.lines.at(-1)!.table!.map(([what]) => what)
+  expect(rows).toContain("Esc twice, /stop")
+  expect(rows).not.toContain("/quit")
+  expect(rows).not.toContain("/login [PROVIDER]")
+})

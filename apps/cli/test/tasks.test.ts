@@ -188,3 +188,12 @@ test("history list shows each run's id, and show refuses an id that several runs
     log.mockRestore()
   }
 })
+
+// The error-recovery review of 2026-12-08: `--phone=` ran on the default phone, and `--steps=` let the planner plan.
+test("an option given an empty value is refused, naming it, and nothing is sent", async () => {
+  for (const option of ["--phone=", "--steps=", "--mode="]) {
+    const { api, sent } = stops()
+    const error = await runCommand(api, new Output(true), ["open settings", option]).catch((e) => e)
+    expect([error instanceof UsageError, error.message.split("\n")[0], sent]).toEqual([true, `${option.slice(0, -1)} was given an empty value`, []])
+  }
+})

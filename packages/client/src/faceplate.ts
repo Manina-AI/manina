@@ -73,6 +73,14 @@ export function planHeading(why?: string): string {
   return why
 }
 
+/**
+ * The phone's words without the commands they name for a coding agent that drives it (look with `manina screen`):
+ * the person reading them is looking at the phone, and the task goes on or asks them what to do.
+ */
+export function forPerson(text: string): string {
+  return text.replace(/[:;,.]\s+[^:;.`]*`manina [^`]*`[^.;]*/g, "")
+}
+
 /** A note from the run, in words for a person: what it is doing, not the name of the check it runs. */
 export function plainNote(text: string): string {
   // Why it checks, when it is more than that the plan is through.
@@ -84,12 +92,12 @@ export function plainNote(text: string): string {
   if (text.startsWith("the app is open: checking")) return "the app is open: looking at what it shows"
   const opens = /^the goal opens (.+): starting from the Home Screen/.exec(text)
   if (opens) return `starting from the Home Screen to open ${opens[1]}`
-  return text
+  return forPerson(text)
 }
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** How each ending is said at the start of its line. */
+/** How each ending is said at the start of its line: the same words in `manina run`, the interface and the page. */
 export const OUTCOME_WORD: Record<RunStatus, string> = { done: "done", needs: "needs you", error: "error", stopped: "stopped", max_steps: "step limit" }
 
 /** Why a run that ended as "needs" stopped for the person, said plainly. */
@@ -98,16 +106,17 @@ function leftToYou(text: string): string {
   if (typing) return `Manina couldn't tell what to type for ${typing[1]}`
   const opening = /^open the app \((.*)\)$/s.exec(text)
   if (opening) return `Manina couldn't tell which app to open for ${opening[1]}`
-  const failed = /^(type|open) "(.*)"$/s.exec(text)
-  if (failed) return `the phone couldn't ${failed[1]} "${failed[2]}"`
-  return text
+  const failed = /^(type|open) "(.*?)"(?:: (.*))?$/s.exec(text)
+  if (failed) return `the phone couldn't ${failed[1]} "${failed[2]}"` + (failed[3] ? ` (${forPerson(failed[3])})` : "")
+  return forPerson(text)
 }
 
 /**
  * How a run ended, for a person: the ending, its steps, time and id; then, when it was not plainly done, what
- * happened and what to do next, and how to tell the developers (`command`: how that is typed where it is shown).
+ * happened and what to do next, and how to tell the developers. `flags`: said where `manina run` and its flags are, not in the
+ * interface or the page (there the command is /feedback).
  */
-export function endingText(result: RunResult, command?: string): string {
+export function endingText(result: RunResult, flags = true): string {
   const steps = result.steps.length
   const counted = `${steps} ${steps === 1 ? "step" : "steps"}`
   const head = `${OUTCOME_WORD[result.status]} · ${counted} · ${result.seconds.toFixed(0)}s · run ${result.id.slice(0, 8)}`
@@ -115,9 +124,31 @@ export function endingText(result: RunResult, command?: string): string {
   const next = {
     done: text,
     needs: text && `${upper(leftToYou(text))}. Do that part on the phone yourself, or run the task again.`,
-    error: text && (text.includes("`manina ") ? text : `${text} (\`manina doctor\` says what is in the way)`),
+    error:
+      text === "invalid_answer"
+        ? `The model gave no usable answer for step ${steps + 1}, so nothing was done for it. Look at the phone; \`manina history show ${result.id.slice(0, 8)}\` shows what the run did.`
+        : text && (text.includes("`manina ") ? text : `${text} (\`manina doctor\` says what is in the way)`),
     stopped: "",
-    max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.`,
+    max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again${flags ? " with a higher --max-steps" : ""}.`,
   }[result.status]
-  return [head, next, feedbackHint(result, command)].filter(Boolean).join("\n")
+  return [head, next, feedbackHint(result, flags ? "manina feedback" : "/feedback")].filter(Boolean).join("\n")
 }
+
+/** A second Esc within this stops the task: one alone, pressed to close something, does not. */
+export const STOP_TWICE_MS = 2000
+
+/**
+ * What Esc does, the same in the terminal interface and the page: with something typed it clears it; with nothing
+ * typed while a task runs, the first press only asks (`arm`), and a second within STOP_TWICE_MS stops the task.
+ */
+export function escapeKey(state: { typed: boolean; running: boolean; armedAt?: number; now: number }): "clear" | "arm" | "stop" | "none" {
+  if (state.typed) return "clear"
+  if (!state.running) return "none"
+  return state.armedAt !== undefined && state.now - state.armedAt < STOP_TWICE_MS ? "stop" : "arm"
+}
+
+/** An amount in millionths of a US dollar, as $0.00. */
+export const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
+
+/** A phone as it is called where room is short: an iPhone by that word (the server knows it as iPhone (iPhone16,2)). */
+export const shortPhone = (text: string) => text.replace(/^iPhone \([^)]*\)/, "iPhone")
