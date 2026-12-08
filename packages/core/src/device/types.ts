@@ -69,6 +69,8 @@ export interface Device {
   home(signal?: AbortSignal): Promise<void>
   type(text: string, signal?: AbortSignal): Promise<void>
   open(app: string, signal?: AbortSignal): Promise<void>
+  /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
+  pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
   /**
    * Android with a live stream: waits until the screen has stopped changing after an action, at most `most` ms.
    * Without it the run waits `most` ms.

@@ -1043,7 +1043,7 @@ class Loop {
     this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
     this.pressedAt = there?.action === "tap" ? there : undefined
     const pressing = this.ios && this.pressed > PRESSED
-    this.kind = decision.kind
+    this.kind = decision.kind === "key" ? "type" : decision.kind // counted with typing
     this.confidence = answer.confidence ?? undefined
     this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
     this.attempts = this.streak
@@ -1337,7 +1337,7 @@ class Loop {
       this.acted++
       this.counts.actions++
     }
-    const kind = ({ tap: "taps", swipe: "swipes", type: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
+    const kind = ({ tap: "taps", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
     this.counts[kind]++
   }
 
@@ -1457,6 +1457,15 @@ class Loop {
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
 
+    if (d.kind === "key") {
+      // A key of the keyboard the step names: delete, or else Return (a new line; in a search or comment field, its
+      // own key: search, send, go).
+      const key = /删除|退格|backspace|delete|⌫/i.test(`${line} ${text}`) ? "backspace" : "enter"
+      if (!this.device.pressKey) return this.handBack(`press the ${key} key (${text || line})`, step)
+      await this.device.pressKey(key, signal)
+      this.record({ action: "key", key })
+      return true
+    }
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
       let value = kind === "open" ? app : ""

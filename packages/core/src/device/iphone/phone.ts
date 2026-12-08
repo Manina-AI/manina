@@ -1184,6 +1184,10 @@ export class IPhone implements Device {
     return this.goBack(this.locate, signal)
   }
 
+  async pressKey(key: "enter" | "backspace"): Promise<void> {
+    await this.input("key " + key)
+  }
+
   /** The question of an iOS permission alert on the screen now, or undefined. No tap of the pointer answers one. */
   async blocked(signal?: AbortSignal): Promise<string | undefined> {
     return permissionAlert(await this.textOn(await this.frame(), signal))
