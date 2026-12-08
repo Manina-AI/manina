@@ -60,7 +60,7 @@ export class Header implements Component {
   constructor(private version: string) {}
   render(width: number): string[] {
     const phone = this.setup?.phone
-    const found = phone !== undefined && phone !== "no phone" && !phone.includes(":")
+    const found = Boolean(this.setup?.phoneReady)
     const where =
       dim(`v${this.version}`) +
       rule("  ·  ") +

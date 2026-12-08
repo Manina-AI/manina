@@ -28,28 +28,35 @@ would replace that server and end its task.
 
 ## Pairing an iPhone
 
-On the Mac, on the same Wi-Fi as the phone:
+On the Mac, on the same Wi-Fi as the phone, open `manina`: with no phone ready it shows the steps to connect an
+iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
+`manina iphone pair` prints them). Each step says where (Mac or iPhone) and the exact menu path, ticks by itself
+when it is done, and when one has waited half a minute the most common cause is said under it. When no iPhone has
+paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
+mirroring becomes the only one let in.
 
-```sh
-manina iphone pair
-```
+1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
+   off or not allowed, System Settings opens at that place.
+2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
+   own prompt when the phone pairs is clicked for you; System Settings opens there when it is not given. Without it,
+   click Connect on the prompt.
+3. **iPhone: Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair.
+4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
+   **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
+   hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows
+   again while Manina is not connected.
+5. **iPhone: Control Centre > Screen Mirroring > Manina**.
 
-For three minutes a phone may pair, and the first one that starts mirroring becomes the only one let in:
+When Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
+`/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
+helper again and opens the window to pair), and Screen Mirroring is chosen again on the phone once it has paired.
+`manina doctor` lists what to check first: AssistiveTouch, then a still screen, then another device on the same Apple
+Account. Only a phone pairing now can be turned away: one paired before keeps its pairing when its pointer is hidden
+(a menu or sheet over the screen, a moving picture), and the command says what it saw and what to close.
 
-1. On the iPhone, **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair. The
-   Mac's own prompt is confirmed for you when the terminal has Accessibility permission; otherwise click Connect.
-2. **Control Centre > Screen Mirroring > Manina**.
-3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows. When Manina cannot see the
-   Bluetooth pointer and turns the phone away, `manina doctor` says so and lists what to check: AssistiveTouch
-   first, then a still screen, then another device on the same Apple Account. To let the phone in again:
-   `manina iphone forget`, `manina serve --stop`, then `manina iphone pair`. Only a phone pairing now can be turned
-   away: one paired before keeps its pairing when its pointer is hidden (a menu or sheet over the screen, a moving
-   picture), and the command says what it saw and what to close.
-4. On the same page, under **Pointer Devices**, turn **Always Show Menu** off (recommended). The floating
-   AssistiveTouch button then stays hidden while Manina is connected, so it cannot cover a control in an app, and
-   the pointer still works. It shows again while Manina is not connected.
-
-Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring.
+Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring
+is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
+`/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
 
 **More than one iPhone:** `manina iphone pair NAME` pairs another one, called NAME (up to 20 letters, digits and
 `-`), the same way, except that it mirrors to **Manina NAME**. Each is then `--phone iphone:NAME` (the first is
@@ -147,10 +154,13 @@ box. Type a goal to start a task and watch its plan and steps come; they go into
 While it runs, what you type is a message that changes it, `? QUESTION` asks about it, and its own questions are
 answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
 what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab puts a choice in, Enter runs it. They are `/phone`,
-`/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
+`/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and Ctrl+C twice or Ctrl+D on an empty box leaves. It is one more client of the same server: a task started in it
-goes on when you leave, and it follows an existing task automatically when exactly one is running. A task that is waiting on a
+goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
+the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
+phone without a command typed. With no phone ready on a Mac, the steps to connect an iPhone are shown under the box
+([Pairing an iPhone](#pairing-an-iphone)). A task that is waiting on a
 question when the last client following it leaves takes that as a no.
 
 Or in a browser: `manina web` opens a page with the same task set out in a window, and the phone's screen beside

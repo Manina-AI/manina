@@ -225,7 +225,24 @@ export interface DeviceList {
   devices: DeviceInfo[]
   /** Why a kind of phone could not be listed. */
   problems: string[]
+  /** This computer can drive an iPhone (a Mac): what it has for that. Absent elsewhere, and from an older server. */
+  mac?: MacState
 }
+
+/** What a Mac has for driving an iPhone, beside each iPhone's own status. */
+export interface MacState {
+  /**
+   * Whether the app the server was started from may click on this Mac (Accessibility), which confirms the Mac's
+   * own Bluetooth prompt when an iPhone pairs. Looked at only while one could pair; absent otherwise.
+   */
+  accessibility?: boolean
+  /** That app, as the person finds it in System Settings: "Terminal", "iTerm", … */
+  app: string
+}
+
+/** POST /mac/settings: open a pane of this Mac's System Settings, for the person to allow or turn on something there. */
+export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility"]) })
+export type SettingsPane = z.infer<typeof settingsBody>["pane"]
 
 /** GET /android?phone=android[:SERIAL]: how this server drives an Android phone. */
 export interface AndroidStatus {
@@ -252,6 +269,12 @@ export interface AndroidStatus {
 
 /** POST /iphone/pair and /iphone/forget: which iPhone ("iphone:NAME"); pair takes a new name too. */
 export const phoneBody = z.object({ phone: z.string().optional() })
+/**
+ * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
+ * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
+ * refusing its device. Mirroring is then chosen again on it.
+ */
+export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean }
 
 /**
  * POST /iphone/rename: the iPhone `phone` names ("iphone:NAME"; with none, the only one) is called `name` from now on.

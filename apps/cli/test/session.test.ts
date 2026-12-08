@@ -83,7 +83,7 @@ test("only the greeting is marked for omission and the question keeps its own an
 test("a goal starts a task, its events become lines, and what is typed while it runs is a message, a question about it, or an answer", async () => {
   const { session, say, texts, posts, wait } = server()
   await session.open()
-  expect(session.view.status).toBe("Pixel · actor mine/seer · planner default · mode ask")
+  expect(session.view.status).toBe("Pixel ready · actor mine/seer · planner default · mode ask")
   await session.submit("  Open Settings and go to Wi-Fi ")
   expect(posts()[0]).toEqual(["POST", "/runs", { goal: "Open Settings and go to Wi-Fi", phone: undefined, attended: true }])
   expect(session.view.run).toMatchObject({ id: "run-1", phone: "Pixel", phase: "starting" })
@@ -115,7 +115,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
   await session.submit("4821")
   // what a view sets out in parts, beside the lines: the plan the task is on, and what it would be done with
   expect(session.view.run!.plan).toBe("1. Open Settings\n2. Tap Wi-Fi")
-  expect(session.view.setup).toEqual({ phone: "Pixel", actor: "mine/seer", planner: "default", mode: "ask", connected: true })
+  expect(session.view.setup).toEqual({ phone: "Pixel ready", phoneReady: true, actor: "mine/seer", planner: "default", mode: "ask", connected: true })
   await say({ type: "end", result: result() })
   expect(session.view.run).toBeUndefined()
   // how it ended stays to be shown, with the goal and the plan it was on

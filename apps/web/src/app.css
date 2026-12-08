@@ -181,3 +181,17 @@ kbd { font: 500 10px/1 var(--mono); }
 .closed p { max-width: 420px; color: var(--ink2); line-height: 1.5; }
 .closed b { display: block; color: var(--ink); font-weight: 500; margin-bottom: 6px; }
 .closed code { color: var(--ink); background: var(--well); border: 1px solid var(--line); padding: 1px 5px; }
+
+/* An iPhone's three checks under its row in the rail, and the steps to connect one. */
+.rail .checks { padding: 0 16px 6px 36px; font-size: 11px; color: var(--ink2); }
+.rail .checks > div { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.rail .checks .ok b { color: var(--ok); } .rail .checks .no b { color: var(--stop); }
+.rail .checks p { margin: 3px 0 0; font-size: 11px; color: var(--ink); }
+.rail p .btn { margin-top: 4px; }
+.connect .bh .btn { height: 24px; padding: 0 10px; }
+.connect .note { margin: 8px 0 0; color: var(--ink); }
+.connect .cs { display: grid; grid-template-columns: 18px 1fr; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.connect .cs .m { font-family: var(--mono); text-align: center; }
+.connect .cs.done { color: var(--ink3); } .connect .cs.done .m { color: var(--ok); }
+.connect .cs.now { font-weight: 500; } .connect .cs.warn .m { color: var(--wait); } .connect .cs.fail .m { color: var(--stop); }
+.connect .stuck { margin: 8px 0 0; padding-left: 8px; border-left: 3px solid var(--wait); }

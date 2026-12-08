@@ -7,13 +7,13 @@
 // models and the keys that work now. Everything it knows comes from the Session.
 
 import { Container, ProcessTerminal, TuiMainScreen, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui"
-import { clock, Session, type Connection, type View } from "@manina/client"
+import { clock, Session, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
 import { auth } from "../auth.ts"
 import { Output } from "../output.ts"
 import { bold, chip, dim, gray, hue, inverse, rule, signal, tone } from "../theme.ts"
 import { commands, Prompt, promptTheme, Slash } from "./editor.ts"
-import { gapBefore, planBlock, Said } from "./lines.ts"
+import { gapBefore, planBlock, Said, wrap } from "./lines.ts"
 import { BLINK, Header, hello } from "./splash.ts"
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -21,6 +21,29 @@ const DOING = { starting: "starting", planning: "planning", acting: "acting", as
 const HELLO_MS = 6000
 /** A second Ctrl+C within this leaves. */
 const TWICE_MS = 500
+
+/** How a step to connect an iPhone is marked: done, waited on (the spinner), to come, to see to, failed. */
+function stepMark(step: ConnectStep, tick: number): string {
+  if (step.mark === "done") return signal("good")("✓")
+  if (step.mark === "now") return signal("act")(SPIN[tick % SPIN.length]!)
+  if (step.mark === "warn") return signal("turn")("!")
+  if (step.mark === "fail") return signal("bad")("✕")
+  return dim("·")
+}
+
+/** The steps to connect an iPhone, one line each, and under them what most often holds up the one waited on. */
+export function connectBlock(connect: Connecting, width: number, tick: number): string[] {
+  const rows = [`  ${bold("Connect your iPhone")}${dim("   esc hides this · /connect brings it back")}`]
+  if (connect.note) rows.push(...wrap(connect.note, width, "  ", "  ", (row) => signal("turn")(row)))
+  if (!connect.steps.length) rows.push(`    ${signal("act")(SPIN[tick % SPIN.length]!)} ${dim("looking…")}`)
+  for (const step of connect.steps) {
+    const what = `${step.where}: ${step.what}`
+    const text = step.mark === "done" ? dim(what) : step.mark === "now" || step.mark === "fail" ? bold(what) : what
+    rows.push(...wrap(text + (step.aside && step.mark !== "done" ? dim(`  (${step.aside})`) : ""), width, `    ${stepMark(step, tick)} `, "      "))
+  }
+  if (connect.stuck) rows.push(...wrap(connect.stuck, width, `    ${signal("turn")("▌")} `, "      "))
+  return rows
+}
 
 /** What is going on, between what has happened and the box to type in: drawn again as it changes. */
 class Live implements Component {
@@ -49,6 +72,7 @@ class Live implements Component {
       else rows.push(`  ${mark} ${bold("y")} yes    ${bold("n")} no`)
     }
     if (view.answering > 0) rows.push(dim(`  ${SPIN[tick % SPIN.length]} a model is answering…`))
+    if (view.connect && !run) rows.push(...connectBlock(view.connect, width, tick))
     // A blank row between what has happened and this, and between this and the box.
     return ["", ...rows.map((row) => truncateToWidth(row, width)), ...(rows.length ? [""] : [])]
   }
@@ -59,19 +83,21 @@ class Live implements Component {
 class Footer implements Component {
   constructor(private view: () => View) {}
   render(width: number): string[] {
-    const { run, setup, status } = this.view()
+    const { run, setup, status, connect } = this.view()
     const asking = run?.asking
     const seconds = run ? (performance.now() - run.since) / 1000 : 0
     const head = asking ? bold(chip(tone.turn.hex)(" YOUR TURN ")) : bold(inverse(" " + (setup?.mode ?? "ask").toUpperCase() + " "))
     const phone = run?.phone || setup?.phone || ""
     let where = dim("  " + status)
     if (setup || run) {
-      const dot = phone && phone !== "no phone" ? signal("good")("●") : hue(gray.soft)("●")
+      // Green when the phone is ready, yellow with what it lacks when not, grey when there is none.
+      const ready = run ? true : Boolean(setup?.phoneReady)
+      const tint = ready ? signal("good") : phone.startsWith("no phone") ? hue(gray.soft) : signal("turn")
       const doing = run ? (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   step ${String(run.steps).padStart(2, "0")}`) : ""
       const models = setup ? (setup.connected ? `   ${setup.planner} → ${setup.actor}` : "   nothing is connected: /login") : ""
-      where = `  ${dot}${dim(` ${phone}${doing}${models}`)}`
+      where = `  ${tint("●")} ${run ? dim(phone) : tint(phone)}${dim(`${doing}${models}`)}`
     }
-    const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? ask · esc stop" : "/ commands · ctrl+d quit"
+    const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? ask · esc stop" : connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
     const left = " " + head + where
     // The keys go on the right when there is room for them beside the rest, and are left out when there is not.
     const room = width - visibleWidth(left) - 1
@@ -151,6 +177,7 @@ export async function tui(api: Connection): Promise<number> {
   prompt.onCtrlD = () => void session.quit()
   prompt.onEscape = () => {
     if (session.view.run) void session.stop()
+    else session.hideConnect()
   }
 
   // The sign-in prompts by itself: it gets the terminal, and the interface is drawn again after it.
@@ -164,7 +191,8 @@ export async function tui(api: Connection): Promise<number> {
     }
   }
 
-  // The spinner and the clock move only while a task goes on or an answer is awaited; the character blinks.
+  // The spinner and the clock move only while a task goes on, an answer is awaited or the steps to connect a
+  // phone are shown; the character blinks.
   let blink = 0
   const timer = setInterval(() => {
     const now = performance.now()
@@ -172,7 +200,7 @@ export async function tui(api: Connection): Promise<number> {
       if (now - live.hello.since > HELLO_MS) live.hello = undefined
       else if ((blink += 120) >= BLINK[live.hello.frame]!.ms) [blink, live.hello.frame] = [0, (live.hello.frame + 1) % BLINK.length]
       ui.requestRender()
-    } else if (session.view.run || session.view.answering > 0) ui.requestRender()
+    } else if (session.view.run || session.view.answering > 0 || session.view.connect) ui.requestRender()
   }, 120)
 
   const left = new Promise<void>((resolve) => session.subscribe(() => session.view.quit && resolve()))
