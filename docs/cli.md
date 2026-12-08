@@ -318,6 +318,14 @@ On an iPhone (an Android run does none of what follows):
   your own steps). If a cycle is detected with no visual planner or no checks left, the run asks you or ends as
   `needs` with failure code `stuck`. If the check fails, the code is `not_done`. This also applies with
   `--max-steps 0`.
+- A plan with the same key twice (the keys of a sum on a calculator, a number with a digit twice) is done
+  in order, one step at a time: the actor is shown only the step that is due, and the next is due once the screen
+  changed after it. When every step is done, the planner looks at the screen and writes the steps that come after,
+  or says the goal is done: this is how a task longer than one plan (12 steps) goes on, and these looks are not
+  among the three checks. Such a plan is also written again once, when the app it opens is in front: the first plan
+  is written on the Home Screen, so what the app still holds from before (an unfinished sum) is cleared first.
+- Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
+  the same way before anything more is done, and writes what is left from the screen.
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
