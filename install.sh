@@ -30,10 +30,14 @@ fail() {
   exit 1
 }
 
-# A file from the release, with curl or wget.
+# A file from the release, with curl or wget; with a third word, curl draws a progress bar in a terminal.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -o "$2" "$1" || fail "could not download $1"
+    if [ -n "${3:-}" ] && [ -t 2 ]; then
+      curl -fSL --progress-bar -o "$2" "$1" || fail "could not download $1"
+    else
+      curl -fsSL -o "$2" "$1" || fail "could not download $1"
+    fi
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$2" "$1" || fail "could not download $1"
   else
@@ -142,7 +146,7 @@ main() {
 
   say "Downloading manina cli${shown:+ $shown}..."
   fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
-  fetch "$base/$archive" "$stage/$archive"
+  fetch "$base/$archive" "$stage/$archive" bar
   sum=$(awk -v file="$archive" '$2 == file { print $1 }' "$stage/SHA256SUMS")
   [ -n "$sum" ] || fail "the release's SHA256SUMS does not list $archive"
   [ "$(sha256 "$stage/$archive")" = "$sum" ] || fail "$archive does not match the release's SHA256SUMS: nothing was installed"
