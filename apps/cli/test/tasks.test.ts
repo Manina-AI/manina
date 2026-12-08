@@ -152,6 +152,11 @@ test("history list shows each run's id, and show refuses an id that several runs
     expect(log.mock.calls[0]![0]).toMatch(/^ab12cd34 .* newer\nab99ffff .* older$/)
     await expect(history(api, new Output(false), ["show", "ab"])).rejects.toThrow('several runs have an id that starts with "ab": give more of it')
     log.mockClear()
+    // Without --json, show tells the run in words: never the record as it is kept.
+    await history(api, new Output(false), ["show", "ab9"])
+    expect(log.mock.calls[0]![0]).toStartWith("ab99ffff · ")
+    expect(log.mock.calls[0]![0]).toContain("goal: older\nended: done · 0 steps · 3s")
+    log.mockClear()
     await history(api, new Output(true), ["show", "ab9"])
     expect(JSON.parse(log.mock.calls[0]![0]).data.goal).toBe("older")
     log.mockClear()

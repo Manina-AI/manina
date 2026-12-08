@@ -1,7 +1,7 @@
 // How a person's words are read by every client: what answers a task's question, what is safe to show, and how
 // a task's progress is told. The command line, the terminal interface and the page in a browser go by these.
 
-import type { Progress } from "@manina/contracts"
+import type { Progress, RunResult } from "@manina/contracts"
 
 /**
  * Text for a person, made safe to print: no control characters that move the cursor or repaint the terminal.
@@ -53,3 +53,38 @@ export function describeProgress(p: Progress): string {
   ].join("\n")
 }
 
+
+/** When a run started, on this computer's clock: "2026-12-08 15:16". */
+export function localTime(at: string): string {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return at.slice(0, 16)
+  const two = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** How a run ended, in words: the status, then what it said of itself when it did not finish. */
+export function runEnding(r: RunResult): { word: string; reason?: string } {
+  const word = { done: "done", needs: "handed back", max_steps: "max steps", stopped: "stopped", error: "error" }[r.status] ?? r.status
+  const said = r.status !== "done" && r.text && r.text !== r.status ? printable(r.text).replace(/\s+/g, " ").trim() : ""
+  return { word, ...(said ? { reason: said } : {}) }
+}
+
+/** One run in the list of past runs: the start of its id, when, how it ended, and the goal, with why it stopped short. */
+export function historyLine(r: RunResult): string {
+  const { word, reason } = runEnding(r)
+  const short = reason && reason.length > 80 ? reason.slice(0, 79) + "…" : reason
+  return `${r.id.slice(0, 8)}  ${localTime(r.at)}  ${word.padEnd(11)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.local ? `[${r.local}] ` : ""}${printable(r.goal)}${short ? `  · ${short}` : ""}`
+}
+
+/** One past run, told for a person: the goal, when and where, what was sent, the plan, each step, and how it ended. */
+export function describeRun(r: RunResult): string {
+  const { word, reason } = runEnding(r)
+  return [
+    `${r.id.slice(0, 8)} · ${localTime(r.at)} · ${r.local ?? r.phone}`,
+    `goal: ${printable(r.goal)}`,
+    ...(r.messages ?? []).map((text) => indent("you: " + printable(text))),
+    ...(r.plan ? ["plan:", indent(printable(r.plan))] : []),
+    ...r.steps.map((s) => printable(stepLine(s))),
+    `ended: ${word} · ${r.steps.length} steps · ${r.seconds.toFixed(0)}s${reason ? " · " + reason : ""}`,
+  ].join("\n")
+}

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, describeRun, historyLine, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
@@ -302,7 +302,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
   const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map((r) => `${r.id.slice(0, 8)}  ${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.local ? `[${r.local}] ` : ""}${r.goal}`)
+    const lines = runs.slice(0, 30).map(historyLine)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")
@@ -311,7 +311,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
     if (hits.length > 1) throw new Error(`several runs have an id that starts with "${named}": give more of it`)
     const found = hits[0]
     if (!found) throw new Error(runs.length ? `no run "${named}"` : "no runs yet")
-    out.print(found, JSON.stringify(found, null, 2))
+    out.print(found, describeRun(found))
   } else if (sub === "export") {
     const a = parse(rest, { output: "value" }, "manina history export [--output FILE]")
     const file = a.value("output") ?? `manina-runs-${new Date().toLocaleDateString("sv")}.json`
