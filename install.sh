@@ -109,6 +109,7 @@ main() {
 
   wanted_version=${MANINA_VERSION:-}
   wanted_version=${wanted_version#v}
+  shown=$wanted_version
   if [ -n "${MANINA_RELEASE_URL:-}" ]; then
     base=$(printf '%s' "$MANINA_RELEASE_URL" | sed "s/{version}/${wanted_version:-latest}/g")
   elif [ -n "$wanted_version" ]; then
@@ -124,6 +125,10 @@ main() {
       *) fail "no stable release of Manina is published yet. Install a published one by its tag, from https://github.com/Manina-AI/manina/releases: curl -fsSL https://manina.ai/install.sh | MANINA_VERSION=X sh" ;;
     esac
     base="https://github.com/Manina-AI/manina/releases/latest/download"
+    # The release GitHub led to names the version, as in .../releases/tag/v0.2.2.
+    shown=${latest##*/releases/tag/}
+    shown=${shown#v}
+    valid_version "$shown" || shown=
   fi
 
   home=${MANINA_HOME:-$HOME/.manina}
@@ -135,7 +140,7 @@ main() {
   trap 'status=$?; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
   trap 'exit 1' INT TERM
 
-  say "Downloading..."
+  say "Downloading manina cli${shown:+ $shown}..."
   fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
   fetch "$base/$archive" "$stage/$archive"
   sum=$(awk -v file="$archive" '$2 == file { print $1 }' "$stage/SHA256SUMS")
