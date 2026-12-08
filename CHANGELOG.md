@@ -67,6 +67,8 @@
   not made. A step handed back because the phone could not type or open keeps the phone's reason in the run's last
   line (before: only `type "…"`). Too many asks of the model that acts (429) no longer reads as the planner being out
   for the day.
+- The end of a plan done in order, from which a long task goes on, is no longer a step of the run: it showed as a
+  `DONE` step each time and counted toward `--max-steps` (a sum of twenty numbers ran out at 60).
 - An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
   phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
 - A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a

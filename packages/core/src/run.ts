@@ -541,6 +541,8 @@ class Loop {
   /** In the plan `due` is of: the step the actor chose last (0 for none), and how often it chose an earlier one than the one before. */
   private chosen = 0
   private backward = 0
+  /** Turns of the loop that were no step: the ends of plans done in order that the run went on from. */
+  private free = 0
   /** Taps in a row at about the same place for the same step of the plan, whether or not the screen changed, and that place. */
   private pressed = 0
   private pressedAt?: { x: number; y: number }
@@ -635,7 +637,7 @@ class Loop {
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       await this.fromHome()
       for (let n = 1; ; n++) {
-        if (max > 0 && n > max) {
+        if (max > 0 && n - this.free > max) {
           this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
           break
         }
@@ -980,7 +982,7 @@ class Loop {
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
-    const step: Step = { n, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
+    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
     this.phase = "phone"
     if (answer.stepText) step.text = answer.stepText
     if (answer.confidence != null) step.confidence = answer.confidence
@@ -1068,8 +1070,13 @@ class Loop {
         more ||= await this.act(decision, answer, shot, step, line, tag)
       }
     } finally {
-      this.result.steps.push(step)
-      this.emit({ type: "step", step })
+      // The end of a plan done in order, from which the run goes on with the steps that come after: no step of the
+      // run, and not one of --max-steps (a sum of twenty numbers lost five of its sixty to them, and ran out).
+      if (this.dueDone && more) this.free++
+      else {
+        this.result.steps.push(step)
+        this.emit({ type: "step", step })
+      }
     }
     if (more) this.last = shot
     // Done for the step that is due: a tap (not on a step that goes on to type), a text typed, an app opened, or
