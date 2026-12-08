@@ -52,6 +52,12 @@
 
 ### Runs on an iPhone
 
+- An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
+  phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
+- A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a
+  row at one place for one step, and before the ninth action in a row for one step, the planner looks at the screen,
+  and the run ends or is handed back when that does not help. Before, a menu button was tapped 55 times and a page
+  with nothing below was swiped 45 times, until `--max-steps`.
 - A plan with the same step twice (the keys of a sum on a calculator) is done in order, one step at a time, and a
   task longer than one plan goes on from where the plan ended. Before, the actor chose among steps it could not tell
   apart: a sum of twenty numbers tapped "3" and "2" in turn until `--max-steps`.
