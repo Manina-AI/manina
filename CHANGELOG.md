@@ -121,6 +121,8 @@
   was sent as a comment once): the keyboard still up with no Home Screen read means the app was not left, and the
   swipe home is made before anything is typed.
 - An answer of the model that cannot be read is asked for once more, and the run says what was wrong with it.
+- What an app holds from before is not cleared by default: the planner keeps it when the goal goes on from it, and
+  clears it only when it has nothing to do with the goal and would change the result.
 - An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
   phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
 - A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a
