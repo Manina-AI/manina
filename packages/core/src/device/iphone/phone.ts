@@ -1281,6 +1281,11 @@ export class IPhone implements Device {
     // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
     // Return would open the first result whatever it is (on the real phone, with 抖音 not installed, a web search
     // in Safari, and the task went on in the web page).
+    // The app's own row under "Apps", when the results have that list: the Top Hit may be the app's page in
+    // Settings, with the same name and icon and a small gear on it (on the real phone, after that page had been
+    // looked at, "open TikTok" opened it six times running).
+    const listed = appRow(await this.textOn(await this.frame(), signal), app)
+    if (listed) return this.tapAt(Math.round(500 * (listed.left + listed.right)), Math.round(500 * (listed.top + listed.bottom)))
     const icon = `the app icon of "${app}" in the search results`
     let spot = await this.locate(await this.frame(), icon)
     if (!spot) {
@@ -1491,6 +1496,17 @@ function untypeable(chars: string[]): string {
     `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
     "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
   )
+}
+
+/**
+ * In Spotlight's results, the name of the app `app` in the list headed "Apps" (应用): the first line under that
+ * heading, when it is the app's name. Undefined when the results have no such list or another app leads it.
+ */
+export function appRow(tokens: Token[], app: string): Token | undefined {
+  const head = tokens.find((t) => /^(?:Apps?|应用|应用程序|App)$/.test(t.text.trim()) && t.left < 0.12)
+  if (!head) return undefined
+  const under = tokens.filter((t) => t.top > head.bottom && t.top - head.bottom < 0.09).sort((a, b) => a.top - b.top)[0]
+  return under && under.text.trim().toLowerCase() === app.trim().toLowerCase() ? under : undefined
 }
 
 /**
