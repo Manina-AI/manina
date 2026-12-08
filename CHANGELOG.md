@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+### The terminal interface
+
 - The interface `manina` opens is drawn again from the ground up. What happens goes into the terminal's own
   scrollback, and only the box and the line under it are redrawn, so it no longer breaks when the window is resized
   or clears the window when it opens. `/` lists the commands, filtered as you type, and offers what each takes:
@@ -21,6 +23,16 @@
   lacks (`iPhone: not mirroring`, `iPhone: Bluetooth off`); it no longer shows a green dot for a phone that is not
   ready. `/phone` and the page's phone list show an iPhone's three checks (Bluetooth, keyboard & pointer, mirroring)
   with the one thing to do next, which says when the server started again and mirroring is to be chosen again.
+
+### Runs on an iPhone
+
+- A plan with the same step twice (the keys of a sum on a calculator) is done in order, one step at a time, and a
+  task longer than one plan goes on from where the plan ended. Before, the actor chose among steps it could not tell
+  apart: a sum of twenty numbers tapped "3" and "2" in turn until `--max-steps`.
+  Once the app is open, the planner looks at it and clears what it holds from before: a sum entered on top of one
+  left unfinished ended as done with the wrong number.
+- A run that keeps going back to steps of the plan it has done is stopped at the second time: the planner looks at
+  the screen and writes what is left, and with no check left the run ends as `needs`, stuck.
 
 ## 0.2.2 · 2026-12-07
 
