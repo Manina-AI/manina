@@ -796,13 +796,17 @@ export class IPhone implements Device {
       // no pointer, four new ones at most. The same picture again is no new look: once none came for longer than the
       // lag, nothing moves (the pointer moving brings new ones). Asked every 100 ms, 12 times at most.
       const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
-      let [since, looks, unseen] = [Date.now(), 0, seen || anywhere ? 0 : 1]
+      // Not settled by then (the pictures still changing): nothing is clicked or corrected from what they show.
+      let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, !lagging]
       for (let asked = 0; lagging && looks < 4 && asked < 12; asked++) {
         await Bun.sleep(100)
         signal?.throwIfAborted()
         const nextFrame = await this.frame()
         if (bytes(nextFrame).equals(bytes(frame))) {
-          if (Date.now() - since > this.pictureLag) break
+          if (Date.now() - since > this.pictureLag) {
+            settled = true
+            break
+          }
           continue
         }
         looks++
@@ -812,8 +816,12 @@ export class IPhone implements Device {
         const agree = Boolean(a && b && Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2)
         unseen = b ? 0 : unseen + 1
         ;[frame, after, seen, anywhere, since] = [nextFrame, next, there.seen, there.anywhere, Date.now()]
-        if (agree || unseen >= 3) break
+        if (agree || unseen >= 3) {
+          settled = true
+          break
+        }
       }
+      if (!settled) [seen, anywhere] = [undefined, undefined]
       if (round === 0) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).

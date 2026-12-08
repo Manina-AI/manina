@@ -145,6 +145,9 @@ test("a late picture is looked at until two agree: the pointer seen on its way i
   // Far off and standing there: corrected from there.
   const far = await aimed([[330, 640], [330, 640], [240, 520], [240, 520]], false, screen([HOME]), {}, 250)
   expect(far.aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
+  // Still moving after four new pictures: not settled, nothing corrected from it.
+  const unsettled = await aimed([[330, 640], [300, 600], [280, 580], [260, 560], [245, 525]], false, screen([HOME]), {}, 250)
+  expect(unsettled.aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
   // With a Mac's picture, a pointer far off is not looked for: not seen.
   expect((await aimed([[330, 640]])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
 }, 10_000)

@@ -400,7 +400,7 @@ async function allowReceiver(deps: UpdateDeps, root: string, version: string, re
   ].join("; ")
   const encoded = Buffer.from(make, "utf16le").toString("base64")
   say("Windows asks for an administrator once, to let the iPhone's screen in through the firewall to the new version.")
-  const made = await run(`try { $p = Start-Process ${quote(powershell)} -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', '${encoded}'; exit $p.ExitCode } catch { exit 1 }`)
+  const made = await run(`try { $p = Start-Process ${quote(powershell)} -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile', '-EncodedCommand', '${encoded}'; if ($p -and $p.ExitCode -eq 0) { exit 0 } else { exit 1 } } catch { exit 1 }`)
   return made.code === 0 ? [] : ["No firewall rule was made for the new version: Windows asks the first time the iPhone mirrors (choose Allow, on every network)."]
 }
 

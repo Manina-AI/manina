@@ -332,6 +332,7 @@ sealed class Radio
         await advertiseGate.WaitAsync();
         try
         {
+            if (State() != 5) return false; // turned off again meanwhile: the radio's state says so
             if (!published)
             {
                 try { published = await Publish(); }
@@ -348,12 +349,12 @@ sealed class Radio
                         try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hid }); }
                         catch (Exception e)
                         {
-                            if (p == hid) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise again: {e.Message}" });
+                            if (p == hid && State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise again: {e.Message}" });
                             else Program.Log($"advertise again: {e.Message}");
                         }
                 // Still advertising (Windows kept it through, or said so before the radio's state came): no new start
                 // tells the server, so this does.
-                if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started)
+                if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started && State() == 5)
                     Program.Emit(new JsonObject { ["event"] = "advertising" });
             }
             lock (gate) { ReachPhones(); ReportState(always: true); }
@@ -457,6 +458,7 @@ sealed class Radio
         await Task.WhenAny(started.Task, Task.Delay(10000));
         if (hid.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
         {
+            lock (gate) hidProvider = null; // a Started coming late is not told: this publishing is undone
             Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise: {hid.AdvertisementStatus}" });
             return false;
         }
