@@ -104,6 +104,8 @@
 
 ### Runs on an iPhone
 
+- Opening an app taps its row under "Apps" in Spotlight when there is one: the Top Hit was at times the app's page
+  in Settings (same name and icon), and that was opened instead.
 - Opening an app no longer ends in the app switcher with "Spotlight did not come up". After an app opened from
   Spotlight, iOS 26 comes back to Spotlight when going home, and the swipe meant for a text field of an app was
   made on it. Escape is tried first now.

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
-import { permissionAlert } from "../src/device/iphone/phone.ts"
+import { appRow, permissionAlert } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -297,4 +297,12 @@ test("an iOS permission alert is told by its question and its Don't Allow button
   expect(permissionAlert(alert)).toBe("\u201cTikTok\u201d would like full access to your Photo Library.")
   expect(permissionAlert(alert.slice(0, 4))).toBeUndefined()
   expect(permissionAlert([line("I would like a coffee", 0.3), line("Allow", 0.8)])).toBeUndefined()
+})
+
+test("the app's own row in Spotlight is the one under Apps, not the Top Hit", () => {
+  const at = (text: string, left: number, top: number) => ({ text, left, right: left + 0.2, top, bottom: top + 0.02 })
+  const results = [at("Top Hit", 0.05, 0.09), at("TikTok", 0.27, 0.14), at("Apps", 0.27, 0.17), at("Suggestions", 0.05, 0.25), at("TikTok", 0.15, 0.3), at("Apps", 0.05, 0.37), at("TikTok", 0.23, 0.44)]
+  expect(appRow(results, "tiktok")?.top).toBe(0.44)
+  expect(appRow(results, "Notes")).toBeUndefined()
+  expect(appRow(results.slice(0, 5), "TikTok")).toBeUndefined()
 })
