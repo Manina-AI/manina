@@ -65,7 +65,7 @@ export interface Seen {
 /** This computer has nothing that reads text off a picture: a Mac without its helper, or another computer. */
 export class NoReaderError extends InputError {
   constructor(mac: boolean) {
-    super("this computer cannot read the text on a picture (it needs the Mac helper: ./native/build.sh, or a release for macOS); look at the picture instead")
+    super("this computer cannot read the text on a picture (it needs the helper: ./native/build.sh, or a release for macOS or Windows); look at the picture instead")
     coded(this, mac ? "helper_missing" : "unsupported", "iphone.ocr")
   }
 }

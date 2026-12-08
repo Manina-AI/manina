@@ -31,6 +31,14 @@ On macOS or Linux:
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+On Windows 10 or 11 (x64), in PowerShell:
+
+```powershell
+irm https://manina.ai/install.ps1 | iex
+```
+
+Windows then asks once for an administrator, to let the iPhone's screen in through the firewall.
+
 Or from npm, on any system with Node.js 18 or later: `npm i -g manina`. `manina update` brings it to the newest
 release later.
 
@@ -38,9 +46,9 @@ release later.
 
 ### iPhone
 
-An iPhone needs a Mac. Open `manina` on the Mac: with no phone ready, it shows the steps to connect one, and each
-step ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps
-outside it):
+An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
+the phone). Open `manina` on the computer: with no phone ready, it shows the steps to connect one, and each step
+ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
 
 ```
 Connect your iPhone
@@ -50,8 +58,9 @@ Connect your iPhone
     · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
-Where something on the Mac has to be turned on or allowed (Bluetooth, or Accessibility for your terminal so the Mac's
-own prompt is clicked for you), System Settings opens at that place. The phone and the Mac are on the same Wi-Fi.
+Where something on a Mac has to be turned on or allowed (Bluetooth, or Accessibility for your terminal so the Mac's
+own prompt is clicked for you), System Settings opens at that place. A Windows PC is listed on the iPhone under its own
+name, and confirms the pairing by itself. The phone and the computer are on the same Wi-Fi.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
 `iPhone ready`, or what it lacks and what to do next.
 It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run

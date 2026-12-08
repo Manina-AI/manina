@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The AirPlay mirroring receiver: UxPlay's library behind a pipe. Adapted from the UxPlay callback API.
 // stdout carries framed events to the program that started it; stdin takes its commands.
+// On Windows (MSYS2 UCRT64) the services are announced by UxPlay's own mDNS responder (lib/mdnsd), on its own
+// thread, so there is no Bonjour and nothing to poll: the main thread only reads commands.
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <arpa/inet.h>
-#include <errno.h>
 #include <dns_sd.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <poll.h>
-#include <pthread.h>
 #include <signal.h>
+#include <unistd.h>
+#endif
+#include <errno.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include "raop.h"
 
 static _Atomic uint32_t owner;
@@ -21,6 +30,8 @@ static FILE *media;
 static pthread_mutex_t output = PTHREAD_MUTEX_INITIALIZER;
 char manina_dns_host[64];
 uint32_t manina_dns_interface;
+
+#ifndef _WIN32
 
 // The sender is admitted by its LAN IPv4. Give it an A-only Bonjour target on
 // the same interface, even when the Mac also advertises IPv6 or VPN addresses.
@@ -112,6 +123,8 @@ static void announce_on_cables(dnssd_t *dns, unsigned short port, const char *ip
     }
 }
 
+#endif
+
 // Type, payload length, a number, then payload. One writer at a time.
 static void event(char type, const void *data, uint32_t n, uint32_t ts) {
     pthread_mutex_lock(&output);
@@ -170,16 +183,38 @@ static void client(void *ctx, char *id, char *model, char *name, bool *admit) {
 }
 static void quiet(void *ctx, int level, const char *msg) {}
 
+static void command(raop_t *r, const char *line) {
+    char ip[INET_ADDRSTRLEN];
+    int w, h, fps;
+    if (sscanf(line, "owner %15s", ip) == 1) {
+        struct in_addr a = {htonl(INADDR_ANY)};  // "owner any": the next sender on the LAN
+        if ((!strcmp(ip, "any") || inet_pton(AF_INET, ip, &a)) && atomic_exchange(&owner, a.s_addr) != a.s_addr)
+            raop_remove_known_connections(r);
+    } else if (sscanf(line, "display %d %d %d", &w, &h, &fps) == 3) {
+        raop_set_plist(r, "width", w);
+        raop_set_plist(r, "height", h);
+        raop_set_plist(r, "maxFPS", fps);
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc != 7 && argc != 8) return 2;  // name, MAC, key, width, height, fps, optional LAN IPv4
     unsigned char mac[6];
     if (sscanf(argv[2], "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx", &mac[0], &mac[1], &mac[2],
                &mac[3], &mac[4], &mac[5]) != 6) return 2;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa)) return 1;
+    _setmode(_fileno(stdout), _O_BINARY);
+    media = _fdopen(_dup(_fileno(stdout)), "wb");
+    if (!media || !freopen("NUL", "w", stdout)) return 1;
+#else
     media = fdopen(dup(STDOUT_FILENO), "wb");
     if (!media || !freopen("/dev/null", "w", stdout)) return 1;
     signal(SIGPIPE, SIG_IGN);
     DNSServiceRef address = argc == 8 ? publish_address(argv[7], mac) : NULL;
     if (argc == 8 && !address) return 1;
+#endif
     atomic_store(&owner, htonl(INADDR_LOOPBACK));
     raop_callbacks_t cb = {.audio_process=audio, .video_process=video,
         .video_set_codec_and_size=codec, .mirror_video_running=running, .video_reset=reset, .conn_init=connected,
@@ -199,12 +234,30 @@ int main(int argc, char **argv) {
     raop_set_plist(r, "height", atoi(argv[5]));
     raop_set_plist(r, "maxFPS", atoi(argv[6]));
     unsigned short port = 0;
+#ifdef _WIN32
+    // The services are announced from inside this process, so a receiver that is killed cannot take them back,
+    // and the phone keeps the old address for a while. A port that is the same for this identity every time keeps
+    // that address right: 7100-7999 from the identity, or any free port when that one is taken.
+    port = 7100 + ((mac[3] << 16 | mac[4] << 8 | mac[5]) % 900);
+    if (raop_start_httpd(r, &port) < 0 || !port) {
+        port = 0;
+        if (raop_start_httpd(r, &port) < 0 || !port) return 1;
+    }
+#else
     if (raop_start_httpd(r, &port) < 0 || !port) return 1;
+#endif
     raop_set_port(r, port);
     if (dnssd_register_raop(dns, port) || dnssd_register_airplay(dns, port)) return 1;
     event('R', NULL, 0, port);
 
     // Commands are short complete lines sent atomically by our single pipe writer.
+#ifdef _WIN32
+    char line[100];
+    while (fgets(line, sizeof line, stdin)) command(r, line);
+    raop_destroy(r);
+    dnssd_destroy(dns);
+    return 0;
+#else
     setvbuf(stdin, NULL, _IONBF, 0);
     struct pollfd fds[4] = {{STDIN_FILENO, POLLIN, 0},
         {dnssd_get_service_fd(dns, 0), POLLIN, 0}, {dnssd_get_service_fd(dns, 1), POLLIN, 0},
@@ -213,18 +266,9 @@ int main(int argc, char **argv) {
         if (address) announce_on_cables(dns, port, argv[7]);  // a cable may be plugged in at any time
         if (poll(fds, 4, 5000) < 0) { if (errno == EINTR) continue; break; }
         if (fds[0].revents) {
-            char line[100], ip[INET_ADDRSTRLEN];
-            int w, h, fps;
+            char line[100];
             if (!fgets(line, sizeof line, stdin)) break;
-            if (sscanf(line, "owner %15s", ip) == 1) {
-                struct in_addr a = {htonl(INADDR_ANY)};  // "owner any": the next sender on the LAN
-                if ((!strcmp(ip, "any") || inet_pton(AF_INET, ip, &a)) && atomic_exchange(&owner, a.s_addr) != a.s_addr)
-                    raop_remove_known_connections(r);
-            } else if (sscanf(line, "display %d %d %d", &w, &h, &fps) == 3) {
-                raop_set_plist(r, "width", w);
-                raop_set_plist(r, "height", h);
-                raop_set_plist(r, "maxFPS", fps);
-            }
+            command(r, line);
         }
         for (int i=1; i<3; i++) if (fds[i].revents && dnssd_process_service(dns, i-1)) return 1;
         if (fds[3].revents && DNSServiceProcessResult(address)) return 1;
@@ -233,4 +277,5 @@ int main(int argc, char **argv) {
     dnssd_destroy(dns);
     if (address) DNSServiceRefDeallocate(address);
     return 0;
+#endif
 }

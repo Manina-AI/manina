@@ -10,7 +10,7 @@ export type Mark = "done" | "now" | "todo" | "warn" | "fail"
 export interface ConnectStep {
   /** What the step is, the same across polls: the session times how long the one waited on has been so. */
   key: "bluetooth" | "accessibility" | "pair" | "assistive" | "mirroring"
-  where: "Mac" | "iPhone"
+  where: "Mac" | "PC" | "iPhone"
   /** What to do there, with the exact menu path. */
   what: string
   mark: Mark
@@ -55,22 +55,29 @@ export function iphoneLabel(device: Pick<DeviceInfo, "id">): string {
   return device.id === "iphone" ? "iPhone" : `iPhone ${device.id.slice("iphone:".length)}`
 }
 
-/** The steps to connect an iPhone to this Mac; `s` is the iPhone's status, when the server holds one yet. */
+/** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
   const app = mac?.app ?? "your terminal"
+  // A Windows PC is listed on the iPhone under its own name, and turns Bluetooth on in its Settings.
+  const pc = mac?.windows
+  const where = pc ? "PC" : "Mac"
+  const here = pc ? "this PC" : "this Mac"
+  const name = pc?.name ?? "Manina"
   const steps: ConnectStep[] = []
   const bt = s?.bluetooth ?? "starting"
   const btOn = bt === "powered on"
   steps.push(
     btOn
-      ? { key: "bluetooth", where: "Mac", what: "Bluetooth on, permission given", mark: "done" }
+      ? { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "done" }
       : bt === "powered off"
-        ? { key: "bluetooth", where: "Mac", what: "Control Centre → Bluetooth → turn it on", mark: "now", pane: "bluetooth" }
+        ? pc
+          ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth on", mark: "now" }
+          : { key: "bluetooth", where, what: "Control Centre → Bluetooth → turn it on", mark: "now", pane: "bluetooth" }
         : bt === "permission denied"
           ? { key: "bluetooth", where: "Mac", what: `System Settings → Privacy & Security → Bluetooth → turn on ${app}`, mark: "now", pane: "bluetooth-privacy", stuck: "Turned it on and it still says so? Run `manina serve --stop`, then open manina again." }
           : outdated(bt)
-            ? { key: "bluetooth", where: "Mac", what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
-            : { key: "bluetooth", where: "Mac", what: "Bluetooth on, permission given", mark: "now", aside: bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt, stuck: "Bluetooth does not start? Run `manina serve --stop`, then open manina again." },
+            ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
+            : { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "now", aside: bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt, stuck: "Bluetooth does not start? Run `manina serve --stop`, then open manina again." },
   )
   // The Mac's own prompt comes while a phone pairs: it is clicked for the person when the app may click.
   if (mac?.accessibility !== undefined && !s?.keyboard) {
@@ -84,20 +91,20 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   const pair: ConnectStep = away
     ? { key: "pair", where: "iPhone", what: "its pointer did not show on the mirrored picture, so it was turned away", mark: "fail", aside: "turn AssistiveTouch on, then /connect" }
     : s?.keyboard
-      ? { key: "pair", where: "iPhone", what: "Settings → Bluetooth → Manina → Pair", mark: "done" }
+      ? { key: "pair", where: "iPhone", what: `Settings → Bluetooth → ${name} → Pair`, mark: "done" }
       : s?.paired && !forgotMac(s)
-        ? { key: "pair", where: "iPhone", what: "unlock it and keep it near this Mac: it reconnects by itself", mark: "todo", stuck: "Still not connected? On the iPhone, Settings → Bluetooth: Manina should say Connected; tap it if not." }
+        ? { key: "pair", where: "iPhone", what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
         : {
             key: "pair",
             where: "iPhone",
-            what: "Settings → Bluetooth → Manina → Pair",
+            what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: "it may show as this Mac's name",
+            aside: pc ? "this PC's name" : "it may show as this Mac's name",
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
                 ? "The Mac asks too: click Connect on its prompt."
-                : "Manina not listed? Keep Settings → Bluetooth open on the iPhone, near this Mac.",
+                : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
           }
   steps.push(pair)
   const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)
@@ -116,7 +123,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
     ...(why && !s?.mirroring ? { aside: why } : {}),
-    stuck: `${receiver} not listed? The iPhone and this Mac must be on the same Wi-Fi.`,
+    stuck: `${receiver} not listed? The iPhone and ${here} must be on the same Wi-Fi.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.
   if (!steps.some((step) => step.mark === "now" || step.mark === "fail")) {
@@ -141,7 +148,7 @@ export function iphoneChecks(s: IPhoneStatus, mac?: MacState): Checks {
   if (checks.bluetooth && checks.keyboard && checks.mirroring) return checks
   let next: string
   if (turnedAway(s)) next = "/connect lets it in again: its pointer did not show on the picture (turn AssistiveTouch on first)"
-  else if (!s.paired && !s.pairingSeconds) next = "/connect, then on the iPhone, Settings → Bluetooth → Manina → Pair"
+  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${mac?.windows?.name ?? "Manina"} → Pair`
   else {
     const step = currentStep(connectSteps(s, mac).filter((step) => step.key !== "accessibility"))
     next = step ? doNext(step) : "wait a moment"

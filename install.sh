@@ -101,7 +101,7 @@ main() {
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    *) fail "this installer is for macOS and Linux; on $(uname -s), install with npm (npm i -g manina) or from https://github.com/Manina-AI/manina/releases" ;;
+    *) fail "this installer is for macOS and Linux; on Windows, in PowerShell: irm https://manina.ai/install.ps1 | iex (or npm i -g manina, or https://github.com/Manina-AI/manina/releases)" ;;
   esac
   case "$(uname -m)" in
     arm64 | aarch64) arch=arm64 ;;

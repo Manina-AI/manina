@@ -1,0 +1,737 @@
+// A Bluetooth LE keyboard and pointer for this PC's iPhones: HID over GATT on the PC's own radio, through the
+// in-box Windows stack (GattServiceProvider; no driver, no extra hardware). One process serves them all and each
+// report goes to one phone. Speaks exactly what native/macos/Radio.swift speaks (docs/native-programs.md, `radio`).
+//
+// Differences from the Mac, all inside this program:
+// - Windows advertises under the computer's own name; `name` from `init` cannot be set on the air.
+// - A phone is named by its Windows device id (BluetoothLE#BluetoothLE<adapter>-<phone>), stable once bonded.
+// - The link to a paired phone is kept by a GattSession with MaintainConnection (on a Mac: connecting as a central).
+// - Pairing is asked for from this side with DeviceInformationCustomPairing and accepted here, so no Windows
+//   prompt has to be clicked.
+using System.Text.Json.Nodes;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Devices.Enumeration;
+using Windows.Devices.Radios;
+using Windows.Security.Cryptography;
+using Windows.Storage.Streams;
+
+namespace Manina;
+
+sealed class Radio
+{
+    static Guid Sig(int n) => new($"{n:x8}-0000-1000-8000-00805f9b34fb");
+    static byte[] Hex(string s) => s.Split(' ').Select(b => Convert.ToByte(b, 16)).ToArray();
+
+    // The same report map as Radio.swift: a relative mouse with wheel and pan is wire report 1, a keyboard 2,
+    // consumer keys 3. iOS's pointer speed, on which POINTER in phone.ts was measured, depends on it.
+    static readonly byte[] MouseMap = Hex("05 01 09 02 a1 01 85 01 09 01 a1 00 05 09 19 01 29 05 15 00 25 01 75 01 95 05 81 02 75 03 95 01 81 01 05 01 09 30 09 31 09 38 15 81 25 7f 75 08 95 03 81 06 05 0c 0a 38 02 95 01 81 06 c0 c0");
+    static readonly byte[] KeyboardMap = Hex("05 01 09 06 a1 01 85 02 05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02 95 01 75 08 81 01 95 05 75 01 05 08 19 01 29 05 91 02 95 01 75 03 91 01 95 06 75 08 15 00 26 ff 00 05 07 19 00 2a ff 00 81 00 c0");
+    static readonly byte[] ConsumerMap = Hex("05 0c 09 01 a1 01 85 03 15 00 26 ff 03 19 00 2a ff 03 75 10 95 01 81 00 c0");
+
+    /// The reports, by the server's numbers: the report's id on the wire and its length.
+    static readonly (int id, int wire, int length)[] ReportShapes = [(2, 1, 5), (1, 2, 8), (3, 3, 2)];
+
+    readonly object gate = new();
+    string name = "Manina";
+    /// The phones that paired before: only they may pair again while the window is closed.
+    HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
+    bool accepting;
+    readonly HashSet<string> offered = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> denied = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> suspended = new(StringComparer.OrdinalIgnoreCase);
+    bool single;
+
+    GattServiceProvider? hidProvider;
+    readonly List<GattServiceProvider> providers = [];
+    /// The server's report number -> input report characteristic.
+    readonly Dictionary<int, GattLocalCharacteristic> reports = [];
+    readonly Dictionary<GattLocalCharacteristic, int> reportLength = [];
+    /// Each phone's own values of the reports and of what it wrote: one phone never reads another's.
+    readonly Dictionary<string, Dictionary<object, byte[]>> own = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, DateTime> subscribedAt = new(StringComparer.OrdinalIgnoreCase);
+    /// Phones known to this program: their device objects tell whether the link is up.
+    readonly Dictionary<string, BluetoothLEDevice> devices = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, GattSession> sessions = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (int count, DateTime last)> asked = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> sending = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> pairing = new(StringComparer.OrdinalIgnoreCase);
+    string? lastReady;
+    /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
+    Windows.Devices.Radios.Radio? radio;
+    bool published;
+    /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
+    readonly SemaphoreSlim advertiseGate = new(1, 1);
+
+    public async Task Run()
+    {
+        await foreach (var m in Program.InputLines())
+        {
+            try { await Input(m); }
+            catch (Exception e) { Program.Emit(new JsonObject { ["event"] = "error", ["message"] = e.Message }); }
+        }
+        Stop();
+    }
+
+    void Stop()
+    {
+        lock (gate)
+        {
+            foreach (var p in providers) try { p.StopAdvertising(); } catch { }
+            foreach (var s in sessions.Values) s?.Dispose();
+        }
+        Environment.Exit(0);
+    }
+
+    /// The links kept to phones that are no longer owners are let go: Windows would keep reconnecting them.
+    void LetGo()
+    {
+        foreach (var id in sessions.Keys.Where(id => !owners.Contains(id)).ToList())
+        {
+            sessions[id]?.Dispose();
+            sessions.Remove(id);
+        }
+    }
+
+    static void Setup(string stage) => Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = stage });
+
+    bool Allowed(string id) => !denied.Contains(id) && (owners.Contains(id) || accepting);
+
+    bool Connected(string id) =>
+        !devices.TryGetValue(id, out var d) || d.ConnectionStatus == BluetoothConnectionStatus.Connected;
+
+    /// The report numbers this phone listens to now: subscribed on a link that is up.
+    HashSet<int> Subscriptions(string id)
+    {
+        var set = new HashSet<int>();
+        if (!Connected(id)) return set;
+        foreach (var (number, ch) in reports)
+            if (Live(ch).Any(c => Same(c.Session.DeviceId.Id, id))) set.Add(number);
+        return set;
+    }
+
+    /// The phones subscribed to a report on a session that is still open: Windows can list one whose session closed.
+    static IEnumerable<GattSubscribedClient> Live(GattLocalCharacteristic ch) =>
+        ch.SubscribedClients.Where(c => c.Session.SessionStatus == GattSessionStatus.Active);
+
+    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    IEnumerable<string> Subscribers() =>
+        reports.Values.SelectMany(ch => Live(ch).Select(c => c.Session.DeviceId.Id))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// A phone's HID host listens: it subscribed on its bonded link, as Radio.swift's `ready`.
+    bool Ready(string id) => !suspended.Contains(id) && Allowed(id) && Subscriptions(id).Contains(2);
+
+    string? SinglePhone() =>
+        Subscribers().Where(Ready).OrderBy(id => subscribedAt.GetValueOrDefault(id)).LastOrDefault();
+
+    void ReportState(bool always = false)
+    {
+        var now = single
+            ? (SinglePhone() is { } one ? [one] : new List<string>())
+            : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var key = string.Join("\n", now);
+        Explain(now);
+        if (!always && lastReady == key) return;
+        lastReady = key;
+        if (single)
+            Program.Emit(new JsonObject
+            {
+                ["event"] = "hid", ["ready"] = now.Count > 0, ["id"] = now.FirstOrDefault(),
+                ["detail"] = now.Count == 0 ? "waiting for the iPhone to connect and pair" : "the iPhone is listening to the keyboard and pointer",
+            });
+        else
+            Program.Emit(new JsonObject { ["event"] = "hid", ["ready"] = new JsonArray(now.Select(x => (JsonNode?)x).ToArray()) });
+    }
+
+    string lastWhy = "";
+
+    /// Why an owner is not listening, in the helper's log when that changes: what tells a link that is up from one
+    /// that is not, and a phone that never subscribed from one that said it is suspended.
+    void Explain(List<string> listening)
+    {
+        var why = string.Join("; ", owners.Where(id => !listening.Contains(id, StringComparer.OrdinalIgnoreCase)).Select(id =>
+        {
+            var link = devices.TryGetValue(id, out var d) ? d.ConnectionStatus.ToString() : "unknown";
+            var session = sessions.TryGetValue(id, out var gs) ? (gs == null ? "opening" : gs.SessionStatus.ToString()) : "none";
+            var subs = string.Join(",", Subscriptions(id));
+            var heard = Subscribers().Any(s => Same(s, id));
+            return $"{(id.Length > 17 ? id[^17..] : id)}: link {link}, session {session}, subscribed [{subs}]{(heard ? "" : " (none at all)")}{(suspended.Contains(id) ? ", suspended" : "")}";
+        }));
+        if (why == lastWhy) return;
+        lastWhy = why;
+        if (why.Length > 0) Program.Log($"not listening: {why}");
+    }
+
+    void Adopt()
+    {
+        if (!accepting) return;
+        if (single)
+        {
+            var phone = SinglePhone();
+            if (phone == null || owners.Contains(phone)) return;
+            owners = new(StringComparer.OrdinalIgnoreCase) { phone };
+            LetGo();
+            Program.Emit(new JsonObject { ["event"] = "paired", ["id"] = phone });
+            return;
+        }
+        foreach (var id in Subscribers().ToList())
+        {
+            if (offered.Contains(id) || !Allowed(id) || owners.Contains(id) || Subscriptions(id).Count == 0) continue;
+            offered.Add(id);
+            owners.Add(id);
+            Program.Emit(new JsonObject { ["event"] = "paired", ["id"] = id });
+        }
+    }
+
+    // ---- Devices, links and pairing ----
+
+    async Task<BluetoothLEDevice?> Device(string id)
+    {
+        lock (gate) if (devices.TryGetValue(id, out var known)) return known;
+        BluetoothLEDevice? d = null;
+        try { d = await BluetoothLEDevice.FromIdAsync(id); } catch { }
+        if (d == null) return null;
+        lock (gate)
+        {
+            if (devices.TryGetValue(id, out var raced)) { d.Dispose(); return raced; }
+            devices[id] = d;
+        }
+        d.ConnectionStatusChanged += (_, _) =>
+        {
+            lock (gate)
+            {
+                // A suspend said on a link that is gone is not carried to the next: iOS need not say it is back.
+                if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected) suspended.Remove(id);
+                Dropped();
+                ReachPhones();
+            }
+        };
+        return d;
+    }
+
+    /// A phone does not come back by itself to a keyboard that advertises: keep the link to each owner.
+    void ReachPhones()
+    {
+        foreach (var id in owners.ToList())
+        {
+            // A session Windows closed (Bluetooth turned off, a long drop) never opens again by itself: a new one is
+            // made. Kept, the phone stayed "reaching" until the helper was started again.
+            if (sessions.TryGetValue(id, out var held))
+            {
+                if (held == null || held.SessionStatus != GattSessionStatus.Closed) continue;
+                held.Dispose();
+                sessions.Remove(id);
+                Program.Log($"reach {id}: the link Windows kept was closed, making a new one");
+            }
+            sessions[id] = null!;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var d = await Device(id);
+                    if (d == null) { lock (gate) Unreached(id); return; }
+                    var s = await GattSession.FromDeviceIdAsync(d.BluetoothDeviceId);
+                    lock (gate)
+                    {
+                        // Let go meanwhile, or reached by another try (let go and taken again): this one is not kept.
+                        if (!owners.Contains(id) || !sessions.TryGetValue(id, out var held) || held != null) { s.Dispose(); Unreached(id); return; }
+                        s.MaintainConnection = true;
+                        sessions[id] = s;
+                    }
+                    Setup("reaching the iPhone");
+                }
+                catch (Exception e)
+                {
+                    lock (gate) Unreached(id);
+                    Program.Log($"reach {id}: {e.Message}");
+                }
+            });
+        }
+    }
+
+    /// A try to reach a phone ended without a link: its place is freed, unless another try's link holds it.
+    void Unreached(string id)
+    {
+        if (sessions.TryGetValue(id, out var held) && held == null) sessions.Remove(id);
+    }
+
+    /// Asked for while a phone may pair, and again while it is not bonded (iOS ignores a request that follows a
+    /// failed pairing too closely).
+    void RequestPairing(string id)
+    {
+        seen.Add(id);
+        if (!accepting || !Allowed(id)) return;
+        var (count, last) = asked.GetValueOrDefault(id);
+        if (pairing.Contains(id) || count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return;
+        asked[id] = (count + 1, DateTime.UtcNow);
+        pairing.Add(id);
+        _ = Task.Run(async () =>
+        {
+            try { await Pair(id); }
+            catch (Exception e) { Setup($"Bluetooth pairing failed: {e.Message}"); }
+            finally { lock (gate) pairing.Remove(id); }
+        });
+    }
+
+    async Task Pair(string id)
+    {
+        var d = await Device(id);
+        if (d == null) return;
+        var pairing = d.DeviceInformation.Pairing;
+        if (pairing.IsPaired) { Paired(id); return; }
+        Setup("requesting Bluetooth pairing");
+        var custom = pairing.Custom;
+        void accept(DeviceInformationCustomPairing _, DevicePairingRequestedEventArgs a)
+        {
+            bool ok;
+            lock (gate) ok = Allowed(id);
+            Setup(ok ? "accepting Bluetooth pairing" : "Bluetooth pairing denied: not the paired iPhone");
+            if (ok) a.Accept();
+        }
+        custom.PairingRequested += accept;
+        try
+        {
+            var kinds = DevicePairingKinds.ConfirmOnly | DevicePairingKinds.ConfirmPinMatch | DevicePairingKinds.DisplayPin;
+            var result = await custom.PairAsync(kinds, DevicePairingProtectionLevel.Encryption);
+            if (result.Status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired) Paired(id);
+            else Setup($"Bluetooth pairing failed: {result.Status}");
+        }
+        finally { custom.PairingRequested -= accept; }
+    }
+
+    void Paired(string id)
+    {
+        lock (gate)
+        {
+            Setup("Bluetooth pairing complete");
+            if (single)
+            {
+                if (owners.Contains(id)) return;
+                owners = new(StringComparer.OrdinalIgnoreCase) { id };
+                LetGo();
+            }
+            else
+            {
+                if (!owners.Add(id)) return;
+                offered.Add(id);
+            }
+            Program.Emit(new JsonObject { ["event"] = "paired", ["id"] = id });
+            ReachPhones();
+            ReportState();
+        }
+    }
+
+    void Seen(string id)
+    {
+        _ = Device(id);
+        lock (gate) RequestPairing(id);
+    }
+
+    // ---- The GATT database ----
+
+    async Task<bool> Start()
+    {
+        var adapter = await BluetoothAdapter.GetDefaultAsync();
+        if (adapter == null)
+        {
+            Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = 2 });
+            Program.Emit(new JsonObject { ["event"] = "error", ["message"] = "this PC has no Bluetooth adapter" });
+            return false;
+        }
+        if (!adapter.IsLowEnergySupported || !adapter.IsPeripheralRoleSupported)
+        {
+            Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = 2 });
+            Program.Emit(new JsonObject { ["event"] = "error", ["message"] = "this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)" });
+            return false;
+        }
+        radio = await adapter.GetRadioAsync();
+        // Bluetooth turned on later (or again): the services are published then, or advertised again.
+        if (radio != null) radio.StateChanged += (_, _) =>
+        {
+            Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+            if (State() == 5) _ = Task.Run(() => Advertise());
+        };
+        Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+        return State() == 5 && await Advertise();
+    }
+
+    int State() => radio?.State switch
+    {
+        RadioState.On => 5,
+        RadioState.Off => 4,
+        RadioState.Disabled => 4,
+        _ => 0,
+    };
+
+    /// Publishes the GATT database and advertises it, the first time; again after Bluetooth was off, advertises what
+    /// stopped and reaches the phones again. A first publishing that fails leaves nothing behind, so the next tries anew.
+    async Task<bool> Advertise()
+    {
+        await advertiseGate.WaitAsync();
+        try
+        {
+            if (State() != 5) return false; // turned off again meanwhile: the radio's state says so
+            if (!published)
+            {
+                try { published = await Publish(); }
+                catch (Exception e)
+                {
+                    if (State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not publish the keyboard: {e.Message}" });
+                    else Program.Log($"publish: {e.Message}");
+                }
+                if (!published) { Unpublish(); return false; }
+            }
+            else
+            {
+                List<GattServiceProvider> all;
+                GattServiceProvider? hid;
+                lock (gate) (all, hid) = (providers.ToList(), hidProvider);
+                foreach (var p in all)
+                    if (p.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
+                        try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hid }); }
+                        catch (Exception e)
+                        {
+                            if (p == hid && State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise again: {e.Message}" });
+                            else Program.Log($"advertise again: {e.Message}");
+                        }
+                // Still advertising (Windows kept it through, or said so before the radio's state came): no new start
+                // tells the server, so this does.
+                if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started && State() == 5)
+                    Program.Emit(new JsonObject { ["event"] = "advertising" });
+            }
+            lock (gate) { ReachPhones(); ReportState(always: true); }
+            return true;
+        }
+        finally { advertiseGate.Release(); }
+    }
+
+    /// What a failed publishing made, dropped.
+    void Unpublish()
+    {
+        lock (gate)
+        {
+            foreach (var p in providers) try { p.StopAdvertising(); } catch { }
+            providers.Clear();
+            reports.Clear();
+            reportLength.Clear();
+            hidProvider = null;
+        }
+    }
+
+    /// The GATT database and its advertising; once.
+    async Task<bool> Publish()
+    {
+        var enc = GattProtectionLevel.EncryptionRequired;
+        var hid = await Provider(Sig(0x1812));
+        lock (gate) hidProvider = hid;
+        var service = hid.Service;
+        await Readable(service, 0x2A4A, [0x11, 1, 0, 3], enc);
+        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap], enc);
+        await Writable(service, 0x2A4C, GattCharacteristicProperties.WriteWithoutResponse, null, enc, (id, v) =>
+        {
+            if (v[0] == 0) suspended.Add(id); else suspended.Remove(id);
+        });
+        await Writable(service, 0x2A4E, GattCharacteristicProperties.Read | GattCharacteristicProperties.WriteWithoutResponse, [1], enc, null);
+        foreach (var shape in ReportShapes)
+        {
+            var ch = await Characteristic(service, 0x2A4D, new GattLocalCharacteristicParameters
+            {
+                CharacteristicProperties = GattCharacteristicProperties.Read | GattCharacteristicProperties.Notify,
+                ReadProtectionLevel = enc,
+                WriteProtectionLevel = enc, // subscribing too (its descriptor is written), as the Mac's notifyEncryptionRequired
+            });
+            await Reference(ch, shape.wire, 1, enc);
+            var empty = new byte[shape.length];
+            Serve(ch, empty);
+            lock (gate)
+            {
+                reports[shape.id] = ch;
+                reportLength[ch] = shape.length;
+            }
+            var number = shape.id;
+            ch.SubscribedClientsChanged += (c, _) => Subscribed(c, number);
+        }
+        var led = await Writable(service, 0x2A4D,
+            GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
+        await Reference(led, 2, 2, enc);
+
+        // The phone reads these before the link is bonded: that is how this side learns who to ask for pairing.
+        try
+        {
+            var battery = await Provider(Sig(0x180F));
+            await Readable(battery.Service, 0x2A19, [100], GattProtectionLevel.Plain);
+        }
+        catch (Exception e) { Program.Log($"battery service: {e.Message}"); }
+        try
+        {
+            var info = await Provider(Sig(0x180A));
+            await Readable(info.Service, 0x2A29, "Manina"u8.ToArray(), GattProtectionLevel.Plain);
+            // The PnP ID the pointer's travel was measured with.
+            await Readable(info.Service, 0x2A50, [2, 0x3A, 0x30, 0x1F, 0x84, 0x01, 0x01], GattProtectionLevel.Plain);
+        }
+        catch (Exception e) { Program.Log($"device information service: {e.Message}"); }
+
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var everStarted = false;
+        hid.AdvertisementStatusChanged += (sender, a) =>
+        {
+            Program.Log($"advertisement: {a.Status} ({a.Error})");
+            lock (gate) if (hid != hidProvider) return; // from a publishing that failed and was undone
+            // Each start, the first or after Bluetooth was turned off and on, is told: the server counts advertising
+            // from it.
+            if (a.Status == GattServiceProviderAdvertisementStatus.Started)
+            {
+                everStarted = true;
+                started.TrySetResult(true);
+                if (State() == 5)
+                {
+                    Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+                    Program.Emit(new JsonObject { ["event"] = "advertising" });
+                }
+            }
+            // An Aborted before Started is passing (Windows reports one while it sets advertising up): wait it out.
+            // With Bluetooth off, the radio's state says so already. With it on, advertising is started again a few
+            // seconds later: stopped for good, no phone could come back.
+            else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted && State() == 5)
+            {
+                Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
+                _ = Task.Run(async () => { await Task.Delay(5000); await Advertise(); });
+            }
+        };
+        var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
+        hid.StartAdvertising(parameters);
+        List<GattServiceProvider> others;
+        lock (gate) others = providers.Where(p => p != hid).ToList();
+        foreach (var p in others)
+            try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = false }); } catch { }
+        await Task.WhenAny(started.Task, Task.Delay(10000));
+        if (hid.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
+        {
+            lock (gate) hidProvider = null; // a Started coming late is not told: this publishing is undone
+            if (State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise: {hid.AdvertisementStatus}" });
+            return false;
+        }
+        Setup($"advertising as {Environment.MachineName} (Windows uses the computer's name)");
+        return true;
+    }
+
+    async Task<GattServiceProvider> Provider(Guid uuid)
+    {
+        var result = await GattServiceProvider.CreateAsync(uuid);
+        if (result.Error != BluetoothError.Success) throw new InvalidOperationException($"service {uuid}: {result.Error}");
+        lock (gate) providers.Add(result.ServiceProvider);
+        return result.ServiceProvider;
+    }
+
+    static async Task<GattLocalCharacteristic> Characteristic(GattLocalService s, int uuid, GattLocalCharacteristicParameters p)
+    {
+        var result = await s.CreateCharacteristicAsync(Sig(uuid), p);
+        if (result.Error != BluetoothError.Success) throw new InvalidOperationException($"characteristic {uuid:X4}: {result.Error}");
+        return result.Characteristic;
+    }
+
+    static async Task Reference(GattLocalCharacteristic ch, int wire, int type, GattProtectionLevel level)
+    {
+        var result = await ch.CreateDescriptorAsync(Sig(0x2908), new GattLocalDescriptorParameters
+        {
+            ReadProtectionLevel = level,
+            StaticValue = CryptographicBuffer.CreateFromByteArray([(byte)wire, (byte)type]),
+        });
+        if (result.Error != BluetoothError.Success) throw new InvalidOperationException($"report reference: {result.Error}");
+    }
+
+    async Task Readable(GattLocalService s, int uuid, byte[] value, GattProtectionLevel level)
+    {
+        var ch = await Characteristic(s, uuid, new GattLocalCharacteristicParameters
+        {
+            CharacteristicProperties = GattCharacteristicProperties.Read,
+            ReadProtectionLevel = level,
+        });
+        Serve(ch, value);
+    }
+
+    /// A value served on request: it tells this side which phone is reading, and each phone reads its own.
+    void Serve(GattLocalCharacteristic ch, byte[] initial)
+    {
+        ch.ReadRequested += async (_, args) =>
+        {
+            // A phone gone mid-request throws here; an async void handler's exception would end the program.
+            try
+            {
+                using var deferral = args.GetDeferral();
+                var id = args.Session.DeviceId.Id;
+                var request = await args.GetRequestAsync();
+                if (request == null) return;
+                byte[] bytes;
+                lock (gate) bytes = own.GetValueOrDefault(id)?.GetValueOrDefault(ch) ?? initial;
+                var offset = (int)request.Offset;
+                if (offset > bytes.Length) request.RespondWithProtocolError(GattProtocolError.InvalidOffset);
+                else request.RespondWithValue(CryptographicBuffer.CreateFromByteArray(bytes[offset..]));
+                Seen(id);
+            }
+            catch (Exception e) { Program.Log($"read: {e.Message}"); }
+        };
+    }
+
+    async Task<GattLocalCharacteristic> Writable(GattLocalService s, int uuid, GattCharacteristicProperties props,
+        byte[]? initial, GattProtectionLevel level, Action<string, byte[]>? written)
+    {
+        var p = new GattLocalCharacteristicParameters { CharacteristicProperties = props, WriteProtectionLevel = level };
+        if (props.HasFlag(GattCharacteristicProperties.Read)) p.ReadProtectionLevel = level;
+        var ch = await Characteristic(s, uuid, p);
+        if (initial != null) Serve(ch, initial);
+        ch.WriteRequested += async (_, args) =>
+        {
+            try
+            {
+                using var deferral = args.GetDeferral();
+                var id = args.Session.DeviceId.Id;
+                var request = await args.GetRequestAsync();
+                if (request == null) return;
+                CryptographicBuffer.CopyToByteArray(request.Value, out byte[] v);
+                v ??= [];
+                if (v.Length == 1)
+                    lock (gate)
+                    {
+                        if (written != null) written(id, v);
+                        else (own.TryGetValue(id, out var mine) ? mine : own[id] = [])[ch] = v;
+                        ReportState();
+                    }
+                if (request.Option == GattWriteOption.WriteWithResponse) request.Respond();
+            }
+            catch (Exception e) { Program.Log($"write: {e.Message}"); }
+        };
+        return ch;
+    }
+
+    void Subscribed(GattLocalCharacteristic ch, int number)
+    {
+        var ids = Live(ch).Select(c => c.Session.DeviceId.Id).ToList();
+        foreach (var id in ids) _ = Device(id);
+        lock (gate)
+        {
+            foreach (var id in ids)
+            {
+                if (!subscribedAt.ContainsKey(id) || !seen.Contains(id)) subscribedAt[id] = DateTime.UtcNow;
+                RequestPairing(id);
+            }
+            // Gone, or no longer listening: what it reads again starts from nothing held.
+            foreach (var (id, values) in own)
+                if (!ids.Contains(id, StringComparer.OrdinalIgnoreCase)) values.Remove(ch);
+            Setup($"a phone's subscriptions to report {number} changed ({ids.Count} listening)");
+            Adopt();
+            Dropped();
+        }
+    }
+
+    /// A report for a phone that no longer listens is not sent: the server hears so through `hid`.
+    void Dropped() => ReportState();
+
+    // ---- Commands ----
+
+    async Task Input(JsonObject m)
+    {
+        switch ((string?)m["op"])
+        {
+            case "init":
+                lock (gate)
+                {
+                    name = (string?)m["name"] ?? name;
+                    single = m["owners"] == null;
+                    var list = single
+                        ? ((string?)m["owner"] is { } one ? [one] : new List<string>())
+                        : m["owners"]!.AsArray().Select(n => (string)n!).ToList();
+                    owners = new(list, StringComparer.OrdinalIgnoreCase);
+                    foreach (var d in m["denied"]?.AsArray() ?? []) denied.Add((string)d!);
+                    accepting = (bool?)m["accepting"] == true;
+                }
+                await Start(); // reaches the phones once advertising
+                break;
+            case "owners":
+                lock (gate)
+                {
+                    owners = new(m["ids"]!.AsArray().Select(n => (string)n!), StringComparer.OrdinalIgnoreCase);
+                    LetGo();
+                    Dropped();
+                    ReachPhones();
+                }
+                break;
+            case "accept":
+                lock (gate)
+                {
+                    accepting = (bool?)m["on"] == true;
+                    if (accepting) { offered.Clear(); asked.Clear(); }
+                    Adopt();
+                    Dropped();
+                    if (accepting) foreach (var id in seen.ToList()) RequestPairing(id);
+                }
+                break;
+            case "deny":
+                lock (gate)
+                {
+                    var id = (string?)m["id"];
+                    if (id == null) return;
+                    denied.Add(id);
+                    owners.Remove(id);
+                    LetGo();
+                    ReportState(always: true);
+                }
+                break;
+            case "identity":
+                break; // A macOS notion: Windows resolves a phone's private address itself.
+            case "state":
+                lock (gate)
+                {
+                    ReachPhones();
+                    foreach (var id in seen.ToList()) RequestPairing(id);
+                    ReportState(always: true);
+                }
+                break;
+            case "stop":
+                Stop();
+                break;
+            case "hid":
+                await Hid(m); // in order, each sent before the next is read (sent from beside this loop, the pointer went astray)
+                break;
+        }
+    }
+
+    async Task Hid(JsonObject m)
+    {
+        var ticket = (int?)m["ticket"];
+        if (ticket == null) return;
+        GattLocalCharacteristic? ch;
+        GattSubscribedClient? client;
+        byte[] data;
+        string? to;
+        lock (gate)
+        {
+            to = single ? SinglePhone() : (string?)m["to"];
+            ch = reports.GetValueOrDefault((int?)m["report"] ?? 0);
+            try { data = Convert.FromBase64String((string?)m["data"] ?? ""); }
+            catch (FormatException) { Ack(ticket.Value, false); return; }
+            client = ch == null ? null : Live(ch).FirstOrDefault(c => to != null && Same(c.Session.DeviceId.Id, to));
+            if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length)
+            {
+                Ack(ticket.Value, false);
+                return;
+            }
+            sending.Add(to);
+            (own.TryGetValue(to, out var mine) ? mine : own[to] = [])[ch] = data;
+        }
+        var ok = false;
+        try
+        {
+            var result = await ch.NotifyValueAsync(CryptographicBuffer.CreateFromByteArray(data), client);
+            ok = result.Status == GattCommunicationStatus.Success;
+        }
+        catch (Exception e) { Program.Log($"notify: {e.Message}"); }
+        lock (gate) sending.Remove(to);
+        Ack(ticket.Value, ok);
+    }
+
+    static void Ack(int ticket, bool ok) => Program.Emit(new JsonObject { ["event"] = "ack", ["ticket"] = ticket, ["ok"] = ok });
+}

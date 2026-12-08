@@ -31,25 +31,32 @@ coding agent（Claude Code、Codex）也能用它：`manina skill install` 教�
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+在 Windows 10 或 11（x64）上，在 PowerShell 里：
+
+```powershell
+irm https://manina.ai/install.ps1 | iex
+```
+
+随后 Windows 会请求一次管理员权限，让 iPhone 的画面能通过防火墙。
+
 也可以在装有 Node.js 18 或更新版本的任何系统上用 npm 安装：`npm i -g manina`。以后用 `manina update` 更新到最新的正式版。
 
 ## 连接手机
 
 ### iPhone
 
-iPhone 需要一台 Mac。在与手机同一 Wi-Fi 的 Mac 上：
+iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上打开 `manina`：还没有可用的手机时，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
 
-```sh
-manina iphone pair
+```
+Connect your iPhone
+    ✓ Mac: Bluetooth on, permission given
+    ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+    · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
-然后在 iPhone 上：
-
-1. **设置 > 蓝牙**：选择 **Manina**（可能显示为 Mac 的名字），点“配对”。
-2. **控制中心 > 屏幕镜像 > Manina**。
-3. **设置 > 辅助功能 > 触控 > 辅助触控**：打开，让指针显示出来；在 **指针设备** 下关闭 **始终显示菜单**。
-
-配对只需一次；之后只要手机在镜像，Manina 就能使用它。
+Mac 上需要打开或允许的东西（蓝牙，或者给终端开辅助功能权限，让 Mac 自己的配对提示被自动点掉），系统设置会直接打开到那一页。Windows 电脑在 iPhone 上以它自己的名字出现，配对由它自动确认。手机和电脑要在同一个 Wi-Fi。
+配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
 ### Android

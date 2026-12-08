@@ -44,3 +44,11 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   expect(connectSteps(away, undefined).find((step) => step.key === "pair")?.mark).toBe("fail")
   expect(iphoneChecks(away).next).toStartWith("/connect lets it in again")
 })
+
+test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone pairs with the PC's own name", () => {
+  const pc = { app: "Terminal", windows: { name: "DESK-7" } }
+  const steps = connectSteps(iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 }), pc)
+  expect(steps[0]).toMatchObject({ key: "bluetooth", where: "PC", mark: "now" })
+  expect(steps[0]!.pane).toBeUndefined()
+  expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
+})

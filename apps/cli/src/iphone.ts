@@ -1,12 +1,12 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { allDone, connectSteps, currentStep, ServerError, STUCK_MS, turnedAway, type ConnectStep, type Connection } from "@manina/client"
-import { codingAgent, stat } from "@manina/core"
+import { BLUETOOTH_NAME, codingAgent, stat, THIS_COMPUTER } from "@manina/core"
 import type { DeviceList, IPhoneStatus, Pairing, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
 
-const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes), step by step; one
+const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (three minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
                               the first is main unless named), --phone iphone:NAME
 manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver
@@ -41,7 +41,7 @@ function describe(s: IPhoneStatus): string {
   // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
-    `Bluetooth   ${s.bluetooth}${s.advertising ? ", visible as Manina" : ""}`,
+    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${BLUETOOTH_NAME}` : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
@@ -132,7 +132,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "pair") return pair(api, out, rest[0])
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
-    out.print(status, "Forgotten. To remove the pairing itself, forget Manina in the iPhone's Bluetooth settings and the iPhone in this Mac's.")
+    out.print(status, `Forgotten. To remove the pairing itself, forget ${BLUETOOTH_NAME} in the iPhone's Bluetooth settings and the iPhone in ${THIS_COMPUTER}'s.`)
   } else if (sub === "shot") {
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest
@@ -207,7 +207,7 @@ async function pair(api: Connection, out: Output, name?: string): Promise<number
   }
   const retry = `manina iphone pair${name ? " " + name : ""}`
   if (turnedAway(status)) return out.print(status, `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`), 1
-  const none = `No iPhone paired within three minutes. To try again, run \`${retry}\` and on the iPhone choose Manina under Settings → Bluetooth while it waits.`
+  const none = `No iPhone paired within three minutes. To try again, run \`${retry}\` and on the iPhone choose ${BLUETOOTH_NAME} under Settings → Bluetooth while it waits.`
   out.print(status, status.paired ? describe(status) : none)
   return 1
 }

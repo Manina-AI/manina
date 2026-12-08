@@ -81,4 +81,17 @@ describe("the receiver's notices in a package", () => {
     expect(text).toContain("OpenSSL 4.1.0 (Apache-2.0), linked into native/receiver")
     expect(text).toContain("Apache License")
   })
+
+  test("a Windows package names receiver.exe, says how to build it there and adds the MinGW-w64 runtime", () => {
+    const text = receiverNotices(versions, "windows")
+    expect(text).toContain("The AirPlay receiver (native/receiver.exe, GPL-3.0")
+    expect(text).toContain("OpenSSL 4.1.0 (Apache-2.0), linked into native/receiver.exe")
+    expect(text).toContain("MinGW-w64 runtime (ZPL-2.1, MIT and BSD-3-Clause), linked into native/receiver.exe")
+    expect(text).toContain("Copyright (c) 2011 mingw-w64 project")
+    expect(receiverNotices(versions)).not.toContain("MinGW-w64")
+    const source = sourceNotice("0.2.1", versions, { release: true }, undefined, "windows")
+    expect(source).toContain("native/receiver.exe is free software")
+    expect(source).toContain("in an MSYS2 UCRT64 shell")
+    expect(source).not.toContain("brew install")
+  })
 })

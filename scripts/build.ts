@@ -15,7 +15,7 @@ import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { notices } from "./notices.ts"
-import { findOrigin, linked, receiverNotices, SOURCE_FILES, sourceNotice } from "./receiver.ts"
+import { findOrigin, linked, receiverNotices, SOURCE_FILES, sourceNotice, type System } from "./receiver.ts"
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]
 const root = resolve(import.meta.dir, "..")
@@ -32,8 +32,10 @@ function run(command: string[], cwd = root) {
 }
 
 for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`unknown target ${target}: ${TARGETS.join(", ")}`)
-const withHelpers = process.platform === "darwin" && targets.includes(host)
-if (withHelpers) run([join(root, "native", "build.sh")])
+// The helpers are built for the computer the build runs on, Mac or Windows (in an MSYS2 UCRT64 shell there).
+const system: System | undefined = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : undefined
+const withHelpers = system !== undefined && targets.includes(host)
+if (withHelpers) run(system === "windows" ? ["bash", "native/build.sh"] : [join(root, "native", "build.sh")])
 // The libraries linked into the receiver, for what the archive says about it.
 const receiverLibraries = withHelpers ? linked(readFileSync(join(root, ".build", "native", "receiver.libraries"), "utf8")) : {}
 
@@ -55,14 +57,19 @@ for (const target of targets) {
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
   cpSync(join(root, "LICENSES"), join(dir, "LICENSES"), { recursive: true })
   const helpers = withHelpers && target === host
-  const receiver = helpers ? `\n${receiverNotices(receiverLibraries)}` : ""
+  const dotnet = helpers && system === "windows"
+    ? "\nnative/manina-helper.exe includes the .NET runtime (MIT): its licence is native/dotnet.LICENSE.txt and the notices of what it includes native/dotnet.THIRD-PARTY-NOTICES.txt.\n"
+    : ""
+  const receiver = helpers ? `\n${receiverNotices(receiverLibraries, system)}${dotnet}` : ""
   writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), (await notices([metafile, pageMeta])) + receiver)
   rmSync(metafile)
   if (helpers) {
-    cpSync(join(root, ".build", "native", "receiver"), join(dir, "native", "receiver"))
-    cpSync(join(root, ".build", "native", "Manina.app"), join(dir, "native", "Manina.app"), { recursive: true })
+    const files = system === "windows"
+      ? ["receiver.exe", "manina-helper.exe", "dotnet.LICENSE.txt", "dotnet.THIRD-PARTY-NOTICES.txt"]
+      : ["receiver", "Manina.app"]
+    for (const file of files) cpSync(join(root, ".build", "native", file), join(dir, "native", file), { recursive: true })
     cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
-    writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, receiverLibraries, findOrigin(process.env.MANINA_RELEASE === "true")))
+    writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, receiverLibraries, findOrigin(process.env.MANINA_RELEASE === "true"), undefined, system))
     for (const file of SOURCE_FILES) cpSync(join(root, "native", "airplay", file), join(dir, "native", "receiver-source", file))
   }
   const archive = name + (windows ? ".zip" : ".tar.gz")

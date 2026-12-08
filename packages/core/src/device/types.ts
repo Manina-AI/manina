@@ -51,6 +51,11 @@ export interface Device {
     signal?: AbortSignal,
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
   ): Promise<void>
+  /**
+   * iPhone: the pointer brought to its home place, out of the way, and a picture of the screen that shows it there.
+   * Taken right before `tapConfirmed`, it is also where that one's aiming starts.
+   */
+  homeFrame?(signal?: AbortSignal): Promise<Uint8Array>
   /** A long press there, held for `ms`. */
   press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /**

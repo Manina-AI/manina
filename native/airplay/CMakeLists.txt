@@ -9,11 +9,27 @@ FetchContent_Declare(ux URL https://codeload.github.com/FDH2/UxPlay/tar.gz/dcbeb
     SOURCE_SUBDIR manina-no-root-cmake
     PATCH_COMMAND patch -p1 -i ${CMAKE_CURRENT_SOURCE_DIR}/peer.patch)
 FetchContent_MakeAvailable(ux)
-add_compile_definitions(EXTERNAL_DNS_SD UXPLAY_HAVE_APPLE_P2P)
-foreach(dir dns_sd llhttp playfair fairplay_v2)
+# Service discovery: Bonjour (dns_sd.h) on a Mac; on Windows UxPlay's own mDNS responder (lib/mdnsd), so no Bonjour
+# install is needed.
+if(WIN32)
+    set(discovery mdnsd)
+    # OpenSSL and libplist linked in, as on a Mac (UxPlay's find_library keeps the answer found here first).
+    set(OPENSSL_USE_STATIC_LIBS TRUE)
+    find_library(LIBPLIST libplist-2.0.a REQUIRED)
+    add_compile_definitions(LIBPLIST_STATIC)
+else()
+    add_compile_definitions(EXTERNAL_DNS_SD UXPLAY_HAVE_APPLE_P2P)
+    set(discovery dns_sd)
+endif()
+foreach(dir ${discovery} llhttp playfair fairplay_v2)
     add_subdirectory(${ux_SOURCE_DIR}/lib/${dir} ${CMAKE_BINARY_DIR}/${dir})
 endforeach()
 add_subdirectory(${ux_SOURCE_DIR}/lib ${CMAKE_BINARY_DIR}/raop)
 add_executable(receiver receiver.c)
 target_include_directories(receiver PRIVATE ${ux_SOURCE_DIR}/lib)
 target_link_libraries(receiver PRIVATE airplay)
+if(WIN32)
+    # One self-contained receiver.exe: no MinGW runtime DLLs beside it.
+    target_link_libraries(receiver PRIVATE ws2_32 iphlpapi -static)
+    target_link_libraries(airplay bcrypt) # after the static OpenSSL, which takes its random numbers from it
+endif()

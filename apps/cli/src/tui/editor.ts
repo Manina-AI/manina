@@ -54,7 +54,7 @@ export function commands(api: Pick<Connection, "get">): Command[] {
         return last(typed, [{ value: "auto", label: "auto", description: "the Android phone, else the paired iPhone" }, ...phones])
       },
     },
-    { name: "connect", args: "[NAME]", description: "connect an iPhone to this Mac, step by step" },
+    { name: "connect", args: "[NAME]", description: "connect an iPhone to this computer, step by step" },
     {
       name: "mode",
       args: "[ask|auto|always]",

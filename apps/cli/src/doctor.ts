@@ -1,7 +1,7 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
-import { configDir, HELPER_OUTDATED } from "@manina/core"
+import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER } from "@manina/core"
 import { join } from "node:path"
 import { colors, paint, printable, type Output } from "./output.ts"
 
@@ -35,7 +35,7 @@ export const pointerRefused = (s: IPhoneStatus) => turnedAway(s)
 export const pointerRefusedCheck = (): Check => ({
   name: "pointer",
   ok: false,
-  saw: "the Bluetooth pointer did not show on the mirrored picture when it was checked, so this Mac turned the phone away",
+  saw: `the Bluetooth pointer did not show on the mirrored picture when it was checked, so ${THIS_COMPUTER} turned the phone away`,
   next:
     "on the iPhone, check, most likely first: " +
     "1) AssistiveTouch is on (Settings → Accessibility → Touch → AssistiveTouch): without it an iPhone shows no pointer; " +
@@ -132,7 +132,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   if (chosen && !devices.length) {
     checks.push({ name: "phone", ok: false, saw: `${chosen} was not found`, next: "check the phone name and connection with `manina devices`" })
   } else if (devices.length === 0) {
-    checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: "on a Mac, pair an iPhone: run `manina` and type /connect (or `manina iphone pair`); an Android phone needs a USB cable and USB debugging on" })
+    checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: "on a Mac or a Windows PC, pair an iPhone: run `manina` and type /connect (or `manina iphone pair`); an Android phone needs a USB cable and USB debugging on" })
   }
 
   // An Android phone that is ready: whether it takes input from here (Xiaomi phones refuse it until a setting is on),
@@ -223,18 +223,18 @@ export function androidChecks(s: AndroidStatus): Check[] {
   ]
 }
 
-/** The iPhone's three links: Bluetooth on this Mac, the phone listening to it, and its screen arriving. */
+/** The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. */
 export function iphoneChecks(s: IPhoneStatus): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? "the Bluetooth helper is older than this Manina" : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? "the Bluetooth helper is older than this Manina" : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (pointerRefused(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired) {
-    checks.push({ name: "iphone", ok: false, saw: "not paired with this Mac", next: "run `manina` and type /connect (or `manina iphone pair`), then on the iPhone: Settings → Bluetooth → Manina → Pair" })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
   } else if (!s.keyboard) {
-    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: "wait ten seconds and run `manina doctor` again; still not connected: unlock the iPhone and keep it near this Mac" })
+    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `wait ten seconds and run \`manina doctor\` again; still not connected: unlock the iPhone and keep it near ${THIS_COMPUTER}` })
   } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
   checks.push(
     s.mirroring

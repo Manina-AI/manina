@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { androidDevices, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, simulators, span, stat, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, simulators, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -206,7 +206,7 @@ export class Phones {
     const paired = pairedIphones()
     if (name !== undefined) {
       if (known.includes(name) || (!known.length && name === MAIN_IPHONE)) return name
-      const listed = paired.length ? `this Mac's iPhones: ${paired.map((n) => "iphone:" + n).join(", ")}` : "no iPhone has paired with this Mac"
+      const listed = paired.length ? `${THIS_COMPUTER}'s iPhones: ${paired.map((n) => "iphone:" + n).join(", ")}` : `no iPhone has paired with ${THIS_COMPUTER}`
       throw coded(new InputError(`unknown phone "iphone:${name}" (${listed})`), "no_phone", "phones.pick")
     }
     if (paired.length > 1) throw new SeveralError(paired.map((n) => "iphone:" + n))
@@ -281,7 +281,7 @@ export class Phones {
     const paired = pairedIphones()
     const chosen = this.pairTarget(name)
     if (!paired.includes(chosen) && paired.length >= MAX_IPHONES) {
-      throw coded(new InputError(`this Mac drives ${MAX_IPHONES} iPhones at most (${paired.join(", ")}): forget one first, \`manina iphone forget NAME\``), "input_invalid", "phones.pick")
+      throw coded(new InputError(`${THIS_COMPUTER} drives ${MAX_IPHONES} iPhones at most (${paired.join(", ")}): forget one first, \`manina iphone forget NAME\``), "input_invalid", "phones.pick")
     }
     for (const [other, { phone }] of this.held) {
       if (other !== chosen && phone.status().pairingSeconds > 0) {
@@ -392,6 +392,7 @@ export class Phones {
    */
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
+    if (process.platform === "win32") return { app, windows: { name: BLUETOOTH_NAME } }
     const host = iphoneHost()
     if (!host?.mayClick || !(statuses.length === 0 || statuses.some((s) => !s.paired || s.pairingSeconds > 0))) return { app }
     const now = Date.now()
@@ -447,7 +448,7 @@ export class Phones {
    */
   anyIphones(): { phone: string; device?: Device; why?: string }[] {
     const paired = iphoneHost() ? pairedIphones() : []
-    if (!paired.length) throw new NotReadyError("not_paired", "no iPhone has paired with this Mac: run `manina iphone pair`")
+    if (!paired.length) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`manina iphone pair\``)
     return paired.map((name) => {
       const phone = paired.length === 1 ? "iphone" : `iphone:${name}`
       try {
@@ -511,9 +512,9 @@ export class Phones {
     const phone = this.iphone(name)
     const status = phone.status()
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
-    if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with this Mac: run \`${pair}\``)
+    if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\``)
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
-    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near this Mac, or see \`manina iphone status\``)
+    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near ${THIS_COMPUTER}, or see \`manina iphone status\``)
     if (!status.mirroring) throw new NotReadyError("not_mirroring", `the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > ${status.receiver}`)
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.

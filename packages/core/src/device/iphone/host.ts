@@ -3,6 +3,7 @@ import type { SettingsPane } from "@manina/contracts"
 import { dirname, join, resolve } from "node:path"
 import { coded } from "../../stats.ts"
 import { macos } from "./macos.ts"
+import { windows } from "./windows.ts"
 
 /**
  * What driving an iPhone needs from the computer it is driven from. Everything else in this directory is the
@@ -16,6 +17,11 @@ export interface Host {
   helper: string
   /** The AirPlay receiver, under the native directory. */
   receiver: string
+  /**
+   * How much later than the phone this computer's mirrored picture shows a change, at most, in ms: a picture taken
+   * that soon after the pointer moved may still show it on its way. A Mac's comes within 100 ms.
+   */
+  pictureLag: number
   /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
   lanAddress(): string | undefined
   /**
@@ -42,7 +48,16 @@ export interface Pairing {
   note(stage: string): void
 }
 
-const HOSTS: Partial<Record<NodeJS.Platform, Host>> = { darwin: macos }
+/** What the person calls this computer, in what Manina says about the iPhone driven from it. */
+export const THIS_COMPUTER = process.platform === "win32" ? "this PC" : "this Mac"
+
+/**
+ * The name an iPhone lists this computer under in Settings > Bluetooth: Manina from a Mac; Windows advertises the
+ * PC's own name, which the helper cannot change.
+ */
+export const BLUETOOTH_NAME = process.platform === "win32" ? (process.env.COMPUTERNAME || "this PC's name") : "Manina"
+
+const HOSTS: Partial<Record<NodeJS.Platform, Host>> = { darwin: macos, win32: windows }
 
 /** This computer as an iPhone's host; undefined when an iPhone cannot be driven from it. */
 export function iphoneHost(): Host | undefined {

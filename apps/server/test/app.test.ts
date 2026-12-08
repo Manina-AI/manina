@@ -10,7 +10,7 @@ import { createApp, NotReadyError, runRecord } from "../src/index.ts"
 import { fastClock } from "../../../packages/core/test/clock.ts"
 
 /** A black PNG, as small as one can be written by hand. */
-function blank(width: number, height: number): Uint8Array {
+function blank(width: number, height: number, gray = 0, sheet?: { from: number; gray: number }): Uint8Array {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
     return n >>> 0
@@ -27,7 +27,7 @@ function blank(width: number, height: number): Uint8Array {
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header[8] = 8
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height))), chunk("IEND", Buffer.alloc(0))])
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height, gray).map((v, i) => (i % (width + 1) ? (sheet && i / (width + 1) >= sheet.from ? sheet.gray : v) : 0)))), chunk("IEND", Buffer.alloc(0))])
 }
 
 const did: string[] = []
@@ -273,8 +273,9 @@ test("a tap on a label reads, checks and taps it while the phone is held: nothin
   const done = await phone.tap(" Open ")
   expect([done.status, await done.json()]).toEqual([200, { ok: true, phone: "iphone", text: "Open", x: 40, y: 40 }])
   expect([statuses, phone.inputs]).toEqual([[409, 409, 409, 409], []])
-  // two looks that agree, one more right before the tap, and on an iPhone one of the picture with the pointer there
-  expect([phone.reads(), phone.taps]).toEqual([4, ["exact 40 40"]])
+  // two looks that agree (on an iPhone the second is the last before the pointer moves), and one of the picture
+  // with the pointer there
+  expect([phone.reads(), phone.taps]).toEqual([3, ["exact 40 40"]])
   // once it is let go, the phone is free again
   expect((await phone.request("POST", "/phones/act", { op: "home" })).status).toBe(200)
   expect((await phone.request("POST", "/iphone/input", { line: "key esc" })).status).toBe(200)
@@ -294,7 +295,7 @@ function pointerShown([x, y]: [number, number], [width, height]: [number, number
  * 1040 screen unless told) when moved, and back to the corner on `home`. Its frames are 480 x 1040, or the sizes
  * in `sizes` in turn while there are any. What it is sent is kept in `sent`.
  */
-function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520], sizes = [] }: { landing?: [number, number]; sizes?: [number, number][] } = {}) {
+function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520], sizes = [], moved }: { landing?: [number, number]; sizes?: [number, number][]; moved?: Uint8Array } = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
   const sent: string[] = []
   let pointer: [number, number] = [62, 20]
@@ -304,7 +305,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
     source: "iphone",
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     verify: async () => true,
-    frame: async () => blank(...(sizes.shift() ?? [480, 1040])),
+    frame: async () => (moved && pointer[1] !== 20 ? moved : blank(...(sizes.shift() ?? [480, 1040]))),
     gray: async (picture: Uint8Array) => {
       const { width, height } = await new Bun.Image(picture).metadata()
       return pointerShown(pointer, [width, height])
@@ -319,6 +320,24 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
   return { device: phone.unaided(), sent }
 }
 
+test("on an iPhone a label the pointer covers is clicked when Windows misreads it, never when another word or a sheet is there", async () => {
+  using _ = { [Symbol.dispose]: fastClock() }
+  // A label as wide as a word, so that most of it shows beside the pointer.
+  const word = { ...piece("Open", 240, 520), left: 190, right: 290 }
+  const confirm = { ...word, text: "Confirm" }
+  const tap = async (pages: Seen[][], label: string, moved?: Uint8Array) => {
+    const iphone = pointingIphone(undefined, { moved })
+    const status = (await readable(pages, undefined, undefined, iphone.device).tap(label)).status
+    return [status, iphone.sent.includes("click")]
+  }
+  // Misread under the pointer ("Bäféry", "Bage" for Battery), or not read at all: clicked.
+  for (const under of [[piece("0p@n", 240, 520)], []]) expect(await tap([[word], [word], under], "Open")).toEqual([200, true])
+  expect(await tap([[confirm], [confirm], [piece("Cofrm", 240, 520)]], "Confirm")).toEqual([200, true])
+  // Another word in its place, or a sheet come up below it with the label's own box untouched: nothing is clicked.
+  expect(await tap([[confirm], [confirm], [piece("Cancel", 240, 520)]], "Confirm")).toEqual([422, false])
+  expect(await tap([[word], [word], []], "Open", blank(480, 1040, 0, { from: 700, gray: 60 }))).toEqual([422, false])
+})
+
 test("on an iPhone the click is made only with the measured pointer inside the label's box on that last picture", async () => {
   using _ = { [Symbol.dispose]: fastClock() }
   const open = piece("Open", 240, 524)
@@ -326,19 +345,39 @@ test("on an iPhone the click is made only with the measured pointer inside the l
   // and on that picture Open reads x 240 to 340. The place asked for (240, 524) is inside; the pointer is not.
   const off = pointingIphone(undefined, { landing: [236, 524] })
   const edge: Seen = { text: "Open", x: 290, y: 525, left: 240, top: 504, right: 340, bottom: 546 }
-  const missed = readable([[open], [open], [open], [edge]], undefined, undefined, off.device)
+  const missed = readable([[open], [open], [edge]], undefined, undefined, off.device)
   expect(await refusal(await missed.tap("Open"))).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
-  expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([4, true, false])
+  expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([3, true, false])
   // The same with the pointer measured at (240.5, 524.5), on the label: clicked.
   const on = pointingIphone(undefined, { landing: [240, 524] })
-  const hit = readable([[open], [open], [open], [edge]], undefined, undefined, on.device)
+  const hit = readable([[open], [open], [edge]], undefined, undefined, on.device)
   expect((await hit.tap("Open")).status).toBe(200)
   expect(on.sent.at(-1)).toBe("click")
   // And centred on a label around it: clicked.
   const centred = pointingIphone(undefined, { landing: [240, 524] })
-  const middle = readable([[open], [open], [open], [{ ...open, left: 190, right: 290, top: 503, bottom: 545 }]], undefined, undefined, centred.device)
+  const middle = readable([[open], [open], [{ ...open, left: 190, right: 290, top: 503, bottom: 545 }]], undefined, undefined, centred.device)
   expect((await middle.tap("Open")).status).toBe(200)
   expect(centred.sent.at(-1)).toBe("click")
+})
+
+test("on an iPhone the pointer goes on from home while that look is read, and clicks only once it agrees with the first", async () => {
+  using _ = { [Symbol.dispose]: fastClock() }
+  // Read elsewhere on the look of the pointer at home: nothing is clicked on the way there; looked at again, it
+  // stands still at the new place and that one is clicked.
+  const shifted = pointingIphone()
+  const moved = readable([[piece("Open", 240, 300)], [piece("Open", 240, 520)], [piece("Open", 240, 520)], [piece("Open", 240, 520)]], undefined, undefined, shifted.device)
+  expect((await moved.tap("Open")).status).toBe(200)
+  expect(shifted.sent.filter((line) => line === "click")).toEqual(["click"])
+  // Gone on that look: nothing is clicked at all.
+  const left = pointingIphone()
+  const gone = readable([[piece("Open", 240, 520)], []], undefined, undefined, left.device)
+  expect((await gone.tap("Open")).status).toBe(422)
+  expect(left.sent).not.toContain("click")
+})
+
+test("a small l read as a capital I is the same label", async () => {
+  const phone = readable([[piece("CeIIuIar", 40, 40)]], undefined, null)
+  expect((await phone.tap("Cellular")).status).toBe(200)
 })
 
 test("a message reaches a running task before its next step, a live run is listed, and an ended run takes none", async () => {

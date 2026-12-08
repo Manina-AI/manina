@@ -26,7 +26,12 @@ const NOTICES = [
   { name: "llhttp", notice: "llhttp.txt", license: "MIT", how: "compiled into" },
   { name: "libplist", notice: "libplist.txt", license: "LGPL-2.1-or-later", how: "linked into" },
   { name: "OpenSSL", notice: "openssl.txt", license: "Apache-2.0", how: "linked into" },
+  { name: "MinGW-w64 runtime", notice: "mingw-w64.txt", license: "ZPL-2.1, MIT and BSD-3-Clause", how: "linked into", only: "windows" },
 ] as const
+
+/** The computer a receiver is built for: what it is called in a package, and how its source is built. */
+export type System = "macos" | "windows"
+export const RECEIVER: Record<System, string> = { macos: "native/receiver", windows: "native/receiver.exe" }
 const LINKED = ["libplist", "OpenSSL"]
 
 /** The versions in native/build.sh's receiver.libraries: "NAME LINKED HEADERS" per line, the version read from the
@@ -79,7 +84,8 @@ function runGit(...args: string[]): string {
 }
 
 /** native/SOURCE.receiver: where the receiver's source is, how to tell it is the one, and how to build it. */
-export function sourceNotice(version: string, versions: Record<string, string>, origin: Origin, dir = airplay): string {
+export function sourceNotice(version: string, versions: Record<string, string>, origin: Origin, dir = airplay, system: System = "macos"): string {
+  const receiver = RECEIVER[system]
   const tag = `v${version}`
   const sums = SOURCE_FILES.map((file) => `  ${createHash("sha256").update(readFileSync(join(dir, file))).digest("hex")}  ${file}`)
   const ux = uxplay(readFileSync(join(dir, "CMakeLists.txt"), "utf8"))
@@ -109,7 +115,7 @@ export function sourceNotice(version: string, versions: Record<string, string>, 
     "The AirPlay receiver",
     "====================",
     "",
-    "native/receiver is free software under the GNU General Public License, version 3 (native/LICENSE.receiver).",
+    `${receiver} is free software under the GNU General Public License, version 3 (native/LICENSE.receiver).`,
     "It is a program of its own, which Manina starts and talks to over a pipe; the rest of Manina is under its own",
     "licence (LICENSE).",
     "",
@@ -128,34 +134,58 @@ export function sourceNotice(version: string, versions: Record<string, string>, 
     `  libplist ${versions.libplist} (LGPL-2.1-or-later)  https://github.com/libimobiledevice/libplist/releases/tag/${versions.libplist}`,
     `  OpenSSL ${versions.OpenSSL} (Apache-2.0)  https://github.com/openssl/openssl/releases/tag/openssl-${versions.OpenSSL}`,
     "",
-    "To build it on macOS, with the Xcode Command Line Tools and Homebrew (CMake downloads UxPlay, so this needs the",
-    "network), from the directory that holds native/ (in a checkout of Manina, name native/airplay in place of",
-    "native/receiver-source; native/receiver-source/README.md says more):",
-    "",
-    "  brew install cmake pkg-config openssl libplist",
-    "  cmake -S native/receiver-source -B build -DCMAKE_BUILD_TYPE=Release",
-    "  cmake --build build -j 4",
-    "",
-    "and put build/receiver in place of native/receiver. To link a modified libplist or OpenSSL, build it and name its",
-    "static library to CMake:",
-    "",
-    "  cmake -S native/receiver-source -B build -DCMAKE_BUILD_TYPE=Release \\",
-    "      -DLIBPLIST=/path/to/libplist-2.0.a -DLIBCRYPTO=/path/to/libcrypto.a",
-    "  cmake --build build -j 4",
-    "",
-    "The headers are those of the version pkg-config finds: on macOS UxPlay's lib/CMakeLists.txt looks in",
-    "/usr/local/lib/pkgconfig first, then in Homebrew's, so a library of another version than Homebrew's needs its",
-    ".pc file in /usr/local/lib/pkgconfig.",
+    ...(system === "windows" ? BUILD_WINDOWS : BUILD_MACOS),
     "",
   ].join("\n")
 }
 
+const BUILD_MACOS = [
+  "To build it on macOS, with the Xcode Command Line Tools and Homebrew (CMake downloads UxPlay, so this needs the",
+  "network), from the directory that holds native/ (in a checkout of Manina, name native/airplay in place of",
+  "native/receiver-source; native/receiver-source/README.md says more):",
+  "",
+  "  brew install cmake pkg-config openssl libplist",
+  "  cmake -S native/receiver-source -B build -DCMAKE_BUILD_TYPE=Release",
+  "  cmake --build build -j 4",
+  "",
+  "and put build/receiver in place of native/receiver. To link a modified libplist or OpenSSL, build it and name its",
+  "static library to CMake:",
+  "",
+  "  cmake -S native/receiver-source -B build -DCMAKE_BUILD_TYPE=Release \\",
+  "      -DLIBPLIST=/path/to/libplist-2.0.a -DLIBCRYPTO=/path/to/libcrypto.a",
+  "  cmake --build build -j 4",
+  "",
+  "The headers are those of the version pkg-config finds: on macOS UxPlay's lib/CMakeLists.txt looks in",
+  "/usr/local/lib/pkgconfig first, then in Homebrew's, so a library of another version than Homebrew's needs its",
+  ".pc file in /usr/local/lib/pkgconfig.",
+]
+
+const BUILD_WINDOWS = [
+  "To build it on Windows, in an MSYS2 UCRT64 shell (https://www.msys2.org; CMake downloads UxPlay, so this needs the",
+  "network), from the directory that holds native/ (in a checkout of Manina, name native/airplay in place of",
+  "native/receiver-source; native/receiver-source/README.md says more):",
+  "",
+  "  pacman -S make mingw-w64-ucrt-x86_64-{gcc,cmake,pkgconf,openssl,libplist}",
+  '  cmake -S native/receiver-source -B build -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release',
+  "  cmake --build build -j 4",
+  "",
+  "and put build/receiver.exe in place of native/receiver.exe. To link a modified libplist or OpenSSL, build it and",
+  "name its static library to CMake:",
+  "",
+  '  cmake -S native/receiver-source -B build -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release \\',
+  "      -DLIBPLIST=/path/to/libplist-2.0.a -DLIB_EAY=/path/to/libcrypto.a -DOPENSSL_INCLUDE_DIR=/path/to/include",
+  "  cmake --build build -j 4",
+  "",
+  "The headers are libplist's that pkg-config finds and OpenSSL's in OPENSSL_INCLUDE_DIR (MSYS2's by default).",
+]
+
 /** The part of THIRD_PARTY_LICENSES.txt for what is built into the receiver, in the archives that carry it. */
-export function receiverNotices(versions: Record<string, string>): string {
-  const parts = NOTICES.map(({ name, notice, license, how }) => {
+export function receiverNotices(versions: Record<string, string>, system: System = "macos"): string {
+  const receiver = RECEIVER[system]
+  const parts = NOTICES.filter((n) => !("only" in n) || n.only === system).map(({ name, notice, license, how }) => {
     const text = readFileSync(join(root, "third-party-licenses", "receiver", notice), "utf8").trim()
     const version = LINKED.includes(name) && versions[name] ? ` ${versions[name]}` : ""
-    return `${name}${version} (${license}), ${how} native/receiver\n\n${text}`
+    return `${name}${version} (${license}), ${how} ${receiver}\n\n${text}`
   })
-  return `The AirPlay receiver (native/receiver, GPL-3.0, see native/SOURCE.receiver) includes the following software.\n\n${RULE}\n${parts.join(`\n\n${RULE}\n`)}\n`
+  return `The AirPlay receiver (${receiver}, GPL-3.0, see native/SOURCE.receiver) includes the following software.\n\n${RULE}\n${parts.join(`\n\n${RULE}\n`)}\n`
 }

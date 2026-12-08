@@ -56,6 +56,7 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
   const fake = Object.create(IPhone.prototype) as IPhone & Record<string, any>
   Object.assign(fake, {
     saved: { ...raw(), name: "main" },
+    pictureLag: 100,
     receiver: "Manina",
     mirroring: true,
     session: 1,
