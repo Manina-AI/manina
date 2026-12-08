@@ -116,9 +116,13 @@ const POINTER = [-71, 543, 1177] as const
 export type TravelFrom = "env" | "saved" | "measured" | "default"
 /**
  * How long the pointer is let rest at home before it is sent on, in ms. Sent at once, the move after `home` lost up
- * to 8 units now and then (iPhone X, 2 of 3); after 50 ms or more, never (8 of 8).
+ * to 8 units now and then (iPhone X, 2 of 3); after 50 ms or more, never (8 of 8). The picture taken then must show it
+ * at home too: Windows' mirrored picture comes up to 250 ms later than a Mac's, and a picture of the pointer still on
+ * its way made the place it was seen in the wrong one.
  */
-const HOME_REST = 100
+const HOME_REST = process.platform === "win32" ? 250 : 100
+/** Whether the mirrored picture comes late enough that a look right after a move may show the pointer on its way. */
+const LAGGING_PICTURE = process.platform === "win32"
 /** How many times a phone's travel is measured by itself while the server runs, at most. */
 const MEASURE_TRIES = 3
 /** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
@@ -754,27 +758,42 @@ export class IPhone implements Device {
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
       signal?.throwIfAborted()
-      const frame = await this.frame()
-      const after = await look(frame)
-      const seen = pointerAt(before, after, x, y)
+      let frame = await this.frame()
+      let after = await look(frame)
+      let seen = pointerAt(before, after, x, y)
+      // Windows' picture can still show the pointer on its way 300 ms after a move (it comes up to 250 ms later than a
+      // Mac's): a place seen then, corrected from, sent it past the place by about as far. Looked at again until two
+      // looks agree, a few times at most.
+      for (let again = 0; LAGGING_PICTURE && again < 4; again++) {
+        await Bun.sleep(100)
+        signal?.throwIfAborted()
+        const nextFrame = await this.frame()
+        const next = await look(nextFrame)
+        const there = pointerAt(before, next, x, y)
+        const agree = there && seen ? Math.abs(there[0] - seen[0]) < 2 && Math.abs(there[1] - seen[1]) < 2 : !there && !seen
+        ;[frame, after, seen] = [nextFrame, next, there]
+        if (agree) break
+      }
+      const anywhere = seen ? undefined : pointerAnywhere(before, after).at
       if (round === 0) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).
-        const first = seen ?? pointerAnywhere(before, after).at
+        const first = seen ?? anywhere
         const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= FAR_UNITS
         this.farAims = far ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
       }
-      if (!seen) {
+      if (!seen && (!anywhere || round === 2)) {
         if (round < 2) this.aim.notFound++
         return undefined
       }
-      const dx = Math.round(((x - seen[0]) * width) / 1000)
-      const dy = Math.round(((y - seen[1]) * height) / 1000)
+      const from = seen ?? anywhere!
+      const dx = Math.round(((x - from[0]) * width) / 1000)
+      const dy = Math.round(((y - from[1]) * height) / 1000)
       // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
       // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
       const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
-      if (near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)) return { frame, at: seen }
+      if (seen && near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)) return { frame, at: seen }
       if (round === 2) return undefined
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)

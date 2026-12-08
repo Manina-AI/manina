@@ -15,6 +15,12 @@ function near({ width: w, height: h }: Gray, x: number, y: number) {
  */
 export function pointerAt(before: Gray, after: Gray, x: number, y: number): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
+  // The video's compression shifts the edges of text the pointer sits beside by a little: when that makes what
+  // differs too wide for the pointer, it is looked for again among the pixels that differ by much (the disc itself).
+  return discNear(before, after, x, y, STEP) ?? discNear(before, after, x, y, 34)
+}
+
+function discNear(before: Gray, after: Gray, x: number, y: number, step: number): [number, number] | undefined {
   const { width: w, height: h } = before
   const { left, top, right, bottom } = near(before, x, y)
   // `before` has the pointer where `home` leaves it, at the top a little in from the left: not the one sought.
@@ -24,7 +30,7 @@ export function pointerAt(before: Gray, after: Gray, x: number, y: number): [num
     for (let px = left; px < right; px++) {
       if (py < corner.bottom && px >= corner.left && px < corner.right) continue
       const i = py * w + px
-      if (Math.abs(before.data[i]! - after.data[i]!) <= 14) continue
+      if (Math.abs(before.data[i]! - after.data[i]!) <= step) continue
       if (px < minX) minX = px
       if (px > maxX) maxX = px
       if (py < minY) minY = py

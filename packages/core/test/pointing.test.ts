@@ -24,6 +24,18 @@ test("the pointer is found where it landed, in thousandths", () => {
   expect(Math.abs(seen[1] - (530 / 1040) * 1000)).toBeLessThan(3)
 })
 
+test("the pointer beside text the video's compression shifted a little is still found", () => {
+  // Faint changes beside the disc (an H.264 frame redrawing the edges of text the pointer sits on): too wide at the
+  // usual step, the disc alone among the pixels that changed by much.
+  const after = screen([[250, 530, 21]])
+  for (let y = 524; y < 536; y++) for (const x of [228, 229, 271, 272]) after.data[y * 480 + x] = 40 + 20
+  const seen = pointerAt(screen([HOME]), after, 500, 500)!
+  expect(Math.abs(seen[0] - (250 / 480) * 1000)).toBeLessThan(3)
+  // A screen that really changed beside it is still refused.
+  for (let y = 524; y < 536; y++) for (const x of [228, 229, 271, 272]) after.data[y * 480 + x] = 200
+  expect(pointerAt(screen([HOME]), after, 500, 500)).toBeUndefined()
+})
+
 test("what is not a pointer-sized disc is not taken for the pointer", () => {
   expect(pointerAt(screen([HOME]), screen(), 500, 500)).toBeUndefined() // it left the corner and is nowhere near
   expect(pointerAt(screen([HOME]), screen([[240, 520, 60]]), 500, 500)).toBeUndefined() // the screen changed
@@ -109,10 +121,9 @@ const blank = png(480, 1040)
 
 test("the pointer's aim is corrected twice at most, from one look each, and the stats count only what those looks saw", async () => {
   // Off twice: two corrections, and given up; no third look (it would fail here), so what follows is done as before.
-  const off = await aimed([[275, 555], [275, 555]])
+  const off = await aimed([[275, 555], [262, 545]])
   expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
   expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(3)
-  expect(off.sent.at(-2)).toBe(off.sent.at(-3))
   expect(off.sent.at(-1)).toBe("click")
   // Right after one correction: no more looks, not given up.
   expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
@@ -131,11 +142,11 @@ test("a tap that must land on its place clicks only once a look sees the pointer
   expect(frozen.error?.message).toContain("manina tap X Y")
   expect(frozen.sent).not.toContain("click")
   // Still off after both corrections: a look is added for this, and it is off too.
-  const off = await aimed([[275, 555], [275, 555], [275, 555]], true)
+  const off = await aimed([[275, 555], [262, 545], [262, 545], [262, 545]], true)
   expect([off.error?.message, off.sent.includes("click")]).toEqual([expect.stringContaining("nothing was tapped"), false])
   expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
   // The second correction landed: the added look sees it, and it clicks.
-  const landed = await aimed([[275, 555], [275, 555], [240, 520]], true)
+  const landed = await aimed([[275, 555], [262, 545], [240, 520]], true)
   expect([landed.error, landed.sent.at(-1)]).toEqual([undefined, "click"])
   // Right at once.
   expect((await aimed([[240, 520]], true)).sent.at(-1)).toBe("click")
