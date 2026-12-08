@@ -72,11 +72,12 @@ export const CHECK_ROUND =
 export const CHECK_NEXT =
   '{"action": "check"} -> every step of the plan above was done, in order, one by one, and the screen shows what they made. Check the screen against the goal: if it shows the whole goal done, ' +
   'answer {"plan": ["DONE"]}; otherwise the plan above was only the first part: write the steps that come after its last step, going on from this screen. Keep what is on the screen: do not clear it, and do not do any step of the plan above again.'
-/** The plan was written before the app was seen: what the app holds from before is cleared first. `plan` is what is left of it. */
+/** The plan was written before the app was seen: what the app holds from before is kept when the goal goes on from it, and cleared first only when it would spoil the result. `plan` is what is left of it. */
 export const CHECK_OPENED =
-  '{"action": "check"} -> the app is open now. The plan above is what is left to do in it, and it was written before this screen was seen. Look at the screen: if it already holds something from before ' +
-  'that the goal did not ask for (a number or an unfinished expression on a calculator, text in a field), write the plan above again with, as its first lines, the steps that clear all of it (the clear button of a field; on a calculator the "AC" key, and where the screen shows "C" instead, first "C", which clears only the last entry and turns into "AC", then "AC"); ' +
-  'if it holds nothing like that, write the plan above again exactly as it is.'
+  '{"action": "check"} -> the app is open now. The plan above is what is left to do in it, and it was written before this screen was seen. Look at what the app already holds from before (a number or an unfinished expression on a calculator, text in a field, a page it was left on) and decide from the goal. ' +
+  'If the goal goes on from it or uses it (it says to continue, to add to it, or names the number, text or page that is there), keep it: write the plan above again exactly as it is, or without the steps the screen shows already done. ' +
+  'Only if it has nothing to do with the goal and would change the result (a new calculation asked for while another number or an unfinished expression is there; other text in a field the goal fills) write the plan above again with, as its first lines, the steps that clear just that (the clear button of a field; on a calculator the "AC" key, and where the screen shows "C" instead, first "C", which clears only the last entry and turns into "AC", then "AC"). ' +
+  'Clear nothing else, and if the app holds nothing from before, write the plan above again exactly as it is.'
 const CHECKS = { done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
 
 export type { Intent, Schedule } from "@manina/contracts"

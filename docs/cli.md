@@ -342,7 +342,9 @@ On an iPhone (an Android run does none of what follows):
   changed after it. When every step is done, the planner looks at the screen and writes the steps that come after,
   or says the goal is done: this is how a task longer than one plan (12 steps) goes on, and these looks are not
   among the three checks. Such a plan is also written again once, when the app it opens is in front: the first plan
-  is written on the Home Screen, so what the app still holds from before (an unfinished sum) is cleared first.
+  is written on the Home Screen, so what the app still holds from before is seen only then: it is kept when the goal
+  goes on from it ("multiply that by 2"), and cleared first only when it would spoil the result (an unfinished sum
+  under a new calculation).
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
