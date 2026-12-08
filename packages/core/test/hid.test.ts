@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
-import { appRow, permissionAlert } from "../src/device/iphone/phone.ts"
+import { appPlace, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -299,10 +299,14 @@ test("an iOS permission alert is told by its question and its Don't Allow button
   expect(permissionAlert([line("I would like a coffee", 0.3), line("Allow", 0.8)])).toBeUndefined()
 })
 
-test("the app's own row in Spotlight is the one under Apps, not the Top Hit", () => {
+test("the app's own place in Spotlight: its row under Apps, or the Top Hit as a tile, never its page in Settings", () => {
   const at = (text: string, left: number, top: number) => ({ text, left, right: left + 0.2, top, bottom: top + 0.02 })
-  const results = [at("Top Hit", 0.05, 0.09), at("TikTok", 0.27, 0.14), at("Apps", 0.27, 0.17), at("Suggestions", 0.05, 0.25), at("TikTok", 0.15, 0.3), at("Apps", 0.05, 0.37), at("TikTok", 0.23, 0.44)]
-  expect(appRow(results, "tiktok")?.top).toBe(0.44)
-  expect(appRow(results, "Notes")).toBeUndefined()
-  expect(appRow(results.slice(0, 5), "TikTok")).toBeUndefined()
+  const rows = [at("Top Hit", 0.05, 0.09), at("TikTok", 0.27, 0.14), at("Apps", 0.27, 0.17), at("Suggestions", 0.05, 0.25), at("TikTok", 0.15, 0.3), at("Apps", 0.05, 0.37), at("TikTok", 0.23, 0.44)]
+  expect(appPlace(rows, "tiktok")?.[1]).toBeCloseTo(0.45)
+  expect(appPlace(rows, "Notes")).toBeUndefined()
+  expect(appPlace(rows.slice(0, 5), "TikTok")).toBeUndefined()
+  const tile = [at("Top Hit", 0.03, 0.08), at("TikTok", 0.04, 0.21), at("Search", 0.25, 0.21), at("Settings", 0.03, 0.39), at("TikTok", 0.27, 0.45), at("Apps", 0.27, 0.48)]
+  expect(appPlace(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
+  expect(underSettings(tile, 0.47)).toBe(true)
+  expect(underSettings(tile, 0.18)).toBe(false)
 })

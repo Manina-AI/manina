@@ -106,7 +106,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 - **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
-  taps the app's row under "Apps" in the results, or else its icon (the Top Hit can be the app's page in Settings). With no such icon there (looked for twice), the app is taken as not
+  taps the app itself in the results: its row under "Apps", or the Top Hit shown as a tile, or else its icon as
+  located, never the one under "Settings" (the app's page in Settings has the same name and icon). With no such icon there (looked for twice), the app is taken as not
   installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens
   the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates). Where
   going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
