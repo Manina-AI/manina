@@ -978,6 +978,8 @@ class Loop {
     }
     // The one step it was shown, by its number in the whole plan.
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
+    // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
+    // was done on the phone (a second like that was never tapped read as tapped in the run's history).
     const step: Step = { n, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
     this.phase = "phone"
     if (answer.stepText) step.text = answer.stepText
@@ -1032,17 +1034,23 @@ class Loop {
     try {
       if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
-      else if (through) more = await this.checkRepeat(shot, step, "again", "Manina did the plan's last step and goes back to an earlier one")
+      else if (through) {
+        step.op = "CHECK"
+        more = await this.checkRepeat(shot, step, "again", "Manina did the plan's last step and goes back to an earlier one")
+      }
       else if (round) {
         this.backward = 0
+        step.op = "CHECK"
         more = await this.checkRepeat(shot, step, "round", "Manina keeps going back to steps of the plan it did")
       }
       else if (pressing) {
         this.pressed = 0
+        step.op = "CHECK"
         more = await this.checkRepeat(shot, step, "round", "Manina tapped the same place four times for one step")
       }
       else if (dwelling) {
         this.streak = 0
+        step.op = "CHECK"
         more = await this.checkRepeat(shot, step, "round", "Manina has been on one step of the plan for eight actions")
       }
       else if (unsureWait) more = await this.wait()
@@ -1397,7 +1405,7 @@ class Loop {
         if (this.stopped) throw error
         this.note("the phone couldn't: " + (error as Error).message)
         // Left to the person: what the phone said of why it could not, where it said it.
-        const more = await this.handBack(`${kind} "${value}"`, step, couldNot(error))
+        const more = await this.handBack(`${kind} "${value}": ${(error as Error).message}`, step, couldNot(error))
         // Done by the person, it is as much a part of the run's history as when the phone did it, and is theirs.
         if (step.by !== "you") return more
       }

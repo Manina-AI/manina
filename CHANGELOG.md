@@ -37,6 +37,10 @@
 
 ### Runs on an iPhone
 
+- A step where the planner was asked in place of acting is recorded as `CHECK`, not as the tap or swipe that was
+  not made. A step handed back because the phone could not type or open keeps the phone's reason in the run's last
+  line (before: only `type "…"`). Too many asks of the model that acts (429) no longer reads as the planner being out
+  for the day.
 - An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
   phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
 - A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a
