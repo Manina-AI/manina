@@ -156,11 +156,15 @@ plan before it hands over: one specific goal per run, a bigger task split into s
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
 While it runs, what you type is a message that changes it, `?` alone says how far it is, `? QUESTION` asks about it
-(answered by a chat model of your own only), and its own questions are answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
-what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab or Enter puts a choice in, and Enter runs it. They are `/phone`,
+(answered by a chat model of your own only), and its own questions are answered in the same box. A message shows
+at once as waiting until the task takes it before its next step; one it ended before taking is said to be not done.
+Esc clears what is typed; with nothing typed, Esc twice stops the task (the line under the box says so after the
+first). `/` at the start of the box lists the commands, and after a command's name, what it takes (`/mode `,
+`/phone `, `/model `, `/login `): Enter on such a command opens its choices, Tab or Enter puts a choice in, and Enter
+runs it. They are `/phone`,
 `/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
-and Ctrl+C twice or Ctrl+D on an empty box leaves. It is one more client of the same server: a task started in it
+and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
 goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
 phone without a command typed. With no phone ready on a Mac, the steps to connect an iPhone are shown under the box
@@ -178,7 +182,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | Do it with your own steps, one per line | `manina run "Wi-Fi check" --steps steps.txt` |
 | Change a task while it runs | type the message in the terminal of `manina run`, or `manina send "not that one, the second result"` |
 | Ask a running task how far it is | `manina ask` |
-| Stop a running task | `manina stop` from any terminal; Ctrl-C in the terminal of `manina run`; Esc or `/stop` in `manina`; Stop or Esc on the page of `manina web` |
+| Stop a running task | `manina stop` from any terminal; Ctrl-C in the terminal of `manina run`; Esc twice or `/stop` in `manina`; Stop or Esc twice on the page of `manina web` |
 | Find one thing on the screen, and tap it | `manina find "the search box" --tap` |
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
@@ -287,7 +291,7 @@ A run ends as one of:
 | `done` | the task is finished; the only one that exits 0 |
 | `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
-| `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
+| `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc twice or `/stop` in `manina`, Stop or Esc twice on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps (said as `step limit`) |
 
 With Manina's own actor, a busy model does not end the run as `error` at once. When Manina answers the actor's

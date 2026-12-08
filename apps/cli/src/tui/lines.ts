@@ -1,6 +1,7 @@
 // One line of what has happened, as it goes into the terminal's scrollback: set out by its kind, wrapped to the
 // width, and set in from the left edge. A step is a card with its number, what it did in a colour of its own, the plan
-// line it was for and how long it took; narrower than CARD_COLUMNS the card would crowd, so it is one line instead.
+// line it was for (wrapped inside the card when long) and how long it took; narrower than CARD_COLUMNS the card would
+// crowd, so it is one line instead, its text cut before its time.
 //
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // done, red for what broke. Every state also has a mark or a word of its own, so it reads without colour.
@@ -31,11 +32,13 @@ export function wrap(text: string, width: number, first = "  ", rest = " ".repea
   return rows.map((row, n) => truncateToWidth((n ? rest : first) + style(row), width))
 }
 
+/** A step on one line, for a narrow terminal: what does not fit is cut from the text, never from the time. */
 export function stepLine(step: Step, width: number): string {
   const s = stepParts(step)
   const verb = pad(s.verb, width >= 60 ? 16 : 1)
-  const target = pad(s.target, width >= 60 ? 37 : 1)
-  return truncateToWidth(`  ${dim(s.n)}  ${verbTone(step)(verb)}${target}${dim(s.time)}`, width)
+  const time = " " + s.time
+  const text = truncateToWidth(`  ${dim(s.n)}  ${verbTone(step)(verb)}${s.target}`, Math.max(1, width - visibleWidth(time)))
+  return text + " ".repeat(Math.max(0, width - visibleWidth(text) - visibleWidth(time))) + dim(time)
 }
 
 export function stepCard(step: Step, width: number): string[] {
@@ -45,10 +48,27 @@ export function stepCard(step: Step, width: number): string[] {
   // Inside the border and its one cell of padding each side: the number, the verb, what it was done to, the time.
   const inner = outer - 4
   const time = "  " + s.time
-  const target = truncateToWidth(s.target, Math.max(1, inner - 4 - visibleWidth(pad(s.verb, 16)) - visibleWidth(time)))
-  const row = pad(s.n, 4) + bold(verbTone(step)(pad(s.verb, 16))) + target
-  const gap = " ".repeat(Math.max(0, inner - visibleWidth(row) - visibleWidth(time)))
-  return [`  ${rule("╭" + "─".repeat(outer - 2) + "╮")}`, `  ${rule("│")} ${row}${gap}${dim(time)} ${rule("│")}`, `  ${rule("╰" + "─".repeat(outer - 2) + "╯")}`]
+  const lead = pad(s.n, 4) + bold(verbTone(step)(pad(s.verb, 16)))
+  // A long target wraps under itself inside the card; the time stays on its first row.
+  const room = Math.max(1, inner - visibleWidth(lead) - visibleWidth(time))
+  const rows = (s.target ? wrapTextWithAnsi(s.target, room) : [""]).map((text, n) => {
+    const row = (n ? " ".repeat(visibleWidth(lead)) : lead) + text
+    const end = n ? "" : time
+    return `  ${rule("│")} ${row}${" ".repeat(Math.max(0, inner - visibleWidth(row) - visibleWidth(end)))}${dim(end)} ${rule("│")}`
+  })
+  return [`  ${rule("╭" + "─".repeat(outer - 2) + "╮")}`, ...rows, `  ${rule("╰" + "─".repeat(outer - 2) + "╯")}`]
+}
+
+/** What and what it does in two columns: the second wraps under itself, and a first too wide takes a row of its own. */
+export function table(rows: [string, string][], width: number): string[] {
+  const most = Math.max(8, Math.floor((width - 4) * 0.45))
+  const column = Math.max(0, ...rows.map(([what]) => visibleWidth(what)).filter((cells) => cells <= most))
+  const under = " ".repeat(2 + column + 2)
+  return rows.flatMap(([what, does]) => {
+    if (!does) return wrap(what, width)
+    if (visibleWidth(what) > column) return [...wrap(what, width), ...wrap(does, width, under, under, dim)]
+    return wrap(does, width, "  " + what + " ".repeat(column - visibleWidth(what) + 2), under, dim)
+  })
 }
 
 export function planBlock(plan: string, width: number, reason?: string): string[] {
@@ -78,6 +98,7 @@ export function said(line: Line, width: number): string[] {
   // What to type is said under the editor while it waits: here the question stays as it was asked.
   if (line.kind === "ask") return wrap(line.question ?? line.text, width, `  ${signal("turn")("▌")} `, "    ", bold)
   if (line.kind === "problem") return wrap(line.text, width, `  ${signal("bad")("✕")} `)
+  if (line.table) return table(line.table, width)
   return wrap(line.text, width, "  ", "  ", dim)
 }
 
