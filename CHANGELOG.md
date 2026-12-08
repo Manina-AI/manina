@@ -104,6 +104,11 @@
 
 ### Runs on an iPhone
 
+- Opening an app no longer ends in the app switcher with "Spotlight did not come up". After an app opened from
+  Spotlight, iOS 26 comes back to Spotlight when going home, and the swipe meant for a text field of an app was
+  made on it. Escape is tried first now.
+- A permission alert of iOS (Allow / Don't Allow), which the pointer cannot answer, ends the run as `needs you` with
+  the alert's question after two taps, in place of seven taps and "the screen does not change".
 - A step where the planner was asked in place of acting is recorded as `CHECK`, not as the tap or swipe that was
   not made. A step handed back because the phone could not type or open keeps the phone's reason in the run's last
   line (before: only `type "…"`). Too many asks of the model that acts (429) no longer reads as the planner being out

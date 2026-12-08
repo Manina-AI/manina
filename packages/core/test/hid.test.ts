@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
+import { permissionAlert } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 
 function recorder() {
@@ -289,3 +290,11 @@ test("a picture asked for that never comes holds the last key a second at most, 
     expect(took).toBeGreaterThanOrEqual(900)
     expect(took).toBeLessThan(1500)
   }))
+
+test("an iOS permission alert is told by its question and its Don't Allow button", () => {
+  const line = (text: string, top: number) => ({ text, left: 0.2, right: 0.8, top, bottom: top + 0.02 })
+  const alert = [line("\u201cTikTok\u201d would like full", 0.24), line("access to your Photo", 0.27), line("Library.", 0.3), line("Allow Full Access", 0.85), line("Don\u2019t Allow", 0.92)]
+  expect(permissionAlert(alert)).toBe("\u201cTikTok\u201d would like full access to your Photo Library.")
+  expect(permissionAlert(alert.slice(0, 4))).toBeUndefined()
+  expect(permissionAlert([line("I would like a coffee", 0.3), line("Allow", 0.8)])).toBeUndefined()
+})
