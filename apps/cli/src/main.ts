@@ -1,7 +1,7 @@
 import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
 import { connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
-import { parse, UsageError } from "./args.ts"
+import { hint, parse, UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
@@ -109,7 +109,22 @@ const WAY_IN = new Map<string, Way>([
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
-const unknown = (command: string) => new UsageError(`unknown command "${command}" (manina help)`)
+/** Every command's name, for a guess at one mistyped. */
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "mode", "telemetry", "serve", "update", "version", "help"]
+const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
+
+/** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
+export function usageOf(command: string): string {
+  const lines: string[] = []
+  let taking = false
+  for (const line of USAGE.split("\n")) {
+    // An entry starts two spaces in; what is set further in goes on from it.
+    if (/^  \S/.test(line)) taking = line.slice(2).split(/[\s|]/)[0] === command
+    else if (!line.startsWith("   ")) taking = false
+    if (taking) lines.push(line)
+  }
+  return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
+}
 /** The commands the server answers, as `main` takes them. */
 const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
@@ -121,6 +136,11 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
   const [command, ...args] = commandArgs(argv)
   const out = new Output(json(argv))
   try {
+    // `manina COMMAND --help`: that command's lines of the usage, before anything is reached or started.
+    if (command && !["help", "-h", "--help"].includes(command) && optionsOf(args).includes("--help")) {
+      process.stdout.write(usageOf(command === "intent" ? "intents" : command === "schedules" ? "schedule" : command))
+      return 0
+    }
     switch (command) {
       case undefined:
         // In a terminal, with nothing asked for: the interface to stay in.

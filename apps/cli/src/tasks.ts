@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, describeRun, historyLine, indent, printable, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
-import { goalTooLong, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
+import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepWords, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
+import { goalTooLong, type AuthState, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 
@@ -24,7 +24,7 @@ export interface Task {
 /** --mode's value, checked; --yes is "always". */
 function modeFlag(a: { value(name: string): string | undefined; flag(name: string): boolean }, usage: string): Mode | undefined {
   const value = a.value("mode") ?? (a.flag("yes") ? "always" : undefined)
-  if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(usage)
+  if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(`--mode takes ask, auto or always, not "${value}"\n${usage}`)
   return value as Mode | undefined
 }
 
@@ -43,6 +43,17 @@ export interface Typing {
   now: () => number
   /** How long an answer that did not arrive waits before it is sent again. */
   retryMs: number
+  /** How long the run may say nothing before a line says which step it is working on; 0: never. */
+  quietMs: number
+}
+
+/**
+ * Whether a question about a run gets an answer in words: only a chat model answers one (the actor or the planner
+ * when it is one, else DeepSeek). The Manina account acts on the screen and answers none.
+ */
+function answersQuestions(auth: AuthState): boolean {
+  const chat = (model?: string) => Boolean(model?.includes("/")) && !model!.startsWith("typesafe/")
+  return chat(auth.config.actor) || chat(auth.config.planner) || auth.providers.some((p) => p.id === "deepseek" && p.connected)
 }
 
 /** What ended the last run this command followed when it was not done, as the server counted it for its stats. */
@@ -55,12 +66,32 @@ export const runFailure = () => ended
  * the client package's: the interface and the page in a browser go by the same ones.
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<Followed> {
-  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, ...typing }
+  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, quietMs: !out.json && process.stderr.isTTY ? 3000 : 0, ...typing }
+  // Only what works is offered: a question in words needs a chat model.
+  const answers = io.attended && (await Promise.resolve().then(() => api.get<AuthState>("/auth")).then(answersQuestions, () => false))
   const { id, phone, chosen } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
+  /** When a line was last said, and whether the run is acting (not planning, nor waiting on a question). */
+  let lastSaid = Date.now()
+  let acting = false
+  let lastStep = 0
+  let toldStep = 0
+  const say = (text: string) => {
+    out.say(text)
+    lastSaid = Date.now()
+  }
   // The iPhone it runs on, as --phone names it (the one iphone:any took, or among several the one named): what the
   // next commands for that phone are given.
-  out.say(`${chosen ? chosen + " · " : ""}${phone} · ${task.goal}`)
-  if (io.attended) out.say("  (while it runs: type a message to change the task, or ? and a question to ask about it)")
+  say(`${chosen ? chosen + " · " : ""}${phone} · ${task.goal}`)
+  if (io.attended) say(`  (while it runs: type a message to change the task, ${answers ? "? alone to see how far it is, or ? and a question to ask about it" : "or ? to see how far it is"})`)
+  // A step is said once it is done, and one can take ten seconds or more: after a while with nothing said, which
+  // step it is working on.
+  const alive = io.quietMs
+    ? setInterval(() => {
+        if (!acting || asking || Date.now() - lastSaid < io.quietMs || toldStep === lastStep + 1) return
+        toldStep = lastStep + 1
+        say(`   working on step ${toldStep}…`)
+      }, Math.min(500, io.quietMs))
+    : undefined
   // Ctrl-C stops the run on the server; its end still comes through.
   const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
   process.once("SIGINT", stop)
@@ -119,7 +150,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
         const question = line.trim().slice(1).trim()
         const text = question ? api.post<QuestionAnswered>(`/runs/${id}/ask`, { question }).then((a) => a.answer) : api.get<Progress>(`/runs/${id}`).then(describeProgress)
         const shown: Promise<void> = text
-          .then((text) => out.say(indent(text)), (error) => out.say(indent("no answer: " + (error as Error).message)))
+          .then((text) => say(indent(text)), (error) => say(indent("no answer: " + (error as Error).message)))
           .then(() => {
             told.delete(shown)
             if (asking && !asking.sent && !over) io.prompt(asking.ask.question + hint(asking))
@@ -134,10 +165,10 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       } else if (line.trim() && (readAnswer(line) !== undefined || codes.has(line.trim()))) {
         // An answer with no question open (it was typed ahead, or the question is answered, perhaps by another
         // client while the code was being typed): not a message either.
-        out.say(indent(`no question is waiting: "${line.trim()}" was not sent`))
+        say(indent(`no question is waiting: "${line.trim()}" was not sent`))
       } else if (line.trim()) {
         const text = line.trim()
-        send(() => api.post<MessageQueued>(`/runs/${id}/message`, { text }).then(() => {}, (error) => out.say(indent(`not sent (${text}): ${(error as Error).message}`))))
+        send(() => api.post<MessageQueued>(`/runs/${id}/message`, { text }).then(() => {}, (error) => say(indent(`not sent (${text}): ${(error as Error).message}`))))
       }
     }
   }
@@ -146,14 +177,24 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     for await (const event of api.events(id)) {
       // Anything the run says after a question means the question is closed, here or by another client.
       if (event.type !== "ask") asking = undefined
-      if (event.type === "planning") out.say("  planning…")
-      else if (event.type === "plan") out.say(`${event.why ?? "plan"}:\n${indent(event.plan)}`)
-      else if (event.type === "note") out.say(indent(event.text))
-      else if (event.type === "message") out.say(indent("you: " + event.text))
+      if (event.type === "planning") {
+        acting = false
+        say("  planning…")
+      } else if (event.type === "plan") {
+        acting = true
+        say(`${planHeading(event.why)}:\n${indent(event.plan)}`)
+      } else if (event.type === "note") say(indent(plainNote(event.text)))
+      else if (event.type === "message") say(indent("you: " + event.text))
       else if (event.type === "step") {
         const s = event.step
-        out.say(`${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)`)
-      } else if (event.type === "ask") {
+        const words = stepWords(s)
+        // What was done first, then the plan line it was for; the times only for MANINA_DEBUG.
+        const debug = process.env.MANINA_DEBUG ? `  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)` : ""
+        say(`${String(s.n).padStart(2)} ${words.did}${words.for ? " ".repeat(Math.max(1, 15 - Bun.stringWidth(words.did))) + "for: " + words.for : ""}${debug}`)
+        lastStep = s.n
+        acting = true
+      } else if (event.type === "answered") acting = true
+      else if (event.type === "ask") {
         asking = { ask: event, shown: io.now(), code: event.final ? io.code() : undefined }
         if (asking.code) codes.add(asking.code)
         io.prompt(event.question + hint(asking))
@@ -166,6 +207,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
   } finally {
     // Nothing more is taken from the terminal; what was taken is still sent and answered, or said not to be.
     over = true
+    clearInterval(alive)
     process.off("SIGINT", stop)
     await sending
     while (told.size > 0) await Promise.allSettled([...told])
@@ -240,12 +282,10 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
 /** How a followed run ended; `chosen` (iphone:any, or one of several iPhones): the --phone value of the iPhone it ran on. */
 export type Followed = RunResult & { chosen?: string }
 
-/** Print how a run ended; the exit code is 0 only for "done". */
+/** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
 export function report(out: Output, result: Followed): number {
-  let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
-  if (result.chosen) text += " · on " + result.chosen
-  if (result.text && result.text !== result.status) text += " · " + result.text
-  out.print(result, text)
+  const [head, ...next] = endingText(result).split("\n")
+  out.print(result, [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n"))
   return result.status === "done" ? 0 : 1
 }
 
@@ -265,7 +305,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   // Checked, as the goal, before anything is saved or sent.
   const given = a.value("max-steps")
   const maxSteps = given === undefined ? undefined : Number(given)
-  if (given !== undefined && !(/^\d+$/.test(given) && Number.isSafeInteger(maxSteps))) throw new UsageError(usage)
+  if (given !== undefined && !(/^\d+$/.test(given) && Number.isSafeInteger(maxSteps))) throw new UsageError(`--max-steps takes a whole number (0: no limit), not "${given}"\n${usage}`)
   const mode = modeFlag(a, usage)
   const goal = goalFrom(a.rest)
   const steps = readSteps(a.value("steps"))

@@ -24,6 +24,32 @@
   ready. `/phone` and the page's phone list show an iPhone's three checks (Bluetooth, keyboard & pointer, mirroring)
   with the one thing to do next, which says when the server started again and mirroring is to be chosen again.
 
+### What a run says while it goes
+
+- Each step says first what was done on the phone, in plain words (`tapped`, `swiped up`, `opened 抖音`,
+  `typed "…"`, `waited`), then the plan line it was for, after `for:`. Before, `4 SWIPE_UP  点右侧"点赞"按钮` read as
+  if it had tapped Like. The same in `manina`, `manina web` and `manina ask`.
+- The times after each step (`before model 7158 ms, act 2261 ms`) are gone unless `MANINA_DEBUG` is set: a number
+  in them was taken for the code to type.
+- When a plan ends and the task goes on, it says `not done yet, next steps:` or `new plan:`, and its notes say what
+  it is doing (`checking whether the goal is done`) without the names of its checks or errors such as
+  `planner unavailable, carrying on: The operation was aborted.`
+- `manina run` in a terminal says `working on step N…` after three seconds with nothing said, instead of staying
+  silent until the step is done.
+- The last line of a run gives its id (`run 1a2b3c4d`, for `manina history show`), and a run that was not done says
+  what happened and what to do next on a second line: what is left for you on the phone, or a higher `--max-steps`.
+  `max_steps` is said as `step limit`, and `needs` as `needs you`.
+- `? QUESTION` is offered while a run goes only when a chat model of your own can answer it; otherwise `?` alone,
+  for how far it is. The error for a question nobody can answer no longer names an internal model.
+
+### Commands
+
+- Long output piped to another program (`manina history --json | jq`) is no longer cut at 64 KB.
+- A wrong value or option says which one: `--mode takes ask, auto or always, not "fast"`, `--max-steps takes a
+  whole number`, `unknown option --x`, `iphone shot needs the FILE to write the picture to`. A mistyped command
+  or iPhone command suggests the nearest (`unknown command "rnu": did you mean run?`), and `manina COMMAND --help`
+  prints that command's usage and exits 0.
+
 ### Checking and looking back
 
 - `manina doctor` speaks to you: each next step is what to do, with the same menu paths as the guided connect

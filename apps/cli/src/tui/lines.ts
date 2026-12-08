@@ -1,19 +1,21 @@
 // One line of what has happened, as it goes into the terminal's scrollback: set out by its kind, wrapped to the
-// width, and set in from the left edge. A step is a card with its number, the verb in a colour of its own, what it
-// was done to and how long it took; narrower than CARD_COLUMNS the card would crowd, so it is one line instead.
+// width, and set in from the left edge. A step is a card with its number, what it did in a colour of its own, the plan
+// line it was for and how long it took; narrower than CARD_COLUMNS the card would crowd, so it is one line instead.
 //
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // done, red for what broke. Every state also has a mark or a word of its own, so it reads without colour.
 
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui"
-import { clock, OUTCOME_MARK, planRows, stepParts, type Line } from "@manina/client"
+import { clock, OUTCOME_MARK, OUTCOME_WORD, planRows, stepParts, type Line } from "@manina/client"
 import type { RunStatus, Step } from "@manina/contracts"
 import { bold, dim, rule, signal, type Tone } from "../theme.ts"
 
 export const CARD_COLUMNS = 80
 const OUTCOME_TONE: Record<RunStatus, Tone | undefined> = { done: "good", needs: "turn", error: "bad", stopped: undefined, max_steps: "act" }
 /** Which signal colours a verb: touching the screen, typing, moving it; anything else stays plain. */
-const VERB_TONE: Record<string, Tone> = { tap: "act", click: "act", long_press: "act", press: "act", type: "info", input: "info", swipe: "accent", scroll: "accent", drag: "accent", swipe_up: "accent", swipe_down: "accent" }
+const VERB_TONE: Record<string, Tone> = { TAP: "act", TYPE: "info", OPEN: "info", SWIPE_UP: "accent", SWIPE_DOWN: "accent", SWIPE_LEFT: "accent", SWIPE_RIGHT: "accent" }
+/** A verb in the colour of its operation; a step the person did, or a value typed, as its own. */
+const verbTone = (step: Step) => tinted(step.by === "you" ? undefined : step.value && step.op !== "OPEN" ? "info" : VERB_TONE[step.op])
 
 const tinted = (tone: Tone | undefined) => (tone ? signal(tone) : (text: string) => text)
 /** Spaces after `text` up to `cells` terminal cells (a CJK character takes two), and at least one. */
@@ -31,9 +33,9 @@ export function wrap(text: string, width: number, first = "  ", rest = " ".repea
 
 export function stepLine(step: Step, width: number): string {
   const s = stepParts(step)
-  const verb = pad(s.verb, width >= 60 ? 12 : 1)
+  const verb = pad(s.verb, width >= 60 ? 16 : 1)
   const target = pad(s.target, width >= 60 ? 37 : 1)
-  return truncateToWidth(`  ${dim(s.n)}  ${tinted(VERB_TONE[s.verb])(verb)}${target}${dim(s.time)}`, width)
+  return truncateToWidth(`  ${dim(s.n)}  ${verbTone(step)(verb)}${target}${dim(s.time)}`, width)
 }
 
 export function stepCard(step: Step, width: number): string[] {
@@ -43,8 +45,8 @@ export function stepCard(step: Step, width: number): string[] {
   // Inside the border and its one cell of padding each side: the number, the verb, what it was done to, the time.
   const inner = outer - 4
   const time = "  " + s.time
-  const target = truncateToWidth(s.target, Math.max(1, inner - 4 - 12 - visibleWidth(time)))
-  const row = pad(s.n, 4) + bold(tinted(VERB_TONE[s.verb])(pad(s.verb, 12))) + target
+  const target = truncateToWidth(s.target, Math.max(1, inner - 4 - visibleWidth(pad(s.verb, 16)) - visibleWidth(time)))
+  const row = pad(s.n, 4) + bold(verbTone(step)(pad(s.verb, 16))) + target
   const gap = " ".repeat(Math.max(0, inner - visibleWidth(row) - visibleWidth(time)))
   return [`  ${rule("╭" + "─".repeat(outer - 2) + "╮")}`, `  ${rule("│")} ${row}${gap}${dim(time)} ${rule("│")}`, `  ${rule("╰" + "─".repeat(outer - 2) + "╯")}`]
 }
@@ -64,10 +66,12 @@ export function said(line: Line, width: number): string[] {
   }
   if (line.kind === "step" && line.step) return stepCard(line.step, width)
   if (line.status) {
-    // "status · N steps · Ns · what it says": the mark and the word, the count and the time, then the sentence.
-    const [, steps = "", time = "", ...rest] = line.text.split(" · ")
-    const head = `  ${tinted(OUTCOME_TONE[line.status])(OUTCOME_MARK[line.status])} ${bold(line.status.toUpperCase())}${dim(`  ${steps} · ${clock(Number.parseInt(time) || 0)}`)}`
-    return [truncateToWidth(head, width), ...(rest.length ? wrap(rest.join(" · "), width) : [])]
+    // "ending · N steps · Ns · run ID", then what happened and what to do next: the mark and the word, the count,
+    // the time and the id, then the sentence.
+    const [first = "", ...rest] = line.text.split("\n")
+    const [, steps = "", time = "", run = ""] = first.split(" · ")
+    const head = `  ${tinted(OUTCOME_TONE[line.status])(OUTCOME_MARK[line.status])} ${bold(OUTCOME_WORD[line.status].toUpperCase())}${dim(`  ${steps} · ${clock(Number.parseInt(time) || 0)}${run ? " · " + run : ""}`)}`
+    return [truncateToWidth(head, width), ...(rest.length ? wrap(rest.join("\n"), width) : [])]
   }
   if (line.kind === "you") return wrap(line.text, width, `  ${dim("›")} `)
   if (line.kind === "answer") return wrap(line.text, width, `  ${dim("=")} `)

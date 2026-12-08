@@ -295,8 +295,47 @@ test("a run on iphone:any says which iPhone it took when it starts and when it e
   }
   expect(said).toEqual([
     "iphone:twelve · iPhone (iPhone 12) · g",
-    "done · 0 steps · 1s · on iphone:twelve",
+    "done · 0 steps · 1s · run run · on iphone:twelve",
     JSON.stringify({ status: "ok", data: { ...result, chosen: "iphone:twelve" } }),
-    "done · 0 steps · 1s",
+    "done · 0 steps · 1s · run run",
+  ])
+})
+
+// The new-user test of 2026-12-08: `4 SWIPE_UP  点右侧"点赞"按钮` read as a Like that never happened, a number in
+// the step's times was typed as the code, and a step that took ten seconds left the terminal silent.
+test("a step says what was done before the plan line it was for, and a long silence says which step it is on", async () => {
+  const events: ServerEvent[] = [
+    { type: "plan", plan: "1. 向上滑\n2. 点右侧\"点赞\"按钮" },
+    { type: "step", step: { n: 1, op: "SWIPE_UP", text: '点右侧"点赞"按钮', capture_ms: 7158, act_ms: 2261 } },
+  ]
+  let release = () => {}
+  const api = {
+    get: async () => ({ providers: [{ id: "manina", connected: true }], config: {} }),
+    post: async () => ({ id: "run", phone: "p" }),
+    async *events() {
+      yield* events
+      await new Promise<void>((resolve) => (release = resolve))
+      yield { type: "end", result: { ...result, status: "max_steps", steps: [step.step] } } satisfies ServerEvent
+    },
+  } as unknown as Connection
+  const said: string[] = []
+  const [log, error] = [console.log, console.error]
+  console.log = console.error = (text: string) => void said.push(text)
+  try {
+    const running = follow(api, new Output(false), { goal: "g" }, { attended: true, quietMs: 30, readLine: () => new Promise(() => {}), prompt: () => {} })
+    while (!said.some((line) => line.includes("working on"))) await Bun.sleep(10)
+    release()
+    report(new Output(false), await running)
+  } finally {
+    ;[console.log, console.error] = [log, error]
+  }
+  expect(said).toEqual([
+    "p · g",
+    // with only the Manina account, a question in words would be refused: only ? alone is offered
+    "  (while it runs: type a message to change the task, or ? to see how far it is)",
+    'plan:\n   1. 向上滑\n   2. 点右侧"点赞"按钮',
+    ' 1 swiped up      for: 点右侧"点赞"按钮',
+    "   working on step 2…",
+    "step limit · 1 step · 1s · run run\nIt took 1 step without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.",
   ])
 })

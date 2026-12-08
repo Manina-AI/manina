@@ -145,16 +145,17 @@ manina run "Open Settings and go to Wi-Fi"
 ```
 
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
-the current screen, and the phone does it. When the run ends, it prints its status (`done`, `needs`, ...), how
-many steps it took and how long; `--json` prints the whole result for the agent to read. The agent spends none of
+the current screen, and the phone does it. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
+line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
+long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read. The agent spends none of
 its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). The skill has the agent
 plan before it hands over: one specific goal per run, a bigger task split into several runs, its own steps
 (`--steps`) when it knows the way, and a look at the screen when a run ends.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
-While it runs, what you type is a message that changes it, `? QUESTION` asks about it, and its own questions are
-answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
+While it runs, what you type is a message that changes it, `?` alone says how far it is, `? QUESTION` asks about it
+(answered by a chat model of your own only), and its own questions are answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
 what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab or Enter puts a choice in, and Enter runs it. They are `/phone`,
 `/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
@@ -286,7 +287,7 @@ A run ends as one of:
 | `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc or `/stop` in `manina`, Stop or Esc on the page of `manina web`, or `manina serve --stop` (every run) |
-| `max_steps` | it was not done within `--max-steps` steps |
+| `max_steps` | it was not done within `--max-steps` steps (said as `step limit`) |
 
 With Manina's own actor, a busy model does not end the run as `error` at once. When Manina answers the actor's
 request for a step with 502, 503 or 504, the run waits, then asks the actor again about the same screenshot,
@@ -421,7 +422,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 |---|---|
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
-| `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
+| `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act |
 | `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |
 
 ## Advanced: models of your own
@@ -477,8 +478,9 @@ A question to a running task (`manina ask "what did the price say?"`, or `? QUES
 actor when it is a chat model, else the planner, else DeepSeek when connected. (A run that started with none of
 these is answered by one connected since, from the steps alone.) Only the actor is shown the last picture of the
 screen the run took, over the same connection (address and key) the run's own steps use: a question never sends a
-run's screen anywhere it was not already going, whatever is connected or chosen later. Manina's own models and Jev
-do not answer in words. A question and its answer are not kept.
+run's screen anywhere it was not already going, whatever is connected or chosen later. Manina's own models and
+TypeSafe's do not answer in words. `manina run` offers `? QUESTION` only when the actor or the planner is a chat
+model, or DeepSeek is connected. A question and its answer are not kept.
 
 <details>
 <summary>An API of your own, and <code>manina.json</code></summary>

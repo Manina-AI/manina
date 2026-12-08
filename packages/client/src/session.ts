@@ -5,6 +5,7 @@ import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { endingText, plainNote, planHeading, stepWords } from "./faceplate.ts"
 import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
@@ -110,7 +111,8 @@ export interface SessionOptions {
 }
 
 export const HELP = `Type a goal and press Enter to start a task on the phone.
-While it runs:  type a message to change it · ? QUESTION to ask about it · ? alone for how far it is
+While it runs:  type a message to change it · ? alone for how far it is · ? QUESTION to ask about it (a chat model of
+                your own answers it: /login)
                 y or n answers its questions (a step that sends, pays, publishes or deletes: the code shown)
                 Esc or /stop stops it
 /phone [android[:SERIAL]|iphone[:NAME]|auto]   the phones, or which one the next task uses
@@ -450,13 +452,14 @@ export class Session {
     if (event.type !== "ask") this.run({ asking: undefined })
     if (event.type === "planning") this.run({ phase: "planning" })
     else if (event.type === "plan") {
-      this.say("plan", `${event.why ?? "plan"}:\n${indent(event.plan)}`)
+      this.say("plan", `${planHeading(event.why)}:\n${indent(event.plan)}`)
       this.run({ phase: "acting", plan: printable(event.plan) })
-    } else if (event.type === "note") this.say("note", indent(event.text))
+    } else if (event.type === "note") this.say("note", indent(plainNote(event.text)))
     else if (event.type === "message") this.say("you", event.text)
     else if (event.type === "step") {
       const s = event.step
-      this.say("step", `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.value ? ` "${s.value}"` : ""}${s.by === "you" ? "  (you)" : ""}`, { step: s })
+      const words = stepWords(s)
+      this.say("step", `${String(s.n).padStart(2)} ${words.did}${words.for ? "  for: " + words.for : ""}`, { step: s })
       this.run({ phase: "acting", steps: s.n })
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
@@ -471,9 +474,7 @@ export class Session {
   }
 
   private ended(result: RunResult): void {
-    let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
-    if (result.text && result.text !== result.status) text += " · " + result.text
-    this.say(result.status === "done" ? "done" : "problem", text, { status: result.status })
+    this.say(result.status === "done" ? "done" : "problem", endingText(result), { status: result.status })
     const run = this.view.run
     this.set({
       run: undefined,

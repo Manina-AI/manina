@@ -452,7 +452,7 @@ export function createApp(options: AppOptions) {
   app.post("/runs/:id/ask", async (c) => {
     const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await jsonBody(c)).question, c.req.raw.signal)
     if (!told) {
-      return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina login --other`, or see the progress with `manina ask` alone" }, 422)
+      return c.json({ error: "only a chat model of your own answers a question in words, and none is connected (the Manina account acts on the screen and answers none): `manina ask` alone, or ? alone while it runs, says how far it is; `manina login --other` connects a chat model" }, 422)
     }
     return c.json(told)
   })
