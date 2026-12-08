@@ -547,16 +547,37 @@ test("on an iPhone the click is made only with the measured pointer inside the l
   expect(centred.sent.at(-1)).toBe("click")
 }, 10_000)
 
+test("on an iPhone the pointer goes on from home while that look is read, and clicks only once it agrees with the first", async () => {
+  // Read elsewhere on the look of the pointer at home: nothing is clicked on the way there; looked at again, it
+  // stands still at the new place and that one is clicked.
+  const shifted = pointingIphone()
+  const moved = readable([[piece("Open", 240, 300)], [piece("Open", 240, 520)], [piece("Open", 240, 520)], [piece("Open", 240, 520)]], undefined, undefined, shifted.device)
+  expect((await moved.tap("Open")).status).toBe(200)
+  expect(shifted.sent.filter((line) => line === "click")).toEqual(["click"])
+  expect(shifted.sent.filter((line) => line === "home").length).toBe(2)
+  // Gone on that look: nothing is clicked at all.
+  const left = pointingIphone()
+  const gone = readable([[piece("Open", 240, 520)], []], undefined, undefined, left.device)
+  expect(await refusal(await gone.tap("Open"))).toEqual([422, "text_not_found", expect.stringContaining("is not on the screen as text")])
+  expect(left.sent).not.toContain("click")
+}, 10_000)
+
+test("a small l read as a capital I is the same label", async () => {
+  const phone = readable([[piece("CeIIuIar", 40, 40)]], undefined, null)
+  expect((await phone.tap("Cellular")).status).toBe(200)
+  expect(phone.taps).toEqual(["tap 40 40"])
+})
+
 test("on an iPhone a frame of another size while the pointer is on its way clicks nothing", async () => {
   const open = piece("Open", 240, 324)
-  // The review's second case: two portrait reads, then one landscape frame (the look before the pointer moves),
-  // then portrait again. The place is never worked out on the landscape frame: it is refused there.
-  const turned = pointingIphone(undefined, { landing: [111, 702], sizes: [[480, 1040], [480, 1040], [1040, 480]] })
+  // The review's second case: a portrait read, then one landscape frame (the look of the pointer brought home, from
+  // which it moves), then portrait again. The place is never worked out on the landscape frame: it is refused there.
+  const turned = pointingIphone(undefined, { landing: [111, 702], sizes: [[480, 1040], [1040, 480]] })
   const phone = readable([[open]], undefined, undefined, turned.device)
   expect(await refusal(await phone.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned while the pointer was on its way")])
-  expect([phone.reads(), turned.sent.some((line) => line.startsWith("move ")), turned.sent.includes("click")]).toEqual([2, false, false])
+  expect([phone.reads(), turned.sent.some((line) => line.startsWith("move ")), turned.sent.includes("click")]).toEqual([1, false, false])
   // Landscape on the look that would show the pointer there: refused before that look is read for the label.
-  const late = pointingIphone(undefined, { sizes: [[480, 1040], [480, 1040], [480, 1040], [1040, 480]] })
+  const late = pointingIphone(undefined, { sizes: [[480, 1040], [480, 1040], [1040, 480]] })
   const lateTap = readable([[piece("Open", 240, 520)]], undefined, undefined, late.device)
   expect(await refusal(await lateTap.tap("Open"))).toEqual([422, "text_moving", expect.stringContaining("the screen turned")])
   expect([lateTap.reads(), late.sent.includes("click")]).toEqual([2, false])

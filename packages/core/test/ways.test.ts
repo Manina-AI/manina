@@ -38,10 +38,12 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
  * A phone on `screen` that takes `key` (the consumer key Menu: Home), `flick` (the flick up from the home bar),
  * `edge` (the swipe back from the left edge) and `arrow` (a tap on the back button), as `takes` says.
  */
-function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean }) {
+function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean; bounce?: boolean }) {
   const { phones: _, ...first } = JSON.parse(readFileSync(file(), "utf8"))
   const fake = Object.create(IPhone.prototype) as IPhone & Record<string, any>
   const log = { input: [] as string[], taps: [] as [number, number][], reads: 0 }
+  // `bounce`: the edge swipe is given up, the page shown partly slid over for one picture, then back where it was.
+  let sliding = 0
   const homeFrom = (s: Screen) => (s === "app" || s === "spotlight" || s === "general" || s === "settings" ? "home" : s)
   Object.assign(fake, {
     saved: { ...first, name: "main" },
@@ -50,6 +52,7 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
       log.input.push(line)
       if (line === "consumer 64" && takes.key) screen = homeFrom(screen)
       if (line === "flick 0 -1000 40" && takes.flick && screen !== "spotlight") screen = homeFrom(screen)
+      if (line.startsWith("flick ") && line.endsWith(" 20") && takes.bounce && screen === "general") sliding = 1
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "general") screen = "settings"
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "icon") screen = "settings"
       if (line === "key cmd+[" && screen === "general") screen = "settings"
@@ -62,7 +65,7 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
       if (screen === "root" && y < 120) screen = "form" // "New" opens a form
       if (screen === "home" && y > 800) screen = "spotlight" // the Search button
     },
-    frame: async () => Uint8Array.of(SHADE[screen]),
+    frame: async () => (sliding-- > 0 ? Uint8Array.of(SHADE.sheet) : Uint8Array.of(SHADE[screen])),
     gray: async (frame: Uint8Array) => ({ width: 90, height: 195, data: new Uint8Array(90 * 195).fill(frame[0]!) }),
     textOn: async (frame: Uint8Array) => {
       log.reads++
@@ -178,3 +181,9 @@ test("the way back kept for the phone goes first, and the edge swipe is still tr
   await p.fake.back()
   expect([p.screen(), p.log.taps, p.log.input.some((line) => line.startsWith("flick ") && line.endsWith(" 20"))]).toEqual(["settings", [], true])
 }, 20_000)
+
+test("an edge swipe given up, the page sliding partly over and back, is no way back: the back button is tapped", async () => {
+  const p = phone("general", { bounce: true, arrow: true })
+  await p.fake.back()
+  expect([p.screen(), p.log.taps.length, ways()]).toEqual(["settings", 1, { back: "arrow" }])
+}, 10_000)

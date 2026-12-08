@@ -688,6 +688,7 @@ export class IPhone implements Device {
     const space = start.indexOf(" ")
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
     const rest = space < 0 ? "" : start.slice(space + 1)
+    this.inputs++
     const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
     this.busy = next.catch(() => {})
     return next
@@ -759,6 +760,24 @@ export class IPhone implements Device {
     return Math.max(100, this.pictureLag)
   }
 
+  /** Commands sent so far (`input`): a picture of the pointer at home stands for it there while no other was sent. */
+  private inputs = 0
+  private atHome?: { frame: Uint8Array; inputs: number }
+
+  /**
+   * The pointer brought home (its travel measured first when due), and the picture that shows it there: a look at
+   * the screen for whoever needs one before `tapConfirmed`, whose aiming starts from it while nothing was sent since.
+   */
+  async homeFrame(signal?: AbortSignal): Promise<Uint8Array> {
+    if (!this.inCheck) await this.measureIfDue()
+    signal?.throwIfAborted()
+    await this.input("home")
+    await Bun.sleep(this.homeRest())
+    const frame = await this.frame()
+    this.atHome = { frame, inputs: this.inputs }
+    return frame
+  }
+
   /**
    * Bring the pointer to a place given in thousandths of the screen. With `correct`, the mirrored picture
    * corrects the aim: pointer acceleration makes a long move land a little off. What comes back is the look that
@@ -781,9 +800,14 @@ export class IPhone implements Device {
       return gray
     }
     signal?.throwIfAborted()
-    await this.input("home")
-    await Bun.sleep(this.homeRest())
-    const home = correct ? await this.frame() : undefined
+    // Brought home just before (`homeFrame`), with nothing sent since: that picture is where aiming starts.
+    const homed = this.atHome && this.atHome.inputs === this.inputs ? this.atHome.frame : undefined
+    this.atHome = undefined
+    if (!homed) {
+      await this.input("home")
+      await Bun.sleep(this.homeRest())
+    }
+    const home = correct ? (homed ?? (await this.frame())) : undefined
     const before = home ? await look(home) : undefined
     signal?.throwIfAborted()
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
@@ -800,6 +824,15 @@ export class IPhone implements Device {
       if (seen || !lagging || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
       return { seen, anywhere: pointerAnywhere(before, after).at }
     }
+    // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
+    // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
+    const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
+    const off = (from: [number, number]) => [Math.round(((x - from[0]) * width) / 1000), Math.round(((y - from[1]) * height) / 1000)] as const
+    const arrived = (at?: [number, number]) => {
+      if (!at) return false
+      const [dx, dy] = off(at)
+      return near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)
+    }
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
       signal?.throwIfAborted()
@@ -812,8 +845,10 @@ export class IPhone implements Device {
       // lag, nothing moves (the pointer moving brings new ones). Asked every 100 ms, 12 times at most.
       const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
       // Not settled by then (the pictures still changing): nothing is clicked or corrected from what they show.
-      let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, !lagging]
-      for (let asked = 0; lagging && looks < 4 && asked < 12; asked++) {
+      // A pointer seen on the place, on a picture taken longer than the lag after the move, has stopped there: no
+      // other picture is waited for (about 0.3 s). One seen elsewhere is looked at again before anything is corrected.
+      let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, !lagging || arrived(seen)]
+      for (let asked = 0; !settled && looks < 4 && asked < 12; asked++) {
         await Bun.sleep(100)
         signal?.throwIfAborted()
         const nextFrame = await this.frame()
@@ -831,7 +866,7 @@ export class IPhone implements Device {
         const agree = Boolean(a && b && Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2)
         unseen = b ? 0 : unseen + 1
         ;[frame, after, seen, anywhere, since] = [nextFrame, next, there.seen, there.anywhere, Date.now()]
-        if (agree || unseen >= 3) {
+        if (agree || unseen >= 3 || arrived(seen)) {
           settled = true
           break
         }
@@ -850,13 +885,8 @@ export class IPhone implements Device {
         missed(home!, frame, round)
         return undefined
       }
-      const from = seen ?? anywhere!
-      const dx = Math.round(((x - from[0]) * width) / 1000)
-      const dy = Math.round(((y - from[1]) * height) / 1000)
-      // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
-      // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
-      const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
-      if (seen && near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)) return { frame, at: seen }
+      const [dx, dy] = off(seen ?? anywhere!)
+      if (arrived(seen)) return { frame, at: seen! }
       if (round === 2) {
         missed(home!, frame, round)
         return undefined
@@ -1169,6 +1199,7 @@ export class IPhone implements Device {
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
       tapConfirmed: (x, y, size, signal, check) => this.tapConfirmed(x, y, size, signal, check),
+      homeFrame: (signal) => this.homeFrame(signal),
       press: (x, y, ms) => this.press(x, y, ms),
       drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
       swipe: (direction) => this.swipe(direction),
@@ -1221,17 +1252,22 @@ export class IPhone implements Device {
 
   /**
    * Whether the screen comes to differ from `before` within CHANGE_MS, in more than CHANGED of its thumbnail (more
-   * than the pointer, the clock and the AssistiveTouch button), looked at about ten times a second; and the last
-   * picture looked at.
+   * than the pointer, the clock and the AssistiveTouch button), looked at about ten times a second, and still does
+   * once it stands still; and the last picture looked at. An edge swipe given up slides the page partly over and
+   * back: back reported done then, from a picture on the way, and the page stayed (one Windows swipe in ten).
    */
   private async changes(before: Gray, signal?: AbortSignal): Promise<{ changed: boolean; frame: Uint8Array }> {
     const end = Date.now() + CHANGE_MS
+    let moving: Gray | undefined
     for (;;) {
       await Bun.sleep(100)
       signal?.throwIfAborted()
       const now = await this.look()
-      if (changedShare(before, now.thumb) > CHANGED) return { changed: true, frame: now.frame }
-      if (Date.now() >= end) return { changed: false, frame: now.frame }
+      const changed = changedShare(before, now.thumb) > CHANGED
+      // Changed: looked at until two pictures in a row agree (or the time is up), and that one decides.
+      if (moving && (changedShare(moving, now.thumb) <= CHANGED || Date.now() >= end)) return { changed, frame: now.frame }
+      if (changed || moving) moving = now.thumb
+      else if (Date.now() >= end) return { changed: false, frame: now.frame }
     }
   }
 
