@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### The terminal interface
+
+- The interface `manina` opens is drawn again from the ground up. What happens goes into the terminal's own
+  scrollback, and only the box and the line under it are redrawn, so it no longer breaks when the window is resized
+  or clears the window when it opens. `/` lists the commands, filtered as you type, and offers what each takes:
+  the modes, the phones, the models, the providers. The box takes several lines (Shift+Enter or Ctrl+J), keeps
+  line breaks in what is pasted, brings back earlier lines with Up, and has the usual editing keys (Ctrl+A, E, W,
+  K, U, Y). Ctrl+C clears the box, twice leaves, and so does Ctrl+D on an empty box. A command is shown as typed
+  above its answer, and one that only sets something (`/mode auto`) shows the new setting in the line under the
+  box. `--plain` and `MANINA_PLAIN` are gone.
+
 ### Runs on an iPhone
 
 - A plan with the same step twice (the keys of a sum on a calculator) is done in order, one step at a time, and a

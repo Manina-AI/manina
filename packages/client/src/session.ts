@@ -120,6 +120,8 @@ export class Session {
   private codes = new Set<string>()
   /** What goes to the task, one after another in the order it was typed: a later message overrides an earlier one. */
   private sending: Promise<void> = Promise.resolve()
+  /** The command line being answered: said, as typed, before the first line of its answer. */
+  private echo?: string
   /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
   suspend?: (work: () => Promise<void>) => Promise<void>
 
@@ -138,7 +140,11 @@ export class Session {
     for (const listener of this.listeners) listener()
   }
   private say(kind: Line["kind"], text: string, more: Pick<Line, "step" | "status" | "opening" | "question"> = {}) {
-    this.set({ lines: [...this.view.lines, { n: this.n++, kind, text: printable(text), ...more }] })
+    // What a task says while a command is answered is not the command's answer.
+    const answers = kind === "info" || kind === "problem" || kind === "goal"
+    const echo = this.echo && answers ? [{ n: this.n++, kind: "you" as const, text: printable(this.echo) }] : []
+    if (answers) this.echo = undefined
+    this.set({ lines: [...this.view.lines, ...echo, { n: this.n++, kind, text: printable(text), ...more }] })
   }
   private run(change: Partial<Following>) {
     if (this.view.run) this.set({ run: { ...this.view.run, ...change } })
@@ -196,7 +202,11 @@ export class Session {
   async submit(text: string, since = this.now()): Promise<void> {
     const line = text.trim()
     if (!line) return
-    if (line.startsWith("/")) return this.attempt(() => this.command(line))
+    if (line.startsWith("/")) {
+      // A command that answers is said first; one that only sets something says nothing, and the view shows the setting.
+      this.echo = line
+      return this.attempt(() => this.command(line)).finally(() => (this.echo = undefined))
+    }
     const run = this.view.run
     // A question about the task, at any time it runs: also before answering one of its own.
     if (/^[?？]/.test(line)) return this.ask(line.slice(1).trim())
@@ -383,7 +393,6 @@ export class Session {
         if (rest) {
           if (!/^(auto|iphone(:\S+)?|android(:\S+)?)$/.test(rest)) return this.say("problem", "/phone android[:SERIAL] | iphone[:NAME] | auto")
           this.phone = rest === "auto" ? "" : rest
-          this.say("info", this.phone ? `the next task uses ${this.phone}` : "the next task uses the Android phone, else the paired iPhone")
           return this.refresh()
         }
         const found = await this.api.get<DeviceList>("/devices")
@@ -393,8 +402,11 @@ export class Session {
       }
       case "mode": {
         if (rest && !MODES.includes(rest as Mode)) return this.say("problem", "/mode ask | auto | always")
-        const config = rest ? await this.api.put("/config", { mode: rest }) : (await this.api.get<AuthState>("/auth")).config
-        this.say("info", `mode: ${config.mode ?? "ask"}`)
+        if (rest) {
+          await this.api.put("/config", { mode: rest })
+          return this.refresh()
+        }
+        this.say("info", `mode: ${(await this.api.get<AuthState>("/auth")).config.mode ?? "ask"}`)
         return this.refresh()
       }
       case "model": {
@@ -407,7 +419,11 @@ export class Session {
         }
         if (sub !== undefined && ((sub !== "actor" && sub !== "planner") || !name)) return this.say("problem", "/model actor PROVIDER/MODEL | /model planner PROVIDER/MODEL|none | /model list [PROVIDER]")
         // Only what is chosen here is sent: the rest of the settings is whatever it is now, changed elsewhere or not.
-        const config = sub ? await this.api.put("/config", { [sub]: name }) : (await this.api.get<AuthState>("/auth")).config
+        if (sub) {
+          await this.api.put("/config", { [sub]: name })
+          return this.refresh()
+        }
+        const { config } = await this.api.get<AuthState>("/auth")
         this.say("info", `actor: ${config.actor ?? "default"} · planner: ${config.planner ?? "default"}`)
         return this.refresh()
       }
