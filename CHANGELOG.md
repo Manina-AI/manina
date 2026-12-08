@@ -91,6 +91,10 @@
   for the day.
 - The end of a plan done in order, from which a long task goes on, is no longer a step of the run: it showed as a
   `DONE` step each time and counted toward `--max-steps` (a sum of twenty numbers ran out at 60).
+- When the planner writes a plan again (the run is stuck, or a check found the goal not done), it is told the last
+  fifteen actions with the step each was for, and the plans that did not work, not to write them again. Before, it
+  saw five bare actions and wrote the same plan again: a setting that is inside a post was looked for three times in
+  the post's "..." menu in the list, until the run was handed back.
 - An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
   phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
 - A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a
