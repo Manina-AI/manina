@@ -24,6 +24,17 @@
   ready. `/phone` and the page's phone list show an iPhone's three checks (Bluetooth, keyboard & pointer, mirroring)
   with the one thing to do next, which says when the server started again and mirroring is to be chosen again.
 
+### Checking and looking back
+
+- `manina doctor` speaks to you: each next step is what to do, with the same menu paths as the guided connect
+  (`on the iPhone: Control Centre → Screen Mirroring → Manina`), and when all is well it says to run `manina` and
+  type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it. A
+  phone a task is driving is shown as `busy`, with the task's id and goal and that `manina stop` ends it from any
+  terminal, and doctor no longer fails for it; the message a busy phone gives elsewhere says `manina stop` too.
+- `manina history` and `/history` show times on this computer's clock and the start of each id, and a run that
+  did not finish says how it ended (handed back, max steps, stopped, error) and why. `manina history show ID` tells
+  the run in words (goal, when, plan, each step, how it ended); `--json` still gives the record as kept.
+
 ### Runs on an iPhone
 
 - A step where the planner was asked in place of acting is recorded as `CHECK`, not as the tap or swipe that was

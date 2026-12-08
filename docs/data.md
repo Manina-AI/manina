@@ -15,7 +15,7 @@ themselves are in [cli.md](cli.md).
   (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
   (`balance_micro_usd`, `free_credit_micro_usd`), in whole millionths of a dollar from 0 to 2^53 − 1; anything else is
   left out. `calls` holds no model's or provider's name, and no cost of the planner or of a model of your own.
-  `manina history show ID` prints them. They stay on this computer: the account's History and the usage stats do not
+  `manina history show ID --json` prints them. They stay on this computer: the account's History and the usage stats do not
   get them.
 - `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
   readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the

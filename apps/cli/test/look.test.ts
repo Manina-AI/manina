@@ -54,6 +54,7 @@ beforeAll(() => {
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/android") return Response.json({ phone: "android:test", name: "test", sdk: 33, input: true, screen: "stream", touchscreen: true })
+    if (url.pathname === "/runs") return Response.json({ runs: [{ id: "3779a56a0000", at: "2026-12-08T07:14:00Z", goal: "Open Maps", phone: "test", steps: 12 }] })
     if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
     if (url.pathname === "/account") return Response.json({ env: "live", balanceMicroUsd: 0, freeCredit: { remainingMicroUsd: 760_000 } })
     return Response.json({ error: "not here" }, { status: 404 })
@@ -175,6 +176,7 @@ test("doctor says each check, and the next step for each that fails", async () =
   expect(fine.out).toContain("ok    mirroring")
   expect(fine.out).toContain("1 pieces of text read")
   expect(fine.out).toContain("$0.76 left")
+  expect(fine.out).toContain("Ready. Run `manina` and type a goal, or `manina run \"GOAL\"`.")
 
   iphone = { mirroring: false }
   const off = await manina("doctor", "--json")
@@ -182,7 +184,7 @@ test("doctor says each check, and the next step for each that fails", async () =
   const { status, data } = JSON.parse(off.out)
   expect(status).toBe("error")
   expect(data.ready).toBe(false)
-  expect(data.checks.find((c: { name: string }) => c.name === "mirroring")).toMatchObject({ ok: false, next: expect.stringContaining("Screen Mirroring > Manina") })
+  expect(data.checks.find((c: { name: string }) => c.name === "mirroring")).toMatchObject({ ok: false, next: expect.stringContaining("on the iPhone: Control Centre → Screen Mirroring → Manina") })
   expect(data.checks.some((c: { name: string }) => c.name === "screen")).toBe(false)
 })
 
@@ -216,10 +218,16 @@ test("a busy phone refuses OCR commands, while a missing OCR helper still permit
   iphone = { mirroring: true }
   readFailure = { code: "busy", stage: "server", error: "another run is using this phone" }
   actReply = { status: 409, ...readFailure }
-  for (const args of [["tap", "--text", "Open"], ["wait", "Open", "--gone"], ["doctor"]]) {
+  for (const args of [["tap", "--text", "Open"], ["wait", "Open", "--gone"]]) {
     const result = await manina(...args, "--phone", "iphone", "--json")
     expect([result.code, JSON.parse(result.out).status]).toEqual([1, "error"])
   }
+  // A person runs doctor when a task looks stuck: nothing is broken, and it says which task and how to end it.
+  const busy = await manina("doctor", "--phone", "iphone")
+  expect(busy.code).toBe(0)
+  expect(busy.out).toContain("busy  screen     iphone: busy: task 3779a56a is running (Open Maps), 12 steps so far")
+  expect(busy.out).toContain("`manina stop` ends it, from any terminal")
+  expect(busy.out).toContain("Nothing is broken: a task is using the phone")
   expect(acted).toEqual([{ op: "tap", text: "Open", phone: "iphone" }])
   devices = [{ id: "test", platform: "android", state: "device" }]
   readFailure = { code: "unsupported", stage: "iphone.ocr", error: "this computer cannot read the text on a picture" }
@@ -236,11 +244,11 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("wait ten seconds")])
   // Several iPhones: what to choose on each, by its own name.
-  expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring > Manina twelve")]])
+  expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring → Manina twelve")]])
   expect(iphoneChecks({ ...base, name: "twelve", receiver: "Manina twelve", mirroring: false, otherPicture: "main" }).find((c) => c.name === "mirroring")).toMatchObject({
     ok: false,
     saw: 'the picture on "Manina twelve" is the iPhone "main"',
-    next: 'ask the person to choose, under Screen Mirroring, Manina on the iPhone "main" and Manina twelve on this one',
+    next: 'on the iPhone "main": Control Centre → Screen Mirroring → Manina; on this one: Control Centre → Screen Mirroring → Manina twelve',
   })
   expect(failing({ bluetooth: HELPER_OUTDATED, keyboard: false })[0]).toEqual(["bluetooth", "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"])
 })
@@ -263,10 +271,10 @@ test("a phone turned away for its pointer while doctor looks: AssistiveTouch fir
   expect(code).toBe(1)
   const pointer = checks.find((c) => c.name === "pointer")!
   expect(pointer.ok).toBe(false)
-  expect(pointer.next).toMatch(/^the person checks, most likely first: 1\) AssistiveTouch is on \(Settings > Accessibility > Touch > AssistiveTouch\)/)
+  expect(pointer.next).toMatch(/^on the iPhone, check, most likely first: 1\) AssistiveTouch is on \(Settings → Accessibility → Touch → AssistiveTouch\)/)
   expect(pointer.next).toContain("2) the screen is still")
   expect(pointer.next).toContain("3) no other device on the same Apple Account")
-  expect(pointer.next).toContain("`manina iphone pair` (or /connect in `manina`): it lets the phone in again")
+  expect(pointer.next).toContain("run `manina iphone pair` (or /connect in `manina`): it lets the phone in again")
   expect(checks.some((c) => c.name === "screen")).toBe(false)
 
   iphone = { paired: false, keyboard: false, stage: AWAY, mirroring: true }
