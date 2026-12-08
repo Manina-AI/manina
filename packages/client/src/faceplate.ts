@@ -122,7 +122,10 @@ export function endingText(result: RunResult, flags = true): string {
   const next = {
     done: text,
     needs: text && `${upper(leftToYou(text))}. Do that part on the phone yourself, or run the task again.`,
-    error: text && (text.includes("`manina ") ? text : `${text} (\`manina doctor\` says what is in the way)`),
+    error:
+      text === "invalid_answer"
+        ? `The model gave no usable answer for step ${steps + 1}, so nothing was done for it. Look at the phone; \`manina history show ${result.id.slice(0, 8)}\` shows what the run did.`
+        : text && (text.includes("`manina ") ? text : `${text} (\`manina doctor\` says what is in the way)`),
     stopped: "",
     max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again${flags ? " with a higher --max-steps" : ""}.`,
   }[result.status]

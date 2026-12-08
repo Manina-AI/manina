@@ -67,9 +67,37 @@ export const runFailure = () => ended
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<Followed> {
   const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, quietMs: !out.json && process.stderr.isTTY ? 3000 : 0, ...typing }
-  // Only what works is offered: a question in words needs a chat model.
-  const answers = io.attended && (await Promise.resolve().then(() => api.get<AuthState>("/auth")).then(answersQuestions, () => false))
-  const { id, phone, chosen } = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
+  /**
+   * Ctrl-C stops the run on the server, and its end still comes through. It is listened for from the start: one
+   * pressed before the run has its id is sent once it has. A second Ctrl-C ends this command as usual.
+   */
+  let id: string | undefined
+  let stopping = false
+  const stop = () => {
+    if (!id || stopping) return
+    stopping = true
+    say("stopping…")
+    const short = id.slice(0, 8)
+    api.post(`/runs/${id}/stop`).catch((error) => {
+      // Gone (404) or already ended (409): its end is on its way.
+      if (error instanceof ServerError && (error.status === 404 || error.status === 409)) return
+      out.need(`the stop was not sent (${(error as Error).message}): the phone may still be acting. \`manina stop --run ${short}\` stops it from any terminal; \`manina ask --run ${short}\` says how far it is.`)
+    })
+  }
+  let interrupted = false
+  const interrupt = () => ((interrupted = true), stop())
+  process.once("SIGINT", interrupt)
+  let started: RunStarted
+  let answers = false
+  try {
+    // Only what works is offered: a question in words needs a chat model.
+    answers = io.attended && (await Promise.resolve().then(() => api.get<AuthState>("/auth")).then(answersQuestions, () => false))
+    started = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
+  } catch (error) {
+    process.off("SIGINT", interrupt)
+    throw error
+  }
+  const { phone, chosen } = started
   /** When a line was last said, and whether the run is acting (not planning, nor waiting on a question). */
   let lastSaid = Date.now()
   let acting = false
@@ -83,18 +111,18 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
   // next commands for that phone are given.
   say(`${chosen ? chosen + " · " : ""}${phone} · ${task.goal}`)
   if (io.attended) say(`  (while it runs: type a message to change the task, ${answers ? "? alone to see how far it is, or ? and a question to ask about it" : "or ? to see how far it is"})`)
+  id = started.id
+  if (interrupted) stop()
   // A step is said once it is done, and one can take ten seconds or more: after a while with nothing said, which
   // step it is working on.
   const alive = io.quietMs
     ? setInterval(() => {
+        if (stopping && Date.now() - lastSaid >= io.quietMs) return say("stopping…")
         if (!acting || asking || Date.now() - lastSaid < io.quietMs || toldStep === lastStep + 1) return
         toldStep = lastStep + 1
         say(`   working on step ${toldStep}…`)
       }, Math.min(500, io.quietMs))
     : undefined
-  // Ctrl-C stops the run on the server; its end still comes through.
-  const stop = () => void api.post(`/runs/${id}/stop`).catch(() => {})
-  process.once("SIGINT", stop)
   /** The question that waits: when it was shown, the code a final step takes, and whether an answer is on its way. */
   let asking: { ask: Ask; shown: number; code?: string; sent?: boolean } | undefined
   let over = false
@@ -208,7 +236,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     // Nothing more is taken from the terminal; what was taken is still sent and answered, or said not to be.
     over = true
     clearInterval(alive)
-    process.off("SIGINT", stop)
+    process.off("SIGINT", interrupt)
     await sending
     while (told.size > 0) await Promise.allSettled([...told])
   }
@@ -285,8 +313,11 @@ export type Followed = RunResult & { chosen?: string }
 /** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
 export function report(out: Output, result: Followed): number {
   const [head, ...next] = endingText(result).split("\n")
-  out.print(result, [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n"))
-  return result.status === "done" ? 0 : 1
+  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n")
+  if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1
+  // With --json the outer status agrees with the exit code; the run's own ending stays in data.status, and what
+  // ended it, as the server counted it, in code.
+  return out.fail(Object.assign(new Error(text), { code: ended?.code }), result)
 }
 
 /** A goal as typed, refused before it is sent when it is longer than a run takes. */

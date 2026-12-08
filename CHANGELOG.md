@@ -61,6 +61,11 @@
 - The last line of a run gives its id (`run 1a2b3c4d`, for `manina history show`), and a run that was not done says
   what happened and what to do next on a second line: what is left for you on the phone, or a higher `--max-steps`.
   `max_steps` is said as `step limit`, and `needs` as `needs you`.
+- Ctrl-C in `manina run` is taken as soon as the command starts: one pressed before the run is under way stops it
+  once it is. It prints `stopping…` until the run ends, and when the stop cannot be sent it says so, with
+  `manina stop --run ID` and `manina ask --run ID` for that run.
+- A run that ended in error because the model gave no usable answer says so in words, with the step and
+  `manina history show ID`, instead of `invalid_answer`.
 - `? QUESTION` is offered while a run goes only when a chat model of your own can answer it; otherwise `?` alone,
   for how far it is. The error for a question nobody can answer no longer names an internal model.
 
@@ -71,14 +76,23 @@
   whole number`, `unknown option --x`, `iphone shot needs the FILE to write the picture to`. A mistyped command
   or iPhone command suggests the nearest (`unknown command "rnu": did you mean run?`), and `manina COMMAND --help`
   prints that command's usage and exits 0.
+- An option given an empty value (`--phone=`, `--steps=`, or a script's empty `"$VAR"`) is refused, naming the
+  option, and nothing is sent: before, `run --phone=` ran on the default phone and `--steps=` let the planner plan.
+- `manina run --json` for a run that was not done prints `"status":"error"`, as its exit code 1 says, with the
+  ending line as `error`, what ended it as `code`, and the run's own ending still in `data.status`. Any refusal
+  from the server carries its code in `--json` (`"code":"no_phone"` for a phone that does not exist).
 
 ### Checking and looking back
 
 - `manina doctor` speaks to you: each next step is what to do, with the same menu paths as the guided connect
   (`on the iPhone: Control Centre → Screen Mirroring → Manina`), and when all is well it says to run `manina` and
-  type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it. A
+  type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it.
+  Signed in but offline, or with the account service down, it says the balance is unknown and to check the
+  network; with nothing left, that no task can run and to top up at manina.ai/account. A
   phone a task is driving is shown as `busy`, with the task's id and goal and that `manina stop` ends it from any
   terminal, and doctor no longer fails for it; the message a busy phone gives elsewhere says `manina stop` too.
+- `manina iphone status` with a paired phone's mirroring off says why and what to do on the phone, as doctor does,
+  instead of `off (waiting for 192.168.1.9)`.
 - `manina history` and `/history` show times on this computer's clock and the start of each id, and a run that
   did not finish says how it ended (handed back, max steps, stopped, error) and why. `manina history show ID` tells
   the run in words (goal, when, plan, each step, how it ended); `--json` still gives the record as kept.

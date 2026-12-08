@@ -147,7 +147,8 @@ manina run "Open Settings and go to Wi-Fi"
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
 the current screen, and the phone does it. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
-long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read. The agent spends none of
+long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read
+(`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
 its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). The skill has the agent
 plan before it hands over: one specific goal per run, a bigger task split into several runs, its own steps
 (`--steps`) when it knows the way, and a look at the screen when a run ends.
@@ -424,7 +425,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act |
 | `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |

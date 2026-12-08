@@ -3,6 +3,7 @@ import { allDone, connectSteps, currentStep, ServerError, STUCK_MS, turnedAway, 
 import { codingAgent, stat } from "@manina/core"
 import type { DeviceList, IPhoneStatus, Pairing, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
+import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes), step by step; one
@@ -37,7 +38,8 @@ function travelLine(p: NonNullable<IPhoneStatus["pointer"]>): string {
 
 function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.
-  const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.phoneIp ? `off (waiting for ${s.phoneIp})` : "off"
+  // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
+  const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
     `Bluetooth   ${s.bluetooth}${s.advertising ? ", visible as Manina" : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
