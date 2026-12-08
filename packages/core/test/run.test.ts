@@ -3162,3 +3162,27 @@ test("iPhone: a plan done in order is written again once its app is open, so wha
   expect(shown).toEqual(["1. 打开计算器", '1. 点"C"', '1. 点"2"', '1. 点"+"', '1. 点"2"'])
   expect(did).toHaveLength(5)
 })
+
+// On the real phone (2026-12-08): a web page's menu button opened and closed its menu, 55 taps until max_steps.
+test("iPhone: the same place tapped four times for one step, the planner checks the screen before a fifth tap", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", act: async () => answer({ step: "step 1", step_text: "Tap", point: { x: 100, y: 800 }, present_prob: 0.9 }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : "1. A\n2. B") }
+  const result = await run({ actor, planner }, device, { goal: "g", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toHaveLength(4)
+  expect(asked).toEqual(["plan", "check round"])
+})
+
+// On the real phone (2026-12-08): a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps.
+test("iPhone: one step of the plan swiped eight times, the planner checks the screen before a ninth", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step: "step 1", step_text: "Swipe up" }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : "1. Swipe up\n2. B") }
+  const result = await run({ actor, planner }, device, { goal: "g", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toHaveLength(8)
+  expect(asked).toEqual(["plan", "check round"])
+})

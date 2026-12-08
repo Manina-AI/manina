@@ -106,7 +106,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 - **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
-  taps the icon if it can locate it, otherwise pressing Return.
+  taps the app's icon in the results. With no such icon there (looked for twice), the app is taken as not
+  installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens
+  the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates).
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
@@ -336,6 +338,9 @@ On an iPhone (an Android run does none of what follows):
   is written on the Home Screen, so what the app still holds from before (an unfinished sum) is cleared first.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
+- The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
+  not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
+  one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there

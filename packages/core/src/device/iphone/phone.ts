@@ -1251,9 +1251,19 @@ export class IPhone implements Device {
     await this.input("key backspace")
     await this.input("type " + keysFor(app))
     await Bun.sleep(1800)
-    const spot = await this.locate?.(await this.frame(), `the app icon of "${app}" in the search results`)
-    if (spot) await this.tapAt(...spot)
-    else await this.input("key enter")
+    if (!this.locate) return void (await this.input("key enter"))
+    // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
+    // Return would open the first result whatever it is (on the real phone, with 抖音 not installed, a web search
+    // in Safari, and the task went on in the web page).
+    const icon = `the app icon of "${app}" in the search results`
+    let spot = await this.locate(await this.frame(), icon)
+    if (!spot) {
+      await Bun.sleep(1500)
+      spot = await this.locate(await this.frame(), icon)
+    }
+    if (spot) return this.tapAt(...spot)
+    await this.home(signal).catch(() => {})
+    throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
   }
 
   /**
