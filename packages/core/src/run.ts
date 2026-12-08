@@ -388,6 +388,10 @@ const MAX_CHECKS = 3
 const KEY = /["“「'][^"“”「」']{1,3}["”」']/
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
 const BACKWARD = 2
+/** Taps in a row at one place for one step of the plan before the planner checks the screen. */
+const PRESSED = 4
+/** Actions in a row for one step of the plan before the planner checks the screen. */
+const SAME_STEP = 8
 /** Steps in a row that came back to the screen of two steps before (A B A B A) before it is going back and forth. */
 const BOUNCES = 3
 /** Shares of the screen that differ: from this much it is another page; up to this much, the same page. */
@@ -537,6 +541,9 @@ class Loop {
   /** In the plan `due` is of: the step the actor chose last (0 for none), and how often it chose an earlier one than the one before. */
   private chosen = 0
   private backward = 0
+  /** Taps in a row at about the same place for the same step of the plan, whether or not the screen changed, and that place. */
+  private pressed = 0
+  private pressedAt?: { x: number; y: number }
   private confidence?: number
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
@@ -985,11 +992,21 @@ class Loop {
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
     const repeating = !this.ios ? "" : bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : ""
+    // The same place tapped for the same step, PRESSED times in a row, and about to be tapped once more: a button
+    // that opens and closes what it opens changes the screen each time, so nothing above sees it (on the real phone,
+    // a web page's menu button, 55 times until max_steps).
+    const samePlace = there?.action === "tap" && this.pressedAt && near(this.pressedAt, there) && answer.step === this.planStep
+    this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
+    this.pressedAt = there?.action === "tap" ? there : undefined
+    const pressing = this.ios && this.pressed > PRESSED
     this.kind = decision.kind
     this.confidence = answer.confidence ?? undefined
     this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
     this.attempts = this.streak
     this.planStep = answer.step
+    // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
+    // (on the real phone, a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps).
+    const dwelling = this.ios && this.streak > SAME_STEP && (decision.kind === "tap" || decision.kind === "swipe" || decision.kind === "back")
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(shown.plan)
@@ -1019,6 +1036,14 @@ class Loop {
       else if (round) {
         this.backward = 0
         more = await this.checkRepeat(shot, step, "round", "Manina keeps going back to steps of the plan it did")
+      }
+      else if (pressing) {
+        this.pressed = 0
+        more = await this.checkRepeat(shot, step, "round", "Manina tapped the same place four times for one step")
+      }
+      else if (dwelling) {
+        this.streak = 0
+        more = await this.checkRepeat(shot, step, "round", "Manina has been on one step of the plan for eight actions")
       }
       else if (unsureWait) more = await this.wait()
       else {
