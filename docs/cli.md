@@ -413,7 +413,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 |---|---|
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
-| `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR |
+| `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
 | `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |
 
 ## Advanced: models of your own

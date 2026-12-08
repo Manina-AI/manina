@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
@@ -317,6 +317,22 @@ export function iphoneId(name: string): string {
  * An iPhone driven from this computer with no extra hardware: the phone mirrors its screen here over AirPlay,
  * and this computer is its Bluetooth keyboard and pointer. What the computer itself supplies is in host.ts.
  */
+/**
+ * With MANINA_DEBUG=DIR (where the server runs), the two pictures a pointer that could not be found, or brought onto
+ * its place, was looked for between, into DIR: `pointer-TIME-home.jpg` (the pointer at home) and `pointer-TIME-after-ROUND.jpg`. They stay on this
+ * computer; they are what tells why it was not seen.
+ */
+function missed(home: Uint8Array, after: Uint8Array, round: number): void {
+  const dir = process.env.MANINA_DEBUG
+  if (!dir) return
+  try {
+    mkdirSync(dir, { recursive: true })
+    const at = Date.now()
+    writeFileSync(join(dir, `pointer-${at}-home.jpg`), home, { mode: 0o600 })
+    writeFileSync(join(dir, `pointer-${at}-after-${round}.jpg`), after, { mode: 0o600 })
+  } catch {}
+}
+
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
   id: string
@@ -748,7 +764,8 @@ export class IPhone implements Device {
     signal?.throwIfAborted()
     await this.input("home")
     await Bun.sleep(HOME_REST)
-    const before = correct ? await look(await this.frame()) : undefined
+    const home = correct ? await this.frame() : undefined
+    const before = home ? await look(home) : undefined
     signal?.throwIfAborted()
     await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
     if (!before) return undefined
@@ -785,6 +802,7 @@ export class IPhone implements Device {
       }
       if (!seen && (!anywhere || round === 2)) {
         if (round < 2) this.aim.notFound++
+        missed(home!, frame, round)
         return undefined
       }
       const from = seen ?? anywhere!
@@ -794,7 +812,10 @@ export class IPhone implements Device {
       // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
       const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
       if (seen && near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)) return { frame, at: seen }
-      if (round === 2) return undefined
+      if (round === 2) {
+        missed(home!, frame, round)
+        return undefined
+      }
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
       this.aim.corrections++
