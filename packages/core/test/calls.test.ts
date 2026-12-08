@@ -311,8 +311,8 @@ async function hosted(plan: Reply, act: Reply, options: Partial<RunOptions> = {}
 
 test("an answer judged invalid keeps its id and the balance after it, and fails the run as main's did", async () => {
   const ran = await hosted({ plan: ["Tap OK"], priceMicroUsd: 600 }, { id: "act_1111111111111111", op: "DANCE", op_prob: 0.9, step: "step 1", balanceMicroUsd: 500, freeCreditMicroUsd: 0 })
-  expect(outcome(ran)).toEqual(["error", "invalid_answer", [], []])
-  expect(ran.result.calls).toEqual({ ...none, act: 1, plan: 1, act_ids: ["act_1111111111111111"], balance_micro_usd: { first: 500, last: 500 }, free_credit_micro_usd: { first: 0, last: 0 } })
+  expect(outcome(ran)).toEqual(["error", "invalid_answer", [], [`the model's answer could not be read (op "DANCE"): asking once more`]])
+  expect(ran.result.calls).toEqual({ ...none, act: 2, plan: 1, act_ids: ["act_1111111111111111", "act_1111111111111111"], balance_micro_usd: { first: 500, last: 500 }, free_credit_micro_usd: { first: 0, last: 0 } })
 })
 
 test("text where the id goes is not kept, and the run is main's", async () => {

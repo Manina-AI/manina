@@ -1224,6 +1224,7 @@ export class IPhone implements Device {
   async open(app: string, signal?: AbortSignal): Promise<void> {
     if (!keysFor(app)) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
+    let named = false
     for (let attempt = 0; ; attempt++) {
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
       // A Home Screen that cannot be told as one (no Search button read) is no reason to stop: Spotlight says.
@@ -1232,7 +1233,19 @@ export class IPhone implements Device {
       })
       await Bun.sleep(1200)
       const shown = await this.frame()
-      if (attempt === 0) app = await this.named(app, shown, signal)
+      // A keyboard still up and no Home Screen read: it is still in the app. Where a video plays, the picture changes
+      // by itself and every way home looks as if it worked (on the real phone, with a comment field open, the app's
+      // name was then typed into the field and sent as a comment). The swipe from the bottom edge, and all again.
+      const read = await this.textOn(shown, signal)
+      if (!homeScreen(read) && keyboardLanguage(read) !== undefined) {
+        await this.point(500, 1000, { correct: false })
+        await this.input("move 0 120 10")
+        await this.input("flick 0 -1000 40")
+        await Bun.sleep(1200)
+        continue
+      }
+      if (!named) app = await this.named(app, shown, signal)
+      named = true
       const before = await this.gray(shown, true)
       await this.input("key cmd+space")
       await Bun.sleep(1200)

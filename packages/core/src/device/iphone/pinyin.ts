@@ -54,14 +54,24 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
   // language's marks are English.
-  return [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length >= 5 ? "english" : undefined
+  if ([..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5) return undefined
+  // Letter keys under a bar of Chinese words: pinyin, where no key says so (on the real phone, an app whose Return
+  // key is its own send arrow, and the small grey 拼 of the space bar not read: the keyboard was taken for English,
+  // changed seven times and given up on).
+  return candidates(tokens).length >= 2 ? "pinyin" : "english"
 }
 
 /** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
 export function candidates(tokens: Token[]): Token[] {
-  const topRow = tokens.filter((t) => "qwertyuiop".includes(t.text.toLowerCase()) && t.text.length === 1 && t.top > 0.4)
-  if (topRow.length < 4) return []
-  const keys = topRow.map((t) => t.top).sort((a, b) => a - b)[Math.floor(topRow.length / 2)]!
+  // The keys of the top row, read one by one or several as one word ("yuiop", "we"): the line with the most of them.
+  const row = tokens.filter((t) => /^[qwertyuiop]+$/i.test(t.text) && t.top > 0.4)
+  let keys = 0
+  let most = 0
+  for (const t of row) {
+    const letters = row.filter((o) => Math.abs(o.top - t.top) < 0.012).reduce((n, o) => n + o.text.length, 0)
+    if (letters > most) [most, keys] = [letters, t.top]
+  }
+  if (most < 4) return []
   return tokens
     .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085 && han.test(t.text))
     .sort((a, b) => a.left - b.left)

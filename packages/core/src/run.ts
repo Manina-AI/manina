@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -977,10 +977,22 @@ class Loop {
       })
       this.tally.answered(answer)
     } catch (error) {
-      if (!this.askAgain(error)) {
+      // An answer that cannot be read (on the real phone, three runs in Notes ended on one): asked once more, about
+      // the same screenshot, before the run ends as an error.
+      if (error instanceof InvalidAnswerError && !this.stopped) {
+        this.note(`the model's answer could not be read${error.why ? ` (${error.why})` : ""}: asking once more`)
+        this.tally.answered(error)
+        this.tally.count("act")
+        try {
+          answer = await this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal })
+        } catch (last) {
+          this.tally.answered(last)
+          throw last
+        }
+      } else if (!this.askAgain(error)) {
         this.tally.answered(error)
         throw error
-      }
+      } else
       // Manina's model was busy: ask again about the same screenshot (afterBusy), each ask counted; only the answer
       // finally given back, or the error finally thrown, is recorded.
       try {
