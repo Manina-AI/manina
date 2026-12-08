@@ -543,6 +543,11 @@ class Loop {
   private backward = 0
   /** Turns of the loop that were no step: the ends of plans done in order that the run went on from. */
   private free = 0
+  /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
+  private story: string[] = []
+  private forLine = ""
+  /** Plans the planner was asked to write again, or that a check found not done: it is told them, not to write them again. */
+  private gone: string[] = []
   /** Taps in a row at about the same place for the same step of the plan, whether or not the screen changed, and that place. */
   private pressed = 0
   private pressedAt?: { x: number; y: number }
@@ -739,7 +744,13 @@ class Loop {
     const started = Date.now()
     try {
       this.tally.count(ask.kind)
+      // Writing a plan again, the planner is told more than the actor's five last actions: the last fifteen, each with
+      // the step it was for, and the plans that did not get the goal done. With the five alone it wrote the same plan
+      // again each time (on the real phone, "tap ... on the post" three times for a setting that is inside the post).
+      const again = ask.kind === "replan" || (ask.kind === "check" && ask.why !== "next" && ask.why !== "opened")
+      if (again && ask.history !== undefined) ask = { ...ask, history: this.told() }
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
+      if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
@@ -756,6 +767,19 @@ class Loop {
     } finally {
       this.counts.plan_ms += Date.now() - started
     }
+  }
+
+  /** What the planner is told when it writes a plan again: what was done and for which step, and the plans before. */
+  private told(): string {
+    const done = this.story.slice(-15).join("\n")
+    const plans = this.gone.slice(-3).map((plan, i) => `(${i + 1}) ${planLines(plan).join(" / ")}`)
+    if (plans.length === 0) return done
+    return (
+      done +
+      "\nPlans written before for this goal, which did not get it done:\n" +
+      plans.join("\n") +
+      "\nDo not write one of them again. Where a step of theirs did not lead on, take another way to the same thing: open the item itself and look inside it, another menu or button, a search."
+    )
   }
 
   /** The actor's call failed because Manina's own model was busy (see `afterBusy`), and the run is not stopped. */
@@ -877,6 +901,7 @@ class Loop {
     if (this.last && this.action) {
       this.same = this.changed ? 0 : this.same + 1
       this.history.push(historyLine(this.action, this.changed))
+      this.story.push(historyLine(this.action, this.changed) + (this.forLine ? ` (for the step: ${this.forLine})` : ""))
       if (!this.changed && this.action.action !== "wait") {
         this.counts.unchanged++
         if (this.action.action === "tap") this.counts.taps_unchanged++
@@ -1081,6 +1106,7 @@ class Loop {
     if (more) this.last = shot
     // Done for the step that is due: a tap (not on a step that goes on to type), a text typed, an app opened, or
     // the person's own hand.
+    this.forLine = line
     const did = this.action?.action
     this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line))
     return more
