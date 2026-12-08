@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
-import { withoutLast } from "../src/tui/app.tsx"
 import { Session } from "@manina/client"
 
 const result = (status: RunResult["status"] = "done"): RunResult => ({ id: "run-1", at: "", goal: "g", phone: "Pixel", planner: "auto", plan: "", status, text: status, seconds: 12, steps: [{ n: 1, op: "TAP", capture_ms: 1, act_ms: 1 }] })
@@ -66,8 +65,11 @@ test("only the greeting is marked for omission and the question keeps its own an
   const { session, say } = server()
   await session.submit("/help")
   await session.open()
+  // a command is said as it was typed, before its answer
+  expect(session.view.lines.map((line) => line.kind)).toEqual(["you", "info", "info"])
+  expect(session.view.lines[0]!.text).toBe("/help")
   expect(session.view.lines[0]!.opening).toBeUndefined()
-  expect(session.view.lines[1]!.opening).toBe(true)
+  expect(session.view.lines[2]!.opening).toBe(true)
   await session.submit("Open Settings")
   for (const [id, final] of [false, true].entries()) {
     const question = "First line\nType this literally:  Type 1234 to do it, or n.  y or n"
@@ -172,9 +174,12 @@ test("the commands: phone, mode, model, intents, history, sign-in with the termi
   expect(session.view.status).toStartWith("iphone · ")
   await session.submit("/phone tablet")
   expect(texts().at(-1)).toBe("problem: /phone android[:SERIAL] | iphone[:NAME] | auto")
+  const said = texts().length
   await session.submit("/mode auto")
   expect(posts().at(-1)).toEqual(["PUT", "/config", { mode: "auto" }])
   expect(session.view.status).toEndWith("mode auto")
+  // a command that only sets something says nothing: the view shows the setting
+  expect(texts().length).toBe(said)
   await session.submit("/mode sometimes")
   expect(texts().at(-1)).toBe("problem: /mode ask | auto | always")
   await session.submit("/model planner mine/seer")
@@ -236,7 +241,7 @@ test("leaving sends what was typed and taken first; a task that is starting is n
   expect(session.view.run).toMatchObject({ id: "", phase: "starting" })
   await session.submit("another goal")
   await session.submit("/stop")
-  expect(texts().slice(-2)).toEqual(["problem: the task is starting: say it again when its first line is here", "problem: the task is starting: stop it when its first line is here"])
+  expect(texts().slice(-3)).toEqual(["problem: the task is starting: say it again when its first line is here", "you: /stop", "problem: the task is starting: stop it when its first line is here"])
   await starting
   expect(posts().filter(([, path]) => path === "/runs").length).toBe(1)
   // following the task that is already followed would leave it first, and a task left by its last follower while it asks is answered no
@@ -250,13 +255,6 @@ test("leaving sends what was typed and taken first; a task that is starting is n
   await session.submit("/quit")
   expect(session.view.quit).toBe(true)
   expect(posts().slice(-2)).toEqual([["POST", "/runs/run-1/message", { text: "first" }], ["POST", "/runs/run-1/message", { text: "second" }]])
-})
-
-test("backspace takes one whole character", () => {
-  expect(withoutLast("abc")).toBe("ab")
-  expect(withoutLast("打开设置")).toBe("打开设")
-  expect(withoutLast("ok 👍🏽")).toBe("ok ")
-  expect(withoutLast("")).toBe("")
 })
 
 test("a failed start or a lost stream never inherits the preceding ending", async () => {

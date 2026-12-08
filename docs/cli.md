@@ -143,11 +143,14 @@ plan before it hands over: one specific goal per run, a bigger task split into s
 (`--steps`) when it knows the way, and a look at the screen when a run ends.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
-box. Type a goal to start a task and watch its plan and steps come. While it runs, what you type is a message that
-changes it, `? QUESTION` asks about it, and its own questions are answered in the same box; Esc stops it. `/help`
-lists the rest: `/phone`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`,
-`/follow ID`, `/history`, `/quit`. It is one more client of the same server: a task started in it goes on when you
-leave, and it follows an existing task automatically when exactly one is running. A task that is waiting on a
+box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
+While it runs, what you type is a message that changes it, `? QUESTION` asks about it, and its own questions are
+answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
+what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab puts a choice in, Enter runs it. They are `/phone`,
+`/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
+`/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
+and Ctrl+C twice or Ctrl+D on an empty box leaves. It is one more client of the same server: a task started in it
+goes on when you leave, and it follows an existing task automatically when exactly one is running. A task that is waiting on a
 question when the last client following it leaves takes that as a no.
 
 Or in a browser: `manina web` opens a page with the same task set out in a window, and the phone's screen beside

@@ -35,7 +35,7 @@ or types, make sure it is your own phone and nothing else is driving it.
 ## Where things are
 
 ```
-apps/cli             the command line, and the interface it opens with no command (`src/tui`, on Ink)
+apps/cli             the command line, and the interface it opens with no command (`src/tui`, on pi-tui)
 apps/server          the HTTP API and event stream, the scheduler, the background service
 packages/core        the run loop, providers, phones (Android, iPhone), intents, schedules, history
 packages/contracts   what the server and its clients say to each other: the requests' schemas and the answers' types
