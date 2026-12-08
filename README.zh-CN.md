@@ -6,8 +6,6 @@
 
 **在终端里使用一部真实的手机。**
 
-Manina 是一个替你使用手机的命令行工具：说出要做什么，Manina 自己的模型就会点击、输入、滑动，直到完成。<br>
-iPhone 通过 AirPlay 把屏幕镜像到你的 Mac，Mac 作为它的蓝牙键盘和指针：不需要额外硬件。Android 手机通过 adb 连接。<br>
 coding agent（Claude Code、Codex）也能用它：`manina skill install` 教会它们这些命令。
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
