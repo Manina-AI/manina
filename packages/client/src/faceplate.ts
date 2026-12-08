@@ -74,7 +74,9 @@ export function planHeading(why?: string): string {
 
 /** A note from the run, in words for a person: what it is doing, not the name of the check it runs. */
 export function plainNote(text: string): string {
-  if (/checking the screen against the goal$/.test(text)) return "checking whether the goal is done"
+  // Why it checks, when it is more than that the plan is through.
+  const checking = /^(.*): checking the screen against the goal$/s.exec(text)
+  if (checking) return checking[1]!.startsWith("every step of the plan is done") ? "checking whether the goal is done" : `${checking[1]}: checking whether the goal is done`
   if (text.startsWith("planner unavailable, carrying on")) return "couldn't plan again just now: going on with the plan"
   if (text.startsWith("the planner wrote no new plan")) return "going on with the plan"
   if (text.startsWith("the screen does not show the goal done yet: your own steps")) return "not done yet: going on with your steps"
