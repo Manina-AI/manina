@@ -7,7 +7,7 @@
 // models and the keys that work now. Everything it knows comes from the Session.
 
 import { Container, ProcessTerminal, TuiMainScreen, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui"
-import { clock, Session, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
+import { clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
 import { auth } from "../auth.ts"
 import { Output } from "../output.ts"
@@ -20,7 +20,7 @@ const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "�
 const DOING = { starting: "starting", planning: "planning", acting: "acting", asking: "your turn" }
 const HELLO_MS = 6000
 /** A second Ctrl+C within this leaves. */
-const TWICE_MS = 500
+const QUIT_TWICE_MS = 1500
 
 /** How a step to connect an iPhone is marked: done, waited on (the spinner), to come, to see to, failed. */
 function stepMark(step: ConnectStep, tick: number): string {
@@ -66,11 +66,14 @@ class Live implements Component {
     if (asking) {
       const mark = signal("turn")("▌")
       rows.push(`  ${mark} ${bold(chip(tone.turn.hex)(asking.code ? " CONFIRM " : " ASK "))}${dim(asking.code ? "  it cannot be undone" : "  not sure")}`)
-      if (view.lines.at(-1)?.kind !== "ask") rows.push(`  ${bold(asking.question)}`)
+      // Said again under what came after it (an answer to `?`): all of it, wrapped.
+      if (view.lines.at(-1)?.kind !== "ask") rows.push(...wrap(asking.question, width, "  ", "  ", bold))
       if (asking.sent) rows.push(`  ${mark} ${dim("answering…")}`)
-      else if (asking.code) rows.push(`  ${mark} Type  ${bold(inverse(" " + asking.code.split("").join(" ") + " "))}  to do it.`)
+      else if (asking.code) rows.push(`  ${mark} Type  ${bold(inverse(" " + asking.code.split("").join(" ") + " "))}  to do it, or ${bold("n")} to refuse.`)
       else rows.push(`  ${mark} ${bold("y")} yes    ${bold("n")} no`)
     }
+    // Sent, and not taken yet: the task takes them before its next step.
+    for (const text of run?.queued ?? []) rows.push(...wrap(text + dim("  · waiting for the next step"), width, `  ${dim("›")} `))
     if (view.answering > 0) rows.push(dim(`  ${SPIN[tick % SPIN.length]} a model is answering…`))
     if (view.connect && !run) rows.push(...connectBlock(view.connect, width, tick))
     // A blank row between what has happened and this, and between this and the box.
@@ -79,32 +82,109 @@ class Live implements Component {
   invalidate() {}
 }
 
-/** The one line under the box: the mode, the phone, the models, and on the right the keys that work now. */
-class Footer implements Component {
-  constructor(private view: () => View) {}
+/** What the box holds and which key waits for a second press, for the line under it. */
+export interface BoxState {
+  typed: boolean
+  menu: boolean
+  hint?: string
+}
+
+/** A model as "provider/model", where room is short: without its provider. */
+const shortModel = (id: string) => id.slice(id.indexOf("/") + 1)
+
+/** The keys that work now, said on the right of the line under the box. */
+export function keysNow(view: View, box: BoxState): string {
+  const { run, connect } = view
+  const asking = run?.asking
+  if (box.hint) return box.hint
+  if (box.menu) return "↑↓ move · tab/enter pick · esc close"
+  if (asking) return asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop"
+  if (box.typed) return run ? "enter send · esc clear" : "enter run · esc clear"
+  if (run) return "type to change it · ? how far · esc stop"
+  return connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
+}
+
+/** What typing does now, shown dim in the empty box. */
+export function placeholder(view: View): string {
+  const asking = view.run?.asking
+  if (asking) return asking.sent ? "" : asking.code ? "the code to do it, or n" : "y or n · ? to ask about it"
+  if (view.run) return "a message changes the task · ? asks about it"
+  return "a goal for the phone · / for commands"
+}
+
+/**
+ * The one line under the box: the mode, the phone, the models, and on the right the keys that work now. The keys
+ * come first: where the line is short of room, the phone is called by a shorter name, then the models are named
+ * without their provider, then left out.
+ */
+export class Footer implements Component {
+  constructor(
+    private view: () => View,
+    private box: () => BoxState,
+  ) {}
   render(width: number): string[] {
-    const { run, setup, status, connect } = this.view()
+    const view = this.view()
+    const { run, setup, status } = view
     const asking = run?.asking
     const seconds = run ? (performance.now() - run.since) / 1000 : 0
     const head = asking ? bold(chip(tone.turn.hex)(" YOUR TURN ")) : bold(inverse(" " + (setup?.mode ?? "ask").toUpperCase() + " "))
     const phone = run?.phone || setup?.phone || ""
-    let where = dim("  " + status)
+    const keys = keysNow(view, this.box())
+    const fits = (left: string) => width - visibleWidth(left) - 1 >= visibleWidth(keys) + 2
+    let tries = [" " + head + dim("  " + status)]
     if (setup || run) {
       // Green when the phone is ready, yellow with what it lacks when not, grey when there is none.
       const ready = run ? true : Boolean(setup?.phoneReady)
       const tint = ready ? signal("good") : phone.startsWith("no phone") ? hue(gray.soft) : signal("turn")
       const doing = run ? (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   step ${String(run.steps).padStart(2, "0")}`) : ""
-      const models = setup ? (setup.connected ? `   ${setup.planner} → ${setup.actor}` : "   nothing is connected: /login") : ""
-      where = `  ${tint("●")} ${run ? dim(phone) : tint(phone)}${dim(`${doing}${models}`)}`
+      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   nothing is connected: /login") : "")
+      const line = (name: string, more: string) => ` ${head}  ${tint("●")} ${run ? dim(name) : tint(name)}${dim(`${doing}${more}`)}`
+      tries = [line(phone, models(false)), line(shortPhone(phone), models(false)), line(shortPhone(phone), models(true)), line(shortPhone(phone), "")]
     }
-    const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? how far · esc stop" : connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
-    const left = " " + head + where
-    // The keys go on the right when there is room for them beside the rest, and are left out when there is not.
-    const room = width - visibleWidth(left) - 1
-    if (room >= keys.length + 2) return [left + " ".repeat(room - keys.length) + dim(keys) + " "]
-    return [truncateToWidth(left, width)]
+    const left = tries.find(fits)
+    if (left) return [left + " ".repeat(width - visibleWidth(left) - 1 - visibleWidth(keys)) + dim(keys) + " "]
+    // Still too long: what stands on the left is cut, and the keys stay.
+    const cut = truncateToWidth(tries.at(-1)!, Math.max(0, width - visibleWidth(keys) - 3))
+    return [truncateToWidth(cut + " ".repeat(Math.max(1, width - visibleWidth(cut) - 1 - visibleWidth(keys))) + dim(keys), width)]
   }
   invalidate() {}
+}
+
+/**
+ * Esc and Ctrl+C. Esc clears what is typed; with nothing typed while a task runs, a first Esc only asks and a second
+ * soon after stops the task (one followed here may have been started elsewhere). Ctrl+C clears what is typed; on an
+ * empty box a first one says how to leave and a second soon after leaves.
+ */
+export class Keys {
+  private escAt?: { at: number; run: string }
+  private ctrlCAt?: number
+  constructor(
+    private box: { getText(): string; setText(text: string): void },
+    private session: { view: View; stop(): Promise<void>; quit(): Promise<void>; hideConnect(): void },
+    private now = () => performance.now(),
+  ) {}
+  escape(): void {
+    const run = this.session.view.run
+    const armed = this.escAt && this.escAt.run === run?.id ? this.escAt.at : undefined
+    const what = escapeKey({ typed: Boolean(this.box.getText()), running: Boolean(run?.id), armedAt: armed, now: this.now() })
+    this.escAt = undefined
+    if (what === "clear") this.box.setText("")
+    else if (what === "arm") this.escAt = { at: this.now(), run: run!.id }
+    else if (what === "stop") void this.session.stop()
+    else this.session.hideConnect()
+  }
+  ctrlC(): void {
+    if (this.box.getText()) return this.box.setText("")
+    if (this.ctrlCAt !== undefined && this.now() - this.ctrlCAt < QUIT_TWICE_MS) return void this.session.quit()
+    this.ctrlCAt = this.now()
+  }
+  /** What the line under the box says while a key waits for its second press. */
+  hint(): string | undefined {
+    const now = this.now()
+    if (this.ctrlCAt !== undefined && now - this.ctrlCAt < QUIT_TWICE_MS) return "press ctrl+c again to quit"
+    const run = this.session.view.run
+    if (this.escAt && run && this.escAt.run === run.id && now - this.escAt.at < STOP_TWICE_MS) return "press esc again to stop the task"
+  }
 }
 
 /** Run the interface until the person leaves it. Tasks started in it go on in the server. */
@@ -121,11 +201,14 @@ export async function tui(api: Connection): Promise<number> {
   transcript.addChild(header)
   const live = new Live(view)
   const prompt = new Prompt(ui, promptTheme(), { paddingX: 1, autocompleteMaxVisible: 5 })
-  prompt.setAutocompleteProvider(new Slash(commands(api)))
+  const list = commands(api)
+  prompt.setAutocompleteProvider(new Slash(list))
+  prompt.opens = new Set(list.filter((command) => command.complete).map((command) => command.name))
+  const keys = new Keys(prompt, session)
   ui.addChild(transcript)
   ui.addChild(live)
   ui.addChild(prompt)
-  ui.addChild(new Footer(view))
+  ui.addChild(new Footer(view, () => ({ typed: Boolean(prompt.getText()), menu: prompt.isShowingAutocomplete(), hint: keys.hint() })))
   ui.setFocus(prompt)
 
   // The lines of what has happened go into the scrollback as they come; the greeting is the header's to say.
@@ -144,6 +227,7 @@ export async function tui(api: Connection): Promise<number> {
     const asking = run?.asking
     prompt.borderColor = asking ? signal("turn") : run ? signal("act") : rule
     prompt.label = asking && !asking.sent ? signal("turn")(asking.code ? "code" : "y/n") : ""
+    prompt.placeholder = placeholder(session.view)
     ui.requestRender()
   }
   session.subscribe(update)
@@ -166,19 +250,15 @@ export async function tui(api: Connection): Promise<number> {
     if (text.trim() && !/^\s*\/login\b/.test(text)) prompt.addToHistory(text)
     void session.submit(text, entered)
   }
-  let ctrlC = 0
-  prompt.onCtrlC = () => {
-    const now = Date.now()
-    if (now - ctrlC < TWICE_MS) return void session.quit()
-    ctrlC = now
-    prompt.setText("")
+  // The line under the box says when a key waits for its second press, and stops saying it when it no longer does.
+  const pressed = (key: () => void) => () => {
+    key()
     ui.requestRender()
+    setTimeout(() => ui.requestRender(), Math.max(QUIT_TWICE_MS, STOP_TWICE_MS) + 50).unref?.()
   }
+  prompt.onCtrlC = pressed(() => keys.ctrlC())
+  prompt.onEscape = pressed(() => keys.escape())
   prompt.onCtrlD = () => void session.quit()
-  prompt.onEscape = () => {
-    if (session.view.run) void session.stop()
-    else session.hideConnect()
-  }
 
   // The sign-in prompts by itself: it gets the terminal, and the interface is drawn again after it.
   session.suspend = async (work) => {

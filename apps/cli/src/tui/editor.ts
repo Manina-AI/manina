@@ -1,8 +1,9 @@
 // The box to type in, and the menu of commands under it. `/` at the start opens the menu: Up and Down move in it,
-// Tab puts the name in, Enter runs it (a choice after the name is put in, and a second Enter runs it), Esc or Ctrl+C closes it and keeps what is typed. After a command's name and
-// a space, the menu offers what goes after it, asked of the server where that is where it is known.
+// Tab puts the name in, Enter runs it (a command with choices after its name opens them instead; a choice is put in,
+// and a second Enter runs it), Esc or Ctrl+C closes it and keeps what is typed. After a command's name and a space,
+// the menu offers what goes after it, asked of the server where that is where it is known.
 
-import { Editor, fuzzyFilter, matchesKey, visibleWidth, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui"
+import { Editor, fuzzyFilter, matchesKey, truncateToWidth, visibleWidth, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui"
 import type { Connection } from "@manina/client"
 import type { AuthState, DeviceList, IntentList, LiveRuns, ModelList } from "@manina/contracts"
 import { bold, dim, rule } from "../theme.ts"
@@ -82,9 +83,11 @@ export function commands(api: Pick<Connection, "get">): Command[] {
         if (more.length > 1) return null
         if (sub === "list") return last(typed, await providers())
         if (sub !== "actor" && sub !== "planner") return null
-        const { models } = await ask<ModelList>("/models")
+        const [{ models }, auth] = await Promise.all([ask<ModelList>("/models"), ask<AuthState>("/auth")])
+        // The Manina account first, when it is signed in: it acts and plans.
+        const manina = auth.providers.some((p) => p.id === "manina" && p.connected) ? [{ value: "manina", label: "manina", description: "Manina, your account" }] : []
         const fit = models.filter((m) => (sub === "actor" ? m.vision : m.chat)).map((m) => ({ value: m.id, label: m.id, description: m.name }))
-        return last(typed, sub === "planner" ? [{ value: "none", label: "none", description: "no planner: the actor works from the goal" }, ...fit] : fit)
+        return last(typed, [...manina, ...(sub === "planner" ? [{ value: "none", label: "none", description: "no planner: the actor works from the goal" }] : []), ...fit])
       },
     },
     { name: "auth", description: "what is connected" },
@@ -148,8 +151,8 @@ export class Slash implements AutocompleteProvider {
 }
 
 /**
- * The editor, with the keys of the interface: Ctrl+C clears what is typed (twice quickly leaves), Ctrl+D on nothing
- * leaves, Esc stops the task. With the menu open, Esc and Ctrl+C only close it.
+ * The editor, with the keys of the interface (what Ctrl+C and Esc do is the view's: see Keys), Ctrl+D on nothing
+ * leaves. With the menu open, Esc and Ctrl+C only close it.
  */
 export class Prompt extends Editor {
   onCtrlC?: () => void
@@ -157,6 +160,23 @@ export class Prompt extends Editor {
   onEscape?: () => void
   /** What the box expects, said in its top rule when it is not a goal or a message. */
   label = ""
+  /** What typing does now, said dim in the box while it is empty. */
+  placeholder = ""
+  /** The commands with a menu of their own after the name: Enter on one in the menu opens it, and runs nothing yet. */
+  opens = new Set<string>()
+
+  constructor(...args: ConstructorParameters<typeof Editor>) {
+    super(...args)
+    // A model's whole name is shown in the menu (the date at its end tells one version from another), up to a column
+    // half again as wide as the editor's own.
+    const self = this as unknown as { createAutocompleteList(prefix: string, items: AutocompleteItem[]): { layout: object } }
+    const made = self.createAutocompleteList.bind(this)
+    self.createAutocompleteList = (prefix, items) => {
+      const list = made(prefix, items)
+      list.layout = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 }
+      return list
+    }
+  }
 
   override handleInput(data: string): void {
     const menu = this.isShowingAutocomplete()
@@ -164,7 +184,11 @@ export class Prompt extends Editor {
     if (matchesKey(data, "escape") && !menu) return this.onEscape?.()
     if (matchesKey(data, "ctrl+d") && !this.getText()) return this.onCtrlD?.()
     const before = this.getText()
-    if (menu && matchesKey(data, "enter") && /^\/\S+\s/.test(before)) {
+    const picked = menu ? (this as unknown as { autocompleteList?: { getSelectedItem(): AutocompleteItem | null } }).autocompleteList?.getSelectedItem()?.value : undefined
+    if (menu && matchesKey(data, "enter") && /^\/\S*$/.test(before) && picked && this.opens.has(picked)) {
+      // A command with choices after its name: Enter puts the name in and offers them, as Tab does.
+      super.handleInput("\t")
+    } else if (menu && matchesKey(data, "enter") && /^\/\S+\s/.test(before)) {
       // A choice for what goes after a command's name is put in, and a second Enter runs the command; a choice that
       // leaves room for more (`/model actor `) offers what goes next.
       super.handleInput("\t")
@@ -176,6 +200,18 @@ export class Prompt extends Editor {
 
   private offer() {
     ;(this as unknown as { tryTriggerAutocomplete(): void }).tryTriggerAutocomplete()
+  }
+
+  override render(width: number): string[] {
+    const rows = super.render(width)
+    if (this.getText() || !this.placeholder || rows.length < 2) return rows
+    // The first row inside the rules holds the cursor and spaces: the words go after the cursor.
+    const row = rows[1]!.replace(/ +$/, "")
+    const room = width - visibleWidth(row) - 2
+    if (room < 4) return rows
+    const said = truncateToWidth(this.placeholder, room)
+    rows[1] = row + " " + dim(said) + " ".repeat(Math.max(0, width - visibleWidth(row) - 1 - visibleWidth(said)))
+    return rows
   }
 
   protected override renderTopBorder(width: number, hidden: number): string {
