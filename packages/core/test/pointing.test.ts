@@ -2,6 +2,9 @@ import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
 import { changedNear, differs, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
+import { fastClockInTests } from "./clock.ts"
+
+fastClockInTests()
 
 /** A 480 x 1040 screen of one gray, with discs drawn on it: [x, y, diameter] in pixels. */
 function screen(discs: [number, number, number][] = [], level = 40): Gray {
