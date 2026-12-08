@@ -104,6 +104,11 @@
 
 ### Runs on an iPhone
 
+- An app the phone does not have, or text with characters its keyboard cannot type, ends the run there: no other
+  plan is written (one had opened another app in its place and ended done).
+- A step that presses a key of the keyboard (a new line, the field's search or send key, delete) is carried out.
+  Manina's model answers such a step with `KEY`, which this program did not know: the run ended at once as an
+  error, "the model's answer could not be read" (on the real phone, adding a line to a note, twice, at step 0).
 - An app opened just now is not opened again and again when it shows a page it was left on (on the real phone,
   TikTok on its photo picker was opened six times, to the step limit): the planner is told it is open and writes
   the way on from that page.

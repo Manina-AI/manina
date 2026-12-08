@@ -1184,6 +1184,10 @@ export class IPhone implements Device {
     return this.goBack(this.locate, signal)
   }
 
+  async pressKey(key: "enter" | "backspace"): Promise<void> {
+    await this.input("key " + key)
+  }
+
   /** The question of an iOS permission alert on the screen now, or undefined. No tap of the pointer answers one. */
   async blocked(signal?: AbortSignal): Promise<string | undefined> {
     return permissionAlert(await this.textOn(await this.frame(), signal))
@@ -1287,13 +1291,15 @@ export class IPhone implements Device {
     const results = await this.textOn(await this.frame(), signal)
     const listed = appPlace(results, app)
     if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]))
-    const icon = `the app icon of "${app}" in the search results (not the one with a small gear on it, under "Settings")`
+    const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of "${app}" in the search results` : `the app icon of "${app}" in the search results (not the one with a small gear on it, under "Settings")`
     let spot = await this.locate(await this.frame(), icon)
-    if (!spot || underSettings(results, spot[1] / 1000)) {
+    // Settings itself is found under that heading too (on the real phone, "open Settings" found no app).
+    const pages = (y: number) => !/^(?:settings|设置)$/i.test(app.trim()) && underSettings(results, y / 1000)
+    if (!spot || pages(spot[1])) {
       await Bun.sleep(1500)
       spot = await this.locate(await this.frame(), icon)
     }
-    if (spot && underSettings(results, spot[1] / 1000)) spot = undefined
+    if (spot && pages(spot[1])) spot = undefined
     if (spot) return this.tapAt(...spot)
     await this.home(signal).catch(() => {})
     throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")

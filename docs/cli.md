@@ -116,6 +116,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 - **An app that opens on a page it was left on** may not look opened to the model, which then asks to open it
   again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
   and plans from the page shown.
+- **A key of the keyboard** a step names (换行, Return, the field's search or send key; delete) is pressed on the
+  Mac's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
   finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.

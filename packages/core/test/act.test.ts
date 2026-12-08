@@ -55,3 +55,7 @@ test("the text a step of the person's own types: only a step that is just that",
     expect([step, typedText(step)]).toEqual([step, ""])
   }
 })
+
+test("KEY is an answer: a key of the keyboard is pressed", () => {
+  expect(decide(readAct(`{"op":"KEY","op_prob":0.9,"step":"step 2","latency_ms":1}`))).toEqual({ kind: "key" })
+})

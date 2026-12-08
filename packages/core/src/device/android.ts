@@ -320,6 +320,9 @@ class Android implements Device {
   home(signal?: AbortSignal) {
     return this.key(HOME, 3, "KEYCODE_HOME", signal)
   }
+  async pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
+    await this.shell(["input", "keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
+  }
 
   async type(text: string, signal?: AbortSignal) {
     if (!text) return
