@@ -340,10 +340,21 @@ sealed class Radio
             }
             else
             {
-                foreach (var p in providers)
+                List<GattServiceProvider> all;
+                GattServiceProvider? hid;
+                lock (gate) (all, hid) = (providers.ToList(), hidProvider);
+                foreach (var p in all)
                     if (p.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
-                        try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hidProvider }); }
-                        catch (Exception e) { Program.Log($"advertise again: {e.Message}"); }
+                        try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = p == hid }); }
+                        catch (Exception e)
+                        {
+                            if (p == hid) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not advertise again: {e.Message}" });
+                            else Program.Log($"advertise again: {e.Message}");
+                        }
+                // Still advertising (Windows kept it through, or said so before the radio's state came): no new start
+                // tells the server, so this does.
+                if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started)
+                    Program.Emit(new JsonObject { ["event"] = "advertising" });
             }
             lock (gate) { ReachPhones(); ReportState(always: true); }
             return true;
@@ -369,7 +380,7 @@ sealed class Radio
     {
         var enc = GattProtectionLevel.EncryptionRequired;
         var hid = await Provider(Sig(0x1812));
-        hidProvider = hid;
+        lock (gate) hidProvider = hid;
         var service = hid.Service;
         await Readable(service, 0x2A4A, [0x11, 1, 0, 3], enc);
         await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap], enc);
@@ -389,10 +400,13 @@ sealed class Radio
             await Reference(ch, shape.wire, 1, enc);
             var empty = new byte[shape.length];
             Serve(ch, empty);
-            reports[shape.id] = ch;
+            lock (gate)
+            {
+                reports[shape.id] = ch;
+                reportLength[ch] = shape.length;
+            }
             var number = shape.id;
             ch.SubscribedClientsChanged += (c, _) => Subscribed(c, number);
-            reportLength[ch] = shape.length;
         }
         var led = await Writable(service, 0x2A4D,
             GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
@@ -419,6 +433,7 @@ sealed class Radio
         hid.AdvertisementStatusChanged += (_, a) =>
         {
             Program.Log($"advertisement: {a.Status} ({a.Error})");
+            lock (gate) if (hid != hidProvider) return; // from a publishing that failed and was undone
             // Each start, the first or after Bluetooth was turned off and on, is told: the server counts advertising
             // from it.
             if (a.Status == GattServiceProviderAdvertisementStatus.Started)
@@ -435,7 +450,9 @@ sealed class Radio
         };
         var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
         hid.StartAdvertising(parameters);
-        foreach (var p in providers.Where(p => p != hid))
+        List<GattServiceProvider> others;
+        lock (gate) others = providers.Where(p => p != hid).ToList();
+        foreach (var p in others)
             try { p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = false }); } catch { }
         await Task.WhenAny(started.Task, Task.Delay(10000));
         if (hid.AdvertisementStatus != GattServiceProviderAdvertisementStatus.Started)
@@ -451,7 +468,7 @@ sealed class Radio
     {
         var result = await GattServiceProvider.CreateAsync(uuid);
         if (result.Error != BluetoothError.Success) throw new InvalidOperationException($"service {uuid}: {result.Error}");
-        providers.Add(result.ServiceProvider);
+        lock (gate) providers.Add(result.ServiceProvider);
         return result.ServiceProvider;
     }
 

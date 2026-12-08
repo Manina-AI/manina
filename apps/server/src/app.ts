@@ -107,7 +107,7 @@ async function sameLabel(before: Uint8Array, after: Uint8Array, box: { left: num
 function misread(text: string, label: string): boolean {
   const n = edits(text, label)
   if (n >= label.length) return false
-  return n <= Math.ceil(label.length / 2) || [...text].some((ch) => !/[\p{L}\s]/u.test(ch) && !label.includes(ch))
+  return n <= Math.floor(label.length / 2) || [...text].some((ch) => !/[\p{L}\s]/u.test(ch) && !label.includes(ch))
 }
 
 /** How many letters to change, add or drop to make one text the other (Levenshtein). */

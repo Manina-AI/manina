@@ -792,24 +792,27 @@ export class IPhone implements Device {
       let after = await look(frame)
       let { seen, anywhere } = find(after)
       // A late picture can still show the pointer on its way 300 ms after a move: a place seen then, corrected from,
-      // sent it past the place by about as far. Looked at again until two pictures agree, a few times at most. The
-      // same picture again is no second look: it agrees only once no new one came for longer than the lag (the
-      // pointer moving brings new ones).
-      let since = Date.now()
-      for (let again = 0; lagging && again < 4; again++) {
+      // sent it past the place by about as far. Looked at again until two new pictures agree, or three in a row show
+      // no pointer, four new ones at most. The same picture again is no new look: once none came for longer than the
+      // lag, nothing moves (the pointer moving brings new ones). Asked every 100 ms, 12 times at most.
+      const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+      let [since, looks, unseen] = [Date.now(), 0, seen || anywhere ? 0 : 1]
+      for (let asked = 0; lagging && looks < 4 && asked < 12; asked++) {
         await Bun.sleep(100)
         signal?.throwIfAborted()
         const nextFrame = await this.frame()
-        if (Buffer.from(nextFrame).equals(Buffer.from(frame))) {
+        if (bytes(nextFrame).equals(bytes(frame))) {
           if (Date.now() - since > this.pictureLag) break
           continue
         }
+        looks++
         const next = await look(nextFrame)
         const there = find(next)
         const [a, b] = [seen ?? anywhere, there.seen ?? there.anywhere]
-        const agree = a && b ? Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 : !a && !b && again > 0
+        const agree = Boolean(a && b && Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2)
+        unseen = b ? 0 : unseen + 1
         ;[frame, after, seen, anywhere, since] = [nextFrame, next, there.seen, there.anywhere, Date.now()]
-        if (agree) break
+        if (agree || unseen >= 3) break
       }
       if (round === 0) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its

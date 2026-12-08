@@ -93,12 +93,16 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
     # Only from this network (the phone is on it), on any network profile: Windows marks many home networks Public.
     # Quoted for PowerShell and passed encoded, so no folder name changes the command run as administrator.
     $quote = { "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($args[0]) + "'" }
-    $make = "New-NetFirewallRule -DisplayName $(& $quote $rule) -Direction Inbound -Program $(& $quote $receiver) -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null"
+    $make = "New-NetFirewallRule -DisplayName $(& $quote $rule) -Direction Inbound -Program $(& $quote $receiver) -Action Allow -Profile Any -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($make))
     if (-not (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue)) {
         Write-Host 'Windows asks for an administrator once, to let the iPhone''s screen in through the firewall.'
-        try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $encoded }
-        catch { Write-Host 'No firewall rule was made: Windows asks again the first time the iPhone mirrors (choose Allow).' }
+        $made = $false
+        try {
+            $p = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
+            $made = $p.ExitCode -eq 0
+        } catch {}
+        if (-not $made) { Write-Host 'No firewall rule was made: Windows asks again the first time the iPhone mirrors (choose Allow).' }
     }
 
     Write-Host 'Update it later with: manina update'

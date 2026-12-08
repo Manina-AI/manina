@@ -17,8 +17,6 @@ export function pointerAt(before: Gray, after: Gray, x: number, y: number): [num
   if (before.width !== after.width || before.height !== after.height) return undefined
   // The video's compression shifts the edges of text the pointer sits beside by a little: when that makes what
   // differs too wide for the pointer, it is looked for again among the pixels that differ by much (the disc itself).
-  // The video's compression redraws text edges beside the pointer a little, which can widen what differs past a
-  // disc: only then is it looked at again, counting only what differs more.
   const found = discNear(before, after, x, y, STEP)
   return found.wide ? discNear(before, after, x, y, 34).at : found.at
 }
