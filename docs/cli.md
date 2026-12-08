@@ -108,7 +108,13 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
   taps the app's icon in the results. With no such icon there (looked for twice), the app is taken as not
   installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens
-  the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates).
+  the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates). Where
+  going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
+  back to it) or a text field of the app still in front: Escape first, which closes Spotlight, then the swipe up
+  from the bottom edge.
+- **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
+  finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
+  on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything

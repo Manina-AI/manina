@@ -1132,6 +1132,12 @@ class Loop {
    */
   private async unstick(why: string, bouncing: boolean, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
     this.counts.stalls++
+    // A permission alert of iOS: the pointer cannot answer it, and neither another plan nor going back gets past it.
+    const alert = await this.device.blocked?.(this.o.signal).catch(() => undefined)
+    if (alert) {
+      this.retried = true
+      return this.handBack(`the iPhone asks ${alert} Only a finger can answer this: tap your answer on the phone, then give the task again`, step, { code: "needs_person", stage: "run.decide" })
+    }
     if (bouncing) {
       // Another two rounds before it is taken for going back and forth again.
       this.bounces = 0

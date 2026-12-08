@@ -60,6 +60,11 @@ export interface Device {
   drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: the question of a permission alert of the system on the screen now ("TikTok" would like to access the
+   * Camera), which no tap of the pointer answers; undefined when there is none.
+   */
+  blocked?(signal?: AbortSignal): Promise<string | undefined>
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
   type(text: string, signal?: AbortSignal): Promise<void>
