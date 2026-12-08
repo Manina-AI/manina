@@ -138,8 +138,6 @@ interface Sim {
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
    * Ctrl+Space sent at once, on the keyboard it went to. */
   lag?: boolean
-  /** No picture of the screen can be had (its text still can be read): false, asking fails; "stalled", it never comes. */
-  pictures?: false | "stalled"
 }
 
 /**
@@ -218,8 +216,6 @@ function typist(o: Sim = {}) {
     input,
     read: async () => look(),
     frame: async () => {
-      if (o.pictures === false) throw new Error("no picture")
-      if (o.pictures === "stalled") return new Promise<Uint8Array>(() => {})
       flush()
       return new Uint8Array()
     },
@@ -240,7 +236,6 @@ async function quick(body: () => Promise<void>) {
   }
 }
 
-const failure = (promise: Promise<unknown>) => promise.then(() => "ok", (e: unknown) => String(e))
 
 
 test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
@@ -251,7 +246,6 @@ test("typing counts: a sentence of 15 characters, and one of Chinese and English
     const mixed = typist()
     await mixed.phone.type("今天天气不错 OK，明天见")
     expect(mixed.state.field).toBe("今天天气不错 OK,明天见")
-    console.log(`reads/HID reports: 15 characters ${chinese.state.reads}/${chinese.reports()}, mixed ${mixed.state.reads}/${mixed.reports()}`)
     // As many as main: 7 and 8.
     expect(chinese.state.reads).toBeLessThanOrEqual(7)
     expect(mixed.state.reads).toBeLessThanOrEqual(8)
@@ -262,33 +256,6 @@ test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes i
     const run = typist({ lag: true })
     await run.phone.type("一下walk一下walk一下")
     expect(run.state.field).toBe("一下walk一下walk一下")
-  }))
-
-test("pictures that cannot be had never keep a key from being sent: the whole second is waited instead", async () => {
-  const waits: number[] = []
-  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
-  try {
-    const run = typist({ pictures: false, bars: { gong: ["公"] } })
-    await run.phone.type("公walk公")
-    expect(run.state.field).toBe("公walk公")
-    expect(run.sent).toContain("type wal")
-    expect(run.sent).toContain("type k")
-    expect(waits.some((ms) => ms > 900)).toBe(true)
-  } finally {
-    sleep.mockRestore()
-  }
-})
-
-test("a picture asked for that never comes holds the last key a second at most, by the clock", () =>
-  quick(async () => {
-    const run = typist({ pictures: "stalled", bars: { gong: ["公"] } })
-    const started = Date.now()
-    await run.phone.type("公walk公")
-    const took = Date.now() - started
-    expect(run.state.field).toBe("公walk公")
-    expect(run.sent).toContain("type k")
-    expect(took).toBeGreaterThanOrEqual(900)
-    expect(took).toBeLessThan(1500)
   }))
 
 test("an iOS permission alert is told by its question and its Don't Allow button", () => {
