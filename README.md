@@ -6,8 +6,6 @@
 
 **Use a real phone from your terminal.**
 
-Manina is a command line tool that uses your phone for you: say what to do, and Manina's own model taps, types and swipes until it is done.<br>
-An iPhone mirrors its screen to your Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer: no extra hardware. Android phones connect over adb.<br>
 Coding agents (Claude Code, Codex) can use it too: `manina skill install` teaches them the commands.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
