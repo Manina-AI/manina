@@ -5,6 +5,7 @@ import { hint, parse, UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
+import { feedback } from "./feedback.ts"
 import { android } from "./android.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
@@ -79,6 +80,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   schedule run                     run schedules in this terminal
   history [list] | show ID|latest  runs on this computer, each with the start of its id
   history export [--output FILE]
+  feedback [RUN_ID] ["WORDS"]      tell the developers about a run (default: the last one): opens a new GitHub issue,
+                                   filled in with the run and your words, for you to read and submit (--no-open prints
+                                   its address only); nothing is sent until you submit it
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
                                    payments (auto); all (always)
@@ -110,7 +114,7 @@ const WAY_IN = new Map<string, Way>([
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "mode", "telemetry", "serve", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -197,6 +201,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "skill":
         skillCommand(out, args)
+        return 0
+      case "feedback":
+        feedback(out, args)
         return 0
       case "doctor": {
         const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]"

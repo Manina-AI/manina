@@ -336,6 +336,6 @@ test("a step says what was done before the plan line it was for, and a long sile
     'plan:\n   1. 向上滑\n   2. 点右侧"点赞"按钮',
     ' 1 swiped up      for: 点右侧"点赞"按钮',
     "   working on step 2…",
-    "step limit · 1 step · 1s · run run\nIt took 1 step without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.",
+    "step limit · 1 step · 1s · run run\nIt took 1 step without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.\nNot what you expected? Tell the developers: manina feedback run",
   ])
 })

@@ -57,6 +57,11 @@
   type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it. A
   phone a task is driving is shown as `busy`, with the task's id and goal and that `manina stop` ends it from any
   terminal, and doctor no longer fails for it; the message a busy phone gives elsewhere says `manina stop` too.
+- `manina feedback ["what went wrong"]` tells the developers about a run: it opens a new GitHub issue in your
+  browser, filled in with the last run (or `manina feedback RUN_ID`), Manina's version, the OS, the phone's model and
+  how it ended, for you to read, change and submit; nothing is sent until you do. A run that does not finish ends
+  with `Not what you expected? Tell the developers: manina feedback ID`; the interface has `/feedback`, and the page
+  a link.
 - `manina history` and `/history` show times on this computer's clock and the start of each id, and a run that
   did not finish says how it ended (handed back, max steps, stopped, error) and why. `manina history show ID` tells
   the run in words (goal, when, plan, each step, how it ended); `--json` still gives the record as kept.

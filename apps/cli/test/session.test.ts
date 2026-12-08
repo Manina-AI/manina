@@ -119,7 +119,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
   await say({ type: "end", result: result() })
   expect(session.view.run).toBeUndefined()
   // how it ended stays to be shown, with the goal and the plan it was on
-  expect(session.view.ended).toEqual({ goal: "Open Settings and go to Wi-Fi", phone: "Pixel", plan: "1. Open Settings\n2. Tap Wi-Fi", status: "done", text: undefined, steps: 1, seconds: 12 })
+  expect(session.view.ended).toEqual({ goal: "Open Settings and go to Wi-Fi", phone: "Pixel", plan: "1. Open Settings\n2. Tap Wi-Fi", status: "done", text: undefined, steps: 1, seconds: 12, id: "run-1" })
   expect(session.view.lines.find((line) => line.kind === "step")!.step).toMatchObject({ n: 1, op: "OPEN" })
   expect(session.view.lines.at(-1)!.status).toBe("done")
   expect(texts()).toEqual([

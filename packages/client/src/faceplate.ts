@@ -3,6 +3,7 @@
 
 import type { RunResult, RunStatus, Step } from "@manina/contracts"
 import { printable } from "./answers.ts"
+import { feedbackHint } from "./feedback.ts"
 
 /** The mark of each ending: a shape of its own, so that it reads without colour. */
 export const OUTCOME_MARK: Record<RunStatus, string> = { done: "■", needs: "◆", error: "✕", stopped: "□", max_steps: "▲" }
@@ -104,9 +105,9 @@ function leftToYou(text: string): string {
 
 /**
  * How a run ended, for a person: the ending, its steps, time and id; then, when it was not plainly done, what
- * happened and what to do next.
+ * happened and what to do next, and how to tell the developers (`command`: how that is typed where it is shown).
  */
-export function endingText(result: RunResult): string {
+export function endingText(result: RunResult, command?: string): string {
   const steps = result.steps.length
   const counted = `${steps} ${steps === 1 ? "step" : "steps"}`
   const head = `${OUTCOME_WORD[result.status]} · ${counted} · ${result.seconds.toFixed(0)}s · run ${result.id.slice(0, 8)}`
@@ -118,5 +119,5 @@ export function endingText(result: RunResult): string {
     stopped: "",
     max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.`,
   }[result.status]
-  return next ? `${head}\n${next}` : head
+  return [head, next, feedbackHint(result, command)].filter(Boolean).join("\n")
 }

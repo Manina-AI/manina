@@ -6,6 +6,7 @@ import type { AuthState, DeviceList, Pairing, History, IntentList, LiveRun, Live
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, plainNote, planHeading, stepWords } from "./faceplate.ts"
+import { feedbackUrl } from "./feedback.ts"
 import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
@@ -69,6 +70,10 @@ export interface Ended {
   text?: string
   steps: number
   seconds: number
+  /** Its id, for /feedback. */
+  id: string
+  /** When it was not done (and not stopped): a new GitHub issue filled in with it, to tell the developers. */
+  feedback?: string
 }
 
 /** The steps to connect an iPhone, while they are shown: each ticks by itself when it is seen to be done. */
@@ -108,6 +113,10 @@ export interface SessionOptions {
   code?: () => string
   /** How often the phones are read again, in ms (0: only when something changes here). */
   pollMs?: number
+  /** This computer's OS, said in feedback. */
+  os?: string
+  /** Open an address in the person's browser (/feedback); without it, or when it says false, the address is said. */
+  open?: (url: string) => boolean | void
 }
 
 export const HELP = `Type a goal and press Enter to start a task on the phone.
@@ -123,6 +132,8 @@ While it runs:  type a message to change it · ? alone for how far it is · ? QU
 /intents  /run NAME  /schedule          saved intents; run one; when the scheduled ones run next
 /runs  /follow ID                       the tasks going on now; follow another one
 /history                                the last tasks
+/feedback [ID] [WORDS]                  tell the developers about a task (this one, or the last): a GitHub issue
+                                        filled in for you to read and submit
 /help  /quit`
 
 /** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
@@ -474,12 +485,17 @@ export class Session {
   }
 
   private ended(result: RunResult): void {
-    this.say(result.status === "done" ? "done" : "problem", endingText(result), { status: result.status })
+    this.say(result.status === "done" ? "done" : "problem", endingText(result, "/feedback"), { status: result.status })
     const run = this.view.run
+    const feedback = result.status === "done" || result.status === "stopped" ? undefined : this.feedbackUrl(result)
     this.set({
       run: undefined,
-      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text: result.text && result.text !== result.status ? printable(result.text) : undefined, steps: result.steps.length, seconds: result.seconds },
+      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text: result.text && result.text !== result.status ? printable(result.text) : undefined, steps: result.steps.length, seconds: result.seconds, id: result.id, ...(feedback ? { feedback } : {}) },
     })
+  }
+
+  private feedbackUrl(run: RunResult | undefined, words?: string): string {
+    return feedbackUrl(run, { version: this.options.version, os: this.options.os ?? "unknown OS", actor: this.view.setup?.actor, planner: this.view.setup?.planner, words })
   }
 
   /** A question about the task, answered beside it; with no question, how far it is. */
@@ -604,6 +620,18 @@ export class Session {
       case "history": {
         const { runs } = await this.api.get<History>("/history")
         return this.say("info", runs.slice(0, 10).map(historyLine).join("\n") || "No tasks yet.")
+      }
+      case "feedback": {
+        // An id first, when one run's id starts with it; then what the person says went wrong.
+        const { runs } = await this.api.get<History>("/history")
+        const [first = "", ...more] = args
+        const named = /^[0-9a-f-]{4,}$/i.test(first) ? runs.filter((r) => r.id.startsWith(first)) : []
+        if (named.length > 1) return this.say("problem", `several tasks have an id that starts with "${first}": give more of it`)
+        const run = named[0] ?? runs.find((r) => r.id === this.view.ended?.id) ?? runs[0]
+        const url = this.feedbackUrl(run, (named[0] ? more : args).join(" "))
+        const about = run ? `task ${run.id.slice(0, 8)}` : "Manina"
+        if (!this.options.open || this.options.open(url) === false) return this.say("info", `A new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
+        return this.say("info", `Opened in your browser: a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
       }
     }
     this.say("problem", `no command /${name}: /help`)

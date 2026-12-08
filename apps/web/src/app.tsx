@@ -6,7 +6,7 @@
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // ready and done, red for stop and for what broke.
 
-import { clock, iphoneChecks, planRows, Session, stepParts, type Checks, type ConnectStep, type Connecting, type Line } from "@manina/client"
+import { clock, FEEDBACK_ASK, iphoneChecks, planRows, Session, stepParts, type Checks, type ConnectStep, type Connecting, type Line } from "@manina/client"
 import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
@@ -398,6 +398,13 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                       {ENDED[ended.status]} · {ended.steps} steps · {clock(ended.seconds)}
                     </span>
                     {ended.text && <p>{ended.text}</p>}
+                    {ended.feedback && (
+                      <p>
+                        <a href={ended.feedback} target="_blank" rel="noopener noreferrer">
+                          {FEEDBACK_ASK}
+                        </a>
+                      </p>
+                    )}
                   </div>
                   <button className="btn" onClick={() => reuse(ended.goal)}>
                     Reuse goal

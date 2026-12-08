@@ -8,7 +8,9 @@ themselves are in [cli.md](cli.md).
 - **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
   provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
-  while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
+  while it ran (those that came too late for it to act on too), and for a run that did not finish what ended it
+  (`failure`, a word from the usage stats' list). It is kept in `runs.jsonl` in the config dir. `manina feedback`
+  puts a run into a new GitHub issue in your browser, and only you send it, by submitting it there.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
   something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
   For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order

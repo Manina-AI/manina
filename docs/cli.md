@@ -157,7 +157,7 @@ box. Type a goal to start a task and watch its plan and steps come; they go into
 While it runs, what you type is a message that changes it, `?` alone says how far it is, `? QUESTION` asks about it
 (answered by a chat model of your own only), and its own questions are answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
 what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab or Enter puts a choice in, and Enter runs it. They are `/phone`,
-`/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
+`/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and Ctrl+C twice or Ctrl+D on an empty box leaves. It is one more client of the same server: a task started in it
 goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
@@ -182,6 +182,7 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 | Save a task as an intent, with a schedule | `manina intents add "Wi-Fi check" "Open Settings, go to Wi-Fi" --daily 08:30` |
 | Run schedules in the background (launchd / systemd) | `manina schedule install` |
 | See what was run | `manina history` |
+| Tell the developers a run went wrong | `manina feedback "it kept opening the wrong chat"` |
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
@@ -408,6 +409,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer, at this computer's time; the list starts each with its id and, for a run that did not finish, ends with how it ended and why; `show` takes the start of an id and tells the run in words (`--json`: the record as kept) |
+| `feedback [RUN_ID] ["WORDS"] [--no-open]` | tell the developers about a run (the last one unless RUN_ID, the start of its id): opens a new issue on github.com/Manina-AI/manina in your browser, filled in with your words, Manina's version, the OS, the phone's model, the actor and planner, how the run ended (with its failure code) and the run as `history show` tells it, long runs with steps left out from the middle. Nothing is sent by Manina: you read it, delete anything private and submit it, or close the tab. It prints the address too, and only prints it with `--no-open`, with `--json` (`{url, run}`) or when not in a terminal. A run that did not finish (not one you stopped) ends with `Not what you expected? Tell the developers: manina feedback ID`; in the interface that is `/feedback`, and on the page a link |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
 | `android [status] [--phone android:SERIAL]`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT` | an Android phone: whether it takes input, video or screenshots, how taps arrive; pairing and connecting over Wi-Fi (a wrapper over `adb pair` and `adb connect`) |
 | `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
