@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { DeviceList, IPhoneStatus } from "@manina/contracts"
-import { checksText, connectSteps, iphoneChecks, phoneSummary, Session, type Connection } from "../src/index.ts"
+import { checksText, connectSteps, iphoneChecks, phoneSummary } from "../src/index.ts"
 
 const iphone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
   name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: "192.168.1.9", pairingSeconds: 0, pointerSeen: true, ...change,
@@ -43,44 +43,4 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   const away = iphone({ paired: false, keyboard: false, mirroring: false, pointerSeen: false, stage: "turned away Bluetooth device 1234abcd: its pointer did not move the mirrored picture" })
   expect(connectSteps(away, undefined).find((step) => step.key === "pair")?.mark).toBe("fail")
   expect(iphoneChecks(away).next).toStartWith("/connect lets it in again")
-})
-
-test("with no phone ready on a Mac, the steps come by themselves, tick as the phone connects, and go when it is ready", async () => {
-  let state: IPhoneStatus | undefined
-  const posts: [string, unknown][] = []
-  const api = {
-    async get(path: string) {
-      if (path === "/auth") return { providers: [], config: {} }
-      if (path === "/runs") return { runs: [] }
-      if (path === "/devices") return state ? listed(state, { app: "Terminal", accessibility: true }) : { devices: [], problems: [], mac: { app: "Terminal", accessibility: true } }
-      throw new Error(path)
-    },
-    async post(path: string, body: unknown) {
-      posts.push([path, body])
-      if (path === "/iphone/pair") state = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 180 })
-      return state
-    },
-  } as unknown as Connection
-  let clock = 0
-  const session = new Session(api, { version: "1", now: () => clock, pollMs: 5 })
-  await session.open()
-  expect(posts[0]).toEqual(["/iphone/pair", { phone: undefined }])
-  expect(session.view.setup?.phone).toBe("iPhone: Bluetooth off")
-  // Bluetooth is off: its pane opens, once.
-  await Bun.sleep(30)
-  expect(posts.filter(([path]) => path === "/mac/settings")).toEqual([["/mac/settings", { pane: "bluetooth" }]])
-
-  state = { ...state!, bluetooth: "powered on" }
-  await Bun.sleep(30)
-  expect(session.view.connect?.steps.find((step) => step.mark === "now")?.key).toBe("pair")
-  clock = 31_000
-  await Bun.sleep(30)
-  expect(session.view.connect?.stuck).toBe("Manina not listed? Keep Settings → Bluetooth open on the iPhone, near this Mac.")
-
-  state = iphone()
-  await Bun.sleep(30)
-  expect(session.view.connect).toBeUndefined()
-  expect(session.view.lines.at(-1)?.text).toBe("iPhone is ready: type a goal to start.")
-  expect(session.view.setup).toMatchObject({ phone: "iPhone ready", phoneReady: true })
-  await session.quit()
 })

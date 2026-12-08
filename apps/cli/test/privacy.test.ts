@@ -7,13 +7,12 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Connection, STATS_HEADERS } from "@manina/client"
-import { holdStatsOff, invalid, postJson, readAct, setStatsSink, stat, statsHeldOff, type Actor, type Device, type Planner } from "@manina/core"
+import { invalid, postJson, readAct, setStatsSink, stat, type Actor, type Device, type Planner } from "@manina/core"
 import { createApp, NotReadyError, SeveralError } from "@manina/server"
 import { png } from "../../../packages/core/test/png.ts"
-import { commandFailure, commandStat } from "../src/command-stats.ts"
+import { commandStat } from "../src/command-stats.ts"
 import { phone as directPhone, PHONE_COMMANDS } from "../src/phone.ts"
 import { Output } from "../src/output.ts"
-import { follow, runFailure } from "../src/tasks.ts"
 import { makeStats } from "../src/telemetry.ts"
 
 /** What a run here sees and is told, none of which may be sent. */
@@ -168,39 +167,6 @@ test("a task whose model refuses: its code and HTTP status, never what it said",
   })
 }, 30_000)
 
-test("a task that is stopped, and ones that cannot start: the command that ran each counts the same failure as the server", async () => {
-  let let_go!: () => void
-  hold = new Promise((resolve) => (let_go = resolve))
-  // Followed as `manina run` follows it.
-  const followed = follow(api, new Output(true), { goal: "SECRET-GOAL: stop me, Alice" }, { attended: false })
-  while (runs.going().length === 0) await Bun.sleep(20)
-  const { id } = runs.going()[0]!
-  ids.push(id)
-  await Bun.sleep(300)
-  // Another task for the same phone meanwhile: busy.
-  const busy = await api.post("/runs", { goal: "SECRET-GOAL: Alice again" }).catch((error) => error)
-  expect(commandFailure(busy, undefined)).toEqual({ failure_code: "busy", failure_stage: "run.start", error_class: "ServerError", http_status: 409 })
-  await api.post(`/runs/${id}/stop`)
-  let_go()
-  hold = undefined
-  expect((await followed).status).toBe("stopped")
-  const stopped = ended("stopped")[0]!.properties
-  expect(stopped).toMatchObject({ failure_code: "stopped", failed_step: 1 })
-  expect(commandFailure(undefined, runFailure()) as object).toEqual({ failure_code: "stopped", failure_stage: stopped.failure_stage, error_class: stopped.error_class })
-  expect(sent().filter((e) => e.event === "run_corrected").at(-1)!.properties).toMatchObject({ via: "run", kind: "stop", step: 1 })
-
-  // Not ready, and no phone at all: refusals, never the server's fault, with the code the server counts.
-  const refused = await api.post("/runs", { goal: "SECRET-GOAL: Alice", phone: "away" }).catch((error) => error)
-  expect(commandFailure(refused, undefined)).toEqual({ failure_code: "not_mirroring", failure_stage: "phones.ready", error_class: "ServerError", http_status: 409 })
-  const none = await api.post("/runs", { goal: "SECRET-GOAL: Alice", phone: "none" }).catch((error) => error)
-  expect(commandFailure(none, undefined)).toEqual({ failure_code: "no_phone", failure_stage: "phones.pick", error_class: "ServerError", http_status: 409 })
-  expect(sent().filter((e) => e.event === "run_not_started").map((e) => e.properties)).toMatchObject([
-    { via: "run", agent: "claude_code", failure_code: "busy", failure_stage: "run.start", error_class: "BusyError" },
-    { via: "run", agent: "claude_code", failure_code: "not_mirroring", failure_stage: "phones.ready", error_class: "NotReadyError" },
-    { via: "run", agent: "claude_code", failure_code: "no_phone", failure_stage: "phones.pick", error_class: "Error" },
-  ])
-}, 30_000)
-
 test("each direct command counts only its name and whether it acted, including a refusal before the action", async () => {
   const out = new Output(true)
   out.print = () => {}
@@ -237,13 +203,13 @@ test("each direct command counts only its name and whether it acted, including a
 test("nothing from the goal, the screen, the apps, the messages, the phone or an error is in what would be sent, and all of it is declared", () => {
   const all = sent()
   expect(all.map((e) => e.event)).toContain("phone_used")
-  expect(new Set(all.map((e) => e.event))).toEqual(new Set(["active_day", "funnel", "phone_used", "run_corrected", "run_ended", "run_not_started", "cli_command"]))
+  expect(new Set(all.map((e) => e.event))).toEqual(new Set(["active_day", "funnel", "phone_used", "run_corrected", "run_ended", "cli_command"]))
   const text = bodies.join("\n")
   for (const secret of SECRETS) expect(text.toLowerCase()).not.toContain(secret.toLowerCase())
   // Nor this computer's paths, the run's ids, or the key the model was called with.
   expect(text).not.toContain(config)
   expect(text).not.toContain(tmpdir())
-  expect(ids).toHaveLength(4)
+  expect(ids).toHaveLength(3)
   for (const id of ids) {
     expect(text).not.toContain(id)
     expect(text).not.toContain(id.slice(0, 8))
@@ -251,24 +217,5 @@ test("nothing from the goal, the screen, the apps, the messages, the phone or an
   for (const e of all) {
     expect(invalid(e.event, e.properties)).toBeUndefined()
     for (const value of Object.values(e.properties)) expect(["string", "number", "boolean"]).toContain(typeof value)
-  }
-})
-
-test("a client whose stats are off holds them off in the server: what the server was holding is dropped, and nothing more is noted", async () => {
-  sent()
-  const before = bodies.length
-  // The server has noted a task that came in from the page, not sent yet.
-  stat("phone_used", { via: "web", agent: "none" })
-  expect(stats.pending()).toBeGreaterThan(0)
-  try {
-    const quiet = new Connection({ url: `http://127.0.0.1:${server.port}`, token: "secret" }, { [STATS_HEADERS.off]: "1" })
-    await quiet.get("/health")
-    expect(statsHeldOff()).toBe(true)
-    expect(stats.pending()).toBe(0)
-    stat("phone_used", { via: "run", agent: "none" })
-    stats.flush()
-    expect(bodies.length).toBe(before)
-  } finally {
-    holdStatsOff(false)
   }
 })

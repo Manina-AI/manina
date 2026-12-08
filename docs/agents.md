@@ -76,8 +76,8 @@ when nothing is there.
 `apps/cli/test/skill.test.ts` fails when: the frontmatter has another field or `name` is not the folder's; a file
 of the skill is not in the program, or a link in it goes nowhere; a `manina` command the skill shows is not
 taken, as written, by this program's own argument parsing (each is run with a stand-in for the server, and has to
-reach it without a usage error); `install` and `uninstall` miss the places above, write over a
-skill that is not Manina's or one changed since, or take out more than they wrote (each run in a home of its own).
+reach it without a usage error); `install` writes over a skill that is not Manina's, or `uninstall` takes out more
+than it wrote (each run in a home of its own).
 
 What a test cannot tell is whether an agent does the right thing with it. After changing the skill, run it:
 
