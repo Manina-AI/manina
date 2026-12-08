@@ -384,6 +384,8 @@ const SAME_PLACE = 30
  * limit bounds them.
  */
 const MAX_CHECKS = 3
+/** A step that names a key: a quoted label of three characters at most. */
+const KEY = /["“「'][^"“”「」']{1,3}["”」']/
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
 const BACKWARD = 2
 /** Steps in a row that came back to the screen of two steps before (A B A B A) before it is going back and forth. */
@@ -520,7 +522,7 @@ class Loop {
   private streak = 0
   private attempts = 0
   /**
-   * iPhone, a plan with two steps of the same words (the keys of a sum on a calculator, four of them "+"): its steps
+   * iPhone, a plan with the same key twice (the keys of a sum on a calculator, four of them "+"; see KEY): its steps
    * are done in order, one at a time. The actor is shown only the step that is due, `at` (0 the first), and its
    * history from when that step became due; the step after it is due once something was done for this one
    * (`acted`) and the screen changed. The actor cannot tell such steps apart to choose among them: on the real
@@ -819,7 +821,10 @@ class Loop {
    */
   private dueIn(shown: Tagged): boolean {
     const all = planLines(shown.plan)
-    const ordered = this.ios && new Set(all).size < all.length
+    // Only where a step is one tap for sure: the step there twice names a key, a label of three characters at most
+    // ("+", "11", "AC"). A step like "Add a photo", there twice, takes more than one action each time, and is left
+    // to the actor.
+    const ordered = this.ios && all.some((line, i) => all.indexOf(line) !== i && KEY.test(line))
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
@@ -1110,7 +1115,9 @@ class Loop {
       await this.take(fresh, shot)
       return "go"
     }
-    if (this.checkedAt === this.acted && this.checks < MAX_CHECKS) return "disputed"
+    // A plan done in order to its end, found not done, and nothing done since: asked again it would be asked at
+    // every step (the person's own steps stay the plan), whatever checks are left.
+    if (this.checkedAt === this.acted && (this.dueDone || this.checks < MAX_CHECKS)) return "disputed"
     const checked = this.dueDone
       ? await this.check(shot, "next", "every step of the plan is done: checking the screen against the goal")
       : await this.check(shot, "done", "checking the screen against the goal")

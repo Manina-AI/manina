@@ -315,7 +315,7 @@ On an iPhone (an Android run does none of what follows):
   your own steps). If a cycle is detected with no visual planner or no checks left, the run asks you or ends as
   `needs` with failure code `stuck`. If the check fails, the code is `not_done`. This also applies with
   `--max-steps 0`.
-- A plan with two steps of the same words (the keys of a sum on a calculator, a number with a digit twice) is done
+- A plan with the same key twice (the keys of a sum on a calculator, a number with a digit twice) is done
   in order, one step at a time: the actor is shown only the step that is due, and the next is due once the screen
   changed after it. When every step is done, the planner looks at the screen and writes the steps that come after,
   or says the goal is done: this is how a task longer than one plan (12 steps) goes on, and these looks are not
