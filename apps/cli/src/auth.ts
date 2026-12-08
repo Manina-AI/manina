@@ -125,7 +125,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     if (provider.id !== "typesafe") {
       const { models } = await api.get<{ models: Model[] }>(`/models?provider=${encodeURIComponent(provider.id)}`)
       if (interactive() && !a.value("key") && models.length > 0) {
-        // Choose what its models do, the way opencode asks for a model after connecting.
+        // Choose what its models do, asked right after connecting.
         const config = { ...state.config }
         const pick = async (message: string, list: Model[]) =>
           answered(await autocomplete({ message, maxItems: 10, options: [{ value: "", label: "Leave as it is" }, ...list.map((m) => ({ value: m.id, label: m.name, hint: m.id }))] }))
