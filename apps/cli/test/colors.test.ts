@@ -29,7 +29,7 @@ test("doctor colors the mark of each check in a terminal, and nothing else", asy
   const [colored, plain] = said
   expect(colored).toContain("\x1b[32mok  \x1b[39m  server")
   expect(colored).toContain("\x1b[31mFAIL\x1b[39m  mirroring  off: there is no picture")
-  expect(colored).toContain("\x1b[33mnote\x1b[39m  account")
+  expect(colored).toContain("\x1b[31mFAIL\x1b[39m  account    not signed in to Manina: no task can run")
   expect(plain).not.toContain("\x1b")
   expect(colored!.replace(/\x1b\[\d+m/g, "")).toBe(plain!)
 })

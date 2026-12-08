@@ -4,7 +4,7 @@
 import { ServerError, type Connection } from "./connection.ts"
 import type { AuthState, DeviceList, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
-import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, plainNote, planHeading, stepWords } from "./faceplate.ts"
 import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
@@ -603,7 +603,7 @@ export class Session {
       }
       case "history": {
         const { runs } = await this.api.get<History>("/history")
-        return this.say("info", runs.slice(0, 10).map((r) => `${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps  ${r.goal}`).join("\n") || "No tasks yet.")
+        return this.say("info", runs.slice(0, 10).map(historyLine).join("\n") || "No tasks yet.")
       }
     }
     this.say("problem", `no command /${name}: /help`)

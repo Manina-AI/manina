@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { confirmCode, describeProgress, printable, readAnswer, readFinal } from "../src/index.ts"
+import { confirmCode, describeProgress, describeRun, historyLine, printable, readAnswer, readFinal } from "../src/index.ts"
 
 test("only yes, no and Enter answer a question: anything else typed was meant as a message", () => {
   expect(readAnswer("y")).toBe(true)
@@ -51,4 +51,17 @@ test("progress is told in a few lines: the goal, what was sent, the plan, each s
 
 test("what a model or the phone wrote is printed without the characters a terminal acts on", () => {
   expect(printable("\u001b[2K\u001b[1Ait says 12\r\u0007\nnext\tline \u009b31m")).toBe("[2K[1Ait says 12\nnext\tline 31m")
+})
+
+test("a past run is told on this computer's clock, with how it ended and why it stopped short", () => {
+  const at = "2026-12-08T07:16:00Z"
+  const local = new Date(at)
+  const two = (n: number) => String(n).padStart(2, "0")
+  const when = `${local.getFullYear()}-${two(local.getMonth() + 1)}-${two(local.getDate())} ${two(local.getHours())}:${two(local.getMinutes())}`
+  const run = { id: "16aeb154aaaa", at, goal: "Open Douyin and read my followers", phone: "iPhone", planner: "auto" as const, plan: "1. Open Douyin", status: "max_steps" as const, text: "stopped after 60 steps without finishing (--max-steps)", seconds: 192, steps: [{ n: 1, op: "TAP", text: "Open Douyin", capture_ms: 1, act_ms: 1 }] }
+  expect(historyLine(run)).toBe(`16aeb154  ${when}  max steps    1 steps  192s  Open Douyin and read my followers  · stopped after 60 steps without finishing (--max-steps)`)
+  expect(historyLine({ ...run, status: "done", text: "done" })).not.toContain("·")
+  expect(describeRun({ ...run, status: "needs", text: 'type "hello"' })).toBe(
+    [`16aeb154 · ${when} · iPhone`, "goal: Open Douyin and read my followers", "plan:", "   1. Open Douyin", " 1 tapped  for: Open Douyin", 'ended: handed back · 1 steps · 192s · type "hello"'].join("\n"),
+  )
 })
