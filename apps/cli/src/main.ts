@@ -1,10 +1,11 @@
 import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
 import { connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
-import { parse, UsageError } from "./args.ts"
+import { hint, parse, UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
+import { feedback } from "./feedback.ts"
 import { android } from "./android.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
@@ -18,7 +19,6 @@ import { offBecause, setOff } from "./telemetry.ts"
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
-  --plain                          the same without the splash, the cards and the full window (or MANINA_PLAIN=1)
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)
 
@@ -81,6 +81,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   schedule run                     run schedules in this terminal
   history [list] | show ID|latest  runs on this computer, each with the start of its id
   history export [--output FILE]
+  feedback [RUN_ID] ["WORDS"]      tell the developers about a run (default: the last one): opens a new GitHub issue,
+                                   filled in with the run and your words, for you to read and submit (--no-open prints
+                                   its address only); nothing is sent until you submit it
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
                                    payments (auto); all (always)
@@ -111,7 +114,22 @@ const WAY_IN = new Map<string, Way>([
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
-const unknown = (command: string) => new UsageError(`unknown command "${command}" (manina help)`)
+/** Every command's name, for a guess at one mistyped. */
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "update", "version", "help"]
+const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
+
+/** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
+export function usageOf(command: string): string {
+  const lines: string[] = []
+  let taking = false
+  for (const line of USAGE.split("\n")) {
+    // An entry starts two spaces in; what is set further in goes on from it.
+    if (/^  \S/.test(line)) taking = line.slice(2).split(/[\s|]/)[0] === command
+    else if (!line.startsWith("   ")) taking = false
+    if (taking) lines.push(line)
+  }
+  return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
+}
 /** The commands the server answers, as `main` takes them. */
 const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
@@ -123,14 +141,17 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
   const [command, ...args] = commandArgs(argv)
   const out = new Output(json(argv))
   try {
+    // `manina COMMAND --help`: that command's lines of the usage, before anything is reached or started.
+    if (command && !["help", "-h", "--help"].includes(command) && optionsOf(args).includes("--help")) {
+      process.stdout.write(usageOf(command === "intent" ? "intents" : command === "schedules" ? "schedule" : command))
+      return 0
+    }
     switch (command) {
       case undefined:
-      case "--plain":
         // In a terminal, with nothing asked for: the interface to stay in.
         if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
           ran.interface = true
-          const plain = command === "--plain" || Boolean(process.env.MANINA_PLAIN)
-          return await (await import("./tui/index.tsx")).tui(await connectTo("tui"), { plain })
+          return await (await import("./tui/index.ts")).tui(await connectTo("tui"))
         }
         process.stdout.write(USAGE)
         return 0
@@ -181,6 +202,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "skill":
         skillCommand(out, args)
+        return 0
+      case "feedback":
+        feedback(out, args)
         return 0
       case "doctor": {
         const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]"

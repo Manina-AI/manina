@@ -843,7 +843,7 @@ test("a run that had no model to answer is told about by one connected later, wi
   setTimeout(open, 100)
   await follow(id, async (ask) => {
     expect(await api.get(`/runs/${id}`)).toMatchObject({ plan: "1. Go back", phase: "asking" })
-    expect(api.post(`/runs/${id}/ask`, { question: "how far are you?" })).rejects.toThrow("no connected model answers in words")
+    expect(api.post(`/runs/${id}/ask`, { question: "how far are you?" })).rejects.toThrow("only a chat model of your own answers a question in words")
     const now = talker("test/seer", true)
     answerer = now.model
     expect(await api.post(`/runs/${id}/ask`, { question: "how far are you?" })).toMatchObject({ model: "test/seer", sawScreen: false })

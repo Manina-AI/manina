@@ -6,8 +6,6 @@
 
 **在终端里使用一部真实的手机。**
 
-Manina 是一个替你使用手机的命令行工具：说出要做什么，Manina 自己的模型就会点击、输入、滑动，直到完成。<br>
-iPhone 通过 AirPlay 把屏幕镜像到你的 Mac 或 Windows 电脑，电脑作为它的蓝牙键盘和指针：不需要额外硬件。Android 手机通过 adb 连接。<br>
 coding agent（Claude Code、Codex）也能用它：`manina skill install` 教会它们这些命令。
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -15,7 +13,6 @@ coding agent（Claude Code、Codex）也能用它：`manina skill install` 教�
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#android)
-[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 [manina.ai](https://manina.ai) · [English](README.md) · 简体中文
 
@@ -48,19 +45,18 @@ irm https://manina.ai/install.ps1 | iex
 
 ### iPhone
 
-iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在与手机同一 Wi-Fi 的电脑上：
+iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上打开 `manina`：还没有可用的手机时，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
 
-```sh
-manina iphone pair
+```
+Connect your iPhone
+    ✓ Mac: Bluetooth on, permission given
+    ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+    · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
-然后在 iPhone 上：
-
-1. **设置 > 蓝牙**：选择 **Manina**（可能显示为 Mac 的名字；从 Windows 连接时显示为这台电脑的名字），点“配对”。
-2. **控制中心 > 屏幕镜像 > Manina**。
-3. **设置 > 辅助功能 > 触控 > 辅助触控**：打开，让指针显示出来；在 **指针设备** 下关闭 **始终显示菜单**。
-
-配对只需一次；之后只要手机在镜像，Manina 就能使用它。
+Mac 上需要打开或允许的东西（蓝牙，或者给终端开辅助功能权限，让 Mac 自己的配对提示被自动点掉），系统设置会直接打开到那一页。Windows 电脑在 iPhone 上以它自己的名字出现，配对由它自动确认。手机和电脑要在同一个 Wi-Fi。
+配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
 ### Android

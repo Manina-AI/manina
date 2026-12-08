@@ -1,0 +1,219 @@
+// What every interface says about connecting a phone, in the same words: an iPhone's three checks (Bluetooth,
+// keyboard and pointer, mirroring) with the one thing to do next, the steps to connect one from a Mac, and the few
+// words for the phone under the input box. The terminal interface, the page and `manina iphone pair` draw these.
+
+import type { DeviceInfo, DeviceList, IPhoneStatus, MacState, SettingsPane } from "@manina/contracts"
+
+/** A step done, the one being waited on now, one still to come, one to see to beside the others, or one that failed. */
+export type Mark = "done" | "now" | "todo" | "warn" | "fail"
+
+export interface ConnectStep {
+  /** What the step is, the same across polls: the session times how long the one waited on has been so. */
+  key: "bluetooth" | "accessibility" | "pair" | "assistive" | "mirroring"
+  where: "Mac" | "PC" | "iPhone"
+  /** What to do there, with the exact menu path. */
+  what: string
+  mark: Mark
+  /** Said beside it, dimmed: what may help that cannot be seen from here. */
+  aside?: string
+  /** The most common cause, said when the step has been waited on for a while. */
+  stuck?: string
+  /** The System Settings pane that is where this is done. */
+  pane?: SettingsPane
+}
+
+/** An iPhone's three links, each up or not, and the one thing to do next when one is not. */
+export interface Checks {
+  bluetooth: boolean
+  keyboard: boolean
+  mirroring: boolean
+  next?: string
+}
+
+/** The phone under the input box: what it is called and whether it is ready, or what it lacks. */
+export interface PhoneSummary {
+  text: string
+  ready: boolean
+  /** There is a phone at all. */
+  any: boolean
+}
+
+/** How long the step waited on is let be before its most common cause is said, in ms. */
+export const STUCK_MS = 30_000
+
+/** The Bluetooth helper is older than this Manina (`HELPER_OUTDATED` in the core). */
+const outdated = (bluetooth: string) => bluetooth.startsWith("the Bluetooth helper is older")
+
+/** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
+export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
+
+/** The phone forgot this Mac (it was forgotten in its Bluetooth settings): it is to pair again on the phone. */
+const forgotMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone/.test(s.stage)
+
+/** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */
+export function iphoneLabel(device: Pick<DeviceInfo, "id">): string {
+  return device.id === "iphone" ? "iPhone" : `iPhone ${device.id.slice("iphone:".length)}`
+}
+
+/** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
+export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
+  const app = mac?.app ?? "your terminal"
+  // A Windows PC is listed on the iPhone under its own name, and turns Bluetooth on in its Settings.
+  const pc = mac?.windows
+  const where = pc ? "PC" : "Mac"
+  const here = pc ? "this PC" : "this Mac"
+  const name = pc?.name ?? "Manina"
+  const steps: ConnectStep[] = []
+  const bt = s?.bluetooth ?? "starting"
+  const btOn = bt === "powered on"
+  steps.push(
+    btOn
+      ? { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "done" }
+      : bt === "powered off"
+        ? pc
+          ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth on", mark: "now" }
+          : { key: "bluetooth", where, what: "Control Centre → Bluetooth → turn it on", mark: "now", pane: "bluetooth" }
+        : bt === "permission denied"
+          ? { key: "bluetooth", where: "Mac", what: `System Settings → Privacy & Security → Bluetooth → turn on ${app}`, mark: "now", pane: "bluetooth-privacy", stuck: "Turned it on and it still says so? Run `manina serve --stop`, then open manina again." }
+          : outdated(bt)
+            ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
+            : { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "now", aside: bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt, stuck: "Bluetooth does not start? Run `manina serve --stop`, then open manina again." },
+  )
+  // The Mac's own prompt comes while a phone pairs: it is clicked for the person when the app may click.
+  if (mac?.accessibility !== undefined && !s?.keyboard) {
+    steps.push(
+      mac.accessibility
+        ? { key: "accessibility", where: "Mac", what: `${app} may click Connect for you (Accessibility)`, mark: "done" }
+        : { key: "accessibility", where: "Mac", what: `System Settings → Privacy & Security → Accessibility → turn on ${app}`, mark: "warn", aside: "or click Connect when the Mac asks", pane: "accessibility" },
+    )
+  }
+  const away = s !== undefined && turnedAway(s)
+  const pair: ConnectStep = away
+    ? { key: "pair", where: "iPhone", what: "its pointer did not show on the mirrored picture, so it was turned away", mark: "fail", aside: "turn AssistiveTouch on, then /connect" }
+    : s?.keyboard
+      ? { key: "pair", where: "iPhone", what: `Settings → Bluetooth → ${name} → Pair`, mark: "done" }
+      : s?.paired && !forgotMac(s)
+        ? { key: "pair", where: "iPhone", what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
+        : {
+            key: "pair",
+            where: "iPhone",
+            what: `Settings → Bluetooth → ${name} → Pair`,
+            mark: "todo",
+            aside: pc ? "this PC's name" : "it may show as this Mac's name",
+            stuck: !s?.pairingSeconds
+              ? "The time to pair is over: /connect opens it again."
+              : mac?.accessibility === false
+                ? "The Mac asks too: click Connect on its prompt."
+                : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
+          }
+  steps.push(pair)
+  const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)
+  steps.push({
+    key: "assistive",
+    where: "iPhone",
+    what: "Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    mark: seen ? "done" : s?.keyboard ? "warn" : "todo",
+    ...(seen ? {} : { aside: "and its Pointer Devices → Always Show Menu off" }),
+  })
+  const receiver = s?.receiver ?? "Manina"
+  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
+  steps.push({
+    key: "mirroring",
+    where: "iPhone",
+    what: `Control Centre → Screen Mirroring → ${receiver}`,
+    mark: s?.mirroring ? "done" : "todo",
+    ...(why && !s?.mirroring ? { aside: why } : {}),
+    stuck: `${receiver} not listed? The iPhone and ${here} must be on the same Wi-Fi.`,
+  })
+  // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.
+  if (!steps.some((step) => step.mark === "now" || step.mark === "fail")) {
+    const now = steps.find((step) => (step.key === "pair" || step.key === "mirroring") && step.mark === "todo")
+    if (now) now.mark = "now"
+  }
+  return steps
+}
+
+/** The step waited on now, or the one that failed. */
+export const currentStep = (steps: ConnectStep[]) => steps.find((step) => step.mark === "now" || step.mark === "fail")
+
+/** Whether every step that can be seen is done: the iPhone is ready. */
+export const allDone = (steps: ConnectStep[]) => steps.every((step) => step.mark === "done" || step.key === "accessibility")
+
+/** "on the iPhone, Settings → …": a step as the thing to do next. */
+const doNext = (step: ConnectStep) => `on the ${step.where}, ${step.what}${step.aside ? ` (${step.aside})` : ""}`
+
+/** An iPhone's three checks, and the one thing to do next. */
+export function iphoneChecks(s: IPhoneStatus, mac?: MacState): Checks {
+  const checks = { bluetooth: s.bluetooth === "powered on", keyboard: s.keyboard, mirroring: s.mirroring }
+  if (checks.bluetooth && checks.keyboard && checks.mirroring) return checks
+  let next: string
+  if (turnedAway(s)) next = "/connect lets it in again: its pointer did not show on the picture (turn AssistiveTouch on first)"
+  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${mac?.windows?.name ?? "Manina"} → Pair`
+  else {
+    const step = currentStep(connectSteps(s, mac).filter((step) => step.key !== "accessibility"))
+    next = step ? doNext(step) : "wait a moment"
+  }
+  return { ...checks, next }
+}
+
+/** The checks as two lines of text: the three marks, and under them what to do next. */
+export function checksText(label: string, checks: Checks, mark = (ok: boolean) => (ok ? "✓" : "✗")): string[] {
+  const row = `${label.padEnd(7)} ${mark(checks.bluetooth)} Bluetooth   ${mark(checks.keyboard)} Keyboard & pointer   ${mark(checks.mirroring)} Mirroring`
+  return checks.next ? [row, `${" ".repeat(Math.max(7, label.length) + 1)}Next: ${checks.next}`] : [row]
+}
+
+/** What an iPhone lacks, in a word or two, for the line under the input box. */
+function lacks(s: IPhoneStatus): string {
+  if (outdated(s.bluetooth)) return "helper out of date"
+  if (s.bluetooth === "powered off") return "Bluetooth off"
+  if (s.bluetooth === "permission denied") return "Bluetooth not allowed"
+  if (s.bluetooth !== "powered on") return "Bluetooth starting"
+  if (turnedAway(s)) return "turned away"
+  if (!s.paired) return s.pairingSeconds ? "pairing" : "not paired"
+  if (!s.keyboard) return "not connected"
+  if (s.otherPicture) return "another iPhone's picture"
+  return "not mirroring"
+}
+
+/** Whether a phone listed can be used now. */
+export const isReady = (device: DeviceInfo) => device.state === "device"
+
+/** The --phone value of a phone listed. */
+export const specOf = (device: DeviceInfo) => (device.platform === "iphone" ? device.id : `${device.platform}:${device.id}`)
+
+/** One phone in a few words: its name and "ready", or what it lacks. */
+export function summarize(device: DeviceInfo): PhoneSummary {
+  const ready = isReady(device)
+  if (device.platform === "iphone") {
+    const label = iphoneLabel(device)
+    if (ready) return { text: `${label} ready`, ready, any: true }
+    return { text: `${label}: ${device.iphone ? lacks(device.iphone) : device.state ?? "not ready"}`, ready, any: true }
+  }
+  const label = device.name ?? (device.platform === "android" ? "Android" : "Simulator")
+  if (ready) return { text: `${label} ready`, ready, any: true }
+  return { text: `${label}: ${device.state === "unauthorized" ? "allow USB debugging on it" : device.state ?? "not ready"}`, ready, any: true }
+}
+
+/**
+ * The phone the line under the input box is about: the one chosen with /phone, else the first ready, else the
+ * first iPhone, else the first phone. None: "no phone", and on a Mac how to connect one.
+ */
+export function phoneSummary(list: DeviceList | undefined, chosen = ""): PhoneSummary {
+  const devices = list?.devices ?? []
+  const named = chosen ? devices.find((d) => specOf(d) === chosen || (chosen === "iphone" && d.platform === "iphone") || (chosen === "android" && d.platform === "android")) : undefined
+  if (chosen && !named) return { text: chosen, ready: false, any: devices.length > 0 }
+  const device = named ?? devices.find(isReady) ?? devices.find((d) => d.platform === "iphone") ?? devices[0]
+  if (device) return summarize(device)
+  return { text: list?.mac ? "no phone: /connect" : "no phone", ready: false, any: false }
+}
+
+/** The iPhone the steps follow: the one pairing now, else the one named, else the first that is not ready. */
+export function connecting(list: DeviceList | undefined, spec?: string): DeviceInfo | undefined {
+  const iphones = (list?.devices ?? []).filter((d) => d.platform === "iphone")
+  return (
+    iphones.find((d) => (d.iphone?.pairingSeconds ?? 0) > 0) ??
+    (spec ? iphones.find((d) => d.id === spec || d.iphone?.name === spec.replace(/^iphone:/, "")) : undefined) ??
+    iphones.find((d) => !isReady(d)) ??
+    iphones[0]
+  )
+}

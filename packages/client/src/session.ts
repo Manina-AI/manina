@@ -2,9 +2,12 @@
 // what was typed. The terminal interface (apps/cli/src/tui) and the page in a browser (apps/web) are views of it.
 
 import { ServerError, type Connection } from "./connection.ts"
-import type { AuthState, DeviceList, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import type { Account, AuthState, DeviceList, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
-import { confirmCode, describeProgress, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
+import { endingText, forPerson, plainNote, planHeading, stepWords, usd } from "./faceplate.ts"
+import { feedbackHint, feedbackUrl } from "./feedback.ts"
+import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
 export function whenNext(row: ScheduleState["schedules"][number]): string {
@@ -25,6 +28,8 @@ export interface Line {
   question?: string
   /** The action a "step" line tells, for a view that sets it in columns. */
   step?: Step
+  /** A list of what and what it does (the commands, the models), for a view that sets it to its width. */
+  table?: [string, string][]
   /** How the task ended, on the line that says so. */
   status?: RunStatus
 }
@@ -44,11 +49,15 @@ export interface Following {
    * deletes, and only that code typed back is a yes. `sent`: an answer is on its way.
    */
   asking?: { id: number; question: string; code?: string; shown: number; sent?: boolean }
+  /** Messages sent here that the task has not taken yet: it takes them before its next step. */
+  queued: string[]
 }
 
 /** What a task would be done with: the parts of `View.status`, for a view that sets them apart. */
 export interface Setup {
   phone: string
+  /** That phone can be used now: when not, `phone` says what it lacks ("iPhone: not mirroring"). */
+  phoneReady: boolean
   actor: string
   planner: string
   mode: Mode
@@ -65,6 +74,19 @@ export interface Ended {
   text?: string
   steps: number
   seconds: number
+  /** Its id, for /feedback. */
+  id: string
+  /** When it was not done (and not stopped): a new GitHub issue filled in with it, to tell the developers. */
+  feedback?: string
+}
+
+/** The steps to connect an iPhone, while they are shown: each ticks by itself when it is seen to be done. */
+export interface Connecting {
+  steps: ConnectStep[]
+  /** The most common cause for the step waited on, once it has been waited on for a while. */
+  stuck?: string
+  /** Said above the steps once: what was done to get here ("let in again: …"). */
+  note?: string
 }
 
 export interface View {
@@ -78,6 +100,10 @@ export interface View {
   setup?: Setup
   /** Questions about the run that a model is answering. */
   answering: number
+  /** The phones, read again every few seconds while the interface is open. */
+  devices?: DeviceList
+  /** The steps to connect an iPhone, while they are shown (/connect, or by themselves when no phone is ready). */
+  connect?: Connecting
   /** The program should end. */
   quit: boolean
 }
@@ -89,20 +115,38 @@ export interface SessionOptions {
   now?: () => number
   /** The code to type for a final step. */
   code?: () => string
+  /** How often the phones are read again, in ms (0: only when something changes here). */
+  pollMs?: number
+  /** This computer's OS, said in feedback. */
+  os?: string
+  /** Open an address in the person's browser (/feedback); without it, or when it says false, the address is said. */
+  open?: (url: string) => boolean | void
 }
 
-export const HELP = `Type a goal and press Enter to start a task on the phone.
-While it runs:  type a message to change it · ? QUESTION to ask about it · ? alone for how far it is
-                y or n answers its questions (a step that sends, pays, publishes or deletes: the code shown)
-                Esc or /stop stops it
-/phone [android[:SERIAL]|iphone[:NAME]|auto]   the phones, or which one the next task uses
-/mode [ask|auto|always]                 how much a task does without asking
-/model [actor|planner MODEL]  /model list [PROVIDER]   which model looks at the screen or plans; the models
-/auth  /login [PROVIDER]                what is connected; sign in to Manina, or connect a provider
-/intents  /run NAME  /schedule          saved intents; run one; when the scheduled ones run next
-/runs  /follow ID                       the tasks going on now; follow another one
-/history                                the last tasks
-/help  /quit`
+/** What /help says: what to type, and what it does. The rows marked `terminal` do nothing in a browser. */
+const HELP: [string, string, "terminal"?][] = [
+  ["a goal, then Enter", "starts a task on the phone"],
+  ["while it runs", "type a message to change it"],
+  ["?", "how far it is"],
+  ["? QUESTION", "ask about it (a chat model of your own answers it)"],
+  ["y or n", "answers its questions; before a step that sends, pays, publishes or deletes: the code shown"],
+  ["Esc twice, /stop", "stops it"],
+  ["/phone [android[:SERIAL]|iphone[:NAME]|auto]", "the phones, or which one the next task uses"],
+  ["/connect [NAME]", "connect an iPhone to this Mac, step by step (Esc hides the steps)"],
+  ["/mode [ask|auto|always]", "how much a task does without asking"],
+  ["/model [actor|planner MODEL]", "which model looks at the screen, and which plans"],
+  ["/model list [PROVIDER]", "the models"],
+  ["/auth", "what is connected, and the Manina account's balance"],
+  ["/login [PROVIDER]", "sign in to Manina, or connect a provider", "terminal"],
+  ["/intents", "the saved intents"],
+  ["/run NAME", "run a saved intent"],
+  ["/schedule", "when the scheduled intents run next"],
+  ["/runs", "the tasks going on now"],
+  ["/follow ID", "follow another one"],
+  ["/history", "the last tasks"],
+  ["/feedback [ID] [WORDS]", "tell the developers about a task (this one, or the last): a GitHub issue filled in for you to submit"],
+  ["/quit", "leave; a task goes on in the server", "terminal"],
+]
 
 /** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
 export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">
@@ -120,8 +164,26 @@ export class Session {
   private codes = new Set<string>()
   /** What goes to the task, one after another in the order it was typed: a later message overrides an earlier one. */
   private sending: Promise<void> = Promise.resolve()
+  /** The command line being answered: said, as typed, before the first line of its answer. */
+  private echo?: string
+  /** Commands run one after another, so each one's answer comes under it, in the order they were typed. */
+  private commanding: Promise<void> = Promise.resolve()
+  /** What the task says is being taken: it is not the answer to a command typed meanwhile. */
+  private fromTask = false
   /** Hand the terminal to something that prompts by itself (the sign-in), then take it back. Set by the view. */
   suspend?: (work: () => Promise<void>) => Promise<void>
+  /** Reads the phones again every few seconds. */
+  private poller?: ReturnType<typeof setInterval>
+  /** A reading of the phones is on its way. */
+  private polling = false
+  /** The iPhone the steps follow (--phone value), when one was named. */
+  private connectFor?: string
+  /** The steps were hidden (Esc): they do not come back by themselves in this session. */
+  private hidden = false
+  /** The step waited on, and since when. */
+  private waited?: { key: string; since: number }
+  /** System Settings panes opened in this session: each once. */
+  private opened = new Set<string>()
 
   constructor(private api: SessionApi, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
@@ -137,8 +199,18 @@ export class Session {
     this.view = { ...this.view, ...change }
     for (const listener of this.listeners) listener()
   }
-  private say(kind: Line["kind"], text: string, more: Pick<Line, "step" | "status" | "opening" | "question"> = {}) {
-    this.set({ lines: [...this.view.lines, { n: this.n++, kind, text: printable(text), ...more }] })
+  private say(kind: Line["kind"], text: string, more: Pick<Line, "step" | "status" | "opening" | "question" | "table"> = {}) {
+    // What a task says while a command is answered is not the command's answer.
+    const answers = !this.fromTask && (kind === "info" || kind === "problem" || kind === "goal")
+    const echo = this.echo && answers ? [{ n: this.n++, kind: "you" as const, text: printable(this.echo) }] : []
+    if (answers) this.echo = undefined
+    this.set({ lines: [...this.view.lines, ...echo, { n: this.n++, kind, text: printable(text), ...more }] })
+  }
+  /** A list of what and what it does: as text, and as rows a view sets to its width. */
+  private sayTable(rows: [string, string][]) {
+    const width = Math.min(28, Math.max(...rows.map(([what]) => what.length)))
+    const text = rows.map(([what, does]) => (what.length > width ? `${what}\n${" ".repeat(width + 2)}${does}` : `${what.padEnd(width)}  ${does}`.trimEnd())).join("\n")
+    this.say("info", text, { table: rows.map(([what, does]) => [printable(what), printable(does)]) })
   }
   private run(change: Partial<Following>) {
     if (this.view.run) this.set({ run: { ...this.view.run, ...change } })
@@ -174,19 +246,111 @@ export class Session {
       const { runs } = await this.api.get<LiveRuns>("/runs")
       if (runs.length === 1) this.follow(runs[0]!)
       else if (runs.length > 1) this.say("info", `${runs.length} tasks are going on: /runs lists them, /follow ID follows one`)
+      // No phone ready, on a Mac, and no task: the steps to connect an iPhone come by themselves.
+      const list = this.view.devices
+      if (list?.mac && !list.devices.some(isReady) && !this.view.run) await this.connect(undefined, true)
     })
+    const every = this.options.pollMs ?? 2000
+    if (every > 0 && !this.view.quit) {
+      clearInterval(this.poller)
+      this.poller = setInterval(() => void this.poll(), every)
+      ;(this.poller as { unref?: () => void }).unref?.()
+    }
+  }
+
+  /** The phones again: the line under the box, and the steps while they are shown, follow them without a word typed. */
+  private async poll(): Promise<void> {
+    if (this.polling) return
+    this.polling = true
+    try {
+      this.phones(await this.api.get<DeviceList>("/devices"))
+    } catch {
+      // The server is away for a moment: what was read last stays until it answers.
+    } finally {
+      this.polling = false
+    }
+  }
+
+  /** The phones as read: the line under the box and the steps follow them. */
+  private phones(devices: DeviceList): void {
+    const summary = phoneSummary(devices, this.phone)
+    const setup = this.view.setup ? { ...this.view.setup, phone: summary.text, phoneReady: summary.ready } : undefined
+    this.set({ devices, ...(setup ? { setup, status: this.statusOf(setup) } : {}) })
+    if (this.view.connect) this.followSteps()
+  }
+
+  private statusOf(setup: Setup): string {
+    return setup.connected ? `${setup.phone} · actor ${setup.actor} · planner ${setup.planner} · mode ${setup.mode}` : `${setup.phone} · nothing is connected: /login`
   }
 
   /** The line under the input box. */
   private async refresh(): Promise<void> {
     const [auth, devices] = await Promise.all([this.api.get<AuthState>("/auth"), this.api.get<DeviceList>("/devices").catch(() => ({ devices: [], problems: [] }) as DeviceList)])
-    const ready = devices.devices.filter((d) => d.state === "device")
-    const phone = this.phone || (ready.length ? ready.map((d) => d.name ?? d.platform).join(", ") : devices.devices.length ? `${devices.devices[0]!.platform}: ${devices.devices[0]!.state}` : "no phone")
+    const summary = phoneSummary(devices, this.phone)
     const connected = auth.providers.some((p) => p.connected)
     const actor = auth.config.actor ?? "default"
     const planner = auth.config.planner ?? "default"
     const mode = auth.config.mode ?? "ask"
-    this.set({ setup: { phone, actor, planner, mode, connected }, status: connected ? `${phone} · actor ${actor} · planner ${planner} · mode ${mode}` : `${phone} · nothing is connected: /login` })
+    const setup = { phone: summary.text, phoneReady: summary.ready, actor, planner, mode, connected }
+    this.set({ devices, setup, status: this.statusOf(setup) })
+    if (this.view.connect) this.followSteps()
+  }
+
+  /**
+   * Show the steps to connect an iPhone, and do what can be done for them from here: open the window to pair when
+   * no iPhone has paired, and let one that was turned away in again (forgotten, the Bluetooth helper started again,
+   * the window opened). `name`: an iPhone to pair beside the others. `itself`: shown because no phone is ready.
+   */
+  async connect(name?: string, itself = false): Promise<void> {
+    const list = await this.api.get<DeviceList>("/devices")
+    this.phones(list)
+    if (!list.mac) return this.say("problem", "an iPhone is connected from a Mac; plug in an Android phone with USB debugging on")
+    const spec = name ? `iphone:${name}` : undefined
+    const device = name ? list.devices.find((d) => d.platform === "iphone" && d.iphone?.name === name) : connecting(list)
+    const status = device?.iphone
+    let note: string | undefined
+    if (!name && device && isReady(device) && !itself) return this.say("info", `${iphoneLabel(device)} is ready. To add another: /connect NAME`)
+    // The window opens for a phone that has not paired; one turned away is let in again by it (the server sees to that).
+    if (!status || (!status.paired && !status.pairingSeconds)) {
+      const pairing = await this.api.post<Pairing>("/iphone/pair", { phone: spec ?? device?.id })
+      if (pairing.again) note = `Letting ${device ? iphoneLabel(device) : "the iPhone"} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${pairing.receiver} on it again.`
+    }
+    this.connectFor = spec ?? device?.id
+    this.hidden = false
+    this.waited = undefined
+    this.set({ connect: { steps: [], note } })
+    await this.poll()
+    this.followSteps()
+  }
+
+  /** Hide the steps (Esc): they come back with /connect. */
+  hideConnect(): void {
+    if (!this.view.connect) return
+    this.hidden = true
+    this.set({ connect: undefined })
+  }
+
+  /** The steps as the phones are now: ticked when done, the most common cause said when one is waited on long. */
+  private followSteps(): void {
+    const list = this.view.devices
+    const device = connecting(list, this.connectFor)
+    const steps = connectSteps(device?.iphone, list?.mac)
+    if (device && allDone(steps)) {
+      this.set({ connect: undefined })
+      this.connectFor = undefined
+      return this.say("info", `${iphoneLabel(device)} is ready: type a goal to start.`)
+    }
+    const now = currentStep(steps)
+    const at = this.now()
+    if (now?.key !== this.waited?.key) this.waited = now ? { key: now.key, since: at } : undefined
+    const stuck = now && this.waited && at - this.waited.since > STUCK_MS ? now.stuck : undefined
+    this.set({ connect: { ...this.view.connect, steps, stuck } })
+    // Where something is to be turned on or allowed on this Mac, its pane opens: once in a session.
+    const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
+    if (pane && !this.opened.has(pane)) {
+      this.opened.add(pane)
+      void this.api.post("/mac/settings", { pane }).catch(() => {})
+    }
   }
 
   /**
@@ -196,7 +360,15 @@ export class Session {
   async submit(text: string, since = this.now()): Promise<void> {
     const line = text.trim()
     if (!line) return
-    if (line.startsWith("/")) return this.attempt(() => this.command(line))
+    if (line.startsWith("/")) {
+      // A command that answers is said first; one that only sets something says nothing, and the view shows the setting.
+      const mine = this.commanding.then(() => {
+        this.echo = line
+        return this.attempt(() => this.command(line)).finally(() => (this.echo = undefined))
+      })
+      this.commanding = mine
+      return mine
+    }
     const run = this.view.run
     // A question about the task, at any time it runs: also before answering one of its own.
     if (/^[?？]/.test(line)) return this.ask(line.slice(1).trim())
@@ -211,8 +383,27 @@ export class Session {
     // neither a message nor a goal.
     if (readAnswer(line) !== undefined || this.codes.has(line)) return this.say("problem", `no question is waiting: "${line}" was not sent`)
     if (run && !run.id) return this.say("problem", "the task is starting: say it again when its first line is here")
-    if (run) return this.send(() => this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line }).then(() => {}))
+    if (run) {
+      // Shown at once as waiting: the task takes it before its next step, which can be half a minute away.
+      this.run({ queued: [...run.queued, line] })
+      return this.send(() =>
+        this.api.post<MessageQueued>(`/runs/${run.id}/message`, { text: line }).then(
+          () => {},
+          (error) => {
+            this.unqueue(line)
+            throw error
+          },
+        ),
+      )
+    }
     return this.start({ goal: line })
+  }
+
+  /** A message sent here no longer waits: the task took it, or it was refused. */
+  private unqueue(text: string) {
+    const queued = this.view.run?.queued ?? []
+    const at = queued.indexOf(text)
+    if (at >= 0) this.run({ queued: queued.filter((_, n) => n !== at) })
   }
 
   /**
@@ -252,6 +443,7 @@ export class Session {
   async quit(): Promise<void> {
     await Promise.race([this.sending, new Promise((resolve) => setTimeout(resolve, 5000))])
     this.unfollow?.abort()
+    clearInterval(this.poller)
     this.set({ quit: true })
   }
 
@@ -259,7 +451,7 @@ export class Session {
     if (this.view.run) return this.say("problem", "a task is going on here: /stop it, or type a message to change it")
     this.say("goal", task.goal)
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
-    this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "" } })
+    this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "", queued: [] } })
     try {
       const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || undefined), attended: true })
       this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
@@ -282,7 +474,7 @@ export class Session {
     const start = Date.parse(run.at)
     const since = started ? this.view.run?.since : undefined
     const elapsed = Number.isFinite(start) ? Math.max(0, Date.now() - start) : 0
-    this.set({ ended: undefined, run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: since ?? this.now() - elapsed, plan: "" } })
+    this.set({ ended: undefined, run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: since ?? this.now() - elapsed, plan: "", queued: [] } })
     // A supplied plan never produces a plan event. Read the snapshot beside the replay, without delaying
     // subscription to a waiting question or overwriting a newer plan, another run, or its ending.
     if (!started || suppliedSteps) {
@@ -312,22 +504,34 @@ export class Session {
   }
 
   private take(event: ServerEvent): void {
+    this.fromTask = true
+    try {
+      this.told(event)
+    } finally {
+      this.fromTask = false
+    }
+  }
+
+  private told(event: ServerEvent): void {
     // Anything the task says after a question means the question was answered, here or by another client.
     if (event.type !== "ask") this.run({ asking: undefined })
     if (event.type === "planning") this.run({ phase: "planning" })
     else if (event.type === "plan") {
-      this.say("plan", `${event.why ?? "plan"}:\n${indent(event.plan)}`)
+      this.say("plan", `${planHeading(event.why)}:\n${indent(event.plan)}`)
       this.run({ phase: "acting", plan: printable(event.plan) })
-    } else if (event.type === "note") this.say("note", indent(event.text))
-    else if (event.type === "message") this.say("you", event.text)
-    else if (event.type === "step") {
+    } else if (event.type === "note") this.say("note", plainNote(event.text))
+    else if (event.type === "message") {
+      this.unqueue(event.text)
+      this.say("you", event.text)
+    } else if (event.type === "step") {
       const s = event.step
-      this.say("step", `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.value ? ` "${s.value}"` : ""}${s.by === "you" ? "  (you)" : ""}`, { step: s })
+      const words = stepWords(s)
+      this.say("step", `${String(s.n).padStart(2)} ${words.did}${words.for ? "  for: " + words.for : ""}`, { step: s })
       this.run({ phase: "acting", steps: s.n })
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
       if (code) this.codes.add(code)
-      const question = printable(event.question)
+      const question = printable(forPerson(event.question))
       this.say("ask", question + (code ? `  Type ${code} to do it, or n.` : "  y or n"), { question })
       this.run({ phase: "asking", asking: { id: event.id, question, code, shown: this.now() } })
     } else if (event.type === "answered") {
@@ -337,14 +541,24 @@ export class Session {
   }
 
   private ended(result: RunResult): void {
-    let text = `${result.status} · ${result.steps.length} steps · ${result.seconds.toFixed(0)}s`
-    if (result.text && result.text !== result.status) text += " · " + result.text
-    this.say(result.status === "done" ? "done" : "problem", text, { status: result.status })
+    const ending = endingText(result, false)
+    this.say(result.status === "done" ? "done" : "problem", ending, { status: result.status })
+    // Sent while it went, and not taken before it ended: nothing was done with them.
+    if (result.late?.length) this.say("problem", `too late, the task had ended: not done ${result.late.map((text) => `"${text}"`).join(", ")}`)
     const run = this.view.run
+    // What happened and what to do next, as the line in the terminal says it under its head; a view shows the
+    // way to tell the developers by itself (`feedback`).
+    const hint = feedbackHint(result, "/feedback")
+    const text = ending.split("\n").slice(1).filter((line) => line !== hint).join("\n") || undefined
+    const feedback = hint && this.feedbackUrl(result)
     this.set({
       run: undefined,
-      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text: result.text && result.text !== result.status ? printable(result.text) : undefined, steps: result.steps.length, seconds: result.seconds },
+      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text, steps: result.steps.length, seconds: result.seconds, id: result.id, ...(feedback ? { feedback } : {}) },
     })
+  }
+
+  private feedbackUrl(run: RunResult | undefined, words?: string): string {
+    return feedbackUrl(run, { version: this.options.version, os: this.options.os ?? "unknown OS", actor: this.view.setup?.actor, planner: this.view.setup?.planner, words })
   }
 
   /** A question about the task, answered beside it; with no question, how far it is. */
@@ -371,7 +585,8 @@ export class Session {
     const rest = args.join(" ")
     switch (name) {
       case "help":
-        return this.say("info", HELP)
+        // The page in a browser signs in nowhere and is left by closing it: it has no `login`.
+        return this.sayTable(HELP.filter(([, , where]) => !where || this.options.login).map(([what, does]) => [what, does]))
       case "quit":
       case "exit":
         return this.quit()
@@ -383,38 +598,55 @@ export class Session {
         if (rest) {
           if (!/^(auto|iphone(:\S+)?|android(:\S+)?)$/.test(rest)) return this.say("problem", "/phone android[:SERIAL] | iphone[:NAME] | auto")
           this.phone = rest === "auto" ? "" : rest
-          this.say("info", this.phone ? `the next task uses ${this.phone}` : "the next task uses the Android phone, else the paired iPhone")
           return this.refresh()
         }
         const found = await this.api.get<DeviceList>("/devices")
-        const lines = found.devices.map((d) => `${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
+        this.phones(found)
+        const lines = found.devices.flatMap((d) =>
+          d.iphone ? checksText(iphoneLabel(d), iphoneChecks(d.iphone, found.mac)) : [`${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`],
+        )
         lines.push(...found.problems.map((p) => `(${p})`))
-        return this.say("info", lines.join("\n") || "No phones. Plug in an Android phone with USB debugging on; for an iPhone, `manina iphone pair` on a Mac.")
+        return this.say("info", lines.join("\n") || (found.mac ? "No phones. /connect connects an iPhone, step by step; an Android phone needs USB debugging on." : "No phones. Plug in an Android phone with USB debugging on."))
       }
+      case "connect":
+        if (args.length > 1) return this.say("problem", "/connect [NAME]   (NAME: an iPhone to add beside the others)")
+        if (this.view.run) return this.say("problem", "a task is going on: connect a phone when it has ended")
+        return this.connect(rest || undefined)
       case "mode": {
         if (rest && !MODES.includes(rest as Mode)) return this.say("problem", "/mode ask | auto | always")
-        const config = rest ? await this.api.put("/config", { mode: rest }) : (await this.api.get<AuthState>("/auth")).config
-        this.say("info", `mode: ${config.mode ?? "ask"}`)
+        if (rest) {
+          await this.api.put("/config", { mode: rest })
+          return this.refresh()
+        }
+        this.say("info", `mode: ${(await this.api.get<AuthState>("/auth")).config.mode ?? "ask"}`)
         return this.refresh()
       }
       case "model": {
         const [sub, name] = args
         if (sub === "list") {
+          // The Manina account is one choice, not a list of models: it comes first when it is signed in.
+          const manina = !name && (await this.api.get<AuthState>("/auth")).providers.some((p) => p.id === "manina" && p.connected)
           const { models } = await this.api.get<ModelList>("/models" + (name ? `?provider=${encodeURIComponent(name)}` : ""))
-          const lines = models.slice(0, 40).map((m) => `${m.id.padEnd(48)} ${m.vision ? "sees" : "    "}  ${m.name}`)
-          if (models.length > 40) lines.push(`… and ${models.length - 40} more: /model list PROVIDER`)
-          return this.say("info", lines.join("\n") || "No models: /login connects a provider")
+          const rows: [string, string][] = [...(manina ? [["manina", "sees · Manina (your account: it acts and plans)"] as [string, string]] : []), ...models.slice(0, 40).map((m): [string, string] => [m.id, (m.vision ? "sees · " : "") + m.name])]
+          if (models.length > 40) rows.push([`… and ${models.length - 40} more`, "/model list PROVIDER"])
+          return rows.length ? this.sayTable(rows) : this.say("info", "No models: /login connects a provider")
         }
         if (sub !== undefined && ((sub !== "actor" && sub !== "planner") || !name)) return this.say("problem", "/model actor PROVIDER/MODEL | /model planner PROVIDER/MODEL|none | /model list [PROVIDER]")
         // Only what is chosen here is sent: the rest of the settings is whatever it is now, changed elsewhere or not.
-        const config = sub ? await this.api.put("/config", { [sub]: name }) : (await this.api.get<AuthState>("/auth")).config
+        if (sub) {
+          await this.api.put("/config", { [sub]: name })
+          return this.refresh()
+        }
+        const { config } = await this.api.get<AuthState>("/auth")
         this.say("info", `actor: ${config.actor ?? "default"} · planner: ${config.planner ?? "default"}`)
         return this.refresh()
       }
       case "auth": {
-        const { providers } = await this.api.get<AuthState>("/auth")
-        const lines = providers.filter((p) => p.connected).map((p) => `● ${p.name.padEnd(20)} ${p.id}`)
-        return this.say("info", lines.join("\n") || "Nothing is connected: /login")
+        const connected = (await this.api.get<AuthState>("/auth")).providers.filter((p) => p.connected)
+        if (!connected.length) return this.say("info", "Nothing is connected: /login")
+        // The Manina account's balance, as `manina auth` says it, when it is signed in and reachable.
+        const account = connected.some((p) => p.id === "manina") ? await this.api.get<Account>("/account").catch(() => undefined) : undefined
+        return this.sayTable(connected.map((p) => [`● ${p.name}`, p.id + (p.id === "manina" && account ? ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}` : "")]))
       }
       case "login": {
         const login = this.options.login
@@ -455,7 +687,19 @@ export class Session {
       }
       case "history": {
         const { runs } = await this.api.get<History>("/history")
-        return this.say("info", runs.slice(0, 10).map((r) => `${r.at.slice(0, 16)}  ${r.status.padEnd(9)} ${String(r.steps.length).padStart(2)} steps  ${r.goal}`).join("\n") || "No tasks yet.")
+        return this.say("info", runs.slice(0, 10).map(historyLine).join("\n") || "No tasks yet.")
+      }
+      case "feedback": {
+        // An id first, when one run's id starts with it; then what the person says went wrong.
+        const { runs } = await this.api.get<History>("/history")
+        const [first = "", ...more] = args
+        const named = /^[0-9a-f-]{4,}$/i.test(first) ? runs.filter((r) => r.id.startsWith(first)) : []
+        if (named.length > 1) return this.say("problem", `several tasks have an id that starts with "${first}": give more of it`)
+        const run = named[0] ?? runs.find((r) => r.id === this.view.ended?.id) ?? runs[0]
+        const url = this.feedbackUrl(run, (named[0] ? more : args).join(" "))
+        const about = run ? `task ${run.id.slice(0, 8)}` : "Manina"
+        if (!this.options.open || this.options.open(url) === false) return this.say("info", `A new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
+        return this.say("info", `Opened in your browser: a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
       }
     }
     this.say("problem", `no command /${name}: /help`)

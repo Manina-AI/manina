@@ -2,6 +2,151 @@
 
 ## Unreleased
 
+### The terminal interface
+
+- The interface `manina` opens is drawn again from the ground up. What happens goes into the terminal's own
+  scrollback, and only the box and the line under it are redrawn, so it no longer breaks when the window is resized
+  or clears the window when it opens. `/` lists the commands, filtered as you type, and offers what each takes:
+  the modes, the phones, the models, the providers. The box takes several lines (Shift+Enter or Ctrl+J), keeps
+  line breaks in what is pasted, brings back earlier lines with Up, and has the usual editing keys (Ctrl+A, E, W,
+  K, U, Y). Ctrl+C clears the box; on an empty box it says `press ctrl+c again to quit`, and a second within a second
+  and a half leaves, as Ctrl+D does. A command is shown as typed
+  above its answer, and one that only sets something (`/mode auto`) shows the new setting in the line under the
+  box. `--plain` and `MANINA_PLAIN` are gone.
+- Esc no longer stops a task at once: with something typed it clears it, and with nothing typed the first Esc says
+  `press esc again to stop the task` and a second within two seconds stops it; the same on the page of `manina web`.
+  Before, Esc pressed to clear a draft stopped the task, even one started elsewhere that the interface only followed.
+- A message typed while a task runs shows at once as waiting for the next step, in `manina` and on the page; one the
+  task ended before taking is said at the end (`too late, the task had ended: not done "…"`) instead of dropped.
+- At 80 columns the keys stay on the line under the box: the phone is called `iPhone` and the models lose their
+  provider, or are left out, first. While the `/` menu is open it says its keys. The empty box says dim what typing
+  does now, and the line with the four-digit code says `or n to refuse`.
+- In the `/` menu, Enter on a command with choices after it (`/mode`, `/model`, `/phone`, `/login`, `/run`,
+  `/follow`) opens them instead of running it bare. `/model actor`, `/model planner` and `/model list` offer `manina`
+  first when the account is signed in, and long model names are no longer cut in the menu.
+- Commands typed quickly each answer under their own line, in the order typed. `/help`, `/model list` and `/auth`
+  are set to the width of the terminal, and a question shown again after a `?` answer wraps instead of being cut.
+  `/auth` shows the Manina account's balance, as `manina auth` does.
+- A step's time is never cut off: a long step wraps inside its card, and on a narrow terminal its text is cut
+  before the time. Notes no longer start three spaces in.
+- The interface, the page, `manina run` and `manina history` say how a task ended in the same words (`done`,
+  `needs you`, `step limit`, `stopped`, `error`); the interface and the page no longer point at `--max-steps`, which
+  they do not have. When the phone could not do a step, what it says no longer tells you to run `manina screen`.
+- The page hides `One line per action` once a task has started, and its `/help` leaves out `/login` and `/quit`,
+  which do nothing in a browser.
+- Connecting an iPhone is guided. With no phone ready on a Mac, `manina` shows the steps under the box, one line
+  each with where (Mac or iPhone) and the exact menu path, and each ticks by itself when it is done; Esc hides
+  them, `/connect` brings them back, `manina web` shows the same steps, and `manina iphone pair` prints them. It
+  opens System Settings where Bluetooth or Accessibility for the terminal is missing (Accessibility lets the Mac's
+  pairing prompt be clicked for you), says the same Wi-Fi and Always Show Menu where they matter, and after half a
+  minute on one step says its most common cause. A phone turned away because its pointer did not show is let in
+  again by `/connect` or `manina iphone pair` alone: no `forget` or `serve --stop` first.
+- The line under the box follows the phone without a command typed: green `iPhone ready`, or in yellow what it
+  lacks (`iPhone: not mirroring`, `iPhone: Bluetooth off`); it no longer shows a green dot for a phone that is not
+  ready. `/phone` and the page's phone list show an iPhone's three checks (Bluetooth, keyboard & pointer, mirroring)
+  with the one thing to do next, which says when the server started again and mirroring is to be chosen again.
+
+### What a run says while it goes
+
+- Each step says first what was done on the phone, in plain words (`tapped`, `swiped up`, `opened 抖音`,
+  `typed "…"`, `waited`), then the plan line it was for, after `for:`. Before, `4 SWIPE_UP  点右侧"点赞"按钮` read as
+  if it had tapped Like. The same in `manina`, `manina web` and `manina ask`.
+- The times after each step (`before model 7158 ms, act 2261 ms`) are gone unless `MANINA_DEBUG` is set: a number
+  in them was taken for the code to type.
+- When a plan ends and the task goes on, it says `not done yet, next steps:` or `new plan:`, and its notes say what
+  it is doing (`checking whether the goal is done`) without the names of its checks or errors such as
+  `planner unavailable, carrying on: The operation was aborted.`
+- `manina run` in a terminal says `working on step N…` after three seconds with nothing said, instead of staying
+  silent until the step is done.
+- The last line of a run gives its id (`run 1a2b3c4d`, for `manina history show`), and a run that was not done says
+  what happened and what to do next on a second line: what is left for you on the phone, or a higher `--max-steps`.
+  `max_steps` is said as `step limit`, and `needs` as `needs you`.
+- Ctrl-C in `manina run` is taken as soon as the command starts: one pressed before the run is under way stops it
+  once it is. It prints `stopping…` until the run ends, and when the stop cannot be sent it says so, with
+  `manina stop --run ID` and `manina ask --run ID` for that run.
+- A run that ended in error because the model gave no usable answer says so in words, with the step and
+  `manina history show ID`, instead of `invalid_answer`.
+- `? QUESTION` is offered while a run goes only when a chat model of your own can answer it; otherwise `?` alone,
+  for how far it is. The error for a question nobody can answer no longer names an internal model.
+
+### Commands
+
+- Long output piped to another program (`manina history --json | jq`) is no longer cut at 64 KB.
+- A wrong value or option says which one: `--mode takes ask, auto or always, not "fast"`, `--max-steps takes a
+  whole number`, `unknown option --x`, `iphone shot needs the FILE to write the picture to`. A mistyped command
+  or iPhone command suggests the nearest (`unknown command "rnu": did you mean run?`), and `manina COMMAND --help`
+  prints that command's usage and exits 0.
+- An option given an empty value (`--phone=`, `--steps=`, or a script's empty `"$VAR"`) is refused, naming the
+  option, and nothing is sent: before, `run --phone=` ran on the default phone and `--steps=` let the planner plan.
+- `manina run --json` for a run that was not done prints `"status":"error"`, as its exit code 1 says, with the
+  ending line as `error`, what ended it as `code`, and the run's own ending still in `data.status`. Any refusal
+  from the server carries its code in `--json` (`"code":"no_phone"` for a phone that does not exist).
+
+### Checking and looking back
+
+- `manina doctor` speaks to you: each next step is what to do, with the same menu paths as the guided connect
+  (`on the iPhone: Control Centre → Screen Mirroring → Manina`), and when all is well it says to run `manina` and
+  type a goal. Not being signed in is a failure with `manina login` as the next step: no task runs without it.
+  Signed in but offline, or with the account service down, it says the balance is unknown and to check the
+  network; with nothing left, that no task can run and to top up at manina.ai/account. A
+  phone a task is driving is shown as `busy`, with the task's id and goal and that `manina stop` ends it from any
+  terminal, and doctor no longer fails for it; the message a busy phone gives elsewhere says `manina stop` too.
+- `manina feedback ["what went wrong"]` tells the developers about a run: it opens a new GitHub issue in your
+  browser, filled in with the last run (or `manina feedback RUN_ID`), Manina's version, the OS, the phone's model and
+  how it ended, for you to read, change and submit; nothing is sent until you do. A run that does not finish ends
+  with `Not what you expected? Tell the developers: manina feedback ID`; the interface has `/feedback`, and the page
+  a link.
+- `manina iphone status` with a paired phone's mirroring off says why and what to do on the phone, as doctor does,
+  instead of `off (waiting for 192.168.1.9)`.
+- `manina history` and `/history` show times on this computer's clock and the start of each id, and a run that
+  did not finish says how it ended (handed back, max steps, stopped, error) and why. `manina history show ID` tells
+  the run in words (goal, when, plan, each step, how it ended); `--json` still gives the record as kept.
+
+### Runs on an iPhone
+
+- An app opened just now is not opened again and again when it shows a page it was left on (on the real phone,
+  TikTok on its photo picker was opened six times, to the step limit): the planner is told it is open and writes
+  the way on from that page.
+- Opening an app taps its row under "Apps" in Spotlight when there is one: the Top Hit was at times the app's page
+  in Settings (same name and icon), and that was opened instead.
+- Opening an app no longer ends in the app switcher with "Spotlight did not come up". After an app opened from
+  Spotlight, iOS 26 comes back to Spotlight when going home, and the swipe meant for a text field of an app was
+  made on it. Escape is tried first now.
+- A permission alert of iOS (Allow / Don't Allow), which the pointer cannot answer, ends the run as `needs you` with
+  the alert's question after two taps, in place of seven taps and "the screen does not change".
+- A step where the planner was asked in place of acting is recorded as `CHECK`, not as the tap or swipe that was
+  not made. A step handed back because the phone could not type or open keeps the phone's reason in the run's last
+  line (before: only `type "…"`). Too many asks of the model that acts (429) no longer reads as the planner being out
+  for the day.
+- The end of a plan done in order, from which a long task goes on, is no longer a step of the run: it showed as a
+  `DONE` step each time and counted toward `--max-steps` (a sum of twenty numbers ran out at 60).
+- When the planner writes a plan again (the run is stuck, or a check found the goal not done), it is told the last
+  fifteen actions with the step each was for, and the plans that did not work, not to write them again. Before, it
+  saw five bare actions and wrote the same plan again: a setting that is inside a post was looked for three times in
+  the post's "..." menu in the list, until the run was handed back.
+- Chinese is typed in apps whose keyboard does not say it is pinyin (a comment field with its own send key): the
+  keyboard is told by its bar of Chinese words, and the bar is found when the top row of keys is read as words.
+  Before, a comment in Chinese ended with "the keyboard could not be brought to Simplified Pinyin".
+- Opening an app from a text field of an app that plays video no longer types the app's name into that field (it
+  was sent as a comment once): the keyboard still up with no Home Screen read means the app was not left, and the
+  swipe home is made before anything is typed.
+- An answer of the model that cannot be read is asked for once more, and the run says what was wrong with it.
+- What an app holds from before is not cleared by default: the planner keeps it when the goal goes on from it, and
+  clears it only when it has nothing to do with the goal and would change the result.
+- An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
+  phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
+- A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a
+  row at one place for one step, and before the ninth action in a row for one step, the planner looks at the screen,
+  and the run ends or is handed back when that does not help. Before, a menu button was tapped 55 times and a page
+  with nothing below was swiped 45 times, until `--max-steps`.
+- A plan with the same step twice (the keys of a sum on a calculator) is done in order, one step at a time, and a
+  task longer than one plan goes on from where the plan ended. Before, the actor chose among steps it could not tell
+  apart: a sum of twenty numbers tapped "3" and "2" in turn until `--max-steps`.
+  Once the app is open, the planner looks at it and clears what it holds from before: a sum entered on top of one
+  left unfinished ended as done with the wrong number.
+- A run that keeps going back to steps of the plan it has done is stopped at the second time: the planner looks at
+  the screen and writes what is left, and with no check left the run ends as `needs`, stuck.
+
 ## 0.2.2 · 2026-12-07
 
 ### Install

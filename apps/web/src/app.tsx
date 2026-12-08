@@ -6,13 +6,14 @@
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // ready and done, red for stop and for what broke.
 
-import { clock, planRows, Session, stepParts, type Line } from "@manina/client"
-import { completeSchedule, MODES, type DeviceInfo, type DeviceList, type History, type Intent, type IntentList, type RunStatus } from "@manina/contracts"
+import { clock, escapeKey, FEEDBACK_ASK, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line } from "@manina/client"
+import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
 
 const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", asking: "Your turn" }
-const ENDED: Record<RunStatus, string> = { done: "Done", needs: "Needs you", error: "Error", stopped: "Stopped", max_steps: "Out of steps" }
+/** How a task ended, in the words the terminal says it with. */
+const endedWord = (status: RunStatus) => OUTCOME_WORD[status].replace(/^./, (c) => c.toUpperCase())
 /** What each mode does without asking: in the few words there is room for under the input, and in full. */
 const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
   ask: ["asks if unsure or about to send, pay, publish or delete", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
@@ -63,13 +64,13 @@ export function whenLabel(at: string, now = new Date()): string {
   return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
 }
 
-/** The phones, the intents and the last tasks, read again whenever a task starts or ends. */
+/** The intents and the last tasks, read again whenever a task starts or ends. (The phones are the session's, live.) */
 function useLists(api: Api, when: unknown) {
-  const [lists, setLists] = useState<{ devices?: DeviceList; intents?: IntentList; history?: History }>({})
+  const [lists, setLists] = useState<{ intents?: IntentList; history?: History }>({})
   useEffect(() => {
     let current = true
     const quiet = <T,>(asked: Promise<T>) => asked.catch(() => undefined)
-    void Promise.all([quiet(api.get<DeviceList>("/devices")), quiet(api.get<IntentList>("/intents")), quiet(api.get<History>("/history"))]).then(([devices, intents, history]) => current && setLists({ devices, intents, history }))
+    void Promise.all([quiet(api.get<IntentList>("/intents")), quiet(api.get<History>("/history"))]).then(([intents, history]) => current && setLists({ intents, history }))
     return () => {
       current = false
     }
@@ -137,6 +138,56 @@ function Row({ line }: { line: Line }) {
   )
 }
 
+const STEP_MARK: Record<ConnectStep["mark"], string> = { done: "✓", now: "", todo: "·", warn: "!", fail: "✕" }
+
+/** An iPhone's three checks under its row, and the one thing to do next. */
+export function IphoneChecks({ checks }: { checks: Checks }) {
+  const item = (ok: boolean, name: string) => (
+    <span className={ok ? "ok" : "no"}>
+      <b>{ok ? "✓" : "✗"}</b> {name}
+    </span>
+  )
+  return (
+    <div className="checks">
+      <div>
+        {item(checks.bluetooth, "Bluetooth")}
+        {item(checks.keyboard, "Keyboard & pointer")}
+        {item(checks.mirroring, "Mirroring")}
+      </div>
+      {checks.next && <p>Next: {checks.next}</p>}
+    </div>
+  )
+}
+
+/** The steps to connect an iPhone, the same as the terminal interface shows: each ticks when it is seen done. */
+export function ConnectPanel({ connect, onHide }: { connect: Connecting; onHide: () => void }) {
+  return (
+    <div className="block connect" role="status" aria-live="polite">
+      <div className="bh">
+        <span className="l ink">Connect your iPhone</span>
+        <button className="btn" onClick={onHide}>
+          Not now
+        </button>
+      </div>
+      {connect.note && <p className="note">{connect.note}</p>}
+      {connect.steps.length === 0 && <div className="none">Looking…</div>}
+      {connect.steps.map((step) => (
+        <div className={"cs " + step.mark} key={step.key}>
+          <span className="m">{step.mark === "now" ? <i className="lamp act" /> : STEP_MARK[step.mark]}</span>
+          <span>
+            <b>{step.where}:</b> {step.what}
+            {step.aside && step.mark !== "done" && <span className="dim"> ({step.aside})</span>}
+          </span>
+        </div>
+      ))}
+      {connect.stuck && <p className="stuck">{connect.stuck}</p>}
+    </div>
+  )
+}
+
+/** The checks of an iPhone listed, for the rail. */
+const checksOf = (device: DeviceInfo, mac?: MacState) => (device.iphone ? iphoneChecks(device.iphone, mac) : undefined)
+
 /**
  * What the page says when it has no server to talk to: opened without its address, or the server it had is gone.
  * While it is finding the server (`connecting`), it says only that: nothing is there to act on yet.
@@ -171,6 +222,8 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   /** The phone picked here for the next task; "" lets the server choose. */
   const [picked, setPicked] = useState("")
   const [, setTick] = useState(0)
+  /** When Esc was pressed with nothing typed while the task ran: a second soon after stops it. */
+  const [escAt, setEscAt] = useState<number | undefined>(undefined)
   const logBox = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLInputElement>(null)
   const run = view.run
@@ -214,7 +267,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const asking = run?.asking
   const seconds = run ? (performance.now() - run.since) / 1000 : (ended?.seconds ?? 0)
   const setup = view.setup
-  const devices = lists.devices?.devices ?? []
+  const devices = view.devices?.devices ?? []
   const ready = devices.filter((d) => d.state === "device")
   // The phone a task would use: the one picked here, else the server's own choice (an Android phone, else the iPhone).
   const chosen = devices.find((d) => picked === (d.platform === "iphone" ? "iphone" : `${d.platform}:${d.id}`)) ?? ready.find((d) => d.platform === "android") ?? ready.find((d) => d.platform === "iphone")
@@ -225,7 +278,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const pictured = Boolean(iphone) && (run ? run.phone.startsWith("iPhone") : ended ? ended.phone.startsWith("iPhone") : chosen === iphone)
   const picture = useFrame(frame, pictured, Boolean(run), (run?.id ?? "") + (ended?.status ?? ""))
   const state = run ? (asking ? "wait" : "act") : ended ? { done: "ok", needs: "wait", error: "stop", stopped: "off", max_steps: "act" }[ended.status] : "off"
-  const word = run ? DOING[run.phase] : ended ? ENDED[ended.status] : "At rest"
+  const word = run ? DOING[run.phase] : ended ? endedWord(ended.status) : "At rest"
   const plan = planRows(run?.plan || ended?.plan || "")
   // The log is the task's: what was said since its goal. Its ending is told above, under the goal.
   const from = view.lines.findLastIndex((line) => line.kind === "goal")
@@ -236,8 +289,15 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   return (
     <div className="app" onKeyDown={(event) => {
       if (event.key !== "Escape" || event.nativeEvent.isComposing) return
-      if (run?.id) void session.stop()
-      else if (!run && event.target === box.current) setInput(empty)
+      // As in the terminal: Esc clears what is typed; with nothing typed, a first Esc asks and a second stops the task.
+      const inCode = event.target !== box.current && Boolean(code.text) && event.target instanceof HTMLInputElement
+      const typed = event.target === box.current ? Boolean(input.text) : inCode
+      const now = performance.now()
+      const what = escapeKey({ typed, running: Boolean(run?.id), armedAt: escAt, now })
+      setEscAt(what === "arm" ? now : undefined)
+      if (what === "clear") (inCode ? setCode : setInput)(empty)
+      else if (what === "stop") void session.stop()
+      else if (what === "arm") setTimeout(() => setEscAt((at) => (at === now ? undefined : at)), STOP_TWICE_MS)
     }}>
       <header className="tb">
         <span className="wm">manina</span>
@@ -254,15 +314,28 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               <span className="l">Phones</span>
               <span className="mono">{devices.length ? `${ready.length} of ${devices.length}` : ""}</span>
             </h2>
-            {devices.map((d) => (
-              <button key={d.id} className={"r" + (d === chosen ? " sel" : "") + (d.state === "device" ? "" : " offl")} title={`Use ${d.name ?? d.platform} for the next task`} aria-label={`Use ${phoneLabel(d.name, d.platform)} for the next task`} onClick={() => pick(d)}>
-                <i className={"lamp " + (d.state !== "device" ? "off" : run && d === chosen ? "act" : "ok")} />
-                <span className="t">{phoneLabel(d.name, d.platform)}</span>
-                <span className="mono">{d.state === "device" ? (d.platform === "iphone" ? "mirror" : d.platform === "simulator" ? "simctl" : "adb") : d.state}</span>
-              </button>
-            ))}
-            {lists.devices && devices.length === 0 && <p>No phone. Plug in an Android phone with USB debugging on; for an iPhone, run manina iphone pair on a Mac.</p>}
-            {lists.devices?.problems.map((problem) => <p key={problem}>{problem}</p>)}
+            {devices.map((d) => {
+              const checks = checksOf(d, view.devices?.mac)
+              return (
+                <div key={d.id}>
+                  <button className={"r" + (d === chosen ? " sel" : "") + (d.state === "device" ? "" : " offl")} title={`Use ${d.name ?? d.platform} for the next task`} aria-label={`Use ${phoneLabel(d.name, d.platform)} for the next task`} onClick={() => pick(d)}>
+                    <i className={"lamp " + (d.state !== "device" ? (d.platform === "iphone" ? "wait" : "off") : run && d === chosen ? "act" : "ok")} />
+                    <span className="t">{phoneLabel(d.name, d.platform)}</span>
+                    <span className="mono">{d.state === "device" ? (d.platform === "iphone" ? "mirror" : d.platform === "simulator" ? "simctl" : "adb") : d.state}</span>
+                  </button>
+                  {checks && <IphoneChecks checks={checks} />}
+                </div>
+              )
+            })}
+            {view.devices && devices.length === 0 && <p>{view.devices.mac ? "No phone. Connect an iPhone step by step, or plug in an Android phone with USB debugging on." : "No phone. Plug in an Android phone with USB debugging on."}</p>}
+            {view.devices?.mac && !ready.length && !view.connect && !run && (
+              <p>
+                <button className="btn" onClick={() => say("/connect")}>
+                  Connect an iPhone
+                </button>
+              </p>
+            )}
+            {view.devices?.problems.map((problem) => <p key={problem}>{problem}</p>)}
           </section>
           <section>
             <h2>
@@ -302,6 +375,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
 
         <main className="run">
           <div className="task-content">
+            {view.connect && !run && <ConnectPanel connect={view.connect} onHide={() => session.hideConnect()} />}
             <div className="head">
               <span className="l">Goal</span>
               <h1 className={goal ? "goal" : "goal empty"}>{goal ?? "Say what you want done."}</h1>
@@ -331,9 +405,16 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   <div>
                     <span className={"l " + state}>
                       <i className={"om " + ended.status} />
-                      {ENDED[ended.status]} · {ended.steps} steps · {clock(ended.seconds)}
+                      {endedWord(ended.status)} · {ended.steps} steps · {clock(ended.seconds)}
                     </span>
                     {ended.text && <p>{ended.text}</p>}
+                    {ended.feedback && (
+                      <p>
+                        <a href={ended.feedback} target="_blank" rel="noopener noreferrer">
+                          {FEEDBACK_ASK}
+                        </a>
+                      </p>
+                    )}
                   </div>
                   <button className="btn" onClick={() => reuse(ended.goal)}>
                     Reuse goal
@@ -360,9 +441,18 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 <span className="mono">action · target · time</span>
               </div>
               <div className="log" ref={logBox}>
-                {log.length === 0 && <div className="none">One line per action taken on the phone.</div>}
+                {log.length === 0 && !run && <div className="none">One line per action taken on the phone.</div>}
                 {log.map((line) => (
                   <Row key={line.n} line={line} />
+                ))}
+                {/* Sent, and not taken yet: the task takes them before its next step. */}
+                {run?.queued.map((text, n) => (
+                  <div className="w you" key={"queued" + n}>
+                    <i>›</i>
+                    <pre>
+                      {text} <span className="dim">· waiting for the next step</span>
+                    </pre>
+                  </div>
                 ))}
                 {run && !asking && (
                   <div className="s c">
@@ -443,7 +533,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   aria-label="A goal, a message to the task, or a question about it"
                   aria-describedby="entry-hint"
                 />
-                <span id="entry-hint">{!run ? "/help lists the commands" : asking && !asking.code ? "y or n to answer · ? to ask · Enter to send" : "Start with ? to ask · Enter to send"}</span>
+                <span id="entry-hint">{escAt !== undefined && run ? "Press Esc again to stop the task" : !run ? "/help lists the commands" : asking && !asking.code ? "y or n to answer · ? to ask · Enter to send" : "Start with ? to ask · Enter to send"}</span>
               </div>
               {run ? (
                 <button className="go stop" type="button" onClick={() => void session.stop()} disabled={!run.id}>

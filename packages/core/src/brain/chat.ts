@@ -100,6 +100,10 @@ export function chatPlanner(id: string, say: Say, sees = false): Planner {
         const said = {
           bouncing: "The phone's executor keeps going back and forth between two screens.",
           again: "The phone's executor did the last step of the plan and goes back to an earlier one.",
+          round: "The phone's executor keeps repeating the same steps of the plan and gets no further in it.",
+          opened: "The app is open now, and the plan below is what is left to do in it, written before this screen was seen. Decide from the goal: if it goes on from what the screen already holds or uses it (to continue, to add to it), keep that and write the plan again as it is. Only if what it holds has nothing to do with the goal and would change the result (another number on a calculator for a new calculation, other text in a field the goal fills) write the plan again with the step that clears just that first. Never answer DONE here.",
+          next: "Every step of the plan below was done, in order; it may be only the first part of the goal. If more is left, write the steps that come after its last one, going on from this screen without clearing it or doing a step again.",
+          reopen: "The app the plan opens was opened just now: it is the app on this screen, on the page it was left on, and the executor asks to open it again. It is open: write no step that opens it; where this page is not the one the goal needs, the first steps leave it.",
           done: "The phone's executor says the goal is done.",
         }[ask.why ?? "done"]
         const system = PLAN + `\n${said} If the screen and the actions done show the whole goal done, answer with the one line DONE; otherwise write the plan for what is left.`

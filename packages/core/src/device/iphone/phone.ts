@@ -234,6 +234,18 @@ export function loadIphone(name: string): Saved {
   return saved
 }
 
+/**
+ * Start the Bluetooth helper again with what iphone.json says now: a device refused for a phone that was forgotten
+ * since may pair again. Without this, only a new server lets it in.
+ */
+export function restartRadio(): Promise<void> {
+  const phones = loadAll()
+  return Radio.restart(
+    phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))),
+    phones.flatMap((p) => p.denied ?? []),
+  )
+}
+
 /** The name of the first phone, whose fields are the file's own: MAIN_IPHONE when the file holds none yet. */
 export function firstIphone(): string {
   return readFile().first ?? MAIN_IPHONE
@@ -547,6 +559,9 @@ export class IPhone implements Device {
       stage: (this.foreign && this.wrongPicture()) || this.checkNote || radio.stage,
       // Another phone's picture on this receiver is no picture of this one.
       mirroring: this.mirroring && !this.foreign,
+      // A mirroring session began and ended in this server; else one before it started (its address is known).
+      ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       ...(this.foreign ? { otherPicture: this.foreign, otherReceiver: iphoneReceiver(this.foreign) } : {}),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
@@ -1252,6 +1267,11 @@ export class IPhone implements Device {
     return this.goBack(this.locate, signal)
   }
 
+  /** The question of an iOS permission alert on the screen now, or undefined. No tap of the pointer answers one. */
+  async blocked(signal?: AbortSignal): Promise<string | undefined> {
+    return permissionAlert(await this.textOn(await this.frame(), signal))
+  }
+
   /**
    * Back. The back arrow `locate` finds (a run's), when it finds one, is tapped: in a pager (a photo preview) the
    * edge swipe turns the page instead. Else the ways of `BackWay` in turn until the screen changes: the edge swipe
@@ -1292,6 +1312,8 @@ export class IPhone implements Device {
   async open(app: string, signal?: AbortSignal): Promise<void> {
     if (!keysFor(app)) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
+    let named = false
+    let cleared = 0
     for (let attempt = 0; ; attempt++) {
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
       // A Home Screen that cannot be told as one (no Search button read) is no reason to stop: Spotlight says.
@@ -1300,7 +1322,26 @@ export class IPhone implements Device {
       })
       await Bun.sleep(1200)
       const shown = await this.frame()
-      if (attempt === 0) app = await this.named(app, shown, signal)
+      // A keyboard up and no Home Screen read. It is Spotlight left from before (iOS 26 comes back to it, the name
+      // still in its field, after an app opened from it): Escape closes it. Or it is still in the app: where a
+      // video plays, the picture changes by itself and every way home looks as if it worked (on the real phone, with
+      // a comment field open, the app's name was then typed into the field and sent as a comment); Escape does
+      // nothing there, and the swipe from the bottom edge is next. That swipe on Spotlight opens the app switcher
+      // (on the real phone, six runs of nineteen ended there), so it is never the first thing tried.
+      const read = await this.textOn(shown, signal)
+      if (!homeScreen(read) && keyboardLanguage(read) !== undefined && cleared < 3) {
+        if (cleared++ % 2 === 0) await this.input("key esc")
+        else {
+          await this.point(500, 1000, { correct: false })
+          await this.input("move 0 120 10")
+          await this.input("flick 0 -1000 40")
+        }
+        await Bun.sleep(1200)
+        attempt--
+        continue
+      }
+      if (!named) app = await this.named(app, shown, signal)
+      named = true
       const before = await this.gray(shown, true)
       await this.input("key cmd+space")
       await Bun.sleep(1200)
@@ -1319,9 +1360,24 @@ export class IPhone implements Device {
     await this.input("key backspace")
     await this.input("type " + keysFor(app))
     await Bun.sleep(1800)
-    const spot = await this.locate?.(await this.frame(), `the app icon of "${app}" in the search results`)
-    if (spot) await this.tapAt(...spot)
-    else await this.input("key enter")
+    if (!this.locate) return void (await this.input("key enter"))
+    // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
+    // Return would open the first result whatever it is (on the real phone, with 抖音 not installed, a web search
+    // in Safari, and the task went on in the web page).
+    // The app's own row under "Apps", when the results have that list: the Top Hit may be the app's page in
+    // Settings, with the same name and icon and a small gear on it (on the real phone, after that page had been
+    // looked at, "open TikTok" opened it six times running).
+    const listed = appRow(await this.textOn(await this.frame(), signal), app)
+    if (listed) return this.tapAt(Math.round(500 * (listed.left + listed.right)), Math.round(500 * (listed.top + listed.bottom)))
+    const icon = `the app icon of "${app}" in the search results`
+    let spot = await this.locate(await this.frame(), icon)
+    if (!spot) {
+      await Bun.sleep(1500)
+      spot = await this.locate(await this.frame(), icon)
+    }
+    if (spot) return this.tapAt(...spot)
+    await this.home(signal).catch(() => {})
+    throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
   }
 
   /**
@@ -1523,6 +1579,35 @@ function untypeable(chars: string[]): string {
     `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
     "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
   )
+}
+
+/**
+ * In Spotlight's results, the name of the app `app` in the list headed "Apps" (应用): the first line under that
+ * heading, when it is the app's name. Undefined when the results have no such list or another app leads it.
+ */
+export function appRow(tokens: Token[], app: string): Token | undefined {
+  const head = tokens.find((t) => /^(?:Apps?|应用|应用程序|App)$/.test(t.text.trim()) && t.left < 0.12)
+  if (!head) return undefined
+  const under = tokens.filter((t) => t.top > head.bottom && t.top - head.bottom < 0.09).sort((a, b) => a.top - b.top)[0]
+  return under && under.text.trim().toLowerCase() === app.trim().toLowerCase() ? under : undefined
+}
+
+/**
+ * The question of an iOS permission alert read on the screen ("TikTok" would like to access the Camera), or
+ * undefined: one that also has its Don't Allow button. iOS takes only a finger on these (on the real phone, the
+ * pointer on Allow, clicked seven times, and neither the Home key nor the swipe home got out of it).
+ */
+export function permissionAlert(tokens: Token[]): string | undefined {
+  if (!tokens.some((t) => /^(?:Don.t Allow|不允许)$/i.test(t.text.trim()))) return undefined
+  const at = tokens.findIndex((t) => /would like|想(?:要)?(?:访问|使用|给你|给您|查找|添加)/i.test(t.text))
+  if (at < 0) return undefined
+  // The question runs over a few lines, to its full stop.
+  let text = ""
+  for (const t of tokens.slice(at, at + 4)) {
+    text += (text && /[A-Za-z]$/.test(text) ? " " : "") + t.text.trim()
+    if (/[.。?？]$/.test(text)) break
+  }
+  return text
 }
 
 /**

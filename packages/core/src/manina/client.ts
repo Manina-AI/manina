@@ -40,10 +40,12 @@ const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit",
 export interface Ask {
   kind: "plan" | "replan" | "type" | "open" | "check"
   /**
-   * What led to a check: the executor says done (the default), it goes back and forth between two screens, or it
-   * did the plan's last step and goes back to an earlier one.
+   * What led to a check: the executor says done (the default), it goes back and forth between two screens, it
+   * did the plan's last step and goes back to an earlier one, it keeps doing the same steps of the plan, (next) every
+   * step of the plan was done in order and the run asks what comes after them, or (opened) the app was just
+   * opened and may hold something from before that the plan, written on the Home Screen, did not see.
    */
-  why?: "done" | "bouncing" | "again"
+  why?: "done" | "bouncing" | "again" | "round" | "next" | "opened" | "reopen"
   plan?: string
   history?: string
   step?: string
@@ -61,6 +63,26 @@ export const CHECK_AGAIN =
 export const CHECK_BOUNCING =
   '{"action": "check"} -> the executor keeps going back and forth between two screens. Check the screen against the goal: if it shows the whole goal done ' +
   'by the actions above, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen.'
+
+/** The same, when the executor keeps doing the same steps of the plan and gets no further in it. */
+export const CHECK_ROUND =
+  '{"action": "check"} -> the executor keeps repeating the same steps of the plan and gets no further in it. Check the screen against the goal: if it shows the whole goal done ' +
+  'by the actions above, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen, undoing first what the repeated steps left on it.'
+/** The same, when every step of the plan was done, in order: a task longer than one plan goes on from here. */
+export const CHECK_NEXT =
+  '{"action": "check"} -> every step of the plan above was done, in order, one by one, and the screen shows what they made. Check the screen against the goal: if it shows the whole goal done, ' +
+  'answer {"plan": ["DONE"]}; otherwise the plan above was only the first part: write the steps that come after its last step, going on from this screen. Keep what is on the screen: do not clear it, and do not do any step of the plan above again.'
+/** The plan was written before the app was seen: what the app holds from before is kept when the goal goes on from it, and cleared first only when it would spoil the result. `plan` is what is left of it. */
+export const CHECK_OPENED =
+  '{"action": "check"} -> the app is open now. The plan above is what is left to do in it, and it was written before this screen was seen. Look at what the app already holds from before (a number or an unfinished expression on a calculator, text in a field, a page it was left on) and decide from the goal. ' +
+  'If the goal goes on from it or uses it (it says to continue, to add to it, or names the number, text or page that is there), keep it: write the plan above again exactly as it is, or without the steps the screen shows already done. ' +
+  'Only if it has nothing to do with the goal and would change the result (a new calculation asked for while another number or an unfinished expression is there; other text in a field the goal fills) write the plan above again with, as its first lines, the steps that clear just that (the clear button of a field; on a calculator the "AC" key, and where the screen shows "C" instead, first "C", which clears only the last entry and turns into "AC", then "AC"). ' +
+  'Clear nothing else, and if the app holds nothing from before, write the plan above again exactly as it is.'
+/** The app was opened just now and the executor asks to open it again: it shows a page it was left on. */
+export const CHECK_REOPEN =
+  '{"action": "check"} -> the app the plan opens was opened just now: it is the app on this screen, on the page it was left on, and the executor asks to open it again. It is open; opening it again changes nothing. ' +
+  'Check the screen against the goal: if it shows the whole goal done, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen, with no step that opens the app: where the page shown is not the one the goal needs, its first steps leave this page (its close or back button, the tab of the app the goal starts from).'
+const CHECKS = { reopen: CHECK_REOPEN, done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
 
 export type { Intent, Schedule } from "@manina/contracts"
 
@@ -136,7 +158,7 @@ export class Client {
   async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
     const check = ask.kind === "check"
     const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
-    const history = check ? [ask.history, ask.why === "bouncing" ? CHECK_BOUNCING : ask.why === "again" ? CHECK_AGAIN : CHECK].filter(Boolean).join("\n") : ask.history
+    const history = check ? [ask.history, CHECKS[ask.why ?? "done"]].filter(Boolean).join("\n") : ask.history
     if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
@@ -154,7 +176,14 @@ export class Client {
    */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
-    const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
+    let text: string
+    try {
+      text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
+      throw error
+    }
     // Parsed once, here; readAct judges it as before. What is not JSON, or is a JSON string, is no answer: readAct
     // is given nothing to read, and says so as it did.
     let out: unknown

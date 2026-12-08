@@ -50,7 +50,7 @@ test("one radio for several phones: each report goes to its own phone, and a new
 
   const sent = readFileSync(join(dir, "sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
   // `owner` too, for a helper from before there could be several: with two owners, none.
-  expect(sent[0]).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
+  expect(sent.find((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
   expect(sent.filter((m) => m.op === "hid").map((m) => [m.to, m.report])).toEqual([["A", 2], ["B", 1]])
   expect(sent.filter((m) => m.op === "accept")).toEqual([{ op: "accept", on: true }, { op: "accept", on: false }])
   expect(sent.at(-1)).toEqual({ op: "stop" })
@@ -86,4 +86,18 @@ done
   ])
   await expect(a.report(2, new Uint8Array(5))).rejects.toThrow("restart the server (`manina serve --stop`)")
   await Promise.all([a.stop(), b.stop()])
+})
+
+test("started again, the helper is told the phones and refusals there are now, and says again who listens", async () => {
+  const radio = Radio.shared({ host: { helper: "fake-helper", receiver: "receiver", lanAddress: () => undefined, pictureLag: 100 }, name: "Manina", owners: ["A"], denied: ["X"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+  writeFileSync(join(dir, "sent"), "")
+  await Radio.restart(["A", "B"], [])
+  expect(a.status.ready).toBe(false)
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+  expect(a.status.ready).toBe(true)
+  await a.stop()
+  const sent = readFileSync(join(dir, "sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+  expect(sent.find((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
 })

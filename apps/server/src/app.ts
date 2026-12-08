@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
@@ -311,7 +311,12 @@ export function createApp(options: AppOptions) {
   app.post("/iphone/pair", async (c) => {
     const name = phones.pairTarget(await named(c))
     using _ = await changing(name, "paired again")
-    return c.json(phones.pair(name))
+    return c.json(await phones.openPairing(name))
+  })
+  // A pane of System Settings, opened for the person to turn on or allow what an iPhone needs there.
+  app.post("/mac/settings", async (c) => {
+    phones.openSettings(settingsBody.parse(await jsonBody(c)).pane)
+    return c.json({ ok: true })
   })
   app.post("/iphone/forget", async (c) => {
     const name = phones.forgetTarget(await named(c))
@@ -516,7 +521,7 @@ export function createApp(options: AppOptions) {
   app.post("/runs/:id/ask", async (c) => {
     const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await jsonBody(c)).question, c.req.raw.signal)
     if (!told) {
-      return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina login --other`, or see the progress with `manina ask` alone" }, 422)
+      return c.json({ error: "only a chat model of your own answers a question in words, and none is connected (the Manina account acts on the screen and answers none): `manina ask` alone, or ? alone while it runs, says how far it is; `manina login --other` connects a chat model" }, 422)
     }
     return c.json(told)
   })

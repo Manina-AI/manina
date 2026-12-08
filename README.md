@@ -6,8 +6,6 @@
 
 **Use a real phone from your terminal.**
 
-Manina is a command line tool that uses your phone for you: say what to do, and Manina's own model taps, types and swipes until it is done.<br>
-An iPhone mirrors its screen to your Mac or Windows PC over AirPlay, and the computer is its Bluetooth keyboard and pointer: no extra hardware. Android phones connect over adb.<br>
 Coding agents (Claude Code, Codex) can use it too: `manina skill install` teaches them the commands.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -15,7 +13,6 @@ Coding agents (Claude Code, Codex) can use it too: `manina skill install` teache
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#android)
-[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 [manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
 
@@ -50,21 +47,22 @@ release later.
 ### iPhone
 
 An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
-the phone). On the computer, on the same Wi-Fi as the phone:
+the phone). Open `manina` on the computer: with no phone ready, it shows the steps to connect one, and each step
+ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
 
-```sh
-manina iphone pair
+```
+Connect your iPhone
+    ✓ Mac: Bluetooth on, permission given
+    ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+    · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
-Then, on the iPhone:
-
-1. **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name; from Windows it is the PC's name) and
-   tap Pair.
-2. **Control Centre > Screen Mirroring > Manina**.
-3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows; under **Pointer Devices**, turn
-   **Always Show Menu** off.
-
-Pairing is once; after that, Manina can use the phone whenever it is mirroring.
+Where something on a Mac has to be turned on or allowed (Bluetooth, or Accessibility for your terminal so the Mac's
+own prompt is clicked for you), System Settings opens at that place. A Windows PC is listed on the iPhone under its own
+name, and confirms the pairing by itself. The phone and the computer are on the same Wi-Fi.
+Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
+`iPhone ready`, or what it lacks and what to do next.
 It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run
 `manina iphone pair NAME`, then use `--phone iphone:NAME` ([more](docs/cli.md#pairing-an-iphone)).
 
@@ -101,7 +99,7 @@ manina
 ```
 
 opens the interface: type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
-change it; Esc stops it; `/help` lists the rest. Or in one line:
+change it; Esc twice stops it; `/help` lists the rest. Or in one line:
 
 ```sh
 manina run "Open Settings and go to Wi-Fi"
@@ -138,9 +136,10 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 - [Your data](docs/data.md): what Manina keeps and sends, the anonymous usage stats, and how its local server works
 - [CONTRIBUTING.md](CONTRIBUTING.md): run it from source, build, test, release; [docs/](docs/README.md) for the rest
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
-- Something wrong, or missing? [Open an issue](https://github.com/Manina-AI/manina/issues) with `manina version`,
-  the failing check from `manina doctor`, what you expected and what happened. Remove account and device details
-  before posting.
+- Something wrong, or missing? `manina feedback ["what went wrong"]` opens a new issue in your browser, filled in
+  with the last run (`manina feedback RUN_ID` for another), Manina's version and your OS: read it, delete anything
+  private, and submit it. Or [open an issue](https://github.com/Manina-AI/manina/issues) yourself with
+  `manina version`, the failing check from `manina doctor`, what you expected and what happened.
 
 ## Licence
 

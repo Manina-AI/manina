@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs"
+import type { SettingsPane } from "@manina/contracts"
 import { dirname, join, resolve } from "node:path"
 import { coded } from "../../stats.ts"
 import { macos } from "./macos.ts"
@@ -28,6 +29,13 @@ export interface Host {
    * inside. Returns what stops it.
    */
   followPairing?(pairing: Pairing): () => void
+  /**
+   * Whether what follows the pairing may click the operating system's own prompt (on a Mac, Accessibility for the
+   * app the server was started from); undefined when that cannot be told.
+   */
+  mayClick?(): Promise<boolean | undefined>
+  /** Open the operating system's settings where the person allows or turns on something. */
+  openSettings?(pane: SettingsPane): void
 }
 
 /** What a host's pairing follower may ask of the radio. */
