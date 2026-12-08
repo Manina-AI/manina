@@ -115,7 +115,7 @@ export interface ModelInfo {
   chat: boolean
 }
 
-/** A provider of your own in manina.json: an API root and its models, the way opencode's config takes one. */
+/** A provider of your own in manina.json: an API root and its models. */
 export interface ProviderConfig {
   name?: string
   /** The API root: the one with /chat/completions under it, or for an Anthropic-style API the one with /v1/messages under it. */

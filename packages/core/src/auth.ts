@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { configDir, writePrivate } from "./paths.ts"
 
 /**
- * A saved way into one provider, in the shapes pi's and opencode's auth.json have: an API key, or for the
+ * A saved way into one provider, in the usual auth.json shapes: an API key, or for the
  * Manina account the session the sign-in page handed over (ID tokens are fetched from `refresh` as needed, so
  * `access` and `expires` stay empty).
  */
