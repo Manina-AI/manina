@@ -10,7 +10,8 @@ import { Container, ProcessTerminal, TuiMainScreen, truncateToWidth, visibleWidt
 import { clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
 import { auth } from "../auth.ts"
-import { Output } from "../output.ts"
+import { openBrowser, Output } from "../output.ts"
+import { systemWords } from "../feedback.ts"
 import { bold, chip, dim, gray, hue, inverse, rule, signal, tone } from "../theme.ts"
 import { commands, Prompt, promptTheme, Slash } from "./editor.ts"
 import { gapBefore, planBlock, Said, wrap } from "./lines.ts"
@@ -191,6 +192,8 @@ export class Keys {
 export async function tui(api: Connection): Promise<number> {
   const session = new Session(api, {
     version: VERSION,
+    os: systemWords(),
+    open: openBrowser,
     // The sign-in asks its own questions, in the terminal as the command does.
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })

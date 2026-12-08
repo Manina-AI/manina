@@ -35,6 +35,6 @@ test("structured action text is printable just like the transcript", () => {
 test("an error whose reason is only a code says in words what happened and where to look", () => {
   const ended = { id: "b3ff4f5a-0000", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "error", text: "invalid_answer", seconds: 9, steps: [] } as const
   expect(endingText({ ...ended, steps: [] })).toBe(
-    "error · 0 steps · 9s · run b3ff4f5a\nThe model gave no usable answer for step 1, so nothing was done for it. Look at the phone; `manina history show b3ff4f5a` shows what the run did.",
+    "error · 0 steps · 9s · run b3ff4f5a\nThe model gave no usable answer for step 1, so nothing was done for it. Look at the phone; `manina history show b3ff4f5a` shows what the run did.\nNot what you expected? Tell the developers: manina feedback b3ff4f5a",
   )
 })

@@ -47,6 +47,8 @@ export interface RunResult {
   messages?: string[]
   /** What the person sent too late: the run ended before its next step, and did nothing with these. */
   late?: string[]
+  /** What ended a run that was not done, as the usage stats name it (packages/core/src/stats.ts); runs from before it have none. */
+  failure?: string
   /** The model calls the run made, and what the account's act answers said of themselves. Kept on this computer only; runs from before it have none. */
   calls?: RunCalls
 }
