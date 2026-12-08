@@ -171,7 +171,14 @@ export class Client {
    */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
     const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
-    const text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
+    let text: string
+    try {
+      text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
+      throw error
+    }
     // Parsed once, here; readAct judges it as before. What is not JSON, or is a JSON string, is no answer: readAct
     // is given nothing to read, and says so as it did.
     let out: unknown
