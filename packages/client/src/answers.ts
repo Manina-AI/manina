@@ -2,6 +2,7 @@
 // a task's progress is told. The command line, the terminal interface and the page in a browser go by these.
 
 import type { Progress } from "@manina/contracts"
+import { stepWords } from "./faceplate.ts"
 
 /**
  * Text for a person, made safe to print: no control characters that move the cursor or repaint the terminal.
@@ -39,7 +40,10 @@ export const TYPED_BEFORE_MS = 400
 /** Text set in under the line before it, each of its lines. */
 export const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
 
-const stepLine = (s: Progress["steps"][number]) => `${String(s.n).padStart(2)} ${s.op.padEnd(11)} ${s.text ?? ""}${s.by === "you" ? "  (you)" : ""}`
+const stepLine = (s: Progress["steps"][number]) => {
+  const words = stepWords(s)
+  return `${String(s.n).padStart(2)} ${words.did}${words.for ? "  for: " + words.for : ""}`
+}
 
 /** How far a run is, for a person. */
 export function describeProgress(p: Progress): string {

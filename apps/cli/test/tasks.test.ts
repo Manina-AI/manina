@@ -130,6 +130,28 @@ test("an unknown command is said without starting the server", async () => {
   expect([code, connected]).toEqual([1, 0])
 })
 
+// The new-user test of 2026-12-08: a wrong value got the usage line alone, a typo no guess, and --help exit 1.
+test("a wrong value or command says what is wrong, and COMMAND --help prints its usage", async () => {
+  const { api } = stops()
+  expect((await runCommand(api, new Output(true), ["hi", "--mode", "fast"]).catch((e) => e)).message).toStartWith('--mode takes ask, auto or always, not "fast"')
+  expect((await runCommand(api, new Output(true), ["hi", "--max-steps", "abc"]).catch((e) => e)).message).toStartWith('--max-steps takes a whole number (0: no limit), not "abc"')
+  const said: string[] = []
+  const error = spyOn(console, "error").mockImplementation((text: string) => void said.push(text))
+  const write = spyOn(process.stdout, "write").mockImplementation((text: any) => (said.push(String(text)), true))
+  try {
+    expect(await main(["rnu"], async () => ({}) as Connection)).toBe(1)
+    expect(await main(["iphone", "statsu"], async () => ({}) as Connection)).toBe(1)
+    expect(await main(["run", "--help"], async () => ({}) as Connection)).toBe(0)
+  } finally {
+    error.mockRestore()
+    write.mockRestore()
+  }
+  expect(said[0]).toContain('unknown command "rnu": did you mean run?')
+  expect(said[1]).toContain('unknown iphone command "statsu": did you mean iphone status?')
+  expect(said[2]).toStartWith('manina run:\n  run "GOAL" [flags]')
+  expect(said[2]).toContain("--max-steps N")
+})
+
 // `--daily 08:30 --every 30m` saved the intent every 30 minutes, and the daily time was dropped without a word.
 test("intents add takes one kind of schedule", async () => {
   const { api, put } = server()

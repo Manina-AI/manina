@@ -42,8 +42,8 @@ test("progress is told in a few lines: the goal, what was sent, the plan, each s
     "   you: the second one",
     "plan:",
     "   1. Tap the second result",
-    " 1 TAP         Tap the first result",
-    " 2 TYPE        Type  (you)",
+    " 1 tapped  for: Tap the first result",
+    " 2 you did it  for: Type",
     "now: waiting for your answer: Do it? · 2 steps · 12s",
   ])
   expect(describeProgress({ id: "0123456789", at: "", goal: "g", messages: [], phone: "p", plan: "", steps: [], phase: "ended", status: "needs", text: "stuck", seconds: 3 })).toBe("01234567 · p · g\nended: needs · stuck · 0 steps · 3s")

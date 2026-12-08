@@ -1,7 +1,7 @@
 // How a task is set out for a person, the same in the terminal interface and in the page in a browser: the plan as
 // numbered rows, one action as verb, target and time, the ending as a mark and a word.
 
-import type { RunStatus, Step } from "@manina/contracts"
+import type { RunResult, RunStatus, Step } from "@manina/contracts"
 import { printable } from "./answers.ts"
 
 /** The mark of each ending: a shape of its own, so that it reads without colour. */
@@ -26,11 +26,95 @@ export function planRows(plan: string): { n: string; text: string }[] {
     })
 }
 
-/** One action in columns: its number, the verb, what it was done to, and how long looking and acting took. */
+/** What a step's operation did on the phone, in plain words. */
+const DID: Record<string, string> = {
+  TAP: "tapped",
+  SWIPE_UP: "swiped up",
+  SWIPE_DOWN: "swiped down",
+  SWIPE_LEFT: "swiped left",
+  SWIPE_RIGHT: "swiped right",
+  HOME: "went Home",
+  BACK: "went back",
+  WAIT: "waited",
+  DONE: "checked if done",
+  TYPE: "typed",
+  OPEN: "opened an app",
+}
+
+/**
+ * What a step did, in plain words, and the plan line it was for. The plan line is what the step was meant to bring
+ * about, not what happened: a swipe made for "tap Like" is a swipe, and says so first.
+ */
+export function stepWords(step: Step): { did: string; for: string } {
+  const value = step.value && printable(step.value)
+  const text = step.text ? printable(step.text) : ""
+  let did = DID[step.op] ?? printable(step.op.toLowerCase().replaceAll("_", " "))
+  // A value is the text typed or the app opened: for a step that was not a TYPE, an app when its line opens one.
+  if (value) did = step.op === "TYPE" || (step.op !== "OPEN" && !/打开|启动|\bopen|\blaunch|\bstart/i.test(text)) ? `typed "${value}"` : `opened ${value}`
+  if (step.by === "you") did = "you did it"
+  return { did, for: text }
+}
+
+/** One action in columns: its number, what it did, the plan line it was for, and how long looking and acting took. */
 export function stepParts(step: Step): { n: string; verb: string; target: string; time: string } {
-  // The text is the plan step being worked on, and often names the value already (Open "Settings", value Settings).
-  const { text, value } = step
-  const named = value && (text === value || [`"${value}"`, `“${value}”`, `「${value}」`, `'${value}'`].some((quoted) => text?.includes(quoted)))
-  const target = [text, value && !named ? `"${value}"` : "", step.by === "you" ? "(you)" : ""].filter(Boolean).join(" ")
-  return { n: String(step.n).padStart(2, "0"), verb: printable(step.op.toLowerCase()), target: printable(target), time: ((step.capture_ms + step.act_ms) / 1000).toFixed(1) + "s" }
+  const words = stepWords(step)
+  return { n: String(step.n).padStart(2, "0"), verb: words.did, target: words.for && "for: " + words.for, time: ((step.capture_ms + step.act_ms) / 1000).toFixed(1) + "s" }
+}
+
+/** The line a plan comes under: why it was written, as a person reads it. */
+export function planHeading(why?: string): string {
+  if (!why) return "plan"
+  if (why.startsWith("no plan was written")) return "plan (the goal as you wrote it)"
+  if (why.startsWith("written again from the app")) return "plan, from what the app shows"
+  if (why.startsWith("the screen does not show the goal done")) return "not done yet, next steps"
+  if (why.startsWith("replanned for your message")) return "new plan, with your message"
+  if (why.startsWith("replanned")) return "new plan"
+  return why
+}
+
+/** A note from the run, in words for a person: what it is doing, not the name of the check it runs. */
+export function plainNote(text: string): string {
+  if (/checking the screen against the goal$/.test(text)) return "checking whether the goal is done"
+  if (text.startsWith("planner unavailable, carrying on")) return "couldn't plan again just now: going on with the plan"
+  if (text.startsWith("the planner wrote no new plan")) return "going on with the plan"
+  if (text.startsWith("the screen does not show the goal done yet: your own steps")) return "not done yet: going on with your steps"
+  if (text.startsWith("the app is open: checking")) return "the app is open: looking at what it shows"
+  const opens = /^the goal opens (.+): starting from the Home Screen/.exec(text)
+  if (opens) return `starting from the Home Screen to open ${opens[1]}`
+  return text
+}
+
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** How each ending is said at the start of its line. */
+export const OUTCOME_WORD: Record<RunStatus, string> = { done: "done", needs: "needs you", error: "error", stopped: "stopped", max_steps: "step limit" }
+
+/** Why a run that ended as "needs" stopped for the person, said plainly. */
+function leftToYou(text: string): string {
+  const typing = /^type the text \((.*)\)$/s.exec(text)
+  if (typing) return `Manina couldn't tell what to type for ${typing[1]}`
+  const opening = /^open the app \((.*)\)$/s.exec(text)
+  if (opening) return `Manina couldn't tell which app to open for ${opening[1]}`
+  const failed = /^(type|open) "(.*)"$/s.exec(text)
+  if (failed) return `the phone couldn't ${failed[1]} "${failed[2]}"`
+  return text
+}
+
+/**
+ * How a run ended, for a person: the ending, its steps, time and id; then, when it was not plainly done, what
+ * happened and what to do next.
+ */
+export function endingText(result: RunResult): string {
+  const steps = result.steps.length
+  const counted = `${steps} ${steps === 1 ? "step" : "steps"}`
+  const head = `${OUTCOME_WORD[result.status]} · ${counted} · ${result.seconds.toFixed(0)}s · run ${result.id.slice(0, 8)}`
+  const text = result.text && result.text !== result.status ? printable(result.text) : ""
+  const next = {
+    done: text,
+    needs: text && `${upper(leftToYou(text))}. Do that part on the phone yourself, or run the task again.`,
+    error: text && (text.includes("`manina ") ? text : `${text} (\`manina doctor\` says what is in the way)`),
+    stopped: "",
+    max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.`,
+  }[result.status]
+  return next ? `${head}\n${next}` : head
 }

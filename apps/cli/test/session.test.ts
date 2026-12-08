@@ -126,7 +126,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "info: manina 1.2.3 · type a goal, or /help",
     "goal: Open Settings and go to Wi-Fi",
     "plan: plan:\n   1. Open Settings\n   2. Tap Wi-Fi",
-    'step:  1 OPEN        Open Settings "Settings"',
+    'step:  1 opened Settings  for: Open Settings',
     // what the model wrote is shown without the escape that would clear the screen
     "answer: how far\n[2Jone step in\n(mine/seer answered from the steps alone)",
     expect.stringContaining("answer: run-1 · Pixel · g"),
@@ -138,7 +138,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "answer: which one\n[2Jone step in\n(mine/seer answered from the steps alone)",
     "you: yes",
     'problem: no question is waiting: "4821" was not sent',
-    "done: done · 1 steps · 12s",
+    "done: done · 1 step · 12s · run run-1",
   ])
   // with no task: a stray answer is not a goal, and a question has nothing to be about
   await session.submit("y")
@@ -161,7 +161,7 @@ test("a task that is going on when the interface opens is followed, and can be s
   await session.submit("/stop")
   expect(posts().at(-1)).toEqual(["POST", "/runs/run-1/stop", undefined])
   await say({ type: "end", result: result("stopped") })
-  expect(texts().at(-1)).toBe("problem: stopped · 1 steps · 12s")
+  expect(texts().at(-1)).toBe("problem: stopped · 1 step · 12s · run run-1")
   expect(session.view.run).toBeUndefined()
 })
 

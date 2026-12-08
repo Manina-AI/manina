@@ -2,7 +2,7 @@ import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { allDone, connectSteps, currentStep, ServerError, STUCK_MS, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { codingAgent, stat } from "@manina/core"
 import type { DeviceList, IPhoneStatus, Pairing, PointerMeasured } from "@manina/contracts"
-import { parse, UsageError } from "./args.ts"
+import { hint, parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this Mac and start mirroring (three minutes), step by step; one
@@ -19,6 +19,8 @@ manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
 
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
+
+const SUBCOMMANDS = ["pair", "status", "rename", "shot", "input", "forget", "pointer"]
 
 const FROM: Record<string, string> = {
   env: "from the environment",
@@ -133,7 +135,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest
     const phone = a.value("phone")
-    if (a.rest.length !== 1 || phone === "") throw new UsageError(USAGE)
+    if (a.rest.length !== 1 || phone === "") throw new UsageError(`${a.rest.length ? "iphone shot takes one FILE" : "iphone shot needs the FILE to write the picture to"}: manina iphone shot FILE [--phone iphone:NAME]`)
     const picture = await api.bytes("/iphone/frame" + (phone ? "?" + new URLSearchParams({ phone }) : ""))
     // A picture of someone's phone. Written where it is told, as it always was (through a link, into a pipe): a new
     // file is created 0600, and it tries to set an existing plain file of this account's to 0600 after writing.
@@ -148,7 +150,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     if (rest.length <= at || phone === "") throw new UsageError(USAGE)
     await api.post("/iphone/input", { line: rest.slice(at).join(" "), phone })
     out.print({ ok: true }, "ok")
-  } else throw new UsageError(USAGE)
+  } else throw new UsageError(`unknown iphone command "${sub}"${hint(sub, SUBCOMMANDS, "iphone ")}\n${USAGE}`)
   return 0
 }
 

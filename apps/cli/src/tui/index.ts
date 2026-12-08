@@ -97,7 +97,7 @@ class Footer implements Component {
       const models = setup ? (setup.connected ? `   ${setup.planner} → ${setup.actor}` : "   nothing is connected: /login") : ""
       where = `  ${tint("●")} ${run ? dim(phone) : tint(phone)}${dim(`${doing}${models}`)}`
     }
-    const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? ask · esc stop" : connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
+    const keys = asking ? (asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop") : run ? "type to change it · ? how far · esc stop" : connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
     const left = " " + head + where
     // The keys go on the right when there is room for them beside the rest, and are left out when there is not.
     const room = width - visibleWidth(left) - 1
