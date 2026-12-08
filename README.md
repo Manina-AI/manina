@@ -13,7 +13,6 @@ Coding agents (Claude Code, Codex) can use it too: `manina skill install` teache
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
 [![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#android)
-[![License](https://img.shields.io/badge/license-BUSL--1.1-22c55e)](LICENSE)
 
 [manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
 
