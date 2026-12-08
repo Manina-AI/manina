@@ -478,6 +478,9 @@ class Loop {
   private changed = false
   /** The app the last Open opened. */
   private lastOpen = ""
+  /** `acted` when it was opened, and whether the planner was told that it is open. */
+  private openedAt = 0
+  private toldOpen = false
   /** The last action's kind, after this step's history took it. */
   private previous = ""
   /** What the person sent while it ran, in the order it was taken up. */
@@ -1172,7 +1175,7 @@ class Loop {
   }
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
-  private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round", note: string): Promise<boolean> {
+  private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen", note: string): Promise<boolean> {
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
     if (checked === "done") {
       this.end("done", "done")
@@ -1372,7 +1375,16 @@ class Loop {
     // Android), whatever op the actor picked: tapping for it on the Home Screen loops. Not twice in a row for
     // the same app.
     const app = appFromStep(text, this.ios)
-    if (app && d.kind !== "type" && !(this.previous === "open" && this.lastOpen === app)) d = { kind: "open" }
+    // Opened just now (at most two actions ago) and asked for again: the app is in front, on a page it was left on
+    // that the actor does not take for it (on the real phone, TikTok on its photo picker: opened six times, to
+    // the step limit). Once a run the planner is told so, and writes the way on from this screen.
+    const reopened = Boolean(app) && this.lastOpen === app && this.acted - this.openedAt <= 2
+    if (app && d.kind !== "type" && !reopened) d = { kind: "open" }
+    if (reopened && d.kind === "open" && this.ios && this.auto && !this.toldOpen) {
+      this.toldOpen = true
+      step.op = "CHECK"
+      return this.checkRepeat(shot, step, "reopen", `${app} was opened just now and is asked for again`)
+    }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
     // mode says not to (see asksFirst). With nobody to ask, the run ends with the step left for them.
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
@@ -1461,7 +1473,10 @@ class Loop {
         if (step.by !== "you") return more
       }
       this.record(kind === "type" ? { action: "type", text: value } : { action: "open", app: value }, step.by === "you")
-      if (kind === "open") this.lastOpen = value
+      if (kind === "open") {
+        this.lastOpen = value
+        this.openedAt = this.acted
+      }
       return true
     }
 

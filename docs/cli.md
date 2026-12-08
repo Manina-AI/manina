@@ -112,6 +112,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
   back to it) or a text field of the app still in front: Escape first, which closes Spotlight, then the swipe up
   from the bottom edge.
+- **An app that opens on a page it was left on** may not look opened to the model, which then asks to open it
+  again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
+  and plans from the page shown.
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
   finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
