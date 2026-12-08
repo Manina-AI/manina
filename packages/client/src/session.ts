@@ -6,6 +6,7 @@ import type { Account, AuthState, DeviceList, Pairing, History, IntentList, Live
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepWords, usd } from "./faceplate.ts"
+import { feedbackHint, feedbackUrl } from "./feedback.ts"
 import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
@@ -73,6 +74,10 @@ export interface Ended {
   text?: string
   steps: number
   seconds: number
+  /** Its id, for /feedback. */
+  id: string
+  /** When it was not done (and not stopped): a new GitHub issue filled in with it, to tell the developers. */
+  feedback?: string
 }
 
 /** The steps to connect an iPhone, while they are shown: each ticks by itself when it is seen to be done. */
@@ -112,6 +117,10 @@ export interface SessionOptions {
   code?: () => string
   /** How often the phones are read again, in ms (0: only when something changes here). */
   pollMs?: number
+  /** This computer's OS, said in feedback. */
+  os?: string
+  /** Open an address in the person's browser (/feedback); without it, or when it says false, the address is said. */
+  open?: (url: string) => boolean | void
 }
 
 /** What /help says: what to type, and what it does. The rows marked `terminal` do nothing in a browser. */
@@ -135,6 +144,7 @@ const HELP: [string, string, "terminal"?][] = [
   ["/runs", "the tasks going on now"],
   ["/follow ID", "follow another one"],
   ["/history", "the last tasks"],
+  ["/feedback [ID] [WORDS]", "tell the developers about a task (this one, or the last): a GitHub issue filled in for you to submit"],
   ["/quit", "leave; a task goes on in the server", "terminal"],
 ]
 
@@ -536,12 +546,19 @@ export class Session {
     // Sent while it went, and not taken before it ended: nothing was done with them.
     if (result.late?.length) this.say("problem", `too late, the task had ended: not done ${result.late.map((text) => `"${text}"`).join(", ")}`)
     const run = this.view.run
-    // What happened and what to do next, as the line in the terminal says it under its head.
-    const text = ending.split("\n").slice(1).join("\n") || undefined
+    // What happened and what to do next, as the line in the terminal says it under its head; a view shows the
+    // way to tell the developers by itself (`feedback`).
+    const hint = feedbackHint(result, "/feedback")
+    const text = ending.split("\n").slice(1).filter((line) => line !== hint).join("\n") || undefined
+    const feedback = hint && this.feedbackUrl(result)
     this.set({
       run: undefined,
-      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text, steps: result.steps.length, seconds: result.seconds },
+      ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text, steps: result.steps.length, seconds: result.seconds, id: result.id, ...(feedback ? { feedback } : {}) },
     })
+  }
+
+  private feedbackUrl(run: RunResult | undefined, words?: string): string {
+    return feedbackUrl(run, { version: this.options.version, os: this.options.os ?? "unknown OS", actor: this.view.setup?.actor, planner: this.view.setup?.planner, words })
   }
 
   /** A question about the task, answered beside it; with no question, how far it is. */
@@ -671,6 +688,18 @@ export class Session {
       case "history": {
         const { runs } = await this.api.get<History>("/history")
         return this.say("info", runs.slice(0, 10).map(historyLine).join("\n") || "No tasks yet.")
+      }
+      case "feedback": {
+        // An id first, when one run's id starts with it; then what the person says went wrong.
+        const { runs } = await this.api.get<History>("/history")
+        const [first = "", ...more] = args
+        const named = /^[0-9a-f-]{4,}$/i.test(first) ? runs.filter((r) => r.id.startsWith(first)) : []
+        if (named.length > 1) return this.say("problem", `several tasks have an id that starts with "${first}": give more of it`)
+        const run = named[0] ?? runs.find((r) => r.id === this.view.ended?.id) ?? runs[0]
+        const url = this.feedbackUrl(run, (named[0] ? more : args).join(" "))
+        const about = run ? `task ${run.id.slice(0, 8)}` : "Manina"
+        if (!this.options.open || this.options.open(url) === false) return this.say("info", `A new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
+        return this.say("info", `Opened in your browser: a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
       }
     }
     this.say("problem", `no command /${name}: /help`)

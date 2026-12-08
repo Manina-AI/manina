@@ -10,9 +10,16 @@ const here = tab(
   (shown) =>
     root.render(
       // Signing in asks its own questions in a terminal: here it is left to `manina login`.
-      shown.is === "open" ? <App key={shown.n} session={new Session(shown.api, { version: shown.version })} api={shown.api} version={shown.version} frame={shown.api.frame} /> : <Closed connecting={shown.is === "connecting"} />,
+      shown.is === "open" ? <App key={shown.n} session={new Session(shown.api, { version: shown.version, os: navigator.platform || "unknown OS", open: openTab })} api={shown.api} version={shown.version} frame={shown.api.frame} /> : <Closed connecting={shown.is === "connecting"} />,
     ),
 )
+
+/** A new tab at `url`, unless the browser blocks it: then false, and the address is said instead. */
+function openTab(url: string): boolean {
+  const tab = window.open(url, "_blank")
+  if (tab) tab.opener = null
+  return Boolean(tab)
+}
 
 /** The token this tab is to use, with the address cleared of it: it can then be copied or shown without giving it away. */
 const arrive = () => takeToken(location.hash, () => history.replaceState(null, "", location.pathname + location.search), () => sessionStorage)

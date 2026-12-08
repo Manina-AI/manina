@@ -3,6 +3,7 @@
 
 import type { RunResult, RunStatus, Step } from "@manina/contracts"
 import { printable } from "./answers.ts"
+import { feedbackHint } from "./feedback.ts"
 
 /** The mark of each ending: a shape of its own, so that it reads without colour. */
 export const OUTCOME_MARK: Record<RunStatus, string> = { done: "■", needs: "◆", error: "✕", stopped: "□", max_steps: "▲" }
@@ -112,7 +113,8 @@ function leftToYou(text: string): string {
 
 /**
  * How a run ended, for a person: the ending, its steps, time and id; then, when it was not plainly done, what
- * happened and what to do next. `flags`: said where `manina run` and its flags are, not in the interface or the page.
+ * happened and what to do next, and how to tell the developers. `flags`: said where `manina run` and its flags are, not in the
+ * interface or the page (there the command is /feedback).
  */
 export function endingText(result: RunResult, flags = true): string {
   const steps = result.steps.length
@@ -129,7 +131,7 @@ export function endingText(result: RunResult, flags = true): string {
     stopped: "",
     max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again${flags ? " with a higher --max-steps" : ""}.`,
   }[result.status]
-  return next ? `${head}\n${next}` : head
+  return [head, next, feedbackHint(result, flags ? "manina feedback" : "/feedback")].filter(Boolean).join("\n")
 }
 
 /** A second Esc within this stops the task: one alone, pressed to close something, does not. */

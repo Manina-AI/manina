@@ -219,8 +219,10 @@ export class Runs {
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late
         if (live.local) result.local = live.local
-        saveRun(result)
         const outcome = counted && ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length })
+        // Kept with the run, for `manina feedback` to say.
+        if (outcome && result.status !== "done") result.failure = outcome.failure_code
+        saveRun(result)
         if (outcome) stat("run_ended", outcome)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
