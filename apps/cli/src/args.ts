@@ -26,6 +26,9 @@ export function parse<S extends Spec>(args: string[], spec: S, usage: string) {
     } else {
       const value = inline ?? args[++i]
       if (value === undefined || (inline === undefined && value.startsWith("--"))) throw new UsageError(`--${name} needs a value\n${usage}`)
+      // An empty value (`--phone=`, or a script's empty "$VAR") is not the option left out: the default would be
+      // taken without a word.
+      if (value === "") throw new UsageError(`--${name} was given an empty value\n${usage}`)
       flags[name] = value
     }
   }

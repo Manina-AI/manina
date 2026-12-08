@@ -31,7 +31,9 @@ export class Output {
 
   fail(error: unknown, data?: unknown): number {
     const message = error instanceof Error ? error.message : String(error)
-    if (this.json) console.log(JSON.stringify({ status: "error", error: message, data }))
+    // The server's failure code (no_phone, busy, signed_out...) when it gave one, so a script need not read the words.
+    const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : undefined
+    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), data }))
     // Only the name is red: the message is what to read, and often says what to do next.
     else console.error(paint("bad", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1

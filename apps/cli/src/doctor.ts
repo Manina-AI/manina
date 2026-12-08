@@ -242,30 +242,41 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
       : s.otherPicture
         ? // Nothing was turned away for it: the right name is to be chosen on each phone.
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `on the iPhone "${s.otherPicture}": Control Centre → Screen Mirroring → ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)}; on this one: Control Centre → Screen Mirroring → ${s.receiver}` }
-        : {
-            name: "mirroring",
-            ok: false,
-            saw: s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture",
-            next: `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after every server restart)`,
-          },
+        : { name: "mirroring", ok: false, saw: mirroringOff(s), next: mirrorAgain(s) },
   )
   return checks
 }
 
+/** Why an iPhone's picture is not coming, as far as this Mac can tell. */
+export const mirroringOff = (s: IPhoneStatus) =>
+  s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture"
+
+/** What brings an iPhone's picture back: its receiver chosen on the phone, which a locked phone cannot do. */
+export const mirrorAgain = (s: IPhoneStatus) =>
+  `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after every server restart; if the phone is locked or asleep, wake and unlock it first)`
+
 async function accountCheck(api: Connection): Promise<Check> {
   const optional = true
   const next = "sign in: run `manina login`"
+  let state: AuthState
   try {
-    const state = await api.get<AuthState>("/auth")
-    // Without it no task runs: a failure, though the step-by-step commands still work.
-    if (!state.providers.some((p) => p.id === "manina" && p.connected)) return { name: "account", ok: false, saw: "not signed in to Manina: no task can run", next }
+    state = await api.get<AuthState>("/auth")
+  } catch (error) {
+    return { name: "account", ok: false, optional, saw: message(error), next: "run `manina doctor` again in ten seconds; the direct commands work without the account" }
+  }
+  // Without it no task runs: a failure, though the step-by-step commands still work.
+  if (!state.providers.some((p) => p.id === "manina" && p.connected)) return { name: "account", ok: false, saw: "not signed in to Manina: no task can run", next }
+  try {
     const account = await api.get<Account>("/account")
     const left = (account.balanceMicroUsd ?? 0) + (account.freeCredit?.remainingMicroUsd ?? 0)
     const usd = `$${(left / 1e6).toFixed(2)} left`
     return left > 0
       ? { name: "account", ok: true, saw: `signed in to Manina, ${usd}` }
-      : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}`, next: "`manina run` cannot spend more: the direct commands still work" }
+      : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}: no task can run`, next: "top up at manina.ai/account; the direct commands still work" }
   } catch (error) {
-    return { name: "account", ok: false, optional, saw: message(error), next: "tasks need the Manina account: run `manina login` to sign in" }
+    // The sign-in ran out: only then is signing in what helps.
+    if (error instanceof ServerError && error.code === "signed_out") return { name: "account", ok: false, optional, saw: "signed out of Manina: no task can run", next }
+    // Offline, or the account service did not answer: the balance is not known, and the sign-in is not the problem.
+    return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${message(error)}`, next: "check this computer's network, then run `manina doctor` again; the direct commands still work" }
   }
 }

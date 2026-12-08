@@ -339,3 +339,53 @@ test("a step says what was done before the plan line it was for, and a long sile
     "step limit · 1 step · 1s · run run\nIt took 1 step without finishing. Look at the phone; if it was getting there, run it again with a higher --max-steps.",
   ])
 })
+
+// The error-recovery review of 2026-12-08: Ctrl-C was listened for only once the run had its id, and a stop that
+// failed said nothing, so nobody knew whether the phone was still acting.
+test("Ctrl-C pressed before the run has its id stops it once it has, says so, and a stop not sent says what to do", async () => {
+  let started = () => {}
+  const posted: string[] = []
+  const api = {
+    async post(path: string) {
+      posted.push(path)
+      if (path === "/runs") return new Promise((resolve) => (started = () => resolve({ id: "abcdef1234", phone: "p" })))
+      throw new Error("the server went away")
+    },
+    async *events() {
+      await Bun.sleep(20)
+      yield { type: "end", result: { ...result, status: "stopped" } } satisfies ServerEvent
+    },
+  } as unknown as Connection
+  const said: string[] = []
+  const error = console.error
+  console.error = (text: string) => void said.push(text)
+  try {
+    const followed = follow(api, new Output(false), { goal: "g" }, { attended: false })
+    await settle()
+    process.emit("SIGINT")
+    expect(posted).toEqual(["/runs"])
+    started()
+    expect((await followed).status).toBe("stopped")
+  } finally {
+    console.error = error
+  }
+  expect(posted).toEqual(["/runs", "/runs/abcdef1234/stop"])
+  expect(said).toEqual([
+    "p · g",
+    "stopping…",
+    "the stop was not sent (the server went away): the phone may still be acting. `manina stop --run abcdef12` stops it from any terminal; `manina ask --run abcdef12` says how far it is.",
+  ])
+})
+
+test("with --json a run that was not done says error outside, as its exit code does, and keeps its own ending inside", () => {
+  const said: string[] = []
+  const log = console.log
+  console.log = (text: string) => void said.push(text)
+  try {
+    expect(report(new Output(true), { ...result, status: "max_steps" })).toBe(1)
+  } finally {
+    console.log = log
+  }
+  const printed = JSON.parse(said[0]!)
+  expect([printed.status, printed.data.status, printed.error.split("\n")[0]]).toEqual(["error", "max_steps", "step limit · 0 steps · 1s · run run"])
+})
