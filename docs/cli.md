@@ -146,7 +146,7 @@ You can start and follow a run yourself as well. `manina` alone, in a terminal, 
 box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
 While it runs, what you type is a message that changes it, `? QUESTION` asks about it, and its own questions are
 answered in the same box; Esc stops it. `/` at the start of the box lists the commands, and after a command's name,
-what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab puts a choice in, Enter runs it. They are `/phone`,
+what it takes (`/mode `, `/phone `, `/model `, `/login `): Tab or Enter puts a choice in, and Enter runs it. They are `/phone`,
 `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and Ctrl+C twice or Ctrl+D on an empty box leaves. It is one more client of the same server: a task started in it

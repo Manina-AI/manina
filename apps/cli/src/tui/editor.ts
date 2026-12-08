@@ -1,5 +1,5 @@
 // The box to type in, and the menu of commands under it. `/` at the start opens the menu: Up and Down move in it,
-// Tab puts the name in, Enter runs it, Esc or Ctrl+C closes it and keeps what is typed. After a command's name and
+// Tab puts the name in, Enter runs it (a choice after the name is put in, and a second Enter runs it), Esc or Ctrl+C closes it and keeps what is typed. After a command's name and
 // a space, the menu offers what goes after it, asked of the server where that is where it is known.
 
 import { Editor, fuzzyFilter, matchesKey, visibleWidth, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui"
@@ -164,10 +164,9 @@ export class Prompt extends Editor {
     if (matchesKey(data, "ctrl+d") && !this.getText()) return this.onCtrlD?.()
     const before = this.getText()
     if (menu && matchesKey(data, "enter") && /^\/\S+\s/.test(before)) {
-      // A choice for what goes after a command's name: put it in, then run the command, or, when the choice
-      // leaves room for more (`/model actor `), offer what goes next.
+      // A choice for what goes after a command's name is put in, and a second Enter runs the command; a choice that
+      // leaves room for more (`/model actor `) offers what goes next.
       super.handleInput("\t")
-      if (!this.getText().endsWith(" ")) return super.handleInput("\r")
     } else super.handleInput(data)
     // Once a command's name and a space are typed, what goes after it is offered without a key for it.
     const after = this.getText()
