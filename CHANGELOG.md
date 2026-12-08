@@ -104,6 +104,9 @@
 
 ### Runs on an iPhone
 
+- An app opened just now is not opened again and again when it shows a page it was left on (on the real phone,
+  TikTok on its photo picker was opened six times, to the step limit): the planner is told it is open and writes
+  the way on from that page.
 - Opening an app taps its row under "Apps" in Spotlight when there is one: the Top Hit was at times the app's page
   in Settings (same name and icon), and that was opened instead.
 - Opening an app no longer ends in the app switcher with "Spotlight did not come up". After an app opened from

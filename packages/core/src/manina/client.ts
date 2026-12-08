@@ -45,7 +45,7 @@ export interface Ask {
    * step of the plan was done in order and the run asks what comes after them, or (opened) the app was just
    * opened and may hold something from before that the plan, written on the Home Screen, did not see.
    */
-  why?: "done" | "bouncing" | "again" | "round" | "next" | "opened"
+  why?: "done" | "bouncing" | "again" | "round" | "next" | "opened" | "reopen"
   plan?: string
   history?: string
   step?: string
@@ -78,7 +78,11 @@ export const CHECK_OPENED =
   'If the goal goes on from it or uses it (it says to continue, to add to it, or names the number, text or page that is there), keep it: write the plan above again exactly as it is, or without the steps the screen shows already done. ' +
   'Only if it has nothing to do with the goal and would change the result (a new calculation asked for while another number or an unfinished expression is there; other text in a field the goal fills) write the plan above again with, as its first lines, the steps that clear just that (the clear button of a field; on a calculator the "AC" key, and where the screen shows "C" instead, first "C", which clears only the last entry and turns into "AC", then "AC"). ' +
   'Clear nothing else, and if the app holds nothing from before, write the plan above again exactly as it is.'
-const CHECKS = { done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
+/** The app was opened just now and the executor asks to open it again: it shows a page it was left on. */
+export const CHECK_REOPEN =
+  '{"action": "check"} -> the app the plan opens was opened just now: it is the app on this screen, on the page it was left on, and the executor asks to open it again. It is open; opening it again changes nothing. ' +
+  'Check the screen against the goal: if it shows the whole goal done, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen, with no step that opens the app: where the page shown is not the one the goal needs, its first steps leave this page (its close or back button, the tab of the app the goal starts from).'
+const CHECKS = { reopen: CHECK_REOPEN, done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
 
 export type { Intent, Schedule } from "@manina/contracts"
 
