@@ -1719,7 +1719,6 @@ test("only an HTTP 502, 503 or 504 answering the actor's request is asked again"
     ["402", () => new ApiError("topup", 402), 1],
     ["429", () => new ApiError("limit", 429), 1],
     ["a chat model's 503", () => new ProviderError("HTTP 503"), 1],
-    ["unreadable", () => new InvalidAnswerError(), 1],
   ]
   for (const [name, error, expected] of cases) {
     let acts = 0

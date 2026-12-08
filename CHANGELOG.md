@@ -109,6 +109,13 @@
   fifteen actions with the step each was for, and the plans that did not work, not to write them again. Before, it
   saw five bare actions and wrote the same plan again: a setting that is inside a post was looked for three times in
   the post's "..." menu in the list, until the run was handed back.
+- Chinese is typed in apps whose keyboard does not say it is pinyin (a comment field with its own send key): the
+  keyboard is told by its bar of Chinese words, and the bar is found when the top row of keys is read as words.
+  Before, a comment in Chinese ended with "the keyboard could not be brought to Simplified Pinyin".
+- Opening an app from a text field of an app that plays video no longer types the app's name into that field (it
+  was sent as a comment once): the keyboard still up with no Home Screen read means the app was not left, and the
+  swipe home is made before anything is typed.
+- An answer of the model that cannot be read is asked for once more, and the run says what was wrong with it.
 - An app that is not on the iPhone is said to be missing, and the run stops there. Before, Return was pressed in the
   phone's search, which opened a web search in Safari, and the task went on in the web page and could end as done.
 - A run that taps one place again and again, or stays on one step of the plan, is stopped: before the fifth tap in a

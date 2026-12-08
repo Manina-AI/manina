@@ -33,7 +33,8 @@ export interface ActResult {
 }
 
 export class InvalidAnswerError extends Error {
-  constructor() {
+  /** `why`: what was wrong with it, in a few words (no part of the screen or the task). */
+  constructor(readonly why = "") {
     super("invalid_answer")
   }
 }
@@ -47,11 +48,12 @@ export function readAct(body: string | object): ActResult {
   try {
     r = typeof body === "string" ? JSON.parse(body) : body
   } catch {
-    throw new InvalidAnswerError()
+    throw new InvalidAnswerError("not JSON")
   }
   const step = typeof r?.step === "string" ? r.step : ""
-  if (!r || !OPS.has(r.op) || typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError()
-  if (!step && r.op !== "DONE") throw new InvalidAnswerError()
+  if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
+  if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
+  if (!step && r.op !== "DONE") throw new InvalidAnswerError(`no step for ${r.op}`)
   if (r.box != null && !(Array.isArray(r.box) && r.box.length === 4)) throw new InvalidAnswerError()
   if (!prob(r.present_prob) || !prob(r.confidence) || !prob(r.step_prob)) throw new InvalidAnswerError()
   return {
