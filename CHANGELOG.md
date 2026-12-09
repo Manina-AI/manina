@@ -114,6 +114,10 @@
 - A task that asks for something to be found out ("how many followers do I have", "what is its rating") ends with
   the answer, under the `done` line and as `text` with `--json`: the planner that checks the screen says it with
   its DONE. Before, such a run ended `done` and said nothing.
+- "Open Settings" no longer ends as `no app named "Settings"` about every second time: the heading "Top Hit" of
+  the phone's search is read as two words, and the app under it was not recognised.
+- Three swipes in a row that are guesses make the planner look at the screen and say which way to go. Before, the
+  run swiped past the row it looked for and on, to the step limit.
 - An app that opens on a page it was left on (Settings inside General, when the task starts from its first page):
   the look at what the app holds from before now also writes the steps that leave that page first. Before, the
   plan written for the first page was followed on the wrong one (15 swipes without reaching Battery).
