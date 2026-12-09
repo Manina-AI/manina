@@ -150,8 +150,15 @@ export function shouldReplan(d: Decision, unchangedInARow: number): boolean {
   return (d.kind === "handback" && d.reason === "lost") || unchangedInARow >= 2
 }
 
-/** A planner's answer to a check that says the goal is done: the one line DONE (or 完成). */
+const DONE_LINE = /^["“「]?(?:done|完成|已完成|已经完成|(?:目标|任务)已(?:经)?完成)(?:["”」]?[.。!！]?|\s*[:：]\s*(.*?)["”」]?)$/i
+
+/** A planner's answer to a check that says the goal is done: the one line DONE (or 完成), with what the goal asked to find out after a colon, if anything. */
 export function isDonePlan(plan: string): boolean {
   const lines = planLines(plan)
-  return lines.length === 1 && /^["“「]?(?:done|完成|已完成|已经完成|(?:目标|任务)已(?:经)?完成)["”」]?[.。!！]?$/i.test(lines[0]!)
+  return lines.length === 1 && DONE_LINE.test(lines[0]!)
+}
+
+/** What the planner found out for the goal, said with its DONE ("DONE: 4.0, 975 ratings"). */
+export function doneAnswer(plan: string): string | undefined {
+  return (isDonePlan(plan) && DONE_LINE.exec(planLines(plan)[0]!)?.[1]?.trim()) || undefined
 }

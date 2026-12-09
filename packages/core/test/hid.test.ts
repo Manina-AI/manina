@@ -272,7 +272,7 @@ test("the app's own place in Spotlight: its row under Apps, or the Top Hit as a 
   expect(appPlace(rows, "tiktok")?.[1]).toBeCloseTo(0.45)
   expect(appPlace(rows, "Notes")).toBeUndefined()
   expect(appPlace(rows.slice(0, 5), "TikTok")).toBeUndefined()
-  const tile = [at("Top Hit", 0.03, 0.08), at("TikTok", 0.04, 0.21), at("Search", 0.25, 0.21), at("Settings", 0.03, 0.39), at("TikTok", 0.27, 0.45), at("Apps", 0.27, 0.48)]
+  const tile = [at("Top", 0.03, 0.08), at("Hit", 0.1, 0.08), at("TikTok", 0.04, 0.21), at("Search", 0.25, 0.21), at("Settings", 0.03, 0.39), at("TikTok", 0.27, 0.45), at("Apps", 0.27, 0.48)]
   expect(appPlace(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
   expect(underSettings(tile, 0.47)).toBe(true)
   expect(underSettings(tile, 0.18)).toBe(false)

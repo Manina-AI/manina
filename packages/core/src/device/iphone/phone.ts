@@ -1662,7 +1662,9 @@ export function appPlace(tokens: Token[], app: string): [x: number, y: number] |
   const apps = heading(tokens, /^(?:Apps?|应用|应用程序)$/)
   const row = apps && below(apps, 0.09)[0]
   if (row && same(row.text, app)) return [(row.left + row.right) / 2, (row.top + row.bottom) / 2]
-  const top = heading(tokens, /^(?:Top Hit|最佳.*结果|热门.*结果)$/)
+  // The text is read word by word: "Top Hit" comes as "Top" and "Hit" (taken as one, the tile was never found, and
+  // "open Settings" ended as no such app every second time on the real phone).
+  const top = heading(tokens, /^(?:Top(?: Hit)?|最佳.*结果|热门.*结果)$/)
   const tile = top && below(top, 0.13).find((t) => same(t.text, app) && t.left < 0.15)
   if (!tile) return undefined
   const kind = tokens.some((t) => /^(?:Apps?|应用|应用程序|Settings|设置)$/.test(t.text.trim()) && t.top > tile.top && t.top - tile.bottom < 0.03 && Math.abs(t.left - tile.left) < 0.06)
