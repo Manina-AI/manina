@@ -1602,11 +1602,12 @@ export class IPhone implements Device {
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
+      let alone = false // the first character of what is wanted was keyed by itself
       while (wanted) {
         await Bun.sleep(600)
         const tokens = await this.read()
         if (wanted === piece) field = lineOf(tokens, letters(piece)) ?? field
-        if (wanted !== piece && !mended) {
+        if (wanted !== piece && !mended && !alone) {
           // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
           // taken held more than was read of it (an emoji OCR does not see): that extra is deleted and the
           // rest keyed again, once.
@@ -1620,6 +1621,14 @@ export class IPhone implements Device {
         }
         const bar = candidates(tokens)
         const found = choose(bar, wanted)
+        if (!found && !alone && [...wanted].length > 1) {
+          // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
+          // had 这得真漂亮 and 者得真漂亮): that character is keyed by itself, taken, and the rest keyed after it.
+          alone = true
+          await this.input("key esc")
+          await this.input("type " + letters([...wanted][0]!))
+          continue
+        }
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
           throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
@@ -1634,6 +1643,10 @@ export class IPhone implements Device {
           await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
         }
         wanted = wanted.slice(found.token.text.length)
+        if (alone) {
+          alone = false
+          if (wanted) await this.input("type " + letters(wanted))
+        }
       }
     }
     // Read back: every run of Chinese, and every Latin word of some length, should now be on the screen.
