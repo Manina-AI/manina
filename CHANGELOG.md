@@ -111,6 +111,10 @@
 
 ### Runs on an iPhone
 
+- "Swipe through five videos and like the third": a plan whose swipe lines repeat is done line by line, one swipe
+  each, as a plan of keys is. Left to the model, which sees no difference between one video and the next, it liked
+  the third, the fifth and the sixth and ended done.
+- An app whose search results came in late is no longer said to be missing: they are read again before giving up.
 - The look at what an app shows right after it is opened is made for every plan, not only one of keys: an app left
   on an inner page is backed out of first (Settings inside General > About, asked for Battery: 5 to 12 steps, where
   it swiped about the wrong page before).

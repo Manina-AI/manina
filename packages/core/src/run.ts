@@ -388,6 +388,8 @@ const SAME_PLACE = 30
 const MAX_CHECKS = 3
 /** A step that names a key: a quoted label of three characters at most. */
 const KEY = /["“「'][^"“”「」']{1,3}["”」']/
+/** A step that is a swipe. */
+const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
 const BACKWARD = 2
 /** Taps in a row at one place for one step of the plan before the planner checks the screen. */
@@ -882,7 +884,12 @@ class Loop {
     // Only where a step is one tap for sure: the step there twice names a key, a label of three characters at most
     // ("+", "11", "AC"). A step like "Add a photo", there twice, takes more than one action each time, and is left
     // to the actor.
-    const ordered = this.ios && all.some((line, i) => all.indexOf(line) !== i && KEY.test(line))
+    // Or a swipe: the same swipe line there twice is one swipe each time ("swipe up" five times for five videos; left
+    // to the actor, which sees no difference between one video and the next, it liked the third, the fifth and the
+    // sixth on the real phone and the run ended done).
+    // The count aside: "to the 2nd video", "to the 3rd video" are the same swipe.
+    const swipes = all.filter((line) => SWIPE.test(line)).map((line) => line.replace(/\d+|[一二三四五六七八九十两]+/g, "#"))
+    const ordered = this.ios && (all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i))
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
@@ -1062,7 +1069,7 @@ class Loop {
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
     this.blind = guess && answer.op.startsWith("SWIPE_") ? this.blind + 1 : 0 // unsure of them, they are still made
-    const lost = this.ios && this.blind > BLIND
+    const lost = this.ios && !ordered && this.blind > BLIND // swipes of a plan done in order are counted, not guesses
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
@@ -1159,7 +1166,7 @@ class Loop {
     // the person's own hand.
     this.forLine = line
     const did = this.action?.action
-    this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line))
+    this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line)) || (did === "swipe" && SWIPE.test(line))
     return more
   }
 
