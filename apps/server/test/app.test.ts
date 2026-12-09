@@ -339,6 +339,11 @@ test("on an iPhone a label the pointer covers is clicked when Windows misreads i
   // Misread under the pointer ("Bäféry", "Bage" for Battery), or not read at all: clicked.
   for (const under of [[piece("0p@n", 240, 520)], []]) expect(await tap([[word], [word], under], "Open")).toEqual([200, true])
   expect(await tap([[confirm], [confirm], [piece("Cofrm", 240, 520)]], "Confirm")).toEqual([200, true])
+  // Cut in pieces by the pointer ("B", "tt", "ry" for Battery): clicked; pieces of another word are not.
+  const battery = { ...word, text: "Battery" }
+  const cut = (...parts: string[]) => parts.map((part, i) => piece(part, 200 + i * 40, 520))
+  expect(await tap([[battery], [battery], cut("B", "tt", "ry")], "Battery")).toEqual([200, true])
+  expect(await tap([[confirm], [confirm], cut("C", "nc", "el")], "Confirm")).toEqual([422, false])
   // Another word in its place, or a sheet come up below it with the label's own box untouched: nothing is clicked.
   expect(await tap([[confirm], [confirm], [piece("Cancel", 240, 520)]], "Confirm")).toEqual([422, false])
   expect(await tap([[word], [word], []], "Open", blank(480, 1040, 0, { from: 700, gray: 60 }))).toEqual([422, false])

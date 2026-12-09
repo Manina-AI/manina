@@ -447,9 +447,14 @@ export function createApp(options: AppOptions) {
         // Windows' text recognition misreads a word the pointer sits on ("Bat!Éry", "ué30th" for Bluetooth), or loses
         // it. Read nowhere, the label is still the one there when what is read at its middle, if anything, is a misreading
         // of it (`misread`), and its box, where the pointer leaves it to be seen, is unchanged since the last look read it.
+        // The pointer can also cut it in pieces ("B", "tt", "ry" for Battery): read inside its box left to right, one
+        // after the other, they are a misreading of it as well.
         const [fx, fy] = [last.view.frameWidth / last.view.width, last.view.frameHeight / last.view.height]
         const box = { left: hit.left * fx, top: hit.top * fy, right: hit.right * fx, bottom: hit.bottom * fy }
-        const partly = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => misread(piece.text.normalize("NFC").trim(), wanted))
+        const text = (piece: Seen) => piece.text.normalize("NFC").trim()
+        const pieces = last.all.filter((piece) => piece.right > hit.left && piece.left < hit.right && piece.y >= hit.top && piece.y <= hit.bottom)
+        const joined = pieces.sort((a, b) => a.left - b.left).map(text).join("")
+        const partly = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => misread(text(piece), wanted)) || (joined !== "" && misread(joined, wanted))
         const hidden = !last.hits.length && partly && (await sameLabel(before.frame, frame, box, pointer, last.view.frameWidth * 0.0225))
         const label = hidden ? hit : stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
         const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]
