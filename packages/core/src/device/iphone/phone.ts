@@ -1484,19 +1484,27 @@ export class IPhone implements Device {
     }
     const start = keyboardLanguage(await this.read())
     let now = start
-    for (let pressed = 0; pressed < 7; pressed++) {
+    // One press goes to the source used before this one, and one more after the list has gone comes back: with
+    // three sources or more (a Japanese keyboard, the emoji one) the two last used were gone between for good, and
+    // pinyin was never reached (on the real phone, seven presses between Japanese and English). So each try
+    // presses once more than the last, within the list, which moves on through it.
+    for (let presses = 1; presses <= 5; presses++) {
       if (now === want) {
-        if (pressed) this.hops.set(`${start}>${want}`, pressed)
+        if (presses === 2) this.hops.set(`${start}>${want}`, 1)
         this.keyboardNow = want
         return true
       }
       // No keyboard to read: ASCII goes in as it is, Chinese cannot.
       if (now === undefined) return want === "english"
-      await this.input("key ctrl+space")
+      for (let i = 0; i < presses; i++) {
+        await this.input("key ctrl+space")
+        await Bun.sleep(300)
+      }
       await Bun.sleep(2600) // until the list is gone from over the keys
       now = keyboardLanguage(await this.read())
     }
-    return false
+    if (now === want) this.keyboardNow = want
+    return now === want
   }
 
   /**

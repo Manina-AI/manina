@@ -50,6 +50,11 @@ export function letters(text: string): string {
 /** The on-screen keyboard's language from what is written on it; undefined when no keyboard is read. */
 export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
   const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
+  // The emoji keyboard is one of the sources Ctrl+Space goes through. Its key back to the last keyboard says that
+  // one's name ("拼音", "あいう"): read as the pinyin keyboard, letters were typed into it and nothing came (on the
+  // real phone, WeChat's field, "the keyboard could not be brought to Simplified Pinyin").
+  // Its search field is the top of it, higher than a keyboard's keys start.
+  if (tokens.some((t) => t.top > 0.45 && /emoji|表情符号/i.test(t.text))) return "other"
   if (["空格", "拼", "换行", "拼音"].some((word) => words.has(word))) return "pinyin"
   if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
