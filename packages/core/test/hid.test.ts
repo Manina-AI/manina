@@ -246,9 +246,9 @@ test("typing counts: a sentence of 15 characters, and one of Chinese and English
     const mixed = typist()
     await mixed.phone.type("今天天气不错 OK，明天见")
     expect(mixed.state.field).toBe("今天天气不错 OK,明天见")
-    // As many as main: 7 and 8.
+    // As many as main: 7 and 8, and one more where a keyboard read as English is asked whether it is pinyin.
     expect(chinese.state.reads).toBeLessThanOrEqual(7)
-    expect(mixed.state.reads).toBeLessThanOrEqual(8)
+    expect(mixed.state.reads).toBeLessThanOrEqual(9)
   }))
 
 test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
