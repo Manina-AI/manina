@@ -1298,10 +1298,17 @@ export class IPhone implements Device {
   private async changes(before: Gray, signal?: AbortSignal): Promise<{ changed: boolean; frame: Uint8Array }> {
     const end = Date.now() + CHANGE_MS
     let moving: Gray | undefined
+    // The same picture again is no new one (Windows' come up to 250 ms late): a page caught halfway, as an edge swipe
+    // given up slides back, looked still on two of them. It is taken for still once no new one came for longer than
+    // the lag: a screen that moves brings new ones.
+    let [last, since] = [undefined as Uint8Array | undefined, Date.now()]
     for (;;) {
       await Bun.sleep(100)
       signal?.throwIfAborted()
       const now = await this.look()
+      const same = last !== undefined && Buffer.from(last.buffer, last.byteOffset, last.byteLength).equals(now.frame)
+      if (same && Date.now() - since <= this.pictureLag) continue
+      if (!same) [last, since] = [now.frame, Date.now()]
       const changed = changedShare(before, now.thumb) > CHANGED
       // Changed: looked at until two pictures in a row agree (or the time is up), and that one decides.
       if (moving && (changedShare(moving, now.thumb) <= CHANGED || Date.now() >= end)) return { changed, frame: now.frame }

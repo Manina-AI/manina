@@ -41,21 +41,23 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
  * A phone on `screen` that takes `key` (the consumer key Menu: Home), `flick` (the flick up from the home bar),
  * `edge` (the swipe back from the left edge) and `arrow` (a tap on the back button), as `takes` says.
  */
-function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean; bounce?: boolean }) {
+function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean; bounce?: boolean; stale?: boolean }) {
   const { phones: _, ...first } = JSON.parse(readFileSync(file(), "utf8"))
   const fake = Object.create(IPhone.prototype) as IPhone & Record<string, any>
   const log = { input: [] as string[], taps: [] as [number, number][], reads: 0 }
-  // `bounce`: the edge swipe is given up, the page shown partly slid over for one picture, then back where it was.
+  // `bounce`: the edge swipe is given up, the page shown partly slid over for one picture, then back where it was;
+  // `stale`: for two, the same one twice, as a picture that comes up late on Windows.
   let sliding = 0
   const homeFrom = (s: Screen) => (s === "app" || s === "spotlight" || s === "general" || s === "settings" ? "home" : s)
   Object.assign(fake, {
     saved: { ...first, name: "main" },
     radio: { owners: () => {} },
+    pictureLag: takes.stale ? 250 : 100,
     input: async (line: string) => {
       log.input.push(line)
       if (line === "consumer 64" && takes.key) screen = homeFrom(screen)
       if (line === "flick 0 -1000 40" && takes.flick && screen !== "spotlight") screen = homeFrom(screen)
-      if (line.startsWith("flick ") && line.endsWith(" 20") && takes.bounce && screen === "general") sliding = 1
+      if (line.startsWith("flick ") && line.endsWith(" 20") && takes.bounce && screen === "general") sliding = takes.stale ? 2 : 1
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "general") screen = "settings"
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "icon") screen = "settings"
       if (line === "key cmd+[" && screen === "general") screen = "settings"
@@ -189,4 +191,10 @@ test("an edge swipe given up, the page sliding partly over and back, is no way b
   const p = phone("general", { bounce: true, arrow: true })
   await p.fake.back()
   expect([p.screen(), p.log.taps.length, ways()]).toEqual(["settings", 1, { back: "arrow" }])
+}, 10_000)
+
+test("an edge swipe given up is no way back either when the picture halfway comes twice, late (Windows)", async () => {
+  const p = phone("general", { bounce: true, arrow: true, stale: true })
+  await p.fake.back()
+  expect([p.screen(), p.log.taps.length]).toEqual(["settings", 1])
 }, 10_000)
