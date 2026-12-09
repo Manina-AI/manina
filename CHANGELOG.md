@@ -111,6 +111,10 @@
 
 ### Runs on an iPhone
 
+- A task that takes something from one app into another ("read the iOS version in Settings and write it in a
+  note") types the value itself: before the first app is left, the planner looks at its screen and writes the value
+  into the steps that follow. Before, the note got a description ("Tokyo weather tomorrow") or a made-up number.
+- The check at the end of a run is shown as `checked if done`, not at times as a nameless `tapped`.
 - A plan that is only keys ("1", "2", "×", "3", "4", "=") is done line by line: left to the model, it tapped "×"
   before the "2" and the sum was entered twice over (17 steps for 12 × 34, now 8).
 - A plan with no line that opens the app the goal begins with gets that line first (a swipe meant for the first

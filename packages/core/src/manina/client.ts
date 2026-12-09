@@ -45,7 +45,7 @@ export interface Ask {
    * step of the plan was done in order and the run asks what comes after them, or (opened) the app was just
    * opened and may hold something from before that the plan, written on the Home Screen, did not see.
    */
-  why?: "done" | "bouncing" | "again" | "round" | "next" | "opened" | "reopen" | "blind"
+  why?: "done" | "bouncing" | "again" | "round" | "next" | "opened" | "reopen" | "blind" | "leaving"
   plan?: string
   history?: string
   step?: string
@@ -92,12 +92,18 @@ export const CHECK_OPENED =
   'Only if it has nothing to do with the goal and would change the result (a new calculation asked for while another number or an unfinished expression is there; other text in a field the goal fills) write the plan above again with, as its first lines, the steps that clear just that (the clear button of a field; on a calculator the "AC" key, and where the screen shows "C" instead, first "C", which clears only the last entry and turns into "AC", then "AC"). ' +
   'Where the app shows a page it was left on that is not the page the plan above starts from (a page inside it with a back button, another tab, a sheet over it), write the plan above again with, as its first lines, the steps that leave that page: its back or close button, as many times as it takes to reach the page the plan starts from, or the tab the plan starts from. ' +
   'Clear nothing else, and if the app holds nothing from before, write the plan above again exactly as it is.'
+/** The executor is about to open another app: what the goal needs from this one is taken into the steps that follow. */
+export const CHECK_LEAVING =
+  '{"action": "check"} -> the executor is about to leave this app and open another. This screen is the last look at this app. The plan above was written before this screen was seen. ' +
+  'If the goal needs something from this app in what comes after (a number, a temperature, a name, a date, a price, a title to write down, send, search for or compare elsewhere) and this screen shows it, write the plan for what is left, from the step that opens the other app on, with that value written out in the step that uses it: the text to type is the value itself as this screen shows it (输入"…" or type "…" with it inside), never a description of it. ' +
+  'If the goal needs it and this screen does not show it yet, write the plan for what is left with, as its first lines, the steps that bring it onto this screen. ' +
+  'If the goal needs nothing from this app later, write the plan above again exactly as it is. Never answer DONE here.'
 /** The app was opened just now and the executor asks to open it again: it shows a page it was left on. */
 export const CHECK_REOPEN =
   '{"action": "check"} -> the app the plan opens was opened just now: it is the app on this screen, on the page it was left on, and the executor asks to open it again. It is open; opening it again changes nothing. ' +
   'Check the screen against the goal: if it shows the whole goal done, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen, with no step that opens the app: where the page shown is not the one the goal needs, its first steps leave this page (its close or back button, the tab of the app the goal starts from).' +
   TELL
-const CHECKS = { blind: CHECK_BLIND, reopen: CHECK_REOPEN, done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
+const CHECKS = { leaving: CHECK_LEAVING, blind: CHECK_BLIND, reopen: CHECK_REOPEN, done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
 
 export type { Intent, Schedule } from "@manina/contracts"
 
