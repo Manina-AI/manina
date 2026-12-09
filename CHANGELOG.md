@@ -111,6 +111,9 @@
 
 ### Runs on an iPhone
 
+- A time on a wheel (an alarm, a reminder) is set: the plan taps the time in the wheel's middle row, which brings up
+  a number pad, and types it as four digits. Before, it swiped the columns, which a swipe at the middle of the
+  screen does not turn (a reminder's time, 30 steps to no end).
 - An app the phone's search lists only by its contents (Reminders: a reminder as the Top Hit, then "Reminders ·
   Search in App") is opened through that, and its search closed again. Before, it was said not to be installed.
 - A task that takes something from one app into another ("read the iOS version in Settings and write it in a

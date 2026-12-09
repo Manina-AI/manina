@@ -54,16 +54,21 @@ export interface Ask {
 /** A goal that asks for something to be found out is answered with the DONE: the run ends with it. */
 const TELL =
   ' When the goal asks to find out, read or tell something (a number, a name, a price, a title, whether something is so), it is done only once the screen shows that, and the answer goes after DONE, as the screen shows it, in the language of the goal: {"plan": ["DONE: 4.0, 975 ratings"]}.'
+/** How a time is set on an iPhone's wheel, which swipes do not set: said wherever a plan for what is left is written. */
+const WHEEL =
+  ' To set a time shown as a wheel (hours and minutes in columns that roll), do not swipe the columns: one line taps the time in the middle row of the wheel, which brings up a number pad, and the next types the time as four digits, hours first, 24-hour when the wheel is (输入"0900" or type "0900" for 9:00).'
 /** A check, as the account's planner reads it: one more line of the run's actions, in their form. */
 export const CHECK =
   '{"action": "done"} -> the executor says the goal is done. Check the screen against the goal: if it shows the whole goal done by the actions above, ' +
   'not something left on the phone from before, answer {"plan": ["DONE"]}; otherwise write the plan for what is left.' +
-  TELL
+  TELL +
+  WHEEL
 /** The same, when the executor did the plan's last step and goes back to an earlier one. */
 export const CHECK_AGAIN =
   '{"action": "check"} -> the executor did the last step of the plan and goes back to an earlier one. Check the screen against the goal: if it shows the whole goal done ' +
   'by the actions above, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen.' +
-  TELL
+  TELL +
+  WHEEL
 /** The same, when the executor goes back and forth between two screens. */
 export const CHECK_BOUNCING =
   '{"action": "check"} -> the executor keeps going back and forth between two screens. Check the screen against the goal: if it shows the whole goal done ' +
@@ -74,24 +79,28 @@ export const CHECK_BOUNCING =
 export const CHECK_ROUND =
   '{"action": "check"} -> the executor keeps repeating the same steps of the plan and gets no further in it. Check the screen against the goal: if it shows the whole goal done ' +
   'by the actions above, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen, undoing first what the repeated steps left on it.' +
-  TELL
+  TELL +
+  WHEEL
 /** The same, when the executor swipes again and again without finding what the step names. */
 export const CHECK_BLIND =
   '{"action": "check"} -> the executor keeps swiping and does not see what it looks for: it may have swiped past it, or it is not on this page. Check the screen against the goal: if it shows the whole goal done ' +
   'by the actions above, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen: say which way to swipe to bring it into view (back the other way when the list went past it), or reach it another way (the search field of the page, another page).' +
-  TELL
+  TELL +
+  WHEEL
 /** The same, when every step of the plan was done, in order: a task longer than one plan goes on from here. */
 export const CHECK_NEXT =
   '{"action": "check"} -> every step of the plan above was done, in order, one by one, and the screen shows what they made. Check the screen against the goal: if it shows the whole goal done, ' +
   'answer {"plan": ["DONE"]}; otherwise the plan above was only the first part: write the steps that come after its last step, going on from this screen. Keep what is on the screen: do not clear it, and do not do any step of the plan above again.' +
-  TELL
+  TELL +
+  WHEEL
 /** The plan was written before the app was seen: what the app holds from before is kept when the goal goes on from it, and cleared first only when it would spoil the result. `plan` is what is left of it. */
 export const CHECK_OPENED =
   '{"action": "check"} -> the app is open now. The plan above is what is left to do in it, and it was written before this screen was seen. Look at what the app already holds from before (a number or an unfinished expression on a calculator, text in a field, a page it was left on) and decide from the goal. ' +
   'If the goal goes on from it or uses it (it says to continue, to add to it, or names the number, text or page that is there), keep it: write the plan above again exactly as it is, or without the steps the screen shows already done. ' +
   'Only if it has nothing to do with the goal and would change the result (a new calculation asked for while another number or an unfinished expression is there; other text in a field the goal fills) write the plan above again with, as its first lines, the steps that clear just that (the clear button of a field; on a calculator the "AC" key, and where the screen shows "C" instead, first "C", which clears only the last entry and turns into "AC", then "AC"). ' +
   'Where the app shows a page it was left on that is not the page the plan above starts from (a page inside it with a back button, another tab, a sheet over it), write the plan above again with, as its first lines, the steps that leave that page: its back or close button, as many times as it takes to reach the page the plan starts from, or the tab the plan starts from. ' +
-  'Clear nothing else, and if the app holds nothing from before, write the plan above again exactly as it is.'
+  'Clear nothing else, and if the app holds nothing from before, write the plan above again exactly as it is.' +
+  WHEEL
 /** The executor is about to open another app: what the goal needs from this one is taken into the steps that follow. */
 export const CHECK_LEAVING =
   '{"action": "check"} -> the executor is about to leave this app and open another. This screen is the last look at this app. The plan above was written before this screen was seen. ' +
@@ -102,7 +111,8 @@ export const CHECK_LEAVING =
 export const CHECK_REOPEN =
   '{"action": "check"} -> the app the plan opens was opened just now: it is the app on this screen, on the page it was left on, and the executor asks to open it again. It is open; opening it again changes nothing. ' +
   'Check the screen against the goal: if it shows the whole goal done, answer {"plan": ["DONE"]}; otherwise write the plan for what is left, from this screen, with no step that opens the app: where the page shown is not the one the goal needs, its first steps leave this page (its close or back button, the tab of the app the goal starts from).' +
-  TELL
+  TELL +
+  WHEEL
 const CHECKS = { leaving: CHECK_LEAVING, blind: CHECK_BLIND, reopen: CHECK_REOPEN, done: CHECK, again: CHECK_AGAIN, bouncing: CHECK_BOUNCING, round: CHECK_ROUND, next: CHECK_NEXT, opened: CHECK_OPENED }
 
 export type { Intent, Schedule } from "@manina/contracts"
