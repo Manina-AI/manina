@@ -1419,6 +1419,14 @@ export class IPhone implements Device {
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
     // the web. What is in the field goes first (nothing happens in an empty one).
+    // A keyboard that is neither English nor pinyin makes other characters of the name's letters (on the real phone,
+    // the Japanese one left up: kana, and "no app named Calculator"). Pinyin is left as it is: the search takes its
+    // letters, and changing it costs three seconds each time.
+    this.keyboardNow = undefined
+    // A name of two words is another matter: the space takes a pinyin candidate for the first ("App Store" became
+    // Chinese characters and "Store", and the App Store "may not be installed").
+    const keyboard = keyboardLanguage(await this.read())
+    if (keyboard === "other" || (keyboard === "pinyin" && /[^A-Za-z]/.test(keysFor(app)))) await this.setKeyboard("english")
     await this.input("key cmd+a")
     await this.input("key backspace")
     await this.input("type " + keysFor(app))
@@ -1499,8 +1507,27 @@ export class IPhone implements Device {
       this.keyboardNow = want
       return true
     }
-    const start = keyboardLanguage(await this.read())
+    // Pinyin and English keys look alike where the space bar says nothing (on the real phone, TikTok's comment field:
+    // only a small grey 拼 or A in its corner, which is not read, and pinyin was taken for English five times
+    // running). So a keyboard read as English, when pinyin is wanted, is asked: two letters are keyed, and 你 in the
+    // bar over the keys is pinyin's. They are taken out again either way.
+    const look = async () => {
+      const read = keyboardLanguage(await this.read())
+      if (want !== "pinyin" || read !== "english") return read
+      await this.input("type ni")
+      await Bun.sleep(700)
+      const tokens = await this.read()
+      // 你 is among pinyin's words for "ni"; a Japanese keyboard offers に, 二, 似 for the same letters.
+      const kana = tokens.some((t) => t.top > 0.5 && /[\u3040-\u30ff]/.test(t.text))
+      const pinyin = !kana && candidates(tokens).some((t) => t.text.includes("你"))
+      await this.input("key backspace")
+      await this.input("key backspace")
+      await Bun.sleep(200)
+      return kana ? "other" : pinyin ? "pinyin" : "english"
+    }
+    const start = await look()
     let now = start
+    const seen: string[] = []
     // One press goes to the source used before this one, and one more after the list has gone comes back: with
     // three sources or more (a Japanese keyboard, the emoji one) the two last used were gone between for good, and
     // pinyin was never reached (on the real phone, seven presses between Japanese and English). So each try
@@ -1511,16 +1538,21 @@ export class IPhone implements Device {
         this.keyboardNow = want
         return true
       }
-      // No keyboard to read: ASCII goes in as it is, Chinese cannot.
-      if (now === undefined) return want === "english"
+      // No keyboard to read: ASCII goes in as it is, Chinese cannot. Only before a press: after one, a keyboard
+      // with nothing to read on it is the emoji one of an app that shows it without its search field (on the real
+      // phone, TikTok's comment field: the change stopped there, one press short of pinyin).
+      if (now === undefined && presses === 1) return want === "english"
       for (let i = 0; i < presses; i++) {
         await this.input("key ctrl+space")
         await Bun.sleep(300)
       }
       await Bun.sleep(2600) // until the list is gone from over the keys
-      now = keyboardLanguage(await this.read())
+      now = await look()
+      seen.push(`${presses}:${now}`)
     }
     if (now === want) this.keyboardNow = want
+    // For whoever reads server.log after "the keyboard could not be brought to ...": what each try came to.
+    else console.error(`manina: keyboard wanted ${want}, started ${start}, after presses ${seen.join(" ")}`)
     return now === want
   }
 
@@ -1637,7 +1669,20 @@ export class IPhone implements Device {
           }
         }
         const bar = candidates(tokens)
-        const found = choose(bar, wanted)
+        let found = choose(bar, wanted)
+        if (!found && alone) {
+          // Candidates of one character stand close and are read as one word ("折者这着遮"): the character wanted is
+          // taken at its place in that word.
+          const one = [...wanted][0]!
+          for (const [index, token] of bar.entries()) {
+            const chars = [...token.text]
+            const at = chars.indexOf(one)
+            if (at < 0) continue
+            const width = (token.right - token.left) / chars.length
+            found = { index: index + at, token: { ...token, text: one, left: token.left + at * width, right: token.left + (at + 1) * width } }
+            break
+          }
+        }
         if (!found && !alone && [...wanted].length > 1) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
           // had 这得真漂亮 and 者得真漂亮): that character is keyed by itself, taken, and the rest keyed after it.

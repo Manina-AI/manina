@@ -111,6 +111,17 @@
 
 ### Runs on an iPhone
 
+- Chinese is typed where the keyboard's space bar says nothing (TikTok's comment field): pinyin was taken for
+  English there and never found. A keyboard read as English is now asked, with two letters keyed and taken out.
+  A keyboard with nothing to read on it (an app's own emoji keyboard) no longer ends the change of keyboard.
+- An app is opened when the keyboard left up is Japanese (its name came out as kana), and one whose name is two
+  words when the keyboard is pinyin ("App Store": the space took a pinyin candidate): both "may not be installed"
+  before.
+- A step that taps the keyboard's search, go or return key presses that key (the App Store's search: twelve taps
+  on "Search" to the step limit; now 6 steps to the rating).
+- A step that opens an app is not taken for a guess: "open Notes" from the calculator, at a low confidence twice,
+  ended the run with the sum done and the note not begun.
+- Candidates of one character read as one word ("折者这着遮") are told apart, so the first is taken.
 - A time on a wheel (an alarm, a reminder) is set: the plan taps the time in the wheel's middle row, which brings up
   a number pad, and types it as four digits. Before, it swiped the columns, which a swipe at the middle of the
   screen does not turn (a reminder's time, 30 steps to no end).
