@@ -111,6 +111,8 @@
 
 ### Runs on an iPhone
 
+- A run of Chinese whose first character no candidate begins with is no longer given up on (折得真漂亮: the bar
+  offered 这得真漂亮): that character is keyed by itself and taken, then the rest.
 - A step the phone could not do (text not typed, an app not opened) is said first and as not done (`9 could not
   type "…"`), then why, then any new plan. Before, the reason and the new plan came first and `9 typed "…"` after
   them. A step for nothing in the plan no longer shows `for: Something the plan does not cover.`

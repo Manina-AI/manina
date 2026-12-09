@@ -1057,7 +1057,7 @@ class Loop {
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
-    this.blind = guess && decision.kind === "swipe" ? this.blind + 1 : 0
+    this.blind = guess && answer.op.startsWith("SWIPE_") ? this.blind + 1 : 0 // unsure of them, they are still made
     const lost = this.ios && this.blind > BLIND
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
