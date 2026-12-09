@@ -162,9 +162,9 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 - [Your data](docs/data.md): what Manina keeps and sends, the anonymous usage stats, and how its local server works
 - [CONTRIBUTING.md](CONTRIBUTING.md): run it from source, build, test, release; [docs/](docs/README.md) for the rest
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
-- Something wrong, or missing? `manina feedback ["what went wrong"]` opens a new issue in your browser, filled in
-  with the last run (`manina feedback RUN_ID` for another), Manina's version and your OS: read it, delete anything
-  private, and submit it. Or [open an issue](https://github.com/Manina-AI/manina/issues) yourself with
+- Something wrong, or missing? `manina feedback ["what went wrong"]` sends it to the developers with the last run
+  (`manina feedback RUN_ID` for another), Manina's version and your OS, once you have seen what goes and pressed
+  Enter; no account is needed (`--github` opens a GitHub issue instead). Or [open an issue](https://github.com/Manina-AI/manina/issues) yourself with
   `manina version`, the failing check from `manina doctor`, what you expected and what happened.
 
 ## Manina family

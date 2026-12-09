@@ -112,7 +112,7 @@ export function commands(api: Pick<Connection, "get">): Command[] {
       complete: async (typed) => last(typed, (await ask<LiveRuns>("/runs")).runs.map((r) => ({ value: r.id.slice(0, 8), label: r.id.slice(0, 8), description: r.goal }))),
     },
     { name: "history", description: "the last tasks" },
-    { name: "feedback", args: "[ID] [WORDS]", description: "tell the developers about a task: a GitHub issue filled in for you to submit" },
+    { name: "feedback", args: "[ID] [WORDS]", description: "tell the developers about a task: shows what goes; /feedback send sends it" },
     { name: "stop", description: "stop the task followed here" },
     { name: "quit", description: "leave; a task goes on in the server" },
   ]

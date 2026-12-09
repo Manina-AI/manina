@@ -2,11 +2,11 @@
 // what was typed. The terminal interface (apps/cli/src/tui) and the page in a browser (apps/web) are views of it.
 
 import { ServerError, type Connection } from "./connection.ts"
-import type { Account, AuthState, DeviceList, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepWords, usd } from "./faceplate.ts"
-import { feedbackHint, feedbackUrl } from "./feedback.ts"
+import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
 import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
@@ -144,7 +144,7 @@ const HELP: [string, string, "terminal"?][] = [
   ["/runs", "the tasks going on now"],
   ["/follow ID", "follow another one"],
   ["/history", "the last tasks"],
-  ["/feedback [ID] [WORDS]", "tell the developers about a task (this one, or the last): a GitHub issue filled in for you to submit"],
+  ["/feedback [ID] [WORDS]", "tell the developers about a task (this one, or the last): shows what goes, then /feedback send sends it"],
   ["/quit", "leave; a task goes on in the server", "terminal"],
 ]
 
@@ -164,6 +164,8 @@ export class Session {
   private codes = new Set<string>()
   /** What goes to the task, one after another in the order it was typed: a later message overrides an earlier one. */
   private sending: Promise<void> = Promise.resolve()
+  /** What the last /feedback showed, for /feedback send. */
+  private draft?: { run?: string; words: string }
   /** The command line being answered: said, as typed, before the first line of its answer. */
   private echo?: string
   /** Commands run one after another, so each one's answer comes under it, in the order they were typed. */
@@ -690,16 +692,33 @@ export class Session {
         return this.say("info", runs.slice(0, 10).map(historyLine).join("\n") || "No tasks yet.")
       }
       case "feedback": {
-        // An id first, when one run's id starts with it; then what the person says went wrong.
+        // `/feedback send` sends what the last /feedback showed; else an id first, when one run's id starts with it,
+        // then what the person says went wrong. Something shaped like an id that names no task is a mistyped id.
+        const pending = this.draft
+        if (rest === "send" && !pending) return this.say("problem", "nothing to send: /feedback [ID] [WORDS] first")
+        const ask = pending && rest === "send" ? pending : undefined
+        if (!ask) {
+          const { runs } = await this.api.get<History>("/history")
+          const [first = "", ...more] = args
+          const idLike = /^[0-9a-f-]{4,}$/i.test(first)
+          const named = idLike ? runs.filter((r) => r.id.startsWith(first.toLowerCase())) : []
+          if (idLike && named.length === 0) return this.say("problem", `no task has an id that starts with "${first}" (/history)`)
+          if (named.length > 1) return this.say("problem", `several tasks have an id that starts with "${first}": give more of it`)
+          const run = named[0] ?? runs.find((r) => r.id === this.view.ended?.id) ?? runs[0]
+          this.draft = { run: run?.id, words: (named[0] ? more : args).join(" ") }
+          if (!run && !this.draft.words.trim()) return this.say("problem", "no task yet: say what went wrong, /feedback WORDS")
+          const { draft } = await this.api.post<FeedbackAnswer>("/feedback", this.draft)
+          return this.say("info", `This goes to the developers:\n${draftLines(draft)}\n/feedback send sends it.`)
+        }
+        this.draft = undefined
+        const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...ask, send: true })
+        if (sent?.via !== "github") return this.say("info", `Sent to the developers: ${sent?.id}. Thank you.` + (sent?.via === "feedback" ? `\n\`manina feedback --delete ${sent.id}\` deletes it.` : ""))
         const { runs } = await this.api.get<History>("/history")
-        const [first = "", ...more] = args
-        const named = /^[0-9a-f-]{4,}$/i.test(first) ? runs.filter((r) => r.id.startsWith(first)) : []
-        if (named.length > 1) return this.say("problem", `several tasks have an id that starts with "${first}": give more of it`)
-        const run = named[0] ?? runs.find((r) => r.id === this.view.ended?.id) ?? runs[0]
-        const url = this.feedbackUrl(run, (named[0] ? more : args).join(" "))
+        const run = runs.find((r) => r.id === ask.run)
+        const url = this.feedbackUrl(run, ask.words)
         const about = run ? `task ${run.id.slice(0, 8)}` : "Manina"
-        if (!this.options.open || this.options.open(url) === false) return this.say("info", `A new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
-        return this.say("info", `Opened in your browser: a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
+        if (!this.options.open || this.options.open(url) === false) return this.say("info", `${sent.why}: a new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
+        return this.say("info", `${sent.why}: opened in your browser a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
       }
     }
     this.say("problem", `no command /${name}: /help`)

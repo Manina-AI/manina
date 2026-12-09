@@ -3,7 +3,8 @@ import { join } from "node:path"
 import { configDir } from "./paths.ts"
 import type { RunResult } from "./run.ts"
 
-// Every run is kept on this computer (runs.jsonl in the config dir). Screenshots are not kept.
+// Every run is kept on this computer (runs.jsonl in the config dir), without its screenshots (the server keeps the
+// last run's last screen apart, for feedback about it).
 
 const file = () => join(configDir(), "runs.jsonl")
 

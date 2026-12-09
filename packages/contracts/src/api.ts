@@ -408,3 +408,32 @@ export interface ScheduleState {
   running: boolean
   schedules: { id?: string; title: string; schedule: Schedule | null; describes: string; enabled: boolean; next: string | null }[]
 }
+
+/** POST /feedback: feedback about a run (its whole id; the last one when none), sent only with `send`. */
+export const feedbackBody = z.object({
+  run: z.string().optional(),
+  words: z.string().max(10_000).default(""),
+  screenshot: z.boolean().default(true),
+  send: z.boolean().default(false),
+})
+/** What feedback holds, in short, for the person to read before it is sent. */
+export interface FeedbackDraft {
+  words: string
+  /** Manina's version, the OS, who acts and plans, the phone. */
+  about: string
+  run?: { id: string; goal: string; status: string; steps: number; notes: number }
+  /** How many lines of the server's log of that run. */
+  logLines: number
+  /** The run's last screen goes with it. */
+  screenshot: boolean
+}
+/**
+ * How feedback was sent: to the developers (`feedback`, deleted with `manina feedback --delete ID`), as a report of
+ * the signed-in account while the first is not there yet, or not at all: a GitHub issue to submit, and why.
+ */
+export type FeedbackSent = { via: "feedback" | "report"; id: string } | { via: "github"; why: string }
+/** The answer of POST /feedback: what it holds, and how it went when it was sent. */
+export interface FeedbackAnswer {
+  draft: FeedbackDraft
+  sent?: FeedbackSent
+}

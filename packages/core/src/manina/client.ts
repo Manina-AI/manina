@@ -255,6 +255,12 @@ export class Client {
     await this.call("DELETE", "/api/intents/" + encodeURIComponent(id), undefined, 30_000, signal)
   }
 
+  /** Send a report about a run to the developers (POST /api/reports); its id. */
+  async report(report: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const answer = JSON.parse(await this.call("POST", "/api/reports", report, 60_000, signal)) as { id?: unknown }
+    return typeof answer.id === "string" ? answer.id : String(report.report_id)
+  }
+
   /** Create or replace a run record. */
   async saveRun(run: RunRecord, signal?: AbortSignal): Promise<void> {
     await this.call("PUT", "/api/runs/" + encodeURIComponent(run.id), run, 30_000, signal)

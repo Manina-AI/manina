@@ -419,6 +419,19 @@ test("a message reaches a running task before its next step, a live run is liste
   script = []
 })
 
+test("a run's record keeps where each tap went and what the run said while it went, after which step", async () => {
+  script = [{ op: "TAP", step: "step 1", step_text: "Tap the middle", point: { x: 270, y: 585 }, present_prob: 0.9 }, ...Array.from({ length: 50 }, () => ({ op: "BACK", step: "step 1", step_text: "Go back" }))]
+  const { id } = await api.post("/runs", { goal: "tap then go back", steps: "Tap the middle" })
+  for await (const event of api.events(id)) {
+    if (event.type === "step" && event.step.n === 2) await api.post(`/runs/${id}/message`, { text: "then stop" })
+    if (event.type === "message") await api.post(`/runs/${id}/stop`)
+  }
+  const kept = (await api.get("/history")).runs[0]
+  expect(kept.steps[0]).toMatchObject({ op: "TAP", at: { x: 500, y: 500 } })
+  expect(kept.notes).toContainEqual({ step: expect.any(Number), text: expect.stringContaining("your own steps are kept") })
+  script = []
+})
+
 /** A model that answers questions in these tests, and what it was asked. */
 function talker(id: string, vision: boolean) {
   const asked: { system: string; user: string; image?: string }[] = []

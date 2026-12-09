@@ -98,11 +98,13 @@
   network; with nothing left, that no task can run and to top up at manina.ai/account. A
   phone a task is driving is shown as `busy`, with the task's id and goal and that `manina stop` ends it from any
   terminal, and doctor no longer fails for it; the message a busy phone gives elsewhere says `manina stop` too.
-- `manina feedback ["what went wrong"]` tells the developers about a run: it opens a new GitHub issue in your
-  browser, filled in with the last run (or `manina feedback RUN_ID`), Manina's version, the OS, the phone's model and
-  how it ended, for you to read, change and submit; nothing is sent until you do. A run that does not finish ends
-  with `Not what you expected? Tell the developers: manina feedback ID`; the interface has `/feedback`, and the page
-  a link.
+- `manina feedback ["what went wrong"]` tells the developers about a run, with no GitHub account and without
+  signing in: it shows what goes (your words, the run as kept here, its lines of the server's log, a picture of its
+  last screen, Manina's version, the OS and the phone's model) and sends it on Enter; `--show` prints all of it,
+  `--no-screenshot` leaves the picture out, `manina feedback --delete ID` deletes it, `--github` opens a GitHub issue
+  instead. A run that ends, done or not (not one you stopped), says how: `Wrong result? Tell the developers: manina
+  feedback ID`; the interface has `/feedback` and `/feedback send`, and the page a link. A run's record now keeps
+  where each tap went and what the run said while it went, and an id that names no run is said to be one.
 - `manina iphone status` with a paired phone's mirroring off says why and what to do on the phone, as doctor does,
   instead of `off (waiting for 192.168.1.9)`.
 - `manina history` and `/history` show times on this computer's clock and the start of each id, and a run that

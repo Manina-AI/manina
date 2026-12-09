@@ -7,6 +7,7 @@ import type { Health } from "@manina/contracts"
 import { createApp } from "./app.ts"
 import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
+import { tagLogLines } from "./feedback.ts"
 
 /** Where a running server is, for the clients on this computer: server.json (0600) in the config dir. */
 export interface ServerInfo {
@@ -70,6 +71,8 @@ export function idleMinutes(mirroring: boolean, set = process.env.MANINA_IDLE): 
  * `idleMinutes`: a person's `manina serve` and the login service stay.
  */
 export async function serve(options: { schedules?: boolean; port?: number; background?: boolean } = {}): Promise<void> {
+  // Lines written during a run start with its short id: feedback about it takes them.
+  tagLogLines()
   const port = options.port ?? (Number(process.env.MANINA_PORT) || 0)
   const schedules = Boolean(options.schedules)
   // One server per config dir: two would both hold the phone.
