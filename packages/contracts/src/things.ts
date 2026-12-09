@@ -139,6 +139,8 @@ export interface Config {
   actor?: string
   /** How much a run does without asking. Default: "ask". */
   mode?: import("./run.ts").Mode
+  /** Minutes unused after which a server that a command started ends itself; 0 is never. Default: 30, or 120 while an iPhone mirrors. */
+  idle?: number
   /** Providers that are not in the catalogue: an API root and its models. */
   provider?: Record<string, ProviderConfig>
 }

@@ -1,4 +1,4 @@
-import { MODES, VERSION, type Mode, type Way } from "@manina/core"
+import { MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError } from "./args.ts"
@@ -90,6 +90,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    payments (auto); all (always)
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
+  serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
                                    and made the one in use; --check only says which is the newest
@@ -176,6 +177,18 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           // when it is not running, and where it is and its token are printed, as JSON, for that program alone.
           const info = await ensureServer(connectTo)
           console.log(JSON.stringify({ url: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version, pid: info.pid }))
+          return 0
+        }
+        if (args.includes("--idle")) {
+          // Kept in the settings, which the server reads as it goes: one that is running follows it at once.
+          const value = args[args.indexOf("--idle") + 1]
+          const config = readConfig()
+          if (value === "default") delete config.idle
+          else if (value !== undefined && /^\d+$/.test(value)) config.idle = Number(value)
+          else if (value !== undefined) throw new UsageError("manina serve --idle [MINUTES | default]")
+          if (value !== undefined) writeConfig(config)
+          const idle = config.idle
+          out.print({ idle: idle ?? null }, idle === undefined ? "A server that a command started ends itself after 30 minutes unused (2 hours while an iPhone mirrors)." : idle ? `A server that a command started ends itself after ${idle} minutes unused.` : "A server that a command started stays until `manina serve --stop`.")
           return 0
         }
         await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND) })
