@@ -498,6 +498,17 @@ class Loop {
   private repeats = 0
   private spot?: { x: number; y: number }
   /** Steps in a row the actor was guessing on a screen that stayed the same. */
+  /** The step said already, before the run's turn ended. */
+  private shown?: Step
+  /**
+   * The phone could not do this step: it is said now, as not done, before why and before any new plan (said at the
+   * end of the turn, "9 typed ..." came under the failure and the new plan, as if it had been typed after them).
+   */
+  private fail(step: Step) {
+    step.failed = true
+    this.shown = step
+    this.emit({ type: "step", step: { ...step } })
+  }
   private guessing = 0
   private blind = 0
   /** What was tried on this screen since it last changed: going back the phone's way, a new plan. */
@@ -1035,7 +1046,8 @@ class Loop {
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
     const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
     this.phase = "phone"
-    if (answer.stepText) step.text = answer.stepText
+    // The text of "other" is the model's own description of that choice ("Something the plan does not cover."), no line of the plan.
+    if (answer.stepText && answer.step !== "other") step.text = answer.stepText
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
@@ -1135,7 +1147,7 @@ class Loop {
       if (this.dueDone && more) this.free++
       else {
         this.result.steps.push(step)
-        this.emit({ type: "step", step })
+        if (this.shown !== step || step.by === "you") this.emit({ type: "step", step })
       }
     }
     if (more) this.last = shot
@@ -1446,6 +1458,7 @@ class Loop {
         if (this.stopped) throw typing.error
         // The phone's own words: an Error's message, or a string it rejected with; nothing for false or 0.
         const said = typing.error instanceof Error ? typing.error.message : typeof typing.error === "string" ? typing.error : ""
+        this.fail(step)
         this.note("the phone couldn't" + (said ? ": " + said : ""))
         const reason = `Manina tried to type "${own}" at the cursor, and the phone reported a failure${said ? ": " + said : ""}. Some or all of "${own}" may already be there: type only what is missing of it, and leave the rest of the field as it is`
         if (NO_WAY.test(said)) this.retried = true
@@ -1500,6 +1513,7 @@ class Loop {
         await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
       } catch (error) {
         if (this.stopped) throw error
+        this.fail(step)
         this.note("the phone couldn't: " + (error as Error).message)
         // Left to the person: what the phone said of why it could not, where it said it.
         if (NO_WAY.test((error as Error).message)) this.retried = true

@@ -111,6 +111,9 @@
 
 ### Runs on an iPhone
 
+- A step the phone could not do (text not typed, an app not opened) is said first and as not done (`9 could not
+  type "…"`), then why, then any new plan. Before, the reason and the new plan came first and `9 typed "…"` after
+  them. A step for nothing in the plan no longer shows `for: Something the plan does not cover.`
 - Chinese is typed on a phone with three keyboards or more (a Japanese one, the emoji one): the change to pinyin
   went back and forth between the two last used and gave up, and the emoji keyboard, whose key back says "拼音",
   was taken for the pinyin one (on the real phone, WeChat got the letters "huiguice" and an emoji).
