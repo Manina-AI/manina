@@ -1665,7 +1665,7 @@ function untypeable(chars: string[]): string {
   const list = [...new Set(chars)].map(shown).join(" ")
   return (
     `nothing was typed: the iPhone's keyboard cannot type ${list} from here (only English letters, ASCII marks and Chinese through pinyin). ` +
-    "Type the text without them (an accented letter as its plain one), or ask the person to add them on the phone"
+    "Type the text without them (an accented letter as its plain one); they can be added on the phone by hand"
   )
 }
 

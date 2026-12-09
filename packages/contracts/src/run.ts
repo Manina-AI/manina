@@ -20,6 +20,8 @@ export interface Step {
   /** "you" when the person did it. */
   by?: string
   value?: string
+  /** The phone could not do it (the text was not typed, the app not opened). */
+  failed?: boolean
 }
 
 export const RUN_STATUSES = ["done", "needs", "error", "stopped", "max_steps"] as const

@@ -53,6 +53,7 @@ export function stepWords(step: Step): { did: string; for: string } {
   let did = DID[step.op] ?? printable(step.op.toLowerCase().replaceAll("_", " "))
   // A value is the text typed or the app opened: for a step that was not a TYPE, an app when its line opens one.
   if (value) did = step.op === "TYPE" || (step.op !== "OPEN" && !/打开|启动|\bopen|\blaunch|\bstart/i.test(text)) ? `typed "${value}"` : `opened ${value}`
+  if (step.failed) did = did.replace(/^typed/, "could not type").replace(/^opened/, "could not open")
   if (step.by === "you") did = "you did it"
   return { did, for: text }
 }
