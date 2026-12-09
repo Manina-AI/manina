@@ -111,6 +111,8 @@
 
 ### Runs on an iPhone
 
+- A run of Chinese whose first character no candidate begins with is no longer given up on (折得真漂亮: the bar
+  offered 这得真漂亮): that character is keyed by itself and taken, then the rest.
 - Chinese is typed on a phone with three keyboards or more (a Japanese one, the emoji one): the change to pinyin
   went back and forth between the two last used and gave up, and the emoji keyboard, whose key back says "拼音",
   was taken for the pinyin one (on the real phone, WeChat got the letters "huiguice" and an emoji).
