@@ -19,6 +19,9 @@ export class NoEffectError extends UnsupportedError {
   }
 }
 
+/** A rectangle on a picture, in its pixels. */
+export type Box = { left: number; top: number; right: number; bottom: number }
+
 /** The phone a task runs on. Coordinates are the frame's own pixels. */
 export interface Device {
   readonly name: string
@@ -42,7 +45,8 @@ export interface Device {
    * frame on the way has another size. `check` is given that picture and where the pointer is on it, in its
    * pixels (where the click lands, a few pixels from (x, y) at most), right before the click: when it throws,
    * nothing is clicked. Nor is anything once `signal` is aborted. A phone that taps at the coordinates
-   * themselves (Android) has none: its `tap` is already exact.
+   * themselves (Android) has none: its `tap` is already exact. `box`, in the same pixels, is where a pointer that
+   * stopped is on the place too, a few pixels off (x, y) or not: no correction is made from there.
    */
   tapConfirmed?(
     x: number,
@@ -50,6 +54,7 @@ export interface Device {
     size: readonly [width: number, height: number],
     signal?: AbortSignal,
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
+    box?: Box,
   ): Promise<void>
   /**
    * iPhone: the pointer brought to its home place, out of the way, and a picture of the screen that shows it there.
