@@ -111,6 +111,8 @@
 
 ### Runs on an iPhone
 
+- An app the phone's search lists only by its contents (Reminders: a reminder as the Top Hit, then "Reminders ·
+  Search in App") is opened through that, and its search closed again. Before, it was said not to be installed.
 - A task that takes something from one app into another ("read the iOS version in Settings and write it in a
   note") types the value itself: before the first app is left, the planner looks at its screen and writes the value
   into the steps that follow. Before, the note got a description ("Tokyo weather tomorrow") or a made-up number.

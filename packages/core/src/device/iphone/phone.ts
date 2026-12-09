@@ -1447,6 +1447,19 @@ export class IPhone implements Device {
     }
     if (spot && pages(spot[1])) spot = undefined
     if (spot) return this.tapAt(...spot)
+    // The app is there with no tile or row of its own: its contents are listed under its name, with "Search in App"
+    // beside it (on the real phone, Reminders: the Top Hit was one reminder, and the app "may not be installed").
+    // That opens the app, on its search, which its close button then leaves (Esc does not).
+    const inApp = searchInApp(await this.textOn(await this.frame(), signal), app)
+    if (inApp) {
+      await this.tapAt(Math.round(1000 * inApp[0]), Math.round(1000 * inApp[1]))
+      // Out of the app's search, which holds the app's name and lists what matches it (on the real phone, the new
+      // reminder's text went into an old reminder found there).
+      await Bun.sleep(1800)
+      const close = await this.locate(await this.frame(), "the round X button right of the search field that closes the search (not the small x inside the field)")
+      if (close) await this.tapAt(...close)
+      return
+    }
     await this.home(signal).catch(() => {})
     throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
   }
@@ -1694,6 +1707,14 @@ export function appPlace(tokens: Token[], app: string): [x: number, y: number] |
   if (!tile) return undefined
   const kind = tokens.some((t) => /^(?:Apps?|应用|应用程序|Settings|设置)$/.test(t.text.trim()) && t.top > tile.top && t.top - tile.bottom < 0.03 && Math.abs(t.left - tile.left) < 0.06)
   return kind ? undefined : [(tile.left + tile.right) / 2, tile.top - 0.03]
+}
+
+/** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */
+export function searchInApp(tokens: Token[], app: string): [x: number, y: number] | undefined {
+  if (/^(?:settings|设置)$/i.test(app.trim())) return undefined // that heading lists the pages of Settings
+  const head = tokens.find((t) => same(t.text, app) && t.left < 0.12)
+  const beside = head && tokens.find((t) => /^(?:Search|搜索|在)/.test(t.text.trim()) && t.left > 0.5 && Math.abs(t.top - head.top) < 0.012)
+  return beside ? [(beside.left + beside.right) / 2, (beside.top + beside.bottom) / 2] : undefined
 }
 
 /** Whether a place at height `y` (a fraction of the screen) is in the results' list headed "Settings" (设置). */
