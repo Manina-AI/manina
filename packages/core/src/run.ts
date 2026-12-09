@@ -375,8 +375,12 @@ const IDLE_LIMIT = 5
  * and the ones it got right 0.17 and up.
  */
 const GUESSING = 0.05
-/** So many swipes in a row that were guesses before the planner looks at the screen. */
-const BLIND = 2
+/**
+ * So many swipes in a row that were guesses before the planner looks at the screen: none. A swipe at a confidence
+ * under GUESSING went past what it looked for more often than it found it (on the real phone, "swipe up" on the
+ * first page of Settings with Battery already on it, then a tap on whatever stood where Battery was expected).
+ */
+const BLIND = 0
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
 /**
@@ -889,7 +893,10 @@ class Loop {
     // sixth on the real phone and the run ended done).
     // The count aside: "to the 2nd video", "to the 3rd video" are the same swipe.
     const swipes = all.filter((line) => SWIPE.test(line)).map((line) => line.replace(/\d+|[一二三四五六七八九十两]+/g, "#"))
-    const ordered = this.ios && (all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i))
+    // Or every line after the one that opens the app is a key, none twice ("12 × 34": left to the actor, it tapped
+    // "×" before the "2" on the real phone, each time, and the sum was done twice over).
+    const keys = all.filter((line) => !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(line))
+    const ordered = this.ios && (all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || (keys.length >= 3 && keys.every((line) => KEY.test(line))))
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
@@ -1079,7 +1086,8 @@ class Loop {
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
     this.blind = guess && answer.op.startsWith("SWIPE_") ? this.blind + 1 : 0 // unsure of them, they are still made
-    const lost = this.ios && !ordered && this.blind > BLIND // swipes of a plan done in order are counted, not guesses
+    // Swipes of a plan done in order are counted, not guesses; with no check left, the swipe is made.
+    const lost = this.ios && !ordered && this.blind > BLIND && this.checks < MAX_CHECKS
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES

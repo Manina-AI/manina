@@ -325,7 +325,8 @@ test("before it ends as done the planner checks the screen, and a plan for what 
   expect(events.some((e) => e.type === "plan" && e.why === "the screen does not show the goal done yet")).toBe(true)
   expect(stats).toMatchObject({ done_checks: 2, not_done: 1, replans: 1 })
   // The actor's history starts over with the plan for what is left: the actions that led it to say done would again.
-  expect(histories).toEqual(["", "", '{"action": "tap", "x": 185, "y": 171} -> screen changed'])
+  // That plan is three keys, done one line at a time, each from an empty history.
+  expect(histories).toEqual(["", "", ""])
   // The actor says done again with nothing done since: not taken for done. Unattended, one new plan, then "needs".
   const insisting: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. Tap A") }
   asked.length = 0
