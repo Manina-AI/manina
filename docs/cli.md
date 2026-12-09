@@ -342,7 +342,9 @@ On an iPhone (an Android run does none of what follows):
   text-only chat planner, the actor's `done` stands. When the planner returns remaining steps, the actor starts
   those steps with fresh history. The planner can still see the five most recent actions across that reset. Your
   own steps are never replaced: when a check finds the goal not done, the run goes on with your steps and the
-  actor's history as they were, and the remaining steps the planner returned are not used. A run configured to check completion ends as `done`
+  actor's history as they were, and the remaining steps the planner returned are not used. When the goal asks to
+  find something out (a number, a name, a rating), the check says it with its answer, and the run ends with it: a
+  line under `done`, and `text` with `--json`. A run configured to check completion ends as `done`
   in one of two ways: the planner's check confirms it, or, when no check can (the planner becomes unavailable,
   including a quota error before the first check; a check fails or times out; or the actor reports completion
   again after three negative checks), you say so. Only in mode `ask` with someone following the run: it asks you

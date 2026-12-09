@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -375,6 +375,8 @@ const IDLE_LIMIT = 5
  * and the ones it got right 0.17 and up.
  */
 const GUESSING = 0.05
+/** So many swipes in a row that were guesses before the planner looks at the screen. */
+const BLIND = 2
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
 /**
@@ -497,6 +499,7 @@ class Loop {
   private spot?: { x: number; y: number }
   /** Steps in a row the actor was guessing on a screen that stayed the same. */
   private guessing = 0
+  private blind = 0
   /** What was tried on this screen since it last changed: going back the phone's way, a new plan. */
   private tried = { back: false, replan: false }
   /** The screens of the last two steps, and steps in a row that came back to the screen of two steps before. */
@@ -617,6 +620,8 @@ class Loop {
     this.emit({ type: "note", text })
   }
   /** How the run ends: its status, the text said with it, and what ended it, as codes. */
+  /** What the planner found out for a goal that asks something, said with its DONE. */
+  private answer?: string
   private end(status: RunStatus, text: string, failure: Failure = ENDS[status]) {
     this.result.status = status
     this.result.text = text
@@ -1038,6 +1043,10 @@ class Loop {
     const unsureWait = this.ios && answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
     const guess = !unsureWait && answer.confidence != null && answer.confidence < GUESSING
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
+    // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
+    // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
+    this.blind = guess && decision.kind === "swipe" ? this.blind + 1 : 0
+    const lost = this.ios && this.blind > BLIND
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
@@ -1082,6 +1091,11 @@ class Loop {
     try {
       if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
+      else if (lost) {
+        this.blind = 0
+        step.op = "CHECK"
+        more = await this.checkRepeat(shot, step, "blind", "Manina keeps swiping without seeing what it looks for")
+      }
       else if (through) {
         step.op = "CHECK"
         more = await this.checkRepeat(shot, step, "again", "Manina did the plan's last step and goes back to an earlier one")
@@ -1181,10 +1195,10 @@ class Loop {
   }
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
-  private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen", note: string): Promise<boolean> {
+  private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen" | "blind", note: string): Promise<boolean> {
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
     if (checked === "done") {
-      this.end("done", "done")
+      this.end("done", this.answer ?? "done")
       return false
     }
     if (checked === "go") return true
@@ -1240,7 +1254,10 @@ class Loop {
       return "go"
     }
     if (!next) return "failed"
-    if (isDonePlan(next.plan)) return "done"
+    if (isDonePlan(next.plan)) {
+      this.answer = doneAnswer(next.plan)
+      return "done"
+    }
     this.checkedAt = this.acted
     this.counts.not_done++
     // The person's own steps stay the plan, and the actor's history with them (started over, it would read the plan
@@ -1356,7 +1373,7 @@ class Loop {
       const verdict = await this.verdict(shot)
       if (verdict === "go") return true
       if (verdict === "done") {
-        this.end("done", "done")
+        this.end("done", this.answer ?? "done")
         return false
       }
       // Not confirmed: a failed check is no check, and checks used up that each found it not done are not done.
