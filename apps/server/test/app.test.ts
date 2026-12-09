@@ -312,15 +312,18 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
       const { width, height } = await new Bun.Image(picture).metadata()
       return pointerShown(pointer, [width, height])
     },
-    input: async (line: string) => {
-      sent.push(line)
-      if (line !== "click") (phone as unknown as { moves: number }).moves++
-      if (line === "home") pointer = [62, 20]
-      else if (line.startsWith("move ")) pointer = [...landing]
-      onInput?.(line)
+    busy: Promise.resolve(),
+    pointer: {
+      run: async (command: string, rest: string) => {
+        const line = rest ? `${command} ${rest}` : command
+        sent.push(line)
+        if (line === "home") pointer = [62, 20]
+        else if (line.startsWith("move ")) pointer = [...landing]
+        onInput?.(line)
+      },
     },
   })
-  return { device: phone.unaided(), sent }
+  return { device: phone.unaided(), sent, phone }
 }
 
 test("on an iPhone a label the pointer covers is clicked when Windows misreads it, never when another word or a sheet is there", async () => {
@@ -401,6 +404,12 @@ test("on an iPhone a tap right after another aims from where the pointer was lef
   const after = close.sent.length
   expect((await rows.tap("Next")).status).toBe(200)
   expect(close.sent.slice(after)).not.toContain("home")
+  // Home already (`back` leaves it there), with nothing sent since: no other trip home.
+  const homed = pointingIphone()
+  const page = readable([[open]], undefined, undefined, homed.device)
+  await homed.phone.input("home")
+  expect((await page.tap("Open")).status).toBe(200)
+  expect(homed.sent.filter((line) => line === "home")).toEqual(["home"])
 })
 
 test("on an iPhone a pointer that stopped inside the label, a little off its middle, is clicked without a correction", async () => {

@@ -691,8 +691,10 @@ export class IPhone implements Device {
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
     const rest = space < 0 ? "" : start.slice(space + 1)
     if (!STAYS.has(command)) this.moves++
+    const moves = this.moves
     const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
     this.busy = next.catch(() => {})
+    if (command === "home") void next.then(() => void (this.homedAt = { moves, time: Date.now() }), () => {})
     return next
   }
 
@@ -767,25 +769,34 @@ export class IPhone implements Device {
    * stands for where it is while no other was sent.
    */
   private moves = 0
+  /** When the pointer last got home (`input`): it is there while `moves` is still the count. */
+  private homedAt?: { moves: number; time: number }
   /** Where the last tap saw the pointer, in thousandths, when it clicked there. */
   private lastAt?: { at: [number, number]; moves: number; time: number }
   /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
   private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
 
   /**
+   * The pointer home, and long enough there for a picture to show it there (`homeRest`): no command when it got
+   * there before and nothing moved it since.
+   */
+  private async bringHome(): Promise<void> {
+    if (!this.homedAt || this.homedAt.moves !== this.moves) await this.input("home")
+    await Bun.sleep(Math.max(0, this.homeRest() - (Date.now() - (this.homedAt?.time ?? 0))))
+  }
+
+  /**
    * The pointer ready to aim from (its travel measured first when due), and the picture that shows it there: a look
    * at the screen for whoever needs one before `tapConfirmed`, whose aiming starts from it while nothing was sent
    * since. Where the last tap left it, seen and not moved since (a minute at most): it stays there, and the next
-   * move goes from there (about 0.5 s). Else it is brought home.
+   * move goes from there (about 0.5 s). Else it is brought home, unless it is there already and nothing moved it
+   * since (`back` sends it home after its swipe).
    */
   async homeFrame(signal?: AbortSignal): Promise<Uint8Array> {
     if (!this.inCheck) await this.measureIfDue()
     signal?.throwIfAborted()
     const last = this.lastAt && this.lastAt.moves === this.moves && Date.now() - this.lastAt.time < 60_000 ? this.lastAt.at : undefined
-    if (!last) {
-      await this.input("home")
-      await Bun.sleep(this.homeRest())
-    }
+    if (!last) await this.bringHome()
     const frame = await this.frame()
     this.atHome = { frame, moves: this.moves, from: last }
     return frame
@@ -837,10 +848,7 @@ export class IPhone implements Device {
     if (readyGray && ready?.from && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
     const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
-    if (!homed) {
-      await this.input("home")
-      await Bun.sleep(this.homeRest())
-    }
+    if (!homed) await this.bringHome()
     const home = correct ? (homed ?? (await this.frame())) : undefined
     const before = !home ? undefined : homed ? readyGray : await look(home)
     signal?.throwIfAborted()
@@ -1361,6 +1369,8 @@ export class IPhone implements Device {
       if (way === "edge") {
         await this.point(0, 500, { correct: false })
         await this.input(`flick ${this.scaled(400, 0).join(" ")} 20`) // the edge swipe that goes back
+        // Home while the page goes: the next tap starts from there with no wait (`homeFrame`).
+        await this.input("home")
         swiped = true
       } else if (way === "arrow") {
         const arrow = backButton(await this.textOn(frame, signal), await this.gray(frame))
