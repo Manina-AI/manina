@@ -75,6 +75,8 @@ export type BackWay = "edge" | "arrow" | "keys"
 const HOME_WAYS: readonly HomeWay[] = ["key", "flick"]
 /** The consumer key Menu (usage 0x40) in the report map's consumer keys. */
 const MENU_KEY = 0x40
+/** The commands of `Pointer.run` that leave the pointer where it is. */
+const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "type", "consumer"])
 /** How long a way is given to change the screen before it is taken to have done nothing, in ms. */
 const CHANGE_MS = 1200
 /** The share of the screen a way must change to have done something (`changedShare`). */
@@ -688,7 +690,7 @@ export class IPhone implements Device {
     const space = start.indexOf(" ")
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
     const rest = space < 0 ? "" : start.slice(space + 1)
-    this.inputs++
+    if (!STAYS.has(command)) this.moves++
     const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
     this.busy = next.catch(() => {})
     return next
@@ -760,21 +762,32 @@ export class IPhone implements Device {
     return Math.max(100, this.pictureLag)
   }
 
-  /** Commands sent so far (`input`): a picture of the pointer at home stands for it there while no other was sent. */
-  private inputs = 0
-  private atHome?: { frame: Uint8Array; inputs: number }
+  /**
+   * Commands sent so far that may move the pointer (`input`): a place it was seen at, or a picture of it at home,
+   * stands for where it is while no other was sent.
+   */
+  private moves = 0
+  /** Where the last tap saw the pointer, in thousandths, when it clicked there. */
+  private lastAt?: { at: [number, number]; moves: number; time: number }
+  /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
+  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
 
   /**
-   * The pointer brought home (its travel measured first when due), and the picture that shows it there: a look at
-   * the screen for whoever needs one before `tapConfirmed`, whose aiming starts from it while nothing was sent since.
+   * The pointer ready to aim from (its travel measured first when due), and the picture that shows it there: a look
+   * at the screen for whoever needs one before `tapConfirmed`, whose aiming starts from it while nothing was sent
+   * since. Where the last tap left it, seen and not moved since (a minute at most): it stays there, and the next
+   * move goes from there (about 0.5 s). Else it is brought home.
    */
   async homeFrame(signal?: AbortSignal): Promise<Uint8Array> {
     if (!this.inCheck) await this.measureIfDue()
     signal?.throwIfAborted()
-    await this.input("home")
-    await Bun.sleep(this.homeRest())
+    const last = this.lastAt && this.lastAt.moves === this.moves && Date.now() - this.lastAt.time < 60_000 ? this.lastAt.at : undefined
+    if (!last) {
+      await this.input("home")
+      await Bun.sleep(this.homeRest())
+    }
     const frame = await this.frame()
-    this.atHome = { frame, inputs: this.inputs }
+    this.atHome = { frame, moves: this.moves, from: last }
     return frame
   }
 
@@ -800,9 +813,26 @@ export class IPhone implements Device {
       return gray
     }
     signal?.throwIfAborted()
-    // Brought home just before (`homeFrame`), with nothing sent since: that picture is where aiming starts.
-    const homed = this.atHome && this.atHome.inputs === this.inputs ? this.atHome.frame : undefined
+    // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
+    // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
+    const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
+    const off = (from: [number, number]) => [Math.round(((x - from[0]) * width) / 1000), Math.round(((y - from[1]) * height) / 1000)] as const
+    const arrived = (at?: [number, number]) => {
+      if (!at) return false
+      const [dx, dy] = off(at)
+      return near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)
+    }
+    // Made ready just before (`homeFrame`), with nothing sent since: that picture is where aiming starts, at home or
+    // where the last tap left the pointer. Already on the place from there: that picture shows it on it. Left a short
+    // way off (40 units at most), it goes home first: the pointer near where it was is not told apart from it there.
+    const ready = this.atHome && this.atHome.moves === this.moves ? this.atHome : undefined
     this.atHome = undefined
+    if (correct && ready?.from && arrived(ready.from)) {
+      await look(ready.frame)
+      return { frame: ready.frame, at: ready.from }
+    }
+    const from = ready?.from && Math.max(...off(ready.from).map(Math.abs)) > 40 ? ready.from : undefined
+    const homed = ready && (!ready.from || from) ? ready.frame : undefined
     if (!homed) {
       await this.input("home")
       await Bun.sleep(this.homeRest())
@@ -810,7 +840,8 @@ export class IPhone implements Device {
     const home = correct ? (homed ?? (await this.frame())) : undefined
     const before = home ? await look(home) : undefined
     signal?.throwIfAborted()
-    await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+    if (from) await this.input(`move ${off(from).join(" ")} 10`)
+    else await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
     if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
@@ -823,15 +854,6 @@ export class IPhone implements Device {
       const seen = pointerAt(before, after, x, y)
       if (seen || !lagging || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
       return { seen, anywhere: pointerAnywhere(before, after).at }
-    }
-    // Close enough: 6 units, or fewer where a unit is coarser (a faster tracking speed): 6 units on a 15 Pro Max are
-    // 11 thousandths across and 5 down, about half a line of text. One unit off always is: it is the smallest step.
-    const near = (n: number, most: number) => Math.abs(n) < Math.max(2, Math.min(6, most))
-    const off = (from: [number, number]) => [Math.round(((x - from[0]) * width) / 1000), Math.round(((y - from[1]) * height) / 1000)] as const
-    const arrived = (at?: [number, number]) => {
-      if (!at) return false
-      const [dx, dy] = off(at)
-      return near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)
     }
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
@@ -1187,6 +1209,7 @@ export class IPhone implements Device {
     await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
     signal?.throwIfAborted()
     await this.input("click")
+    this.lastAt = { at: there.at, moves: this.moves, time: Date.now() }
   }
 
   /** The phone for a client that chooses its own actions. Back finds no arrow with a model (`goBack`). */
