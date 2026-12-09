@@ -13,23 +13,38 @@ function near({ width: w, height: h }: Gray, x: number, y: number) {
  * taken with the pointer in the top left corner and one taken after it moved. Undefined when what differs
  * is not the pointer.
  */
-export function pointerAt(before: Gray, after: Gray, x: number, y: number): [number, number] | undefined {
+export function pointerAt(before: Gray, after: Gray, x: number, y: number, away?: [number, number]): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   // The video's compression shifts the edges of text the pointer sits beside by a little: when that makes what
   // differs too wide for the pointer, it is looked for again among the pixels that differ by much (the disc itself).
-  const found = discNear(before, after, x, y, STEP)
-  return found.wide ? discNear(before, after, x, y, 34).at : found.at
+  const found = discNear(before, after, x, y, STEP, away)
+  return found.wide ? discNear(before, after, x, y, 34, away).at : found.at
 }
 
-function discNear(before: Gray, after: Gray, x: number, y: number, step: number): { at?: [number, number]; wide?: boolean } {
+/** Half the side of the square left out where `before` has the pointer (`away`), as a share of the width: the disc and a little more. */
+const AWAY_REACH = 0.035
+
+/**
+ * Whether the pointer at `away` leaves it to `pointerAt` to find the pointer at (x, y) once it got there: the square
+ * left out there does not reach the disc there (2.25% of the width from its middle).
+ */
+export function clearOf({ width: w, height: h }: Gray, away: [number, number], x: number, y: number): boolean {
+  return Math.max(Math.abs(x - away[0]) * w, Math.abs(y - away[1]) * h) / 1000 >= w * (AWAY_REACH + 0.025)
+}
+
+function discNear(before: Gray, after: Gray, x: number, y: number, step: number, away?: [number, number]): { at?: [number, number]; wide?: boolean } {
   const { width: w, height: h } = before
   const { left, top, right, bottom } = near(before, x, y)
-  // `before` has the pointer where `home` leaves it, at the top a little in from the left: not the one sought.
+  // `before` has the pointer where `home` leaves it, at the top a little in from the left, or where the last tap
+  // left it (`away`): not the one sought.
   const corner = { left: Math.floor((w * 80) / 1000), right: Math.floor((w * 180) / 1000), bottom: Math.floor((h * 40) / 1000) }
+  const reach = w * AWAY_REACH
+  const gone = away && { left: (away[0] * w) / 1000 - reach, right: (away[0] * w) / 1000 + reach, top: (away[1] * h) / 1000 - reach, bottom: (away[1] * h) / 1000 + reach }
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1]
   for (let py = top; py < bottom; py++) {
     for (let px = left; px < right; px++) {
       if (py < corner.bottom && px >= corner.left && px < corner.right) continue
+      if (gone && px >= gone.left && px < gone.right && py >= gone.top && py < gone.bottom) continue
       const i = py * w + px
       if (Math.abs(before.data[i]! - after.data[i]!) <= step) continue
       if (px < minX) minX = px

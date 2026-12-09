@@ -439,6 +439,9 @@ export function createApp(options: AppOptions) {
      */
     const pointAndClick = async (hit: Seen, view: View, final: () => Promise<Look>) => {
       const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
+      // A pointer that stopped inside the label's box is on it, as the check below takes it: not corrected.
+      const [sx, sy] = [view.frameWidth / view.width, view.frameHeight / view.height]
+      const inside = { left: hit.left * sx, top: hit.top * sy, right: hit.right * sx, bottom: hit.bottom * sy }
       await device.tapConfirmed!(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
         const [before, last] = await Promise.all([final(), read(frame)])
         // Windows' text recognition misreads a word the pointer sits on ("Bat!Éry", "ué30th" for Bluetooth), or loses
@@ -458,7 +461,7 @@ export function createApp(options: AppOptions) {
           "pointer_unseen",
           "server",
         )
-      })
+      }, inside)
       return hit
     }
     // On an iPhone the pointer is made ready to aim (`homeFrame`) while the first look is read (about 0.2 s).

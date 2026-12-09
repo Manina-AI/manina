@@ -316,7 +316,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
       sent.push(line)
       if (line !== "click") (phone as unknown as { moves: number }).moves++
       if (line === "home") pointer = [62, 20]
-      else if (line.startsWith("move ")) pointer = landing
+      else if (line.startsWith("move ")) pointer = [...landing]
       onInput?.(line)
     },
   })
@@ -392,6 +392,24 @@ test("on an iPhone a tap right after another aims from where the pointer was lef
   const before = iphone.sent.length
   expect((await phone.tap("Open")).status).toBe(200)
   expect(iphone.sent.slice(before)).toContain("home")
+  // A label close by (a row further down): straight there as well.
+  const landing: [number, number] = [240, 520]
+  const close = pointingIphone(undefined, { landing })
+  const rows = readable([[open, piece("Next", 240, 560)]], undefined, undefined, close.device)
+  expect((await rows.tap("Open")).status).toBe(200)
+  landing[1] = 560
+  const after = close.sent.length
+  expect((await rows.tap("Next")).status).toBe(200)
+  expect(close.sent.slice(after)).not.toContain("home")
+})
+
+test("on an iPhone a pointer that stopped inside the label, a little off its middle, is clicked without a correction", async () => {
+  using _ = { [Symbol.dispose]: fastClock() }
+  const iphone = pointingIphone(undefined, { landing: [240, 528] })
+  const phone = readable([[{ ...piece("Open", 240, 520), left: 190, top: 500, right: 290, bottom: 540 }]], undefined, undefined, iphone.device)
+  expect((await phone.tap("Open")).status).toBe(200)
+  expect(iphone.sent.filter((line) => line.startsWith("move ")).length).toBe(1)
+  expect(iphone.sent.at(-1)).toBe("click")
 })
 
 test("a small l read as a capital I is the same label", async () => {

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import { NoEffectError, type Device, type DirectDevice } from "../types.ts"
+import { NoEffectError, type Box, type Device, type DirectDevice } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
 import { IOS_APPS } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
@@ -12,7 +12,7 @@ import { AirPlay } from "./airplay.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
-import { changedNear, changedShare, chevronLeft, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
+import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, aimOff, FIT_UNITS, fitAmong, landed, plausible, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -802,7 +802,13 @@ export class IPhone implements Device {
   private async point(
     x: number,
     y: number,
-    { correct = true, confirm = false, signal, size }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number] } = {},
+    {
+      correct = true,
+      confirm = false,
+      signal,
+      size,
+      inside,
+    }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; inside?: Box } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
     if (!this.inCheck) await this.measureIfDue()
@@ -823,22 +829,20 @@ export class IPhone implements Device {
       return near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)
     }
     // Made ready just before (`homeFrame`), with nothing sent since: that picture is where aiming starts, at home or
-    // where the last tap left the pointer. Already on the place from there: that picture shows it on it. Left a short
-    // way off (40 units at most), it goes home first: the pointer near where it was is not told apart from it there.
+    // where the last tap left the pointer. Already on the place from there: that picture shows it on it. Left so
+    // close that the pointer there would be taken for the one sought (`clearOf`), it goes home first.
     const ready = this.atHome && this.atHome.moves === this.moves ? this.atHome : undefined
     this.atHome = undefined
-    if (correct && ready?.from && arrived(ready.from)) {
-      await look(ready.frame)
-      return { frame: ready.frame, at: ready.from }
-    }
-    const from = ready?.from && Math.max(...off(ready.from).map(Math.abs)) > 40 ? ready.from : undefined
+    const readyGray = correct && ready ? await look(ready.frame) : undefined
+    if (readyGray && ready?.from && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
+    const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
     if (!homed) {
       await this.input("home")
       await Bun.sleep(this.homeRest())
     }
     const home = correct ? (homed ?? (await this.frame())) : undefined
-    const before = home ? await look(home) : undefined
+    const before = !home ? undefined : homed ? readyGray : await look(home)
     signal?.throwIfAborted()
     if (from) await this.input(`move ${off(from).join(" ")} 10`)
     else await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
@@ -851,7 +855,7 @@ export class IPhone implements Device {
     // change elsewhere, is not taken for the pointer being elsewhere.
     const lagging = this.pictureLag > 100
     const find = (after: Gray) => {
-      const seen = pointerAt(before, after, x, y)
+      const seen = pointerAt(before, after, x, y, from)
       if (seen || !lagging || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
       return { seen, anywhere: pointerAnywhere(before, after).at }
     }
@@ -908,7 +912,9 @@ export class IPhone implements Device {
         return undefined
       }
       const [dx, dy] = off(seen ?? anywhere!)
-      if (arrived(seen)) return { frame, at: seen! }
+      // Stopped inside `inside` (thousandths): on the place as well, though not on (x, y).
+      const within = seen && inside && inside.left <= seen[0] && seen[0] <= inside.right && inside.top <= seen[1] && seen[1] <= inside.bottom
+      if (arrived(seen) || within) return { frame, at: seen! }
       if (round === 2) {
         missed(home!, frame, round)
         return undefined
@@ -1202,8 +1208,10 @@ export class IPhone implements Device {
     [width, height]: readonly [number, number],
     signal?: AbortSignal,
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
+    box?: Box,
   ): Promise<void> {
-    const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height] })
+    const inside = box && { left: (box.left * 1000) / width, top: (box.top * 1000) / height, right: (box.right * 1000) / width, bottom: (box.bottom * 1000) / height }
+    const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height], inside })
     if (!there) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
     // What is under the pointer is checked on the very picture that showed it there, and nothing waits after that.
     await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
@@ -1221,7 +1229,7 @@ export class IPhone implements Device {
       verify: () => this.verify(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
-      tapConfirmed: (x, y, size, signal, check) => this.tapConfirmed(x, y, size, signal, check),
+      tapConfirmed: (x, y, size, signal, check, box) => this.tapConfirmed(x, y, size, signal, check, box),
       homeFrame: (signal) => this.homeFrame(signal),
       press: (x, y, ms) => this.press(x, y, ms),
       drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
