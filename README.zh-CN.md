@@ -8,11 +8,15 @@
 
 coding agent（Claude Code、Codex）也能用它：`manina skill install` 教会它们这些命令。
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Bun](https://img.shields.io/badge/Bun-1.4-000000?logo=bun&logoColor=white)](https://bun.sh/)
-[![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![iPhone](https://img.shields.io/badge/iPhone-AirPlay-000000?logo=apple&logoColor=white)](#iphone)
-[![Android](https://img.shields.io/badge/Android-adb-3DDC84?logo=android&logoColor=white)](#android)
+<p>
+  <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
+  <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
+  <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
+  <a href="https://paperswithcode.co/api/v1/papers/2612.00985/leaderboard-badge-link?eval=51835"><img src="https://img.shields.io/badge/ScreenSpot--v2%20mobile-96.81%25-111111?style=flat-square" alt="ScreenSpot-v2 mobile: 96.81%"></a>
+  <img src="https://img.shields.io/badge/iPhone-AirPlay-111111?style=flat-square&logo=apple" alt="iPhone over AirPlay">
+  <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
+</p>
 
 [manina.ai](https://manina.ai) · [English](README.md) · 简体中文
 
@@ -22,6 +26,28 @@ coding agent（Claude Code、Codex）也能用它：`manina skill install` 教�
   <img src="assets/terminal.gif" width="100%" alt="一次真实运行，三倍速：终端界面打开时是彩虹色的 Manina 标题，带版本号和手机；在底部的输入框里输入目标 “Work out 12 × 34 on the calculator”，计划出现，每次点击是一张卡片，7 步后以 DONE 结束；旁边是 iPhone 的镜像画面，显示 12×34 = 408">
 </p>
 <p align="center"><sub>在 iPhone 15 Pro Max 上的一次真实运行，三倍速播放。</sub></p>
+
+## 为什么用 Manina
+
+Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门为手机训练的模型。
+
+| | **Manina** | 基于截图的手机 agent<br><sub>adb screencap、WebDriverAgent / XCUITest</sub> |
+|---|---|---|
+| **Android 画面** | **H.264 视频流**（[scrcpy](https://github.com/Genymobile/scrcpy) 的服务端）：**每帧约 40 ms** | `adb screencap`：每张截图 400 到 1400 ms |
+| **Android 点击** | **自带一块触摸屏**（UHID）：点击像手指一样到达，没有注入事件 | 注入的 `input tap` 事件 |
+| **iPhone 画面** | **AirPlay 实时镜像**，直接投到你的 Mac | 由签名的调试辅助程序（WebDriverAgent）截图 |
+| **iPhone 准备** | 蓝牙**配对一次**，从控制中心镜像 | Xcode、开发者模式、签名的辅助 App |
+| **模型** | **Manina 自己的手机模型**，专为在手机屏幕上定位和操作训练 | 通用视觉模型 |
+| **Coding agent** | `manina skill install`，支持 Claude Code 和 Codex | 不一定 |
+
+<sub>Android 帧耗时：同一任务在 Redmi Note 11 上跑四次，ABBA 交替（[测量方法](docs/phones.md)）。</sub>
+
+## 模型
+
+| 模型 | 是什么 | 链接 |
+|---|---|---|
+| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | 任务实际运行的模型：实时手机操作的 Locate & Act，由你的 Manina 账号调用。 | [价格](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina) |
+| **Manina&#8209;4B&#8209;HD&#8209;1.0** | 开源权重的 4B grounding 模型，1,280 视觉 token 单次推理：ScreenSpot-v2 mobile **96.81%**。 | [🤗&nbsp;权重](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
 
 ## 安装
 
@@ -129,10 +155,23 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 - [CHANGELOG.md](CHANGELOG.md)：每个版本的改动
 - 有问题或缺什么？[提一个 issue](https://github.com/Manina-AI/manina/issues)，附上 `manina version`、`manina doctor` 中失败的那项检查、你预期的结果和实际发生的情况。发布前请删掉账号和设备信息。
 
+## Manina 全家
+
+- **[ESP32 iPhone Agent](https://github.com/onehumanbeing/esp32-iphone-agent)**：同一个 agent 跑在 iPhone 自己身上，一块 $7 的 ESP32-S3 板子当它的眼睛（AirPlay）和手（USB 或蓝牙 HID），配 iPhone 和 Android App。
+- **[Playground](https://manina.ai/llm?ref=github-manina)**：在浏览器里通过 USB 让 Android 手机跑任务。
+- **[Manina API](https://manina.ai/docs?ref=github-manina)**：Manina 背后的模型，接进你自己的 agent。
+
 ## 许可证
 
-0.2.0 之后的 Manina 版本采用 [Business Source License 1.1](LICENSE)，包括随附此许可证的开发快照。你可以复制、修改和再分发 Manina，也可以用于生产，包括在组织内部使用。如果以托管或嵌入的方式向第三方提供 Manina，作为与 Manina AI 自身付费产品竞争的付费产品，则需另行取得许可。BUSL 允许获取源代码。Manina AI 首次按 BUSL 发布某个版本满四年后，该版本按 [Apache License 2.0](LICENSES/Apache-2.0.txt) 开源。
+**源码公开，[BUSL-1.1](LICENSE)。** 可以使用、修改，也可以用于生产，包括在组织内部使用。**竞品不可商用**：以托管或嵌入的方式向第三方提供
+Manina，作为与 Manina AI 自身付费产品竞争的付费产品，需要另行取得许可。某个版本首次按 BUSL 发布满四年后，按
+[Apache License 2.0](LICENSES/Apache-2.0.txt) 开源。
 
 0.2.0 版以及 0.2.1-rc.1 至 0.2.1-rc.4 这四个标签下的代码仍适用 [MIT 许可证](LICENSES/MIT.txt)。
 
+<details>
+<summary>AirPlay 接收端（GPL-3.0）与第三方许可证</summary>
+
 `native/airplay` 里的 AirPlay 接收端链接了 [UxPlay](https://github.com/FDH2/UxPlay)，采用 GPL-3.0，见[它的许可证](native/airplay/LICENSE)：它作为独立的程序构建和分发，由服务进程启动并通过管道通信。Mac 压缩包里它是 `native/receiver`，源码在旁边的 `native/receiver-source/`，`native/SOURCE.receiver` 写明怎么构建。正式发布的版本里，这份源码也是本仓库 tag `vX.Y.Z` 下的 `native/airplay/`（怎么构建见它的 [README](native/airplay/README.md)），release 页面附带它和 UxPlay 的源码；不是正式发布的构建不写 tag，只写构建所用的 commit。它由 UxPlay 的库构建，其中包含 csrp（MIT）和 llhttp（MIT），并静态链接 libplist（LGPL-2.1-or-later）和 OpenSSL（Apache-2.0）；它们的许可声明在压缩包的 `THIRD_PARTY_LICENSES.txt` 里。
+
+</details>
