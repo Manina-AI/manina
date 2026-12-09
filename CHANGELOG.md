@@ -111,6 +111,9 @@
 
 ### Runs on an iPhone
 
+- The look at what an app shows right after it is opened is made for every plan, not only one of keys: an app left
+  on an inner page is backed out of first (Settings inside General > About, asked for Battery: 5 to 12 steps, where
+  it swiped about the wrong page before).
 - A run of Chinese whose first character no candidate begins with is no longer given up on (折得真漂亮: the bar
   offered 这得真漂亮): that character is keyed by itself and taken, then the rest.
 - A step the phone could not do (text not typed, an app not opened) is said first and as not done (`9 could not
