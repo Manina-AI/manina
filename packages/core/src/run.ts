@@ -516,6 +516,8 @@ class Loop {
     this.emit({ type: "step", step: { ...step } })
   }
   private guessing = 0
+  /** Times the planner looked at an app before it was left for another (twice a run at most). */
+  private carried = 0
   private blind = 0
   /** What was tried on this screen since it last changed: going back the phone's way, a new plan. */
   private tried = { back: false, replan: false }
@@ -778,7 +780,7 @@ class Loop {
       // Writing a plan again, the planner is told more than the actor's five last actions: the last fifteen, each with
       // the step it was for, and the plans that did not get the goal done. With the five alone it wrote the same plan
       // again each time (on the real phone, "tap ... on the post" three times for a setting that is inside the post).
-      const again = ask.kind === "replan" || (ask.kind === "check" && ask.why !== "next" && ask.why !== "opened")
+      const again = ask.kind === "replan" || (ask.kind === "check" && ask.why !== "next" && ask.why !== "opened" && ask.why !== "leaving")
       if (again && ask.history !== undefined) ask = { ...ask, history: this.told() }
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
       if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
@@ -1078,6 +1080,8 @@ class Loop {
     if (answer.stepText && answer.step !== "other") step.text = answer.stepText
     if (answer.confidence != null) step.confidence = answer.confidence
     const decision = decide(answer)
+    // Said done with another op beside it (a tap with the step "done"): it is the check that is made, and shown.
+    if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
     // Guessing again on a screen that stayed the same, or about to tap a third time where two taps changed nothing.
     const unsureWait = this.ios && answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
@@ -1449,6 +1453,25 @@ class Loop {
       this.toldOpen = true
       step.op = "CHECK"
       return this.checkRepeat(shot, step, "reopen", `${this.lastOpen} was opened just now and is asked for again`)
+    }
+    // Leaving one app for another: what the goal needs from this one is on the screen now and nowhere later. The
+    // plan was written before any of it was seen (on the real phone, tomorrow's weather to be written in a note: the
+    // note got the words "Tokyo weather tomorrow"). Once a run, the planner writes what is left with it.
+    if (d.kind === "open" && this.ios && this.auto && this.lastOpen && !reopened && this.carried < 2 && this.acted - this.openedAt > 0 && !text.toLowerCase().includes(this.lastOpen.toLowerCase())) {
+      this.carried++
+      this.note(`leaving ${this.lastOpen}: taking what it shows into the steps that follow`)
+      const next = await this.planner(shot, { kind: "check", why: "leaving", plan: this.plan.plan, history: historyText(this.history) })
+      if (next && !isDonePlan(next.plan) && next.plan !== this.plan.plan) {
+        this.plan = next
+        this.same = 0
+        this.actorFrom = this.history.length
+        this.emit({ type: "plan", plan: next.plan, why: "written again with what the app shows" })
+        // Written from the step that opens the other app on, the value is in it: this was the last look. Else the
+        // plan first brings the value onto the screen, and the look is taken once more when the app is left.
+        if (/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(planLines(next.plan)[0] ?? "")) this.carried = 2
+        step.op = "CHECK"
+        return true
+      }
     }
     // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
     // mode says not to (see asksFirst). With nobody to ask, the run ends with the step left for them.
