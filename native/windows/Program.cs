@@ -1,4 +1,4 @@
-// manina-helper for Windows: `radio`, `video`, `ocr PICTURE`. What each speaks is in docs/native-programs.md.
+// manina-helper for Windows: `radio`, `video`, `ocr PICTURE`, `ocr-serve`. What each speaks is in docs/native-programs.md.
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -37,8 +37,11 @@ static class Program
                 return await Video.Run();
             case "ocr" when args.Length > 1:
                 return await Ocr.Run(args[1]);
+            case "ocr-serve":
+                await Ocr.Serve();
+                return 0;
             default:
-                Log("usage: manina-helper radio | video | ocr PICTURE");
+                Log("usage: manina-helper radio | video | ocr PICTURE | ocr-serve");
                 return 2;
         }
     }
