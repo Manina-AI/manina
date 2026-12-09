@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, VERSION } from "@manina/core"
+import { configDir, readConfig, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp } from "./app.ts"
@@ -57,10 +57,11 @@ export async function alive(info: ServerInfo | undefined): Promise<ServerInfo | 
 /**
  * After how many minutes with no request and no task a server that a command started ends itself, giving back
  * Bluetooth and the receiver: 30, or 120 while an iPhone still mirrors (it would have to be chosen again on the
- * phone). `MANINA_IDLE` sets the minutes for both; 0 is never.
+ * phone). `manina serve --idle MINUTES` sets the minutes for both, and a running server follows it; 0 is never.
+ * `MANINA_IDLE` where the server starts comes before the setting.
  */
-export function idleMinutes(mirroring: boolean, set = process.env.MANINA_IDLE): number {
-  const minutes = set ? Number(set) : NaN
+export function idleMinutes(mirroring: boolean, set: string | number | undefined = process.env.MANINA_IDLE || readConfig().idle): number {
+  const minutes = set === undefined || set === "" ? NaN : Number(set)
   return Number.isFinite(minutes) && minutes >= 0 ? minutes : mirroring ? 120 : 30
 }
 
