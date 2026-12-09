@@ -617,6 +617,12 @@ test("a request refused for what the person can see to (no phone, a phone not re
   expect((await post("/runs", { goal: "g" }))[0]).toBe(200)
   expect(await post("/runs", { goal: "g" })).toEqual([409, "busy", "run.start"])
   release()
+  // That run goes on to its end: wait for it here, or it ends during a later test file and is counted there.
+  for (let i = 0; i < 500; i++) {
+    const going = (await (await refusing.request("http://127.0.0.1/runs", { headers: { Authorization: "Bearer secret" } })).json()) as { runs: unknown[] }
+    if (going.runs.length === 0) break
+    await Bun.sleep(10)
+  }
   // Signed out of the Manina account: the person's to see to as well, and not a 401, which says the token was refused.
   const account = await refusing.request("http://127.0.0.1/account", { headers: { Authorization: "Bearer secret" } })
   expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
