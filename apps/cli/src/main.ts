@@ -1,6 +1,6 @@
 import { MODES, VERSION, type Mode, type Way } from "@manina/core"
 import type { Connection } from "@manina/client"
-import { connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
+import { BACKGROUND, connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { model } from "./model.ts"
@@ -177,7 +177,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           console.log(JSON.stringify({ url: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version, pid: info.pid }))
           return 0
         }
-        await serve({ schedules: args.includes("--schedules") })
+        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND) })
         return 0
       }
       case "web": {

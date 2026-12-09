@@ -34,6 +34,9 @@ export interface AppOptions extends Partial<RunDeps> {
   schedules?: boolean
   /** Called when a client asks the server to end. */
   shutdown?: () => void
+  /** When the server started (ms), and after how many unused minutes it ends itself now (0: it does not). */
+  started?: number
+  idle?: () => number
   /** The phone to act on by hand, and its --phone value (tests give their own). */
   pickOne?: (spec?: string) => Promise<{ phone: string; device: DirectDevice }>
   /** Where a raw keyboard or pointer command for the iPhone goes (tests give their own). */
@@ -186,7 +189,7 @@ export function createApp(options: AppOptions) {
     return c.json({ error: error.message, code, stage }, status)
   })
 
-  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true }))
+  app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true, started: options.started, idle: options.idle?.() }))
   app.post("/shutdown", (c) => {
     setTimeout(() => options.shutdown?.(), 50)
     return c.json({ ok: true })

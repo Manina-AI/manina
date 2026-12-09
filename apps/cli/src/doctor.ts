@@ -1,5 +1,5 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
-import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
+import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { Way } from "@manina/core"
 import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER } from "@manina/core"
 import { join } from "node:path"
@@ -86,7 +86,10 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   let api: Connection
   try {
     api = await connectTo()
-    checks.push({ name: "server", ok: true, saw: "running" })
+    const health = await api.get<Health>("/health").catch(() => undefined)
+    const hours = health?.started ? (Date.now() - health.started) / 3_600_000 : 0
+    const since = !health?.started ? "" : hours < 1 ? ` for ${Math.max(1, Math.round(hours * 60))} min` : ` for ${Math.round(hours)} h`
+    checks.push({ name: "server", ok: true, saw: `running${since}${health?.idle ? `; ends itself after ${health.idle} min unused` : ""}` })
   } catch (error) {
     checks.push({ name: "server", ok: false, saw: message(error), next: `read ${join(configDir(), "server.log")}; \`manina serve --stop\`, then any command starts it again` })
     return checks
