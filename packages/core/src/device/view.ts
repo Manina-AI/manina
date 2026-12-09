@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { Subprocess } from "bun"
 import { coded } from "../stats.ts"
 import { InputError } from "./iphone/hid.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
@@ -89,6 +90,10 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
   const path = join(dir, "screen.jpg")
   try {
     writeFileSync(path, picture, { mode: 0o600 })
+    if (process.platform === "win32" && !oneShot.has(program)) {
+      const words = await served(program, path, signal, timeout)
+      if (words) return words
+    }
     const limit = AbortSignal.timeout(timeout)
     const proc = Bun.spawn([program, "ocr", path], { stdout: "pipe", stderr: "pipe", signal: signal ? AbortSignal.any([signal, limit]) : limit })
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
@@ -99,6 +104,85 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * On Windows, one helper per program reads the pictures one after another (`ocr-serve`), started at the first:
+ * starting a helper and Windows' OCR for each took about 0.09 s of the 0.19 s a picture took.
+ */
+const serving = new Map<string, Serving>()
+/** Programs whose helper ended before it answered (one built before `ocr-serve`): a helper of its own per picture. */
+const oneShot = new Set<string>()
+type Serving = { child: Subprocess<"pipe", "pipe", "inherit">; waiting: ((answer?: { words?: Token[]; error?: string }) => void)[]; answered: boolean }
+
+function serve(program: string): Serving {
+  const known = serving.get(program)
+  if (known) return known
+  const child = Bun.spawn([program, "ocr-serve"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
+  // Nothing waits for it to end: a command that read a screen exits as it would, and the helper with it (stdin closed).
+  child.unref()
+  const one: Serving = { child, waiting: [], answered: false }
+  serving.set(program, one)
+  void (async () => {
+    let buffer = ""
+    for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk
+      for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
+        let answer: { words?: Token[]; error?: string }
+        try {
+          answer = JSON.parse(buffer.slice(0, end))
+        } catch {
+          answer = { error: "the helper said something else than words" }
+        }
+        one.answered = true
+        one.waiting.shift()?.(answer)
+      }
+    }
+  })()
+    .catch(() => {})
+    .finally(() => {
+      if (serving.get(program) === one) serving.delete(program)
+      if (!one.answered) oneShot.add(program)
+      for (const answer of one.waiting.splice(0)) answer()
+    })
+  return one
+}
+
+/** The words on the picture at `path`, read by the helper that keeps running; undefined when it ended first. */
+function served(program: string, path: string, signal: AbortSignal | undefined, timeout: number): Promise<Token[] | undefined> {
+  const one = serve(program)
+  return new Promise((resolve, reject) => {
+    let done = false
+    const finish = (then: () => void) => {
+      if (done) return
+      done = true
+      clearTimeout(limit)
+      signal?.removeEventListener("abort", aborted)
+      then()
+    }
+    // A picture it takes longer than that over: the helper is stopped, and the next picture starts another.
+    const limit = setTimeout(() => {
+      finish(() => reject(coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")))
+      one.child.kill()
+    }, timeout)
+    const aborted = () => finish(() => reject(signal!.reason))
+    signal?.addEventListener("abort", aborted, { once: true })
+    // Answers come in the order asked: an aborted one is still taken off the line when it comes.
+    const answered = (answer?: { words?: Token[]; error?: string }) =>
+      finish(() => {
+        if (!answer) resolve(undefined)
+        else if (Array.isArray(answer.words)) resolve(answer.words)
+        else reject(coded(new Error("reading the screen failed: " + answer.error), "ocr_failed", "iphone.ocr"))
+      })
+    one.waiting.push(answered)
+    try {
+      one.child.stdin.write(JSON.stringify({ path }) + "\n")
+      one.child.stdin.flush()
+    } catch {
+      one.waiting.splice(one.waiting.indexOf(answered), 1)
+      answered()
+    }
+  })
 }
 
 /**

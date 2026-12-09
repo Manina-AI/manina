@@ -15,13 +15,13 @@ where they are, under the native directory (`MANINA_NATIVE`, else `native/` besi
 an MSYS2 UCRT64 shell with the .NET 8 SDK (the script's header lists what to install).
 
 Both write diagnostics to stderr, which the server passes through. The receiver and the helper's long-running
-commands (`radio`, `video`, `sim`) end when their stdin closes; `ocr` reads one file and exits.
+commands (`radio`, `video`, `sim`, `ocr-serve`) end when their stdin closes; `ocr` reads one file and exits.
 
 The source files' own header comments are the authority; when this page and they disagree, fix this page.
 
 ## The helper
 
-One program with three commands. Each is started as its own process.
+One program with several commands. Each is started as its own process.
 
 ### `manina-helper radio`
 
@@ -147,6 +147,18 @@ On Windows it is Windows.Media.Ocr, with the Simplified Chinese recognizer when 
 language > Language & region: add Chinese (Simplified)), else the user's languages. Windows returns each Chinese
 character as a word of its own: neighbours in a line are joined when one side is Chinese, so a run without spaces is
 one entry as on a Mac. The picture is read at twice its size, which reads a mirrored screen's small text better.
+
+### `manina-helper ocr-serve` (Windows)
+
+`ocr` for one picture after another in one process. Starting a process and Windows' OCR for each picture takes
+about half the time of a read. The server starts it at its first read and keeps it running (`ocr` in `view.ts`).
+A cancelled read is no longer waited for (the helper still reads it, and its answer is dropped); a read that takes
+over 30 seconds stops the helper, and the next read starts another. One that ended before it answered
+(a helper built before this command) is not started again: each picture is read by `ocr` as before.
+
+**In:** one line per picture, `{"path": "C:\\...\\screen.jpg"}`.
+
+**Out:** one line per picture, in order: `{"words": [...]}`, the array `ocr` prints, or `{"error": "..."}`.
 
 ## The receiver
 
