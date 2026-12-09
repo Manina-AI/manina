@@ -949,7 +949,17 @@ class Loop {
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) await this.take(fresh, shot)
     if (!this.plan.plan) {
-      const first = await this.planner(shot, { kind: "plan" })
+      let first = await this.planner(shot, { kind: "plan" })
+      // The run starts from the Home Screen to open the goal's app (fromHome), and the plan has no line that opens it
+      // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
+      // and the like meant for the 2nd video never made): the line is put first.
+      // Any app the goal begins by opening, known here or not ("Open TikTok, ..."): a short name, two words at most.
+      const named = /^(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s+app)?$/i.exec(this.o.goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim())?.[1] ?? ""
+      const app = !first || !this.ios ? "" : appFromGoal(this.o.goal) || (named.length <= 20 && named.split(/\s+/).length <= 2 ? named : "")
+      if (first && app && !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(planLines(first.plan)[0] ?? "")) {
+        const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${app}` : `Open ${app}`
+        first = Object.freeze({ plan: formatPlan([open, ...planLines(first.plan)]), written: Object.freeze([open, ...first.written]), risks: Object.freeze([undefined, ...first.risks]) })
+      }
       // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
       // and stays out of the plan, which the account's History shows.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
