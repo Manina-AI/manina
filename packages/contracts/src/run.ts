@@ -22,6 +22,14 @@ export interface Step {
   value?: string
   /** The phone could not do it (the text was not typed, the app not opened). */
   failed?: boolean
+  /** Where a tap went: the place on the picture of the screen, each 0 to 1000 of its width and height. */
+  at?: { x: number; y: number }
+}
+
+/** What a run said while it went (a note, or why its plan was written again), after how many of its steps. */
+export interface RunNote {
+  step: number
+  text: string
 }
 
 export const RUN_STATUSES = ["done", "needs", "error", "stopped", "max_steps"] as const
@@ -51,6 +59,8 @@ export interface RunResult {
   late?: string[]
   /** What ended a run that was not done, as the usage stats name it (packages/core/src/stats.ts); runs from before it have none. */
   failure?: string
+  /** What it said while it went, as it said it: kept on this computer, for `manina feedback`; runs from before it have none. */
+  notes?: RunNote[]
   /** The model calls the run made, and what the account's act answers said of themselves. Kept on this computer only; runs from before it have none. */
   calls?: RunCalls
 }

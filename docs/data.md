@@ -9,8 +9,19 @@ themselves are in [cli.md](cli.md).
   provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
   while it ran (those that came too late for it to act on too), and for a run that did not finish what ended it
-  (`failure`, a word from the usage stats' list). It is kept in `runs.jsonl` in the config dir. `manina feedback`
-  puts a run into a new GitHub issue in your browser, and only you send it, by submitting it there.
+  (`failure`, a word from the usage stats' list). It is kept in `runs.jsonl` in the config dir, with where each tap
+  went on the picture of the screen and what the run said while it went (`notes`).
+- **The server** writes its log to `server.log` in the config dir; a line written during a run starts with the
+  run's short id, and a run that ends in an error writes the error there. It keeps the last screen of the last run,
+  one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces.
+- **`manina feedback`** sends nothing until you send it: it shows what goes first. Feedback holds your words, the
+  address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
+  record as kept here (without the name you gave the iPhone), the lines of `server.log` of that run, the picture of
+  its last screen when it is the one kept (not with `--no-screenshot`), and the usage stats' random id when the stats
+  are on. It goes to Manina's service, and `manina feedback --delete ID` deletes it there. Until that service takes
+  feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
+  signed out as a GitHub issue in your browser that only you send, by submitting it there; `--github` always does
+  that.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
   something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
   For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order

@@ -1,7 +1,7 @@
 // Telling the developers about a run: a new issue on GitHub, filled in from the run and opened in the person's
 // browser. Nothing is sent from here: the person reads all of it there, changes what they like and submits it.
 
-import type { RunResult } from "@manina/contracts"
+import type { FeedbackDraft, RunResult } from "@manina/contracts"
 import { describeRun, runEnding } from "./answers.ts"
 
 const NEW_ISSUE = "https://github.com/Manina-AI/manina/issues/new"
@@ -10,11 +10,24 @@ const LONGEST = 7000
 
 /** The words under an ending that was not done, before the command that sends them on. */
 export const FEEDBACK_ASK = "Not what you expected? Tell the developers"
+/** The same under a done: a wrong done is the one that most needs telling. */
+export const FEEDBACK_ASK_DONE = "Wrong result? Tell the developers"
 
-/** The line under an ending that was not done (not one the person stopped), with the command that tells the developers. */
+/** The line under an ending (not one the person stopped), with the command that tells the developers. */
 export function feedbackHint(result: RunResult, command = "manina feedback"): string | undefined {
-  if (result.status === "done" || result.status === "stopped") return undefined
-  return `${FEEDBACK_ASK}: ${command} ${result.id.slice(0, 8)}`
+  if (result.status === "stopped") return undefined
+  return `${result.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK}: ${command} ${result.id.slice(0, 8)}`
+}
+
+/** What feedback sends, in a few lines, for the person to read before it goes. */
+export function draftLines(d: FeedbackDraft): string {
+  return [
+    `  your words: ${d.words ? `"${d.words}"` : "(none)"}`,
+    d.run ? `  run ${d.run.id.slice(0, 8)}: "${d.run.goal.length > 60 ? d.run.goal.slice(0, 59) + "…" : d.run.goal}", ${d.run.status}, ${d.run.steps} steps, ${d.run.notes} notes` : "  no run (there is none on this computer yet)",
+    `  ${d.logLines} lines of the server's log of that run`,
+    `  ${d.screenshot ? "a picture of the run's last screen" : "no picture"}`,
+    `  ${d.about}`,
+  ].join("\n")
 }
 
 /** What is said about this computer with a run: Manina's version, the OS, who acts and plans; and the person's own words. */

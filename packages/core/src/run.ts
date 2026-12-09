@@ -56,6 +56,8 @@ export interface RunOptions {
   /** Each picture of the screen the run reads, as it is sent to the model. */
   onShot?: (shot: Shot) => void
   onEvent?: (event: RunEvent) => void
+  /** The error that ended the run, as it was thrown: for the server's log. */
+  onError?: (error: unknown) => void
   /** How the steps went, in counts and totals, once the run is over: for the usage stats. */
   onStats?: (stats: RunStats) => void
   signal?: AbortSignal
@@ -693,7 +695,10 @@ class Loop {
             more = false
           }
         } catch (error) {
-          if (!this.stopped) this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
+          if (!this.stopped) {
+            this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
+            this.o.onError?.(error)
+          }
           more = false
           if (!this.stopped) break
         } finally {
@@ -1093,6 +1098,7 @@ class Loop {
     // Swipes of a plan done in order are counted, not guesses; with no check left, the swipe is made.
     const lost = this.ios && !ordered && this.blind > BLIND && this.checks < MAX_CHECKS
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
+    if (there?.action === "tap") step.at = { x: there.x, y: there.y }
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
     const repeating = !this.ios ? "" : bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : ""

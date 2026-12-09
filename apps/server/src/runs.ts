@@ -1,9 +1,10 @@
 import { hostname } from "node:os"
-import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
+import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
+import { keepScreen, logLine, runLog } from "./feedback.ts"
 import { isAny, NotReadyError } from "./phones.ts"
 
 /** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
@@ -197,24 +198,41 @@ export class Runs {
         push({ type: "ask", id, question, final })
       })
     live.stop.signal.addEventListener("abort", () => live.pending?.answer(false))
-    live.finished = run(brain, device, {
-      id: live.id,
-      goal: request.goal,
-      steps: request.steps,
-      maxSteps: request.maxSteps,
-      ask: request.attended ? ask : undefined,
-      mode,
-      signal: live.stop.signal,
-      onStats: (stats) => (counted = stats),
-      messages: () => live.messages.splice(0),
-      onShot: (shot) => (live.shot = shot.base64),
-      // The end is announced below, once the run is kept: a client that sees it can read the history.
-      onEvent: (event) => event.type !== "end" && push(event),
-      pauses: this.deps.pauses,
+    // What it says while it goes, after how many steps, kept with it; the lines the server logs meanwhile start with its short id.
+    const notes: RunNote[] = []
+    let stepsSoFar = 0
+    const short = live.id.slice(0, 8)
+    live.finished = runLog.run(short, () => {
+      logLine(`run started (${origin.way})`)
+      return run(brain, device, {
+        id: live.id,
+        goal: request.goal,
+        steps: request.steps,
+        maxSteps: request.maxSteps,
+        ask: request.attended ? ask : undefined,
+        mode,
+        signal: live.stop.signal,
+        onStats: (stats) => (counted = stats),
+        messages: () => live.messages.splice(0),
+        onShot: (shot) => (live.shot = shot.base64),
+        // The end is announced below, once the run is kept: a client that sees it can read the history.
+        onEvent: (event) => {
+          if (event.type === "step") stepsSoFar = Math.max(stepsSoFar, event.step.n)
+          else if (event.type === "note") notes.push({ step: stepsSoFar, text: event.text })
+          else if (event.type === "plan" && event.why) notes.push({ step: stepsSoFar, text: `plan (${event.why}):\n${event.plan}` })
+          if (event.type !== "end") push(event)
+        },
+        onError: (error) => logLine("the run ended in an error:", error),
+        pauses: this.deps.pauses,
+      })
     })
       .then(async (result) => {
         live.result = result
+        // Its last screen, kept for feedback about it until the next run's replaces it.
+        if (live.shot) keepScreen(live.id, live.shot)
         live.shot = undefined
+        if (notes.length) result.notes = notes
+        runLog.run(short, () => logLine(`run ended: ${result.status}`))
         // Sent too late: the run ended before its next step. They are kept with it all the same.
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late

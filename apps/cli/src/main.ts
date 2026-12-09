@@ -81,9 +81,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   schedule run                     run schedules in this terminal
   history [list] | show ID|latest  runs on this computer, each with the start of its id
   history export [--output FILE]
-  feedback [RUN_ID] ["WORDS"]      tell the developers about a run (default: the last one): opens a new GitHub issue,
-                                   filled in with the run and your words, for you to read and submit (--no-open prints
-                                   its address only); nothing is sent until you submit it
+  feedback [RUN_ID] ["WORDS"]      tell the developers about a run (default: the last one): your words, the run as kept
+                                   here, its lines of server.log and its last screen; shown first, sent on Enter (--yes
+                                   sends, --show prints all of it, --no-screenshot, --contact EMAIL, --github opens a
+                                   GitHub issue instead); feedback --delete ID deletes what was sent
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
                                    payments (auto); all (always)
@@ -204,7 +205,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         skillCommand(out, args)
         return 0
       case "feedback":
-        feedback(out, args)
+        await feedback(out, args)
         return 0
       case "doctor": {
         const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]"
