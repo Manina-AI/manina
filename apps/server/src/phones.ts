@@ -374,6 +374,11 @@ export class Phones {
     return this.held.get(this.named(name))?.phone.mirroredFrame()
   }
 
+  /** Whether an iPhone held now is mirroring. It holds none to find out. */
+  mirroring(): boolean {
+    return [...this.held.values()].some((held) => held.phone.status().mirroring)
+  }
+
   /** Hold the paired iPhones from the start: they reconnect by themselves. */
   startPaired(): void {
     if (!hostsIphone()) return

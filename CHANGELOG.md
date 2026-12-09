@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The server
+
+- A server that a command started no longer runs until you remember `manina serve --stop`: it ends itself after 30
+  minutes with no command, interface, page or task (2 hours while an iPhone still mirrors), and the next command
+  starts it again. `MANINA_IDLE` sets the minutes, 0 keeps it. `manina serve` in a terminal and the server that
+  runs schedules stay. `manina doctor` says how long the server has been running and when it would end.
+
 ### The terminal interface
 
 - The interface `manina` opens is drawn again from the ground up. What happens goes into the terminal's own

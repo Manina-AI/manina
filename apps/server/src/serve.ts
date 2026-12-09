@@ -54,10 +54,22 @@ export async function alive(info: ServerInfo | undefined): Promise<ServerInfo | 
 }
 
 /**
- * Run the server until it is told to end: it holds the phones, does the runs, and answers the clients on this
- * computer. It listens on 127.0.0.1 only, and every API request needs the token in server.json.
+ * After how many minutes with no request and no task a server that a command started ends itself, giving back
+ * Bluetooth and the receiver: 30, or 120 while an iPhone still mirrors (it would have to be chosen again on the
+ * phone). `MANINA_IDLE` sets the minutes for both; 0 is never.
  */
-export async function serve(options: { schedules?: boolean; port?: number } = {}): Promise<void> {
+export function idleMinutes(mirroring: boolean, set = process.env.MANINA_IDLE): number {
+  const minutes = set ? Number(set) : NaN
+  return Number.isFinite(minutes) && minutes >= 0 ? minutes : mirroring ? 120 : 30
+}
+
+/**
+ * Run the server until it is told to end: it holds the phones, does the runs, and answers the clients on this
+ * computer. It listens on 127.0.0.1 only, and every API request needs the token in server.json. One a
+ * command started (`background`) with no schedules to run also ends once nothing has asked it anything for
+ * `idleMinutes`: a person's `manina serve` and the login service stay.
+ */
+export async function serve(options: { schedules?: boolean; port?: number; background?: boolean } = {}): Promise<void> {
   const port = options.port ?? (Number(process.env.MANINA_PORT) || 0)
   const schedules = Boolean(options.schedules)
   // One server per config dir: two would both hold the phone.
@@ -71,17 +83,36 @@ export async function serve(options: { schedules?: boolean; port?: number } = {}
   const token = randomBytes(24).toString("hex")
   let end!: () => void
   const ended = new Promise<void>((resolve) => (end = resolve))
-  const { app, runs, phones } = createApp({ token, shutdown: end, schedules })
-  const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: app.fetch, idleTimeout: 0 })
+  const leaves = Boolean(options.background) && !schedules
+  const started = Date.now()
+  let asked = started
+  const { app, runs, phones } = createApp({ token, shutdown: end, schedules, started, idle: () => (leaves ? idleMinutes(phones.mirroring()) : 0) })
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    fetch: (request, bun) => {
+      // Any request is a use of it: an open page or interface asks every few seconds, so it stays for them.
+      asked = Date.now()
+      return app.fetch(request, bun)
+    },
+    idleTimeout: 0,
+  })
   const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })
   console.error(`manina ${VERSION} serving on http://127.0.0.1:${server.port}`)
   phones.startPaired()
   const scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
+  const watch = setInterval(() => {
+    const minutes = leaves ? idleMinutes(phones.mirroring()) : 0
+    if (!minutes || runs.tasks() || Date.now() - asked < minutes * 60_000) return
+    console.error(`manina: nothing asked for ${minutes} minutes, the server ends (the next command starts it again)`)
+    end()
+  }, 5000)
   process.on("SIGINT", end)
   process.on("SIGTERM", end)
   await ended
+  clearInterval(watch)
   scheduler?.stop()
   await runs.stopAll()
   await phones.stop()

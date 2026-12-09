@@ -18,6 +18,9 @@ export interface Health {
    * drives one and takes any `iphone:NAME` for that one.
    */
   iphones?: boolean
+  /** When it started (ms since 1970), and after how many unused minutes it ends itself (0: it stays). Absent from older servers. */
+  started?: number
+  idle?: number
 }
 
 /** A refusal, with any status that is not 2xx. */
