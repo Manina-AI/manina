@@ -111,6 +111,9 @@
 
 ### Runs on an iPhone
 
+- Chinese is typed on a phone with three keyboards or more (a Japanese one, the emoji one): the change to pinyin
+  went back and forth between the two last used and gave up, and the emoji keyboard, whose key back says "拼音",
+  was taken for the pinyin one (on the real phone, WeChat got the letters "huiguice" and an emoji).
 - A task that asks for something to be found out ("how many followers do I have", "what is its rating") ends with
   the answer, under the `done` line and as `text` with `--json`: the planner that checks the screen says it with
   its DONE. Before, such a run ended `done` and said nothing.
