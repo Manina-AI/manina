@@ -304,6 +304,8 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
     id: "iphone",
     source: "iphone",
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
+    moves: 0,
+    pictureLag: 100,
     verify: async () => true,
     frame: async () => (moved && pointer[1] !== 20 ? moved : blank(...(sizes.shift() ?? [480, 1040]))),
     gray: async (picture: Uint8Array) => {
@@ -312,6 +314,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
     },
     input: async (line: string) => {
       sent.push(line)
+      if (line !== "click") (phone as unknown as { moves: number }).moves++
       if (line === "home") pointer = [62, 20]
       else if (line.startsWith("move ")) pointer = landing
       onInput?.(line)
@@ -373,6 +376,22 @@ test("on an iPhone the pointer goes on from home while that look is read, and cl
   const gone = readable([[piece("Open", 240, 520)], []], undefined, undefined, left.device)
   expect((await gone.tap("Open")).status).toBe(422)
   expect(left.sent).not.toContain("click")
+})
+
+test("on an iPhone a tap right after another aims from where the pointer was left, not from home", async () => {
+  using _ = { [Symbol.dispose]: fastClock() }
+  const iphone = pointingIphone()
+  const open = piece("Open", 240, 520)
+  const phone = readable([[open]], undefined, undefined, iphone.device)
+  expect((await phone.tap("Open")).status).toBe(200)
+  const first = iphone.sent.length
+  expect((await phone.tap("Open")).status).toBe(200)
+  expect(iphone.sent.slice(first)).toEqual(["click"])
+  // Moved by anything else meanwhile: home first again.
+  await iphone.device.swipe("up", 480, 1040)
+  const before = iphone.sent.length
+  expect((await phone.tap("Open")).status).toBe(200)
+  expect(iphone.sent.slice(before)).toContain("home")
 })
 
 test("a small l read as a capital I is the same label", async () => {

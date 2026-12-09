@@ -457,15 +457,21 @@ export function createApp(options: AppOptions) {
       })
       return hit
     }
-    let latest = await look()
+    // On an iPhone the pointer is made ready to aim (`homeFrame`) while the first look is read (about 0.2 s).
+    const ready = device.homeFrame && device.tapConfirmed ? device.homeFrame : undefined
+    let homeFrame: Uint8Array | undefined
+    let latest: Look
+    if (ready) {
+      const frame = await device.frame(signal)
+      ;[latest, homeFrame] = await Promise.all([read(frame).then((r) => ({ ...r, frame })), ready(signal)])
+    } else latest = await look()
     let { view, hits } = latest
     let still = false
-    // On an iPhone the second look is the picture of the pointer brought home, out of the way, and the pointer is
-    // sent on to the label at once, while that picture is read: it is clicked only once that look found the label
-    // where the first did (about 0.5 s). Found elsewhere, nothing is clicked, and the looks go on as below.
-    if (device.homeFrame && device.tapConfirmed && hits.length === 1) {
+    // On an iPhone the second look is that picture of the pointer made ready, and the pointer is sent on to the label
+    // at once, while that picture is read: it is clicked only once that look found the label where the first did
+    // (about 0.5 s). Found elsewhere, nothing is clicked, and the looks go on as below.
+    if (homeFrame && hits.length === 1) {
       const [first, firstView] = [hits[0]!, view]
-      const homeFrame = await device.homeFrame(signal)
       const second = read(homeFrame).then((r) => ({ ...r, frame: homeFrame }))
       second.catch(() => {})
       const moving = new Error("moving")
