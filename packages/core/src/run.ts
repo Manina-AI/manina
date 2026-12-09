@@ -394,6 +394,8 @@ const SAME_PLACE = 30
 const MAX_CHECKS = 3
 /** A step that names a key: a quoted label of three characters at most. */
 const KEY = /["“「'][^"“”「」']{1,3}["”」']/
+/** A step that taps the keyboard's key that searches, goes or makes a new line (not one that sends, which is asked about first, nor one that hides the keyboard). */
+const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
@@ -1090,7 +1092,10 @@ class Loop {
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
     // Guessing again on a screen that stayed the same, or about to tap a third time where two taps changed nothing.
     const unsureWait = this.ios && answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
-    const guess = !unsureWait && answer.confidence != null && answer.confidence < GUESSING
+    // Not an app to open: that goes through the phone's search whatever the confidence (on the real phone, "open
+    // Notes" on the calculator's screen at 0.002, twice: taken for guessing on a screen that stays the same, and
+    // the run handed back with the sum done and the note not begun).
+    const guess = !unsureWait && answer.confidence != null && answer.confidence < GUESSING && answer.op !== "OPEN"
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
@@ -1552,6 +1557,12 @@ class Loop {
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
 
+    // A tap on the keyboard's own search, go or return key is that key pressed: the pointer on it missed, or was not
+    // taken (on the real phone, the App Store's search: "tap Search on the keyboard" twelve times, to the step limit).
+    if (d.kind === "tap" && this.ios && this.device.pressKey && KEYBOARD_KEY.test(text || line)) {
+      d = { kind: "key" }
+      step.op = "KEY"
+    }
     if (d.kind === "key") {
       // A key of the keyboard the step names: delete, or else Return (a new line; in a search or comment field, its
       // own key: search, send, go).
