@@ -51,6 +51,11 @@ export interface Device {
     signal?: AbortSignal,
     check?: (frame: Uint8Array, pointer: [x: number, y: number]) => Promise<void>,
   ): Promise<void>
+  /**
+   * iPhone: the pointer brought to its home place, out of the way, and a picture of the screen that shows it there.
+   * Taken right before `tapConfirmed`, it is also where that one's aiming starts.
+   */
+  homeFrame?(signal?: AbortSignal): Promise<Uint8Array>
   /** A long press there, held for `ms`. */
   press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /**
@@ -60,10 +65,17 @@ export interface Device {
   drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: the question of a permission alert of the system on the screen now ("TikTok" would like to access the
+   * Camera), which no tap of the pointer answers; undefined when there is none.
+   */
+  blocked?(signal?: AbortSignal): Promise<string | undefined>
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
   type(text: string, signal?: AbortSignal): Promise<void>
   open(app: string, signal?: AbortSignal): Promise<void>
+  /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
+  pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
   /**
    * Android with a live stream: waits until the screen has stopped changing after an action, at most `most` ms.
    * Without it the run waits `most` ms.

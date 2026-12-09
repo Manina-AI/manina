@@ -1,6 +1,6 @@
 // Every colour the CLI shows, in one place, taken from manina.ai: black and white with grey between, the rainbow as
 // the one accent, and four colours that are signals (acting, the person's turn, done, broken). Components ask here
-// and never write a colour themselves.
+// and never write a colour themselves: what they get are functions that wrap text in the terminal's codes.
 //
 // Colour is optional everywhere: with NO_COLOR, FORCE_COLOR=0 or TERM=dumb nothing is coloured, and every state
 // still has a mark or a word of its own.
@@ -49,12 +49,35 @@ export function colorDepth(env: Env = process.env): "full" | "256" | "16" | "non
   return "16"
 }
 
-const allowed = colorAllowed()
+const depth = colorDepth()
+const rgb = (hex: string) => [1, 3, 5].map((p) => Number.parseInt(hex.slice(p, p + 2), 16)) as [number, number, number]
 
-/** A colour for an Ink `color` / `backgroundColor`: nothing when colour is off. */
-export const ink = (color: string): string | undefined => (allowed ? color : undefined)
-/** A signal's colour, for Ink. */
-export const signal = (name: Tone): string | undefined => ink(tone[name].hex)
+/** The SGR parameters for `hex` as a foreground colour at a depth (add 10 for the background). */
+export function sgr(hex: string, at = depth): string {
+  const [r, g, b] = rgb(hex)
+  if (at === "full") return `38;2;${r};${g};${b}`
+  if (at === "256") {
+    const step = (v: number) => Math.round((v / 255) * 5)
+    if (r === g && g === b && r > 8 && r < 248) return `38;5;${232 + Math.round(((r - 8) / 247) * 24)}`
+    return `38;5;${16 + 36 * step(r) + 6 * step(g) + step(b)}`
+  }
+  const value = Math.round((Math.max(r, g, b) / 255) * 2)
+  const code = 30 + ((Math.round(b / 255) << 2) | (Math.round(g / 255) << 1) | Math.round(r / 255))
+  return String(value === 2 ? code + 60 : value === 0 ? 30 : code)
+}
+const bgSgr = (hex: string) => sgr(hex).replace(/^(\d+)/, (code) => String(Number(code) + 10))
+
+/** Text in a colour: as it is when colour is off. */
+export const hue = (hex: string) => (text: string) => (depth === "none" ? text : `\x1b[${sgr(hex)}m${text}\x1b[39m`)
+/** Text in a signal's colour. */
+export const signal = (name: Tone) => hue(tone[name].hex)
+/** A chip: black on a colour, or reversed when colour is off. */
+export const chip = (hex: string) => (text: string) => (depth === "none" ? inverse(text) : `\x1b[${bgSgr(hex)};30m${text}\x1b[39;49m`)
+export const bold = (text: string) => `\x1b[1m${text}\x1b[22m`
+export const dim = (text: string) => `\x1b[2m${text}\x1b[22m`
+export const inverse = (text: string) => `\x1b[7m${text}\x1b[27m`
+/** Borders and rules. */
+export const rule = (text: string) => dim(hue(gray.border)(text))
 
 /** The rainbow at `at` (0 to 1), blended between its stops. */
 export function rainbowAt(at: number): string {

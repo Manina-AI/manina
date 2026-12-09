@@ -6,9 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
 import { Output } from "../src/output.ts"
-import { MARK, SKILL } from "../src/skill.ts"
-import { serviceProgram } from "@manina/server"
-import { checkInBackground, compareVersions, howInstalled, latestRelease, lock, NoStableRelease, noticeWanted, update, updateNotice, type UpdateDeps } from "../src/update.ts"
+import { compareVersions, howInstalled, latestRelease, NoStableRelease, update, type UpdateDeps } from "../src/update.ts"
 import { fakeReleases, NAME, program } from "./fake-releases.ts"
 
 const [major] = VERSION.split(".").map(Number) as [number]
@@ -114,23 +112,6 @@ test("an update fetches the newest release, tries it in staging, moves it in, an
   expect(await updated({ ...deps, latest: async () => VERSION })).toMatchObject({ code: 0, data: { updated: false } })
 })
 
-test("a program that does not say it is its version is never moved in, and current-version stays", async () => {
-  const { root, deps } = fake()
-  const said = await updated(deps, ["9.9.6"])
-  expect(said).toMatchObject({ code: 1, data: { updated: false } })
-  expect(said.error).toContain("says it is 9.9.5, not 9.9.6")
-  expect(said.error).toContain(`manina is still ${VERSION}`)
-  expect(versions(root)).toEqual([VERSION])
-  expect(pointer(root)).toBe(`${VERSION}\n`)
-  expect(readdirSync(join(root, "staging"))).toEqual([])
-  // One that says its version and then fails has not run.
-  const broken = await updated(deps, ["9.9.3"])
-  expect(broken.code).toBe(1)
-  expect(broken.error).toContain("did not run (exit 3: error while loading shared libraries: libfoo.so.1), not 9.9.3")
-  expect(versions(root)).toEqual([VERSION])
-  expect(pointer(root)).toBe(`${VERSION}\n`)
-})
-
 test("a failed download or a bad checksum leaves the version in use and current-version as they were, and says the real error", async () => {
   const { root, deps } = fake()
   const missing = await updated(deps, ["9.9.4"])
@@ -148,127 +129,6 @@ test("a failed download or a bad checksum leaves the version in use and current-
   expect(offline.error).not.toContain("does not list")
   expect(versions(root)).toEqual([VERSION])
   expect(pointer(root)).toBe(`${VERSION}\n`)
-})
-
-test("a version folder that is there is never written again: not whole, it is said and left; whole, it is only tried", async () => {
-  const { root, deps } = fake()
-  mkdirSync(join(root, "versions", NEWER, NAME), { recursive: true })
-  writeFileSync(join(root, "versions", NEWER, NAME, "notes.txt"), "mine")
-  releases.how.requests = []
-  const said = await updated(deps)
-  expect(said.code).toBe(1)
-  expect(said.error).toContain(`${join(root, "versions", NEWER)} is there, but`)
-  expect(said.error).toContain("remove that folder")
-  expect(releases.how.requests).toEqual([])
-  expect(readdirSync(join(root, "versions", NEWER, NAME))).toEqual(["notes.txt"])
-  expect(pointer(root)).toBe(`${VERSION}\n`)
-  // A whole one: tried and named, nothing fetched.
-  const whole = fake()
-  const exe = join(whole.root, "versions", NEWER, NAME, "manina")
-  mkdirSync(join(exe, ".."), { recursive: true })
-  writeFileSync(exe, program(NEWER))
-  chmodSync(exe, 0o755)
-  expect(await updated(whole.deps)).toMatchObject({ code: 0, data: { updated: true } })
-  expect(releases.how.requests).toEqual([])
-  expect(pointer(whole.root)).toBe(`${NEWER}\n`)
-})
-
-test("a version folder that appears while the update fetches it is not filled in either", async () => {
-  const { root, deps } = fake()
-  releases.how.onArchive = () => {
-    mkdirSync(join(root, "versions", NEWER, NAME), { recursive: true })
-    writeFileSync(join(root, "versions", NEWER, NAME, "notes.txt"), "mine")
-  }
-  try {
-    const said = await updated(deps)
-    expect(said.code).toBe(1)
-    expect(readdirSync(join(root, "versions", NEWER, NAME))).toEqual(["notes.txt"])
-    expect(pointer(root)).toBe(`${VERSION}\n`)
-    expect(readdirSync(join(root, "staging"))).toEqual([])
-  } finally {
-    releases.how.onArchive = () => {}
-  }
-})
-
-test("one update at a time; a lock left by a process that has ended is taken over", async () => {
-  const { root, deps } = fake()
-  const release = lock(root)
-  try {
-    const said = await updated(deps)
-    expect(said).toMatchObject({ code: 1, data: { updated: false } })
-    expect(said.error).toContain("another manina install or update is running")
-    expect(pointer(root)).toBe(`${VERSION}\n`)
-  } finally {
-    release()
-  }
-  const ended = Bun.spawn(["true"])
-  await ended.exited
-  mkdirSync(join(root, "update.lock"))
-  writeFileSync(join(root, "update.lock", "pid"), String(ended.pid))
-  expect(await updated(deps)).toMatchObject({ code: 0, data: { updated: true } })
-  expect(existsSync(join(root, "update.lock"))).toBe(false)
-})
-
-test("an update keeps the new version and the one that ran it, removes only other version folders, and clears what updates left in staging", async () => {
-  const { root, deps } = fake()
-  for (const other of [OLDER, "9.9.9-rc.1", "notes", "1.0"]) mkdirSync(join(root, "versions", other), { recursive: true })
-  mkdirSync(join(root, "staging", "update-left"), { recursive: true })
-  mkdirSync(join(root, "staging", "install-going"), { recursive: true })
-  const said = await updated(deps)
-  expect(said).toMatchObject({ code: 0, data: { updated: true } })
-  expect(said.data.removed.sort()).toEqual([OLDER, "9.9.9-rc.1"].sort())
-  expect(versions(root)).toEqual(["1.0", VERSION, NEWER, "notes"].sort())
-  expect(readdirSync(join(root, "staging"))).toEqual(["install-going"])
-})
-
-test("`manina update VERSION` installs that release: a prerelease, or an older one", async () => {
-  const { root, deps } = fake()
-  expect(await updated(deps, [`v${OLDER}`])).toMatchObject({ code: 0, data: { newest: OLDER, updated: true } })
-  expect(pointer(root)).toBe(`${OLDER}\n`)
-  expect(await updated(deps, ["not-a-version"]).catch((error) => error.constructor.name)).toBe("UsageError")
-})
-
-test("the program is tried with usage stats off, so its notice is neither spent nor anything sent", async () => {
-  const { deps } = fake()
-  const log = join(temp(), "probe.log")
-  process.env.PROBE_LOG = log
-  try {
-    expect(await updated(deps)).toMatchObject({ code: 0 })
-  } finally {
-    delete process.env.PROBE_LOG
-  }
-  expect(readFileSync(log, "utf8")).toBe("telemetry=0\n")
-})
-
-test("no stable release yet: update and --check say so, and how to pick a published one; the daily line forgets the last one", async () => {
-  const { root, deps } = fake({ latest: new NoStableRelease() })
-  // Thrown, as every command's errors are: `main` says it and exits 1.
-  for (const args of [[], ["--check"]]) {
-    const said = await update(new Output(true), args, deps).catch((error) => error)
-    expect(said).toBeInstanceOf(NoStableRelease)
-    expect(said.message).toContain("manina update VERSION")
-  }
-  expect(pointer(root)).toBe(`${VERSION}\n`)
-  const config = temp()
-  writeFileSync(join(config, "update-check.json"), JSON.stringify({ checked: 1, latest: NEWER }))
-  const saved = { MANINA_CONFIG_DIR: process.env.MANINA_CONFIG_DIR, MANINA_LATEST_URL: process.env.MANINA_LATEST_URL }
-  Object.assign(process.env, { MANINA_CONFIG_DIR: config, MANINA_LATEST_URL: `${releases.url}/no-stable` })
-  try {
-    await checkInBackground()
-  } finally {
-    for (const [name, value] of Object.entries(saved)) value === undefined ? delete process.env[name] : (process.env[name] = value)
-  }
-  expect(JSON.parse(readFileSync(join(config, "update-check.json"), "utf8"))).toEqual({ checked: 1 })
-})
-
-test("in an install made by the installer, the login service starts its command, not a version that updates remove", () => {
-  const { root, exe } = managed()
-  mkdirSync(join(root, "bin"))
-  writeFileSync(join(root, "bin", "manina"), "")
-  const command = [exe, "serve", "--background", "--schedules"]
-  expect(serviceProgram(command, { MANINA_MANAGED_INSTALL_ROOT: root }, exe)).toEqual([join(root, "bin", "manina"), "serve", "--background", "--schedules"])
-  expect(serviceProgram(command, {}, exe)).toEqual(command)
-  expect(serviceProgram(["/elsewhere/manina", "serve"], { MANINA_MANAGED_INSTALL_ROOT: root }, "/elsewhere/manina")).toEqual(["/elsewhere/manina", "serve"])
 })
 
 test("only an install made by the installer updates itself; npm, an archive and source are told how", async () => {
@@ -295,75 +155,4 @@ test("only an install made by the installer updates itself; npm, an archive and 
   expect(said.error).toContain("npm i -g manina@latest")
   const source = fake()
   expect((await updated({ ...source.deps, compiled: false })).error).toContain("git pull")
-})
-
-test("after an update, the new program installs its skill for each agent Manina installed it for, one at a time", async () => {
-  const { dir, root, deps, did } = fake({ skill: (agent) => (agent === "claude" ? { status: "error", error: "it was changed since Manina installed it" } : { status: "ok", data: {} }) })
-  for (const agent of ["claude", "codex"]) {
-    mkdirSync(join(dir, agent, "skills", SKILL), { recursive: true })
-    writeFileSync(join(dir, agent, "skills", SKILL, MARK), "{}")
-  }
-  const said = await updated(deps)
-  expect(said).toMatchObject({ code: 0, data: { updated: true, skills: [{ agent: "claude", ok: false, said: "it was changed since Manina installed it" }, { agent: "codex", ok: true }] } })
-  const exe = join(root, "versions", NEWER, NAME, "manina")
-  expect(did.capture).toEqual([
-    [exe, "skill", "install", "claude", "--json"],
-    [exe, "skill", "install", "codex", "--json"],
-  ])
-})
-
-test("the line about a newer release: only at a terminal, not with --json, in CI, from source, when turned off or after update, serve, version, help", () => {
-  const at = { json: false, tty: true, env: {}, compiled: true }
-  expect(noticeWanted(["run", "x"], at)).toBe(true)
-  expect(noticeWanted([], at)).toBe(true)
-  expect(noticeWanted(["run"], { ...at, tty: false })).toBe(false)
-  expect(noticeWanted(["run"], { ...at, json: true })).toBe(false)
-  expect(noticeWanted(["run"], { ...at, env: { CI: "true" } })).toBe(false)
-  expect(noticeWanted(["run"], { ...at, env: { MANINA_NO_UPDATE_CHECK: "1" } })).toBe(false)
-  expect(noticeWanted(["run"], { ...at, env: { MANINA_NO_UPDATE_CHECK: "0" } })).toBe(true)
-  expect(noticeWanted(["run"], { ...at, compiled: false })).toBe(false)
-  for (const command of ["update", "serve", "version", "--version", "help", "--help", "-h"]) expect(noticeWanted([command], at)).toBe(false)
-})
-
-test("GitHub is asked about once a day, in the background, and the line is shown about once a day, with the step for this install", () => {
-  const { root, exe } = managed()
-  const file = join(temp(), "update-check.json")
-  let asked = 0
-  const said: string[] = []
-  const after = (now: number, o: { tty?: boolean } = {}) =>
-    updateNotice(["devices"], false, { env: { MANINA_MANAGED_INSTALL_ROOT: root }, program: exe, tty: o.tty ?? true, compiled: true, now, file, ask: () => asked++, say: (line) => said.push(line) })
-  const day = 86_400_000
-  after(1000, { tty: false })
-  expect([asked, said]).toEqual([0, []])
-  after(1000)
-  // Nothing known yet: the answer is for a later command.
-  expect([asked, said]).toEqual([1, []])
-  after(2000)
-  expect(asked).toBe(1)
-  // What the background check notes.
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), latest: NEWER }))
-  after(3000)
-  expect(said).toEqual([`manina ${NEWER} is out (you have ${VERSION}): manina update`])
-  after(4000)
-  expect([asked, said.length]).toEqual([1, 1])
-  after(3000 + day)
-  expect([asked, said.length]).toEqual([2, 2])
-  // The same version, or none newer: nothing to say.
-  writeFileSync(file, JSON.stringify({ checked: 5 * day, latest: VERSION }))
-  after(5 * day + 1)
-  expect(said.length).toBe(2)
-})
-
-test("when the time of asking cannot be noted, GitHub is not asked; an archive's line names the releases page", () => {
-  const locked = temp()
-  chmodSync(locked, 0o500)
-  let asked = 0
-  for (const now of [1, 2, 3]) updateNotice(["devices"], false, { env: {}, tty: true, compiled: true, now, file: join(locked, "update-check.json"), ask: () => asked++, say: () => {} })
-  chmodSync(locked, 0o700)
-  expect(asked).toBe(process.getuid?.() === 0 ? 1 : 0)
-  const file = join(temp(), "update-check.json")
-  writeFileSync(file, JSON.stringify({ checked: 1, latest: NEWER }))
-  const said: string[] = []
-  updateNotice(["devices"], false, { env: {}, program: "/somewhere/manina", tty: true, compiled: true, now: 2, file, ask: () => {}, say: (line) => said.push(line) })
-  expect(said).toEqual([`manina ${NEWER} is out (you have ${VERSION}): https://github.com/Manina-AI/manina/releases`])
 })

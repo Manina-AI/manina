@@ -271,7 +271,9 @@ runs on two phones go at once and two on one phone do not.
   `owner`, in iphone.json too, until its pointer is seen: only then is it the owner. Reports go to it only for its own
   check (or when the phone has no other), so what a run holds never starts going to it. Only a pending device is
   ever turned away by a check, also after the window closed or a restart; the owner keeps its place whatever a
-  check sees. Pairing again, forgetting and renaming a phone that a run or a command holds are refused, naming it. Its
+  check sees. `POST /iphone/pair` for a phone that was turned away lets it in again first (`Phones.openPairing`): it
+  forgets the phone and starts the Bluetooth helper again with what iphone.json says now (`Radio.restart`), since a
+  running helper keeps refusing a device it was told to deny; its receivers keep going (read, not tried on a phone). Pairing again, forgetting and renaming a phone that a run or a command holds are refused, naming it. Its
   pointer not showing (a sheet over the screen, a screen that moves, mirroring just started) refuses the command
   with `pointer_unseen`, saying what was seen and what to do, and the next command checks again. (Before, a check
   after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still

@@ -6,8 +6,6 @@
 
 **Use a real phone from your terminal.**
 
-Manina is a command line tool that uses your phone for you: say what to do, and Manina's own model taps, types and swipes until it is done.<br>
-An iPhone mirrors its screen to your Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer. Android phones connect over adb.<br>
 Coding agents (Claude Code, Codex) can use it too: `manina skill install` teaches them the commands.
 
 <p>
@@ -18,7 +16,6 @@ Coding agents (Claude Code, Codex) can use it too: `manina skill install` teache
   <a href="https://paperswithcode.co/api/v1/papers/2612.00985/leaderboard-badge-link?eval=51835"><img src="https://img.shields.io/badge/ScreenSpot--v2%20mobile-96.81%25-111111?style=flat-square" alt="ScreenSpot-v2 mobile: 96.81%"></a>
   <img src="https://img.shields.io/badge/iPhone-AirPlay-111111?style=flat-square&logo=apple" alt="iPhone over AirPlay">
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BUSL--1.1-111111?style=flat-square" alt="License: BUSL-1.1"></a>
 </p>
 
 [manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
@@ -60,6 +57,14 @@ On macOS or Linux:
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+On Windows 10 or 11 (x64), in PowerShell:
+
+```powershell
+irm https://manina.ai/install.ps1 | iex
+```
+
+Windows then asks once for an administrator, to let the iPhone's screen in through the firewall.
+
 Or from npm, on any system with Node.js 18 or later: `npm i -g manina`. `manina update` brings it to the newest
 release later.
 
@@ -67,20 +72,23 @@ release later.
 
 ### iPhone
 
-An iPhone needs a Mac. On the Mac, on the same Wi-Fi as the phone:
+An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
+the phone). Open `manina` on the computer: with no phone ready, it shows the steps to connect one, and each step
+ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
 
-```sh
-manina iphone pair
+```
+Connect your iPhone
+    ✓ Mac: Bluetooth on, permission given
+    ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+    · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
-Then, on the iPhone:
-
-1. **Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair.
-2. **Control Centre > Screen Mirroring > Manina**.
-3. **Settings > Accessibility > Touch > AssistiveTouch**: on, so the pointer shows; under **Pointer Devices**, turn
-   **Always Show Menu** off.
-
-Pairing is once; after that, Manina can use the phone whenever it is mirroring.
+Where something on a Mac has to be turned on or allowed (Bluetooth, or Accessibility for your terminal so the Mac's
+own prompt is clicked for you), System Settings opens at that place. A Windows PC is listed on the iPhone under its own
+name, and confirms the pairing by itself. The phone and the computer are on the same Wi-Fi.
+Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
+`iPhone ready`, or what it lacks and what to do next.
 It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run
 `manina iphone pair NAME`, then use `--phone iphone:NAME` ([more](docs/cli.md#pairing-an-iphone)).
 
@@ -117,7 +125,7 @@ manina
 ```
 
 opens the interface: type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
-change it; Esc stops it; `/help` lists the rest. Or in one line:
+change it; Esc twice stops it; `/help` lists the rest. Or in one line:
 
 ```sh
 manina run "Open Settings and go to Wi-Fi"
@@ -133,6 +141,19 @@ manina skill install      # for Claude Code and Codex; `manina skill install cla
 
 Then start a new Claude Code or Codex session and ask, “Open Settings on my iPhone and tell me the iOS version.”
 
+<details>
+<summary>Or add it as a Claude Code plugin</summary>
+
+Type this in Claude Code, not your shell, after installing Manina above. The plugin updates with this repository.
+
+```text
+/plugin install manina --marketplace Manina-AI/manina
+```
+
+On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai` ([more](docs/claude-plugin.md)).
+
+</details>
+
 ## More
 
 - [Using Manina](docs/cli.md): installing and updating, pairing in detail, the two ways an agent uses the phone,
@@ -141,9 +162,10 @@ Then start a new Claude Code or Codex session and ask, “Open Settings on my iP
 - [Your data](docs/data.md): what Manina keeps and sends, the anonymous usage stats, and how its local server works
 - [CONTRIBUTING.md](CONTRIBUTING.md): run it from source, build, test, release; [docs/](docs/README.md) for the rest
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
-- Something wrong, or missing? [Open an issue](https://github.com/Manina-AI/manina/issues) with `manina version`,
-  the failing check from `manina doctor`, what you expected and what happened. Remove account and device details
-  before posting.
+- Something wrong, or missing? `manina feedback ["what went wrong"]` opens a new issue in your browser, filled in
+  with the last run (`manina feedback RUN_ID` for another), Manina's version and your OS: read it, delete anything
+  private, and submit it. Or [open an issue](https://github.com/Manina-AI/manina/issues) yourself with
+  `manina version`, the failing check from `manina doctor`, what you expected and what happened.
 
 ## Manina family
 

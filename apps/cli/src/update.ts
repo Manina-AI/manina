@@ -21,7 +21,7 @@ import { AGENTS, MARK, SKILL } from "./skill.ts"
 
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
-const INSTALLER = "curl -fsSL https://manina.ai/install.sh | sh"
+const INSTALLER = process.platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
 const DAY_MS = 86_400_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
@@ -84,8 +84,12 @@ const releaseOf = (version: string, env: Env) => (env.MANINA_RELEASE_URL || `${R
 
 const system = { darwin: "darwin", linux: "linux", win32: "windows" }[process.platform as string] ?? process.platform
 const NAME = `manina-${system}-${process.arch}`
-const ARCHIVE = `${NAME}.tar.gz`
-const programOf = (root: string, version: string) => join(root, "versions", version, NAME, "manina")
+const WINDOWS = process.platform === "win32"
+const ARCHIVE = `${NAME}${WINDOWS ? ".zip" : ".tar.gz"}`
+const PROGRAM = WINDOWS ? "manina.exe" : "manina"
+// Windows' own tar.exe (bsdtar) opens the zip; another tar on PATH (Git's, MSYS2's) may not.
+const TAR = WINDOWS ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar"
+const programOf = (root: string, version: string) => join(root, "versions", version, NAME, PROGRAM)
 
 const real = (at: string) => {
   try {
@@ -94,7 +98,9 @@ const real = (at: string) => {
     return resolve(at)
   }
 }
-const inside = (at: string, dir: string) => real(at).startsWith(real(dir) + sep)
+// Windows' paths are the same in any case (C:\Users and c:\users).
+const folded = (at: string) => (WINDOWS ? real(at).toLowerCase() : real(at))
+const inside = (at: string, dir: string) => folded(at).startsWith(folded(dir) + sep)
 
 /**
  * How this program came here. Managed: by install.sh, whose command says where the install is
@@ -215,17 +221,20 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
   const stage = mkdtempSync(join(root, "staging", "update-"))
   try {
     writeFileSync(join(stage, ARCHIVE), bytes)
-    const unpacked = await exec(["tar", "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
+    const unpacked = await exec([TAR, WINDOWS ? "-xf" : "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
     rmSync(join(stage, ARCHIVE))
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
-    await tryIt(join(stage, NAME, "manina"), version)
+    await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
-    try {
-      renameSync(stage, dir)
-    } catch (error) {
-      if (!existsSync(dir)) throw error
-      await tryIt(program, version) // the installer put it there at the same moment
-    }
+    // The installer may have put it there meanwhile: then Windows refuses the rename, and waiting does not help.
+    if (existsSync(dir)) await tryIt(program, version)
+    else
+      try {
+        rename(stage, dir)
+      } catch (error) {
+        if (!existsSync(dir)) throw error
+        await tryIt(program, version) // the installer put it there at the same moment
+      }
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }
@@ -274,12 +283,28 @@ function cleanStaging(root: string): void {
   } catch {}
 }
 
+/**
+ * A rename that waits out Windows holding the file a moment (an antivirus scanning the new program, another manina
+ * reading current-version): up to 3 s, then the error as it is.
+ */
+function rename(from: string, to: string): void {
+  for (let tries = 0; ; tries++) {
+    try {
+      return renameSync(from, to)
+    } catch (error) {
+      const busy = ["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")
+      if (!WINDOWS || !busy || tries >= 30) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
+  }
+}
+
 /** Name `version` in current-version, in one rename. */
 function activate(root: string, version: string): void {
   const temp = join(root, `current-version.${process.pid}`)
   try {
     writeFileSync(temp, `${version}\n`)
-    renameSync(temp, join(root, "current-version"))
+    rename(temp, join(root, "current-version"))
   } finally {
     rmSync(temp, { force: true })
   }
@@ -341,6 +366,7 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   }
 
   const notes: string[] = []
+  if (WINDOWS) notes.push(...(await allowReceiver(deps, install.root, target, removed, (line) => out.say(line))))
   // The skill text is in each version: where Manina installed it before, the new version installs its own, for
   // each agent on its own, so that one changed by someone does not hold back another.
   const skills: { agent: string; ok: boolean; said?: string }[] = []
@@ -352,6 +378,30 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
   }
   out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
+}
+
+/**
+ * On Windows, the firewall rule that lets the iPhone's screen in to the new version's receiver: a rule names its
+ * program by path, and each version has its own folder. The rules of the versions removed go with them. Making one
+ * needs an administrator, and Windows asks, as it did when Manina was installed. What to tell the person, if anything.
+ */
+async function allowReceiver(deps: UpdateDeps, root: string, version: string, removed: string[], say: (line: string) => void): Promise<string[]> {
+  const powershell = join(deps.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  // Single-quoted for PowerShell, where the curly quotes close a string too.
+  const quote = (text: string) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+  const rule = (v: string) => quote(`Manina AirPlay receiver ${v}`)
+  const run = (script: string) => deps.capture([powershell, "-NoProfile", "-NonInteractive", "-Command", script])
+  if ((await run(`if (Get-NetFirewallRule -DisplayName ${rule(version)} -ErrorAction SilentlyContinue) { exit 0 } else { exit 3 }`)).code === 0) return []
+  const receiver = join(root, "versions", version, NAME, "native", "receiver.exe")
+  // Only from this network (the phone is on it), on any network profile: Windows marks many home networks Public.
+  const make = [
+    ...removed.map((v) => `Remove-NetFirewallRule -DisplayName ${rule(v)} -ErrorAction SilentlyContinue`),
+    `New-NetFirewallRule -DisplayName ${rule(version)} -Direction Inbound -Program ${quote(receiver)} -Action Allow -Profile Any -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null`,
+  ].join("; ")
+  const encoded = Buffer.from(make, "utf16le").toString("base64")
+  say("Windows asks for an administrator once, to let the iPhone's screen in through the firewall to the new version.")
+  const made = await run(`try { $p = Start-Process ${quote(powershell)} -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile', '-EncodedCommand', '${encoded}'; if ($p -and $p.ExitCode -eq 0) { exit 0 } else { exit 1 } } catch { exit 1 }`)
+  return made.code === 0 ? [] : ["No firewall rule was made for the new version: Windows asks the first time the iPhone mirrors (choose Allow, on every network)."]
 }
 
 /** The newest release, noted for the line after a command. */

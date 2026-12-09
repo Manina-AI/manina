@@ -74,12 +74,9 @@ export class Radio {
     return (Radio.one ??= new Radio(o))
   }
 
-  constructor(o: RadioOptions) {
+  constructor(private o: RadioOptions) {
     this.owners = [...o.owners]
-    this.child = Bun.spawn([nativePath(o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
-    // `owner` for a helper from before there could be several phones, which knows that alone.
-    this.send({ op: "init", name: o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: false, denied: o.denied ?? [] })
-    void this.read()
+    this.child = this.spawn(o.denied ?? [])
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
       wanted: () => Boolean(this.owners.length || this.accepting),
@@ -89,6 +86,32 @@ export class Radio {
     this.poll = setInterval(() => this.send({ op: "state" }), 1000)
   }
 
+  /** Start the helper, and read what it says. */
+  private spawn(denied: string[]): Subprocess<"pipe", "pipe", "inherit"> {
+    const child = (this.child = Bun.spawn([nativePath(this.o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" }))
+    // `owner` for a helper from before there could be several phones, which knows that alone.
+    this.send({ op: "init", name: this.o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: Boolean(this.accepting), denied })
+    void this.read(child)
+    return child
+  }
+
+  /**
+   * Start the helper of the radio there is again, with the phones that are paired now and the devices refused now:
+   * one that was refused and forgotten since is let pair again. The phones reconnect by themselves.
+   */
+  static async restart(owners: string[], denied: string[]): Promise<void> {
+    const radio = Radio.one
+    if (!radio) return
+    const old = radio.child
+    radio.send({ op: "stop" })
+    if ((await Promise.race([old.exited, Bun.sleep(2000).then(() => undefined)])) === undefined) old.kill()
+    radio.owners = [...owners]
+    radio.offered = []
+    radio.listening = []
+    Object.assign(radio.status, { radio: "starting", advertising: false, stage: "starting" })
+    radio.spawn(denied)
+  }
+
   private send(message: object) {
     try {
       this.child.stdin.write(JSON.stringify(message) + "\n")
@@ -96,9 +119,9 @@ export class Radio {
     } catch {}
   }
 
-  private async read() {
+  private async read(child: Subprocess<"pipe", "pipe", "inherit">) {
     let buffer = ""
-    for await (const chunk of this.child.stdout.pipeThrough(new TextDecoderStream())) {
+    for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
       buffer += chunk
       for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
         let m: any
@@ -129,6 +152,8 @@ export class Radio {
         }
       }
     }
+    // A helper started again in its place (`restart`) says what there is from now on.
+    if (child !== this.child) return
     this.listening = []
     this.status.advertising = false
     if (["starting", "powered on", "unknown"].includes(this.status.radio)) this.status.radio = "the Bluetooth helper stopped"

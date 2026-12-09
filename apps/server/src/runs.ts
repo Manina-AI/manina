@@ -60,7 +60,7 @@ export interface RunDeps {
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
   constructor(readonly owner: "run" | "command" = "run", stage: Stage = "run.start", said?: string) {
-    super(said ?? (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or stop it in its terminal" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
+    super(said ?? (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or end it with `manina stop`" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
     coded(this, "busy", stage)
   }
 }
@@ -219,8 +219,10 @@ export class Runs {
         const late = live.messages.splice(0)
         if (late.length > 0) result.late = late
         if (live.local) result.local = live.local
-        saveRun(result)
         const outcome = counted && ended(result, counted, { origin, brain, device, mode, attended: Boolean(request.attended), late: late.length })
+        // Kept with the run, for `manina feedback` to say.
+        if (outcome && result.status !== "done") result.failure = outcome.failure_code
+        saveRun(result)
         if (outcome) stat("run_ended", outcome)
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })

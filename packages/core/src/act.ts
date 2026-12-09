@@ -1,7 +1,7 @@
 // Reads one Manina /act answer and decides what to do with it. The web Playground has the same logic in
 // site/src/lib/locate/act.ts; keep the two in step.
 
-const OPS = new Set(["TAP", "TYPE", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "HOME", "BACK", "WAIT", "DONE", "OPEN"])
+const OPS = new Set(["TAP", "TYPE", "KEY", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "HOME", "BACK", "WAIT", "DONE", "OPEN"])
 
 export interface Point {
   x: number
@@ -33,7 +33,8 @@ export interface ActResult {
 }
 
 export class InvalidAnswerError extends Error {
-  constructor() {
+  /** `why`: what was wrong with it, in a few words (no part of the screen or the task). */
+  constructor(readonly why = "") {
     super("invalid_answer")
   }
 }
@@ -47,11 +48,12 @@ export function readAct(body: string | object): ActResult {
   try {
     r = typeof body === "string" ? JSON.parse(body) : body
   } catch {
-    throw new InvalidAnswerError()
+    throw new InvalidAnswerError("not JSON")
   }
   const step = typeof r?.step === "string" ? r.step : ""
-  if (!r || !OPS.has(r.op) || typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError()
-  if (!step && r.op !== "DONE") throw new InvalidAnswerError()
+  if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
+  if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
+  if (!step && r.op !== "DONE") throw new InvalidAnswerError(`no step for ${r.op}`)
   if (r.box != null && !(Array.isArray(r.box) && r.box.length === 4)) throw new InvalidAnswerError()
   if (!prob(r.present_prob) || !prob(r.confidence) || !prob(r.step_prob)) throw new InvalidAnswerError()
   return {
@@ -77,7 +79,7 @@ export type Direction = "up" | "down" | "left" | "right"
 export type Decision =
   | { kind: "tap"; x: number; y: number }
   | { kind: "swipe"; direction: Direction }
-  | { kind: "back" | "type" | "open" | "done" }
+  | { kind: "back" | "type" | "key" | "open" | "done" }
   | { kind: "handback"; reason: "home" | "wait" | "unsure" | "offscreen" | "lost" }
 
 /** The op_prob a tap, swipe or Back needs to run without handing back (set with the model). */
@@ -89,6 +91,7 @@ export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
   if (r.step === "other") return { kind: "handback", reason: "lost" }
   if (r.op === "TYPE") return { kind: "type" }
   if (r.op === "OPEN") return { kind: "open" }
+  if (r.op === "KEY") return { kind: "key" }
   if (r.opProb < threshold) return { kind: "handback", reason: "unsure" }
   if (r.op === "HOME") return { kind: "handback", reason: "home" }
   if (r.op === "WAIT") return { kind: "handback", reason: "wait" }
@@ -104,6 +107,7 @@ export type Action =
   | { action: "swipe"; direction: Direction }
   | { action: "back" | "home" | "wait" }
   | { action: "type"; text: string }
+  | { action: "key"; key: string }
   | { action: "open"; app: string }
 
 export function tapAction(x: number, y: number, width: number, height: number): Action {
@@ -117,6 +121,7 @@ export function historyLine(a: Action, changed?: boolean): string {
   if (a.action === "tap") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
   if (a.action === "swipe") parts.push(`"direction": ${JSON.stringify(a.direction)}`)
   if (a.action === "type") parts.push(`"text": ${JSON.stringify(a.text)}`)
+  if (a.action === "key") parts.push(`"key": ${JSON.stringify(a.key)}`)
   if (a.action === "open") parts.push(`"app": ${JSON.stringify(a.app)}`)
   const outcome = changed === undefined ? "unknown" : changed ? "screen changed" : "screen did NOT change"
   return `{${parts.join(", ")}} -> ${outcome}`

@@ -1,0 +1,54 @@
+import { expect, test } from "bun:test"
+import type { DeviceList, IPhoneStatus } from "@manina/contracts"
+import { checksText, connectSteps, iphoneChecks, phoneSummary } from "../src/index.ts"
+
+const iphone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
+  name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: "192.168.1.9", pairingSeconds: 0, pointerSeen: true, ...change,
+})
+const listed = (s: IPhoneStatus, mac = { app: "Terminal" } as DeviceList["mac"]): DeviceList => ({
+  devices: [{ id: "iphone", platform: "iphone", state: !s.keyboard ? "not connected" : !s.mirroring ? "not mirroring" : "device", iphone: s }],
+  problems: [],
+  mac,
+})
+const marks = (s: IPhoneStatus | undefined, mac?: DeviceList["mac"]) => connectSteps(s, mac).map((step) => `${step.mark} ${step.where}: ${step.what}`)
+
+test("the steps to connect an iPhone, each marked as it stands, and the one thing to do next", () => {
+  expect(marks(undefined, { app: "Terminal", accessibility: false })).toEqual([
+    "now Mac: Bluetooth on, permission given",
+    "warn Mac: System Settings → Privacy & Security → Accessibility → turn on Terminal",
+    "todo iPhone: Settings → Bluetooth → Manina → Pair",
+    "todo iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    "todo iPhone: Control Centre → Screen Mirroring → Manina",
+  ])
+  const off = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 })
+  expect(connectSteps(off, { app: "Terminal" })[0]).toMatchObject({ mark: "now", what: "Control Centre → Bluetooth → turn it on", pane: "bluetooth" })
+  expect(phoneSummary(listed(off)).text).toBe("iPhone: Bluetooth off")
+
+  // Paired, connected, and the server started again: mirroring is to be chosen again, and it says so.
+  const restarted = iphone({ mirroring: false, mirroringLost: "restart" })
+  expect(marks(restarted).slice(1)).toEqual([
+    "done iPhone: Settings → Bluetooth → Manina → Pair",
+    "done iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    "now iPhone: Control Centre → Screen Mirroring → Manina",
+  ])
+  expect(checksText("iPhone", iphoneChecks(restarted))).toEqual([
+    "iPhone  ✓ Bluetooth   ✓ Keyboard & pointer   ✗ Mirroring",
+    "        Next: on the iPhone, Control Centre → Screen Mirroring → Manina (the server restarted: choose it again)",
+  ])
+  expect(phoneSummary(listed(restarted))).toEqual({ text: "iPhone: not mirroring", ready: false, any: true })
+  expect(phoneSummary(listed(iphone()))).toEqual({ text: "iPhone ready", ready: true, any: true })
+  expect(phoneSummary({ devices: [], problems: [], mac: { app: "Terminal" } }).text).toBe("no phone: /connect")
+
+  // Turned away for its pointer: /connect lets it in again.
+  const away = iphone({ paired: false, keyboard: false, mirroring: false, pointerSeen: false, stage: "turned away Bluetooth device 1234abcd: its pointer did not move the mirrored picture" })
+  expect(connectSteps(away, undefined).find((step) => step.key === "pair")?.mark).toBe("fail")
+  expect(iphoneChecks(away).next).toStartWith("/connect lets it in again")
+})
+
+test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone pairs with the PC's own name", () => {
+  const pc = { app: "Terminal", windows: { name: "DESK-7" } }
+  const steps = connectSteps(iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 }), pc)
+  expect(steps[0]).toMatchObject({ key: "bluetooth", where: "PC", mark: "now" })
+  expect(steps[0]!.pane).toBeUndefined()
+  expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
+})

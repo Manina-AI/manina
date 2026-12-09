@@ -19,7 +19,8 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
   that is the Home Screen). Its end is checked as any run's
   is (above), and your steps are never rewritten. A line that is only `type "TEXT"` (or `输入「TEXT」`) can be typed
   from the line itself; put the tap on the field in the step before it. `Type TEXT` or the text alone is not.
-- **When it ends other than `done`**, read the line it prints. `stopped` that the person asked for (Ctrl-C, their
+- **When it ends other than `done`**, read the line it prints (with `--json`: `"status":"error"`, as exit code 1
+  says; the run's own ending in `data.status`, what ended it in `code`). `stopped` that the person asked for (Ctrl-C, their
   `manina stop`) means they cancelled it: leave it stopped. On `needs`, `max_steps` or a stop of your own, for a
   task the person still wants, decide from the screen: take over step by step, or start a new run with a sharper
   goal or your own steps. Do not run the same goal again.

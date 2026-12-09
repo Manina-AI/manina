@@ -7,6 +7,7 @@ const BUNDLE = "ai.manina.helper"
 export const macos: Host = {
   helper: "Manina.app/Contents/MacOS/manina-helper",
   receiver: "receiver",
+  pictureLag: 100,
 
   /** The address of the first network service that has one, in the order System Settings lists them. */
   lanAddress() {
@@ -48,6 +49,31 @@ export const macos: Host = {
     })()
     return () => watcher.kill()
   },
+
+  /**
+   * Whether osascript, started from here as `confirm` starts it, may click (Accessibility). macOS asks that of the
+   * app it was all started from: the terminal, for a server a command started.
+   */
+  async mayClick() {
+    try {
+      const child = Bun.spawn(["/usr/bin/osascript", "-l", "JavaScript", "-e", 'ObjC.import("ApplicationServices"); $.AXIsProcessTrusted()'], { stdin: "ignore", stdout: "pipe", stderr: "ignore" })
+      const said = (await new Response(child.stdout).text()).trim()
+      return (await child.exited) === 0 ? said === "true" : undefined
+    } catch {
+      return undefined
+    }
+  },
+
+  openSettings(pane) {
+    Bun.spawn(["/usr/bin/open", PANES[pane]], { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
+  },
+}
+
+/** Where each pane is in System Settings. */
+const PANES = {
+  bluetooth: "x-apple.systempreferences:com.apple.BluetoothSettings",
+  "bluetooth-privacy": "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth",
+  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
 }
 
 /** Click Connect on the Mac's pairing prompt. The phone shows the same request, and its user confirms it there. */

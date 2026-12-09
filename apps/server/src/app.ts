@@ -2,9 +2,9 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, messageBody, questionBody, configBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -69,6 +69,63 @@ async function jsonBody(c: Context, empty = false): Promise<unknown> {
   } catch {
     throw new BadBody("bad request: the body is not JSON")
   }
+}
+
+/**
+ * Whether a label's box (in the pictures' pixels) shows the same on both pictures where the pointer (a disc at
+ * `pointer`, `radius` across half) does not cover it, and enough of it is left uncovered to tell: two fifths of the
+ * box, outside the disc and the blur the video's compression leaves round it. Another label in its place shows there.
+ * And the screen as a whole is the same, but for the pointer and the clock: a sheet, an alert's dimming or another
+ * page shows on it.
+ */
+async function sameLabel(before: Uint8Array, after: Uint8Array, box: { left: number; top: number; right: number; bottom: number }, pointer: [number, number], radius: number): Promise<boolean> {
+  const gray = async (picture: Uint8Array) => grayFromPng(await new Bun.Image(picture).png().bytes())
+  const small = async (picture: Uint8Array) => grayFromPng(await new Bun.Image(picture).resize(90, 195, { fit: "fill" }).png().bytes())
+  const [a, b, wholeA, wholeB] = await Promise.all([gray(before), gray(after), small(before), small(after)])
+  if (a.width !== b.width || a.height !== b.height) return false
+  // On the small copies: the pointer, the clock and the AssistiveTouch button lighting up are about 1% of them.
+  let moved = 0
+  for (let i = 0; i < wholeA.data.length; i++) if (Math.abs(wholeA.data[i]! - wholeB.data[i]!) > 24) moved++
+  if (moved > 0.02 * wholeA.data.length) return false
+  const [x0, y0] = [Math.max(0, Math.floor(box.left)), Math.max(0, Math.floor(box.top))]
+  const [x1, y1] = [Math.min(a.width, Math.ceil(box.right)), Math.min(a.height, Math.ceil(box.bottom))]
+  let [seen, changed] = [0, 0]
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      if (Math.hypot(x - pointer[0], y - pointer[1]) <= radius * 1.5) continue
+      seen++
+      if (Math.abs(a.data[y * a.width + x]! - b.data[y * a.width + x]!) > 30) changed++
+    }
+  return seen > 0 && seen >= 0.4 * (x1 - x0) * (y1 - y0) && changed <= 0.03 * seen
+}
+
+/**
+ * Whether a text read where a label is may be that label misread under the pointer: at most half its letters off,
+ * or, with marks the label does not have (digits, "!"), anything short of all of them. While at least half of its
+ * letters are read, one not read at all counts half: the pointer hides letters ("Bage" for Battery). A one-letter
+ * label never passes for another letter, and a clean other word ("Cancel" for "Confirm", "Close" for "Clear") never
+ * for the label.
+ */
+function misread(text: string, label: string): boolean {
+  // Accents the label has none of are the recognition's ("Bäféry" for Battery): compared without them, and a sign
+  // of a misreading like a digit or a "!".
+  const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "")
+  const [t, l] = [bare(text), bare(label)]
+  const n = edits(t, l, 2 * t.length >= l.length ? 0.5 : 1)
+  if (n >= label.length) return false
+  const marks = [...text.normalize("NFC")].some((ch) => (!/[\p{L}\s]/u.test(ch) || bare(ch) !== ch) && !label.includes(ch))
+  return n <= Math.floor(label.length / 2) || marks
+}
+
+/** How many letters to change, add or drop to make one text the other (Levenshtein); a letter of `b` missing from `a` costs `missing`. */
+function edits(a: string, b: string, missing = 1): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j * missing)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + missing, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]!
 }
 
 /** The server's HTTP API: what the CLI calls, and what any other client can; and the page for a browser, which is one. */
@@ -254,7 +311,12 @@ export function createApp(options: AppOptions) {
   app.post("/iphone/pair", async (c) => {
     const name = phones.pairTarget(await named(c))
     using _ = await changing(name, "paired again")
-    return c.json(phones.pair(name))
+    return c.json(await phones.openPairing(name))
+  })
+  // A pane of System Settings, opened for the person to turn on or allow what an iPhone needs there.
+  app.post("/mac/settings", async (c) => {
+    phones.openSettings(settingsBody.parse(await jsonBody(c)).pane)
+    return c.json({ ok: true })
   })
   app.post("/iphone/forget", async (c) => {
     const name = phones.forgetTarget(await named(c))
@@ -327,6 +389,8 @@ export function createApp(options: AppOptions) {
    */
   async function tapText(device: DirectDevice, label: string, signal: AbortSignal): Promise<Seen> {
     const wanted = label.trim().normalize("NFC")
+    // Windows' text recognition reads a small l as a capital I now and then ("CeIIuIar"): the two count as one.
+    const letters = (text: string) => text.trim().normalize("NFC").replaceAll("I", "l")
     const quoted = JSON.stringify(label)
     let size: [number, number] | undefined
     const read = async (frame: Uint8Array) => {
@@ -335,31 +399,19 @@ export function createApp(options: AppOptions) {
         throw coded(new InputError(`the screen turned while ${quoted} was read, and nothing was tapped: look with \`manina screen FILE --text\` and try again`), "text_moving", "server")
       }
       size = [view.frameWidth, view.frameHeight]
-      return { view, hits: (await readText(view, signal, device)).filter((piece) => piece.text.trim().normalize("NFC") === wanted) }
+      const all = await readText(view, signal, device)
+      return { view, all, hits: all.filter((piece) => letters(piece.text) === letters(wanted)) }
     }
     const look = async () => {
       signal.throwIfAborted()
-      return read(await device.frame(signal))
+      const frame = await device.frame(signal)
+      return { ...(await read(frame)), frame }
     }
     const several = (hits: Seen[], when = "") => {
       const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
       return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
     }
     const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
-    let { view, hits } = await look()
-    let still = false
-    for (let n = 1; n < STILL.looks && hits.length === 1 && !still; n++) {
-      await Bun.sleep(STILL.gap)
-      const again = await look()
-      still = same(hits, again.hits)
-      ;({ view, hits } = again)
-    }
-    if (hits.length === 0) {
-      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
-    }
-    if (hits.length > 1) throw several(hits)
-    if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")
-    const [hit] = hits as [Seen]
     const covers = (piece: Seen, x: number, y: number) => piece.left <= x && x <= piece.right && piece.top <= y && y <= piece.bottom
     /** The label is still the one piece of text that reads it, and `on` holds for it: that one is given back. */
     const stillThere = (last: Seen[], on: (piece: Seen) => boolean): Seen => {
@@ -372,32 +424,89 @@ export function createApp(options: AppOptions) {
         "server",
       )
     }
-    // The last look, right before the tap: what was read may have gone since.
-    stillThere((await look()).hits, (piece) => same([hit], [piece]))
-    const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
-    if (!device.tapConfirmed) {
-      signal.throwIfAborted()
-      await device.tap(...at, signal)
+    type Look = Awaited<ReturnType<typeof look>>
+    /**
+     * On an iPhone the click lands where the pointer is, a few pixels from the place at most. It is made only on
+     * one picture that shows both, of the size the label was read on (`read` refuses another): the label still the
+     * one there (the pointer on it may shift what is read by a pixel or two), and the pointer inside its box. A
+     * pointer just off the text is refused too: the text is what was asked for, and a miss of a pixel cannot be told
+     * from a miss of the control. `final` is the last look before the pointer moved, the one that found the label
+     * standing still; it may still be being read while the pointer moves, and nothing is clicked before it agrees.
+     */
+    const pointAndClick = async (hit: Seen, view: View, final: () => Promise<Look>) => {
+      const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
+      await device.tapConfirmed!(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
+        const [before, last] = await Promise.all([final(), read(frame)])
+        // Windows' text recognition misreads a word the pointer sits on ("Bat!Éry", "ué30th" for Bluetooth), or loses
+        // it. Read nowhere, the label is still the one there when what is read at its middle, if anything, is a misreading
+        // of it (`misread`), and its box, where the pointer leaves it to be seen, is unchanged since the last look read it.
+        const [fx, fy] = [last.view.frameWidth / last.view.width, last.view.frameHeight / last.view.height]
+        const box = { left: hit.left * fx, top: hit.top * fy, right: hit.right * fx, bottom: hit.bottom * fy }
+        const partly = last.all.filter((piece) => covers(piece, hit.x, hit.y)).every((piece) => misread(piece.text.normalize("NFC").trim(), wanted))
+        const hidden = !last.hits.length && partly && (await sameLabel(before.frame, frame, box, pointer, last.view.frameWidth * 0.0225))
+        const label = hidden ? hit : stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
+        const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]
+        if (covers(label, x, y)) return
+        throw coded(
+          new InputError(
+            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
+          ),
+          "pointer_unseen",
+          "server",
+        )
+      })
       return hit
     }
-    // On an iPhone the click lands where the pointer is, a few pixels from the place at most. It is made only on
-    // one picture that shows both, of the size the label was read on (`read` refuses another): the label still
-    // the one there (the pointer on it may shift what is read by a pixel or two), and the pointer inside its box.
-    // A pointer just off the text is refused too: the text is what was asked for, and a miss of a pixel cannot be
-    // told from a miss of the control.
-    await device.tapConfirmed(...at, [view.frameWidth, view.frameHeight], signal, async (frame, pointer) => {
-      const last = await read(frame)
-      const label = stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
-      const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]
-      if (covers(label, x, y)) return
-      throw coded(
-        new InputError(
-          `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
-        ),
-        "pointer_unseen",
-        "server",
-      )
-    })
+    let latest = await look()
+    let { view, hits } = latest
+    let still = false
+    // On an iPhone the second look is the picture of the pointer brought home, out of the way, and the pointer is
+    // sent on to the label at once, while that picture is read: it is clicked only once that look found the label
+    // where the first did (about 0.5 s). Found elsewhere, nothing is clicked, and the looks go on as below.
+    if (device.homeFrame && device.tapConfirmed && hits.length === 1) {
+      const [first, firstView] = [hits[0]!, view]
+      const homeFrame = await device.homeFrame(signal)
+      const second = read(homeFrame).then((r) => ({ ...r, frame: homeFrame }))
+      second.catch(() => {})
+      const moving = new Error("moving")
+      const agreed = async () => {
+        const look = await second
+        if (!same([first], look.hits)) throw moving
+        return look
+      }
+      try {
+        return await pointAndClick(first, firstView, agreed)
+      } catch (error) {
+        // Not clicked: when the label had moved meanwhile, whatever stopped it, it is looked for again.
+        if (error !== moving && same([first], (await second.catch(() => Promise.reject(error))).hits)) throw error
+      }
+      latest = await second
+      ;({ view, hits } = latest)
+      still = same([first], hits)
+    }
+    for (let n = 1; n < STILL.looks && hits.length === 1 && !still; n++) {
+      await Bun.sleep(STILL.gap)
+      const again = await look()
+      still = same(hits, again.hits)
+      latest = again
+      ;({ view, hits } = latest)
+    }
+    if (hits.length === 0) {
+      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
+    }
+    if (hits.length > 1) throw several(hits)
+    if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")
+    const [hit] = hits as [Seen]
+    // On an iPhone the look that found the label standing still is the last before the pointer moves: the picture
+    // with the pointer on the label is read again before the click. A phone that taps at the place (Android) looks
+    // once more right before the tap: what was read may have gone since.
+    if (device.tapConfirmed) {
+      const final = latest
+      return pointAndClick(hit, view, async () => final)
+    }
+    stillThere((await look()).hits, (piece) => same([hit], [piece]))
+    signal.throwIfAborted()
+    await device.tap(...toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight), signal)
     return hit
   }
   app.post("/phones/act", async (c) => {
@@ -447,7 +556,7 @@ export function createApp(options: AppOptions) {
   app.post("/runs/:id/ask", async (c) => {
     const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await jsonBody(c)).question, c.req.raw.signal)
     if (!told) {
-      return c.json({ error: "no connected model answers in words (Manina and Jev only act on a screen): connect a chat model with `manina login --other`, or see the progress with `manina ask` alone" }, 422)
+      return c.json({ error: "only a chat model of your own answers a question in words, and none is connected (the Manina account acts on the screen and answers none): `manina ask` alone, or ? alone while it runs, says how far it is; `manina login --other` connects a chat model" }, 422)
     }
     return c.json(told)
   })

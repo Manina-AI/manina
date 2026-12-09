@@ -9,15 +9,10 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
+    "@earendil-works/pi-tui": "1.8.0",
     "@manina/client": "workspace:*",
     "@manina/contracts": "workspace:*",
     "@manina/core": "workspace:*",
-    "@manina/server": "workspace:*",
-    "ink": "^8.0.0",
-    "react": "^19.3.1",
-    "react-devtools-core": "file:./stubs/react-devtools-core"
-  },
-  "devDependencies": {
-    "@types/react": "^19.3.3"
+    "@manina/server": "workspace:*"
   }
 }

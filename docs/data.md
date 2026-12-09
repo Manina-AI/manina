@@ -8,14 +8,16 @@ themselves are in [cli.md](cli.md).
 - **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
   provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
-  while it ran (those that came too late for it to act on too). It is kept in `runs.jsonl` in the config dir.
+  while it ran (those that came too late for it to act on too), and for a run that did not finish what ended it
+  (`failure`, a word from the usage stats' list). It is kept in `runs.jsonl` in the config dir. `manina feedback`
+  puts a run into a new GitHub issue in your browser, and only you send it, by submitting it there.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
   something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
   For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order
   (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
   (`balance_micro_usd`, `free_credit_micro_usd`), in whole millionths of a dollar from 0 to 2^53 − 1; anything else is
   left out. `calls` holds no model's or provider's name, and no cost of the planner or of a model of your own.
-  `manina history show ID` prints them. They stay on this computer: the account's History and the usage stats do not
+  `manina history show ID --json` prints them. They stay on this computer: the account's History and the usage stats do not
   get them.
 - `balance_micro_usd.first` minus `last` is only the change in the account's cash balance between those two
   readings: it leaves out the first act, anything before or after, and what free credit paid, and it takes in the

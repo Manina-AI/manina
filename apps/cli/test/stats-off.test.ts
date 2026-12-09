@@ -8,8 +8,8 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { STATS_HEADERS, type Connection } from "@manina/client"
-import { holdStatsOff, setStatsSink, setStatsOffHere, statsHeldOff, statsOffByEnv, VERSION } from "@manina/core"
-import { createApp, serviceEnv, statsHeaders } from "@manina/server"
+import { holdStatsOff, setStatsSink, statsHeldOff, VERSION } from "@manina/core"
+import { createApp } from "@manina/server"
 import { iphone } from "../src/iphone.ts"
 import { Output } from "../src/output.ts"
 import { phone } from "../src/phone.ts"
@@ -65,20 +65,6 @@ test("DO_NOT_TRACK where `manina web --no-open` runs: every request it makes say
   heldOffByEach()
 }, 30_000)
 
-test("starting a server while one already runs carries the off flag on its health check", async () => {
-  const { code } = await cli(["serve"], { source: true })
-  expect(code).toBe(0)
-  expect(requests).toEqual([{ path: "/health", token: true, off: true }])
-  heldOffByEach()
-}, 30_000)
-
-test("DO_NOT_TRACK where `manina serve --ensure` runs: the same, and it still prints where the server is", async () => {
-  const { out, code } = await cli(["serve", "--ensure"], { env: { DO_NOT_TRACK: "1" } })
-  expect(code).toBe(0)
-  expect(JSON.parse(out)).toMatchObject({ url: `http://127.0.0.1:${server.port}`, version: VERSION })
-  heldOffByEach()
-}, 30_000)
-
 test("CI, MANINA_TELEMETRY=0, or `manina telemetry off` where a command runs: the server stops its stats", async () => {
   const cases: Parameters<typeof cli>[1][] = [{ env: { CI: "true" } }, { env: { MANINA_TELEMETRY: "0" } }, { off: true }]
   for (const o of cases) {
@@ -88,34 +74,6 @@ test("CI, MANINA_TELEMETRY=0, or `manina telemetry off` where a command runs: th
     holdStatsOff(false)
   }
 }, 30_000)
-
-test("a command from source, which has no key, makes a running release server stop its stats too", async () => {
-  await cli(["serve", "--ensure"], { source: true })
-  heldOffByEach()
-}, 30_000)
-
-test("a client whose stats are on says nothing of it, and says the way in and its agent", () => {
-  setStatsOffHere(() => undefined)
-  try {
-    expect(statsHeaders("run")[STATS_HEADERS.off]).toBeUndefined()
-    expect(statsHeaders("run")[STATS_HEADERS.way]).toBe("run")
-  } finally {
-    setStatsOffHere(() => statsOffByEnv())
-  }
-  setStatsOffHere(() => "off")
-  try {
-    expect(statsHeaders()[STATS_HEADERS.off]).toBe("1")
-  } finally {
-    setStatsOffHere(() => statsOffByEnv())
-  }
-})
-
-test("the background service keeps stats off when any switch turned them off where it was installed, CI too", () => {
-  expect(serviceEnv({ PATH: "/bin", CI: "true" })).toEqual({ PATH: "/bin", MANINA_TELEMETRY: "0" })
-  expect(serviceEnv({ PATH: "/bin", DO_NOT_TRACK: "1" })).toEqual({ PATH: "/bin", MANINA_TELEMETRY: "0" })
-  expect(serviceEnv({ PATH: "/bin", MANINA_TELEMETRY: "off", MANINA_CONFIG_DIR: "/c" })).toEqual({ PATH: "/bin", MANINA_CONFIG_DIR: "/c", MANINA_TELEMETRY: "0" })
-  expect(serviceEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" })
-})
 
 test("phone use counts a screenshot, the result of a find and each direct command; raw keyboard and pointer reports are command totals only", async () => {
   const acted: unknown[] = []

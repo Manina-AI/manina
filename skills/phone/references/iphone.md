@@ -2,6 +2,8 @@
 
 The phone mirrors its screen to the Mac over AirPlay, and the Mac is its Bluetooth keyboard and pointer. Both
 have to be up before anything works. `manina doctor` says which is not, and `manina iphone status` shows the same.
+`doctor` words each next step for whoever reads it: one on the iPhone or the Mac is the person's to do, so pass it on.
+A `busy` screen is a run driving the phone, not a failure.
 
 | `status` says | What to do |
 |---|---|

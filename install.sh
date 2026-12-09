@@ -30,10 +30,14 @@ fail() {
   exit 1
 }
 
-# A file from the release, with curl or wget.
+# A file from the release, with curl or wget; with a third word, curl draws a progress bar in a terminal.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -o "$2" "$1" || fail "could not download $1"
+    if [ -n "${3:-}" ] && [ -t 2 ]; then
+      curl -fSL --progress-bar -o "$2" "$1" || fail "could not download $1"
+    else
+      curl -fsSL -o "$2" "$1" || fail "could not download $1"
+    fi
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$2" "$1" || fail "could not download $1"
   else
@@ -97,7 +101,7 @@ main() {
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    *) fail "this installer is for macOS and Linux; on $(uname -s), install with npm (npm i -g manina) or from https://github.com/Manina-AI/manina/releases" ;;
+    *) fail "this installer is for macOS and Linux; on Windows, in PowerShell: irm https://manina.ai/install.ps1 | iex (or npm i -g manina, or https://github.com/Manina-AI/manina/releases)" ;;
   esac
   case "$(uname -m)" in
     arm64 | aarch64) arch=arm64 ;;
@@ -109,6 +113,7 @@ main() {
 
   wanted_version=${MANINA_VERSION:-}
   wanted_version=${wanted_version#v}
+  shown=$wanted_version
   if [ -n "${MANINA_RELEASE_URL:-}" ]; then
     base=$(printf '%s' "$MANINA_RELEASE_URL" | sed "s/{version}/${wanted_version:-latest}/g")
   elif [ -n "$wanted_version" ]; then
@@ -124,6 +129,10 @@ main() {
       *) fail "no stable release of Manina is published yet. Install a published one by its tag, from https://github.com/Manina-AI/manina/releases: curl -fsSL https://manina.ai/install.sh | MANINA_VERSION=X sh" ;;
     esac
     base="https://github.com/Manina-AI/manina/releases/latest/download"
+    # The release GitHub led to names the version, as in .../releases/tag/v0.2.2.
+    shown=${latest##*/releases/tag/}
+    shown=${shown#v}
+    valid_version "$shown" || shown=
   fi
 
   home=${MANINA_HOME:-$HOME/.manina}
@@ -135,9 +144,9 @@ main() {
   trap 'status=$?; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
   trap 'exit 1' INT TERM
 
-  say "Downloading..."
+  say "Downloading manina cli${shown:+ $shown}..."
   fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
-  fetch "$base/$archive" "$stage/$archive"
+  fetch "$base/$archive" "$stage/$archive" bar
   sum=$(awk -v file="$archive" '$2 == file { print $1 }' "$stage/SHA256SUMS")
   [ -n "$sum" ] || fail "the release's SHA256SUMS does not list $archive"
   [ "$(sha256 "$stage/$archive")" = "$sum" ] || fail "$archive does not match the release's SHA256SUMS: nothing was installed"

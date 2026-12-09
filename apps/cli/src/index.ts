@@ -6,11 +6,17 @@ import { runFailure } from "./tasks.ts"
 import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
 import { CHECK, checkInBackground, updateNotice } from "./update.ts"
 import { format } from "node:util"
+import { useSystemProxy } from "./proxy.ts"
 
 // In a terminal Bun paints everything `console.error` writes red. Most of what goes there is not an error (a page
 // to open, "Waiting for the browser…", doctor's report): it is written plain, and what is an error says so itself.
 console.error = (...parts: unknown[]) => void process.stderr.write(format(...parts) + "\n")
+// What console.log writes can be dropped past 64 KB when stdout is a pipe and the program exits right after: it goes
+// through stdout's own writes, and the program waits for the last one before it exits.
+let written: Promise<void> = Promise.resolve()
+console.log = (...parts: unknown[]) => void (written = new Promise<void>((resolve) => process.stdout.write(format(...parts) + "\n", () => resolve())))
 
+useSystemProxy()
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
@@ -33,4 +39,5 @@ const event = commandStat(args, { code, failed: ran.failed, run: runFailure(), i
 if (event) stat("cli_command", event)
 flush()
 updateNotice(args, json(argv))
+await written
 process.exit(code)
