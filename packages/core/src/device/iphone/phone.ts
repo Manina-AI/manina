@@ -1439,6 +1439,10 @@ export class IPhone implements Device {
     const pages = (y: number) => !/^(?:settings|设置)$/i.test(app.trim()) && underSettings(results, y / 1000)
     if (!spot || pages(spot[1])) {
       await Bun.sleep(1500)
+      // The results had not all come in when they were read (on the real phone, "no app named TikTok" with its tile
+      // there a moment later): read again before the icon is looked for again.
+      const late = appPlace(await this.textOn(await this.frame(), signal), app)
+      if (late) return this.tapAt(Math.round(1000 * late[0]), Math.round(1000 * late[1]))
       spot = await this.locate(await this.frame(), icon)
     }
     if (spot && pages(spot[1])) spot = undefined

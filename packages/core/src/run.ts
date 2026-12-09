@@ -375,8 +375,12 @@ const IDLE_LIMIT = 5
  * and the ones it got right 0.17 and up.
  */
 const GUESSING = 0.05
-/** So many swipes in a row that were guesses before the planner looks at the screen. */
-const BLIND = 2
+/**
+ * So many swipes in a row that were guesses before the planner looks at the screen: none. A swipe at a confidence
+ * under GUESSING went past what it looked for more often than it found it (on the real phone, "swipe up" on the
+ * first page of Settings with Battery already on it, then a tap on whatever stood where Battery was expected).
+ */
+const BLIND = 0
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
 /**
@@ -388,6 +392,8 @@ const SAME_PLACE = 30
 const MAX_CHECKS = 3
 /** A step that names a key: a quoted label of three characters at most. */
 const KEY = /["“「'][^"“”「」']{1,3}["”」']/
+/** A step that is a swipe. */
+const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
 const BACKWARD = 2
 /** Taps in a row at one place for one step of the plan before the planner checks the screen. */
@@ -882,7 +888,15 @@ class Loop {
     // Only where a step is one tap for sure: the step there twice names a key, a label of three characters at most
     // ("+", "11", "AC"). A step like "Add a photo", there twice, takes more than one action each time, and is left
     // to the actor.
-    const ordered = this.ios && all.some((line, i) => all.indexOf(line) !== i && KEY.test(line))
+    // Or a swipe: the same swipe line there twice is one swipe each time ("swipe up" five times for five videos; left
+    // to the actor, which sees no difference between one video and the next, it liked the third, the fifth and the
+    // sixth on the real phone and the run ended done).
+    // The count aside: "to the 2nd video", "to the 3rd video" are the same swipe.
+    const swipes = all.filter((line) => SWIPE.test(line)).map((line) => line.replace(/\d+|[一二三四五六七八九十两]+/g, "#"))
+    // Or every line after the one that opens the app is a key, none twice ("12 × 34": left to the actor, it tapped
+    // "×" before the "2" on the real phone, each time, and the sum was done twice over).
+    const keys = all.filter((line) => !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(line))
+    const ordered = this.ios && (all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || (keys.length >= 3 && keys.every((line) => KEY.test(line))))
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
@@ -942,7 +956,17 @@ class Loop {
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) await this.take(fresh, shot)
     if (!this.plan.plan) {
-      const first = await this.planner(shot, { kind: "plan" })
+      let first = await this.planner(shot, { kind: "plan" })
+      // The run starts from the Home Screen to open the goal's app (fromHome), and the plan has no line that opens it
+      // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
+      // and the like meant for the 2nd video never made): the line is put first.
+      // Any app the goal begins by opening, known here or not ("Open TikTok, ..."): a short name, two words at most.
+      const named = /^(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s+app)?$/i.exec(this.o.goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim())?.[1] ?? ""
+      const app = !first || !this.ios ? "" : appFromGoal(this.o.goal) || (named.length <= 20 && named.split(/\s+/).length <= 2 ? named : "")
+      if (first && app && !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(planLines(first.plan)[0] ?? "")) {
+        const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${app}` : `Open ${app}`
+        first = Object.freeze({ plan: formatPlan([open, ...planLines(first.plan)]), written: Object.freeze([open, ...first.written]), risks: Object.freeze([undefined, ...first.risks]) })
+      }
       // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
       // and stays out of the plan, which the account's History shows.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
@@ -1062,7 +1086,8 @@ class Loop {
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
     this.blind = guess && answer.op.startsWith("SWIPE_") ? this.blind + 1 : 0 // unsure of them, they are still made
-    const lost = this.ios && this.blind > BLIND
+    // Swipes of a plan done in order are counted, not guesses; with no check left, the swipe is made.
+    const lost = this.ios && !ordered && this.blind > BLIND && this.checks < MAX_CHECKS
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
@@ -1159,7 +1184,7 @@ class Loop {
     // the person's own hand.
     this.forLine = line
     const did = this.action?.action
-    this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line))
+    this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line)) || (did === "swipe" && SWIPE.test(line))
     return more
   }
 

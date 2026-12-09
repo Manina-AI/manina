@@ -111,6 +111,15 @@
 
 ### Runs on an iPhone
 
+- A plan that is only keys ("1", "2", "×", "3", "4", "=") is done line by line: left to the model, it tapped "×"
+  before the "2" and the sum was entered twice over (17 steps for 12 × 34, now 8).
+- A plan with no line that opens the app the goal begins with gets that line first (a swipe meant for the first
+  video was made on the Home Screen, and the like landed on the wrong one).
+- A swipe that is a guess is checked by the planner before it is made, not after three of them.
+- "Swipe through five videos and like the third": a plan whose swipe lines repeat is done line by line, one swipe
+  each, as a plan of keys is. Left to the model, which sees no difference between one video and the next, it liked
+  the third, the fifth and the sixth and ended done.
+- An app whose search results came in late is no longer said to be missing: they are read again before giving up.
 - The look at what an app shows right after it is opened is made for every plan, not only one of keys: an app left
   on an inner page is backed out of first (Settings inside General > About, asked for Battery: 5 to 12 steps, where
   it swiped about the wrong page before).
