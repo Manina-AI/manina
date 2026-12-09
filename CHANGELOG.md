@@ -79,6 +79,7 @@
 
 ### Commands
 
+- `manina login` also works for accounts that sign in on the site with email or GitHub, not only Google or Apple.
 - Long output piped to another program (`manina history --json | jq`) is no longer cut at 64 KB.
 - A wrong value or option says which one: `--mode takes ask, auto or always, not "fast"`, `--max-steps takes a
   whole number`, `unknown option --x`, `iphone shot needs the FILE to write the picture to`. A mistyped command

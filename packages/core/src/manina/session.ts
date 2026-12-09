@@ -8,7 +8,10 @@ export class SignedOutError extends Error {
   }
 }
 
-/** The signed-in Manina account: a Firebase refresh token from the sign-in page; ID tokens (1 h) come from it. */
+/**
+ * The signed-in Manina account: a refresh token from the sign-in page; tokens good for an hour come from it. Google
+ * and Apple sign-ins hand over a Firebase refresh token, email and GitHub sign-ins the site's own session token.
+ */
 export class Session {
   private idToken = ""
   private expires = 0
@@ -37,9 +40,10 @@ export class Session {
     return this.account.email
   }
 
-  /** A fresh ID token, refreshed five minutes before it runs out. */
+  /** A fresh ID token (or Manina access token), refreshed five minutes before it runs out. */
   async token(signal?: AbortSignal): Promise<string> {
     if (this.idToken && this.expires - Date.now() > 5 * 60_000) return this.idToken
+    if (this.account.tokenKind === "manina") return this.maninaToken(signal)
     const res = await fetch(
       "https://securetoken.googleapis.com/v1/token?key=" + encodeURIComponent(this.account.firebaseApiKey),
       {
@@ -60,6 +64,22 @@ export class Session {
     }
     return this.idToken
   }
+
+  /** Signed in with email or GitHub: the site's own session token buys a one-hour access token. It does not rotate. */
+  private async maninaToken(signal?: AbortSignal): Promise<string> {
+    const res = await fetch(`${this.account.env.site}/api/auth/cli/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionToken: this.account.refresh }),
+      signal,
+    })
+    if ([400, 401, 403].includes(res.status)) throw new SignedOutError()
+    const out = res.ok ? ((await res.json().catch(() => ({}))) as { accessToken?: string; expiresIn?: number; expiresAt?: number }) : {}
+    if (!out.accessToken) throw coded(new Error(`sign-in refresh failed (${res.status})`), "account_unavailable", "manina.session", { status: res.status })
+    this.idToken = out.accessToken
+    this.expires = out.expiresAt ? out.expiresAt * 1000 : Date.now() + Number(out.expiresIn || 0) * 1000
+    return this.idToken
+  }
 }
 
 /**
@@ -78,15 +98,19 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       if (req.method !== "POST" || new URL(req.url).pathname !== "/callback") return refused
       const form = await req.formData().catch(() => undefined)
       const field = (name: string) => String(form?.get(name) ?? "")
-      if (!same(field("state"), state) || !field("refresh_token")) return refused
+      // Google or Apple: a Firebase refresh token. Email or GitHub: the site's own session token.
+      const manina = field("token_kind") === "manina"
+      const refresh = manina ? field("session_token") : field("refresh_token")
+      if (!same(field("state"), state) || !refresh) return refused
       const account: AccountCredential = {
         type: "oauth",
-        refresh: field("refresh_token"),
+        refresh,
         access: "",
         expires: 0,
         env,
         email: field("email") || undefined,
-        firebaseApiKey: field("api_key"),
+        firebaseApiKey: manina ? "" : field("api_key"),
+        ...(manina ? { tokenKind: "manina" as const } : {}),
       }
       got(account)
       return new Response(
@@ -96,7 +120,7 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
     },
   })
   try {
-    open(`${env.site}/cli/login?port=${server.port}&state=${state}`)
+    open(`${env.site}/cli/login?port=${server.port}&state=${state}&kinds=firebase,manina`)
     const account = await Promise.race([
       posted,
       new Promise<never>((_, reject) => {

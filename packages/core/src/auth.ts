@@ -20,6 +20,8 @@ export interface AccountCredential {
   env: Env
   email?: string
   firebaseApiKey: string
+  /** "manina" when `refresh` is the site's own session token (email or GitHub sign-in); absent for Firebase. */
+  tokenKind?: "manina"
   [key: string]: unknown
 }
 
