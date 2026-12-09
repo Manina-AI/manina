@@ -970,10 +970,14 @@ class Loop {
     // Such a plan, its app just opened: the plan was written on the Home Screen, and what the app holds from before
     // (on the real phone, the calculator's unfinished sum of a run stopped earlier: the new keys went on from it, and
     // the run ended done on 24,265 for 639) is seen only now. The planner looks once, and clears it first.
-    if (ordered && this.auto && !this.lookedIn && this.previous === "open" && this.due.at > 0) {
+    // Any other plan too: the app may show a page it was left on, not the one the plan starts from (on the real phone,
+    // Settings inside General > About: the plan's "swipe up, tap Battery" was followed there, 15 steps to no end).
+    const opening = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i
+    const after = ordered ? this.due.at : planLines(shown.plan).findIndex((line) => !opening.test(line))
+    if (this.ios && this.auto && !this.lookedIn && this.previous === "open" && after > 0) {
       this.lookedIn = true
       this.note("the app is open: checking what it holds from before")
-      const rest = formatPlan(planLines(shown.plan).slice(this.due.at))
+      const rest = formatPlan(planLines(shown.plan).slice(after))
       const next = await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) })
       if (next && !isDonePlan(next.plan) && next.plan !== rest) {
         this.plan = next
