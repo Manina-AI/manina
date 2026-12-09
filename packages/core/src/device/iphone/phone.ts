@@ -914,6 +914,9 @@ export class IPhone implements Device {
         this.farAims = far ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
       }
+      // Not settled (a late picture, the pointer still on its way): looked at again in the next round, nothing
+      // corrected from these.
+      if (!settled && round < 2) continue
       if (!seen && (!anywhere || round === 2)) {
         if (round < 2) this.aim.notFound++
         missed(home!, frame, round)
