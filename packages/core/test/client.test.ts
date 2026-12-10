@@ -45,6 +45,9 @@ test("a check is a replan to the account's planner, with the check as the last o
   expect(body.history).toBe('{"action": "back"} -> screen changed\n' + CHECK)
   await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x" })
   expect(seen.at(-1)!.body.history).toBe(CHECK)
+  // What the phone does its own way (an iPhone's time wheel) is said after the check, for that phone only.
+  await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x", ways: " A wheel is typed." })
+  expect(seen.at(-1)!.body.history).toBe(CHECK + " A wheel is typed.")
   await client.plan("goal", "img", "run1", { kind: "check", why: "bouncing", plan: "1. x" })
   expect(seen.at(-1)!.body).toMatchObject({ kind: "replan", history: CHECK_BOUNCING })
   await client.plan("goal", "img", "run1", { kind: "check", why: "again", plan: "1. x" })

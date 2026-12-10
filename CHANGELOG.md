@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- A run does the same on every phone. An Android phone now gets what an iPhone had: before a run ends as `done` the
+  planner checks the screen against the goal; an app just opened is looked at before the plan goes on in it; a goal
+  that begins by opening an app starts from the Home Screen; a plan of keys (a sum on a calculator) is done in
+  order; and a run that repeats itself (the same tap, two pages back and forth, one step eight times) plans again
+  or hands back instead of going on to the step limit.
+- A swipe the planner wrote as a step with the screen in front of it is made even when the actor is unsure of it:
+  such a run ended as `needs`, stuck, without one swipe made.
+- On an Android phone the planner is no longer told how an iPhone's time wheel is set (tap the middle row, type the
+  digits): there it tapped the wheel in vain.
+
 ## 0.2.5 · 2026-12-10
 
 - Windows: `manina` no longer opens an empty console window for each of the server's helpers (`manina-helper` and
