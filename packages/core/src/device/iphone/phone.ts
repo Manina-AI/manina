@@ -180,8 +180,11 @@ export const OTHER_DEVICE =
 
 const file = () => join(configDir(), "iphone.json")
 const newIdentity = () => [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":")
-/** At most this many iPhones on one computer (see docs/phones.md, "Several iPhones from one Mac"). */
-export const MAX_IPHONES = 4
+/**
+ * The iPhones on one computer that are recommended (see docs/phones.md, "Several iPhones from one Mac").
+ * Not a limit: a pairing past it is said to be past it, and goes on.
+ */
+export const RECOMMENDED_IPHONES = 4
 
 /**
  * iphone.json. The first phone is the file's own fields (`{identity, owner, phoneIp, denied}`, the file from before
