@@ -111,7 +111,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   steps.push({
     key: "assistive",
     where: "iPhone",
-    what: "Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    what: 'ask Siri "Turn on AssistiveTouch" (or Settings → Accessibility → Touch → AssistiveTouch), before mirroring',
     mark: seen ? "done" : s?.keyboard ? "warn" : "todo",
     ...(seen ? {} : { aside: "and its Pointer Devices → Always Show Menu off" }),
   })

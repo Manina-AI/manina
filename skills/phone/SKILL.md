@@ -18,6 +18,18 @@ failure. Anything left over: [references/iphone.md](references/iphone.md), [refe
 With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
 `--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
 
+## Connecting an iPhone the first time
+
+Tell the person, then run `manina iphone pair` (it starts the server and gives three minutes to pair). They do
+three things on the iPhone, in this order:
+
+1. **Bluetooth:** Settings → Bluetooth → Manina → Pair (on the Mac, click Connect if it asks).
+2. **AssistiveTouch:** ask Siri "Turn on AssistiveTouch". Without it the phone shows no pointer and is turned away.
+3. **Mirroring:** Control Centre → Screen Mirroring → Manina.
+
+`manina iphone pair` ticks each step as it is done and ends with `paired and mirroring`. After that, only
+mirroring is chosen again, each time the server restarts.
+
 ## Two ways to work
 
 - **Hand over the goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.

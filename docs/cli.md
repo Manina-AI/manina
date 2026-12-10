@@ -51,7 +51,8 @@ mirroring becomes the only one let in.
    own prompt when the phone pairs is clicked for you; System Settings opens there when it is not given. Without it,
    click Connect on the prompt.
 3. **iPhone: Settings > Bluetooth**: choose **Manina** (it may show as the Mac's name) and tap Pair.
-4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
+4. **iPhone: AssistiveTouch on**, before mirroring, so the pointer shows: ask Siri "Turn on AssistiveTouch", or
+   Settings > Accessibility > Touch > AssistiveTouch. Under
    **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
    hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows
    again while Manina is not connected.
@@ -138,8 +139,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
-- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
-  again and start mirroring.
+- **The network:** the phone is let in by its address on the network and, once its pointer was seen on its picture,
+  by its AirPlay id: a phone whose address changed (iOS changes its Wi-Fi address now and then) mirrors again as it
+  is. A phone paired before Manina kept its AirPlay id needs `manina iphone pair` again then.
 - **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
   here.
 

@@ -17,7 +17,7 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
     "now Mac: Bluetooth on, permission given",
     "warn Mac: System Settings → Privacy & Security → Accessibility → turn on Terminal",
     "todo iPhone: Settings → Bluetooth → Manina → Pair",
-    "todo iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    'todo iPhone: ask Siri "Turn on AssistiveTouch" (or Settings → Accessibility → Touch → AssistiveTouch), before mirroring',
     "todo iPhone: Control Centre → Screen Mirroring → Manina",
   ])
   const off = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 })
@@ -28,7 +28,7 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   const restarted = iphone({ mirroring: false, mirroringLost: "restart" })
   expect(marks(restarted).slice(1)).toEqual([
     "done iPhone: Settings → Bluetooth → Manina → Pair",
-    "done iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    'done iPhone: ask Siri "Turn on AssistiveTouch" (or Settings → Accessibility → Touch → AssistiveTouch), before mirroring',
     "now iPhone: Control Centre → Screen Mirroring → Manina",
   ])
   expect(checksText("iPhone", iphoneChecks(restarted))).toEqual([

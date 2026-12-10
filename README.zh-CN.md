@@ -77,7 +77,7 @@ iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔
 Connect your iPhone
     ✓ Mac: Bluetooth on, permission given
     ⠋ iPhone: Settings → Bluetooth → Manina → Pair
-    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+    · iPhone: ask Siri "Turn on AssistiveTouch" (or Settings → Accessibility → Touch → AssistiveTouch), before mirroring
     · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 

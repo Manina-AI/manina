@@ -94,4 +94,26 @@ test("one phone alone, its device new in this pairing, is turned away as before,
   expect(denied).toEqual(["A"])
 }, 20_000)
 
+test("a phone whose address changed mirrors again from the new one; another device there is let go", () => {
+  two()
+  const admitted: string[] = []
+  const { phone } = phone_("main", undefined)
+  const p = phone as unknown as { letIn(): void; senderIs(id: string): void; save(s: object): void; took?: object }
+  Object.assign(phone, { mirroring: false, air: { admit: (ip: string) => admitted.push(ip) } })
+  p.letIn()
+  expect(admitted).toEqual(["any"])
+  // The receiver took the first sender's address, as its "owner" event does.
+  const arrive = (ip: string, id: string) => {
+    p.took = { ip, before: saved()[0].phoneIp }
+    p.save({ phoneIp: ip })
+    p.senderIs(id)
+  }
+  arrive("192.168.1.50", "M1")
+  expect(saved()[0].phoneIp).toBe("192.168.1.50")
+  arrive("192.168.1.77", "X9")
+  expect(saved()[0].phoneIp).toBe("192.168.1.50")
+  expect(admitted).toEqual(["any", "any"])
+  expect(phone.status().stage).toContain("192.168.1.77 is not iphone:main")
+})
+
 const phone_ = phone

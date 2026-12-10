@@ -80,7 +80,7 @@ ticks by itself when it is done (`/connect` shows them again; `manina iphone pai
 Connect your iPhone
     ✓ Mac: Bluetooth on, permission given
     ⠋ iPhone: Settings → Bluetooth → Manina → Pair
-    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+    · iPhone: ask Siri "Turn on AssistiveTouch" (or Settings → Accessibility → Touch → AssistiveTouch), before mirroring
     · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
