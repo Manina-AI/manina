@@ -206,7 +206,7 @@ async function pair(api: Connection, out: Output, name?: string): Promise<number
     }
   }
   const retry = `manina iphone pair${name ? " " + name : ""}`
-  if (turnedAway(status)) return out.print(status, `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`), 1
+  if (turnedAway(status)) return out.print(status, `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (ask Siri "Turn on AssistiveTouch", or Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`), 1
   const none = `No iPhone paired within three minutes. To try again, run \`${retry}\` and on the iPhone choose ${BLUETOOTH_NAME} under Settings → Bluetooth while it waits.`
   out.print(status, status.paired ? describe(status) : none)
   return 1

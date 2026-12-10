@@ -378,7 +378,7 @@ export class IPhone implements Device {
   private foreign?: string
   private checking?: Promise<boolean>
   private checkNote = ""
-  /** The address taken as this phone's in the open window, and the one it had before. */
+  /** The address taken as this phone's (in the open window, or a new one it mirrors from), and the one it had before. */
   private took?: { ip: string; before?: string }
   /** How many timed checks (`verify`) looked at this device and session: two at most, the second can turn it away. */
   private tried?: { key: string; n: number }
@@ -449,7 +449,7 @@ export class IPhone implements Device {
       fps,
       lanAddress: host.lanAddress(),
       onEvent: (event) => {
-        if (event.type === "ready" && this.saved.phoneIp) this.air.admit(this.pairingUntil ? "any" : this.saved.phoneIp)
+        if (event.type === "ready" && this.saved.phoneIp) this.letIn()
         else if (event.type === "owner") {
           // Another of this computer's iPhones chose this receiver: it is not taken for this one, and the next is waited for.
           const other = loadAll().find((p) => p.name !== this.saved.name && p.phoneIp === event.ip)
@@ -466,7 +466,10 @@ export class IPhone implements Device {
           this.mirroring = event.on
           this.session++
           this.video.reset()
-          if (!event.on) this.sender = this.foreign = undefined
+          if (!event.on) {
+            this.sender = this.foreign = undefined
+            this.letIn()
+          }
         } else if (event.type === "video") this.video.push(event.data)
         else if (event.type === "exit") this.mirroring = false
       },
@@ -616,8 +619,18 @@ export class IPhone implements Device {
       this.gone?.()
       return
     }
-    if (this.saved.phoneIp) this.air.admit(this.saved.phoneIp)
+    if (this.saved.phoneIp) this.letIn()
     else this.air.close()
+  }
+
+  /**
+   * Outside the window: the phone's own address while it mirrors, and while it does not, any address on the local
+   * network when its AirPlay id is known, since an iPhone's Wi-Fi address changes (iOS rotates it). The session's id
+   * is then checked as it begins (`senderIs`), and one that is not this phone's is let go.
+   */
+  private letIn() {
+    if (this.pairingUntil || (!this.mirroring && this.saved.mirrors?.length)) this.air.admit("any")
+    else if (this.saved.phoneIp) this.air.admit(this.saved.phoneIp)
   }
 
   /**
@@ -701,15 +714,19 @@ export class IPhone implements Device {
   /** A mirroring session begins from the phone with this AirPlay id: this one's, another's, or not known. */
   private senderIs(id: string) {
     this.sender = id
-    this.foreign = this.saved.mirrors?.includes(id) ? undefined : loadAll().find((p) => p.name !== this.saved.name && p.mirrors?.includes(id))?.name
-    // Another of this computer's phones (its address had changed) took this receiver in the window: the address it
-    // came from is not this phone's. The one before comes back, and the next sender is waited for.
-    if (this.foreign && this.took && this.pairingUntil) {
-      this.checkNote = `${this.took.ip} is the iPhone "${this.foreign}": on the iPhone being paired, choose Screen Mirroring > ${this.receiver}`
-      this.save({ phoneIp: this.took.before })
-      this.took = undefined
-      this.air.admit("any")
-    }
+    const own = this.saved.mirrors?.includes(id)
+    this.foreign = own ? undefined : loadAll().find((p) => p.name !== this.saved.name && p.mirrors?.includes(id))?.name
+    if (own && !this.pairingUntil) this.took = undefined
+    if (!this.took || own || (this.pairingUntil && !this.foreign)) return
+    // A new address took this receiver, and the phone there is not this one: another of this computer's phones
+    // (its address had changed), or outside the window any device not seen to be this phone. The address before
+    // comes back, and the next sender is waited for.
+    this.checkNote = this.foreign
+      ? `${this.took.ip} is the iPhone "${this.foreign}": on ${this.pairingUntil ? "the iPhone being paired" : `iphone:${this.saved.name}`}, choose Screen Mirroring > ${this.receiver}`
+      : `${this.took.ip} is not iphone:${this.saved.name}, so its mirroring was refused: on iphone:${this.saved.name}, choose Screen Mirroring > ${this.receiver}`
+    this.save({ phoneIp: this.took.before })
+    this.took = undefined
+    this.air.admit("any")
   }
 
   /** What is said when another of this computer's phones mirrors to this one's receiver. */

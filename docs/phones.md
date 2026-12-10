@@ -228,7 +228,8 @@ runs on two phones go at once and two on one phone do not.
   second each), and a Bluetooth link to the one helper. Four is a guess at what a Mac's Bluetooth controller holds
   beside its own keyboard, mouse and headphones; only two were meant to be tried.
 - **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
-  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
+  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address,
+  and while that phone does not mirror and its AirPlay id is known, any address (see "Which phone a picture is").
 - **Naming and renaming.** With no phone paired, `pair NAME` makes NAME the first phone (in an empty file it is
   made so; an unpaired first phone `iphone status` left there, `main`, is renamed to it); `pair` alone still gives
   `main`. `rename OLD NEW` (`IPhone.rename`, `POST /iphone/rename`) changes the name and nothing else: pairing,
@@ -279,10 +280,14 @@ runs on two phones go at once and two on one phone do not.
   after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
   open.) The check finds the pointer near the place aimed at, or as the one pointer-sized disc anywhere on the
   picture (`pointerAnywhere`), so a travel that is another model's does not fail it. While the window is open, a sender
-  that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
+  that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was;
+  outside it, so does any sender from a new address whose id is not this phone's.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
-  IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
-  begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
+  IPv4 address (`phoneIp`) and by the AirPlay id the receiver reports as a session begins (`D`; kept as `mirrors`
+  once that phone's pointer was seen on that picture). Outside pairing the address is admitted alone while the phone
+  mirrors; while it does not and its id is known, any address is, and the id decides (`letIn`): an iPhone's Wi-Fi
+  address changes (iOS rotates it), its AirPlay id does not. Tried on the iPhone 15 (iOS 27.2.1) on 2026-12-10: its
+  address went from .246 to .51 between two sessions and the id stayed. Nothing ties the two but
   `verify`. A session from another phone's AirPlay id is not this phone's picture: it is not mirroring, and the
   person is told which name to choose. The keyboard is turned away for the pointer not showing only when the
   session is surely this phone's: the only phone, or its own AirPlay id, or (pairing for the first time) every other

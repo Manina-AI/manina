@@ -38,7 +38,7 @@ export const pointerRefusedCheck = (): Check => ({
   saw: `the Bluetooth pointer did not show on the mirrored picture when it was checked, so ${THIS_COMPUTER} turned the phone away`,
   next:
     "on the iPhone, check, most likely first: " +
-    "1) AssistiveTouch is on (Settings → Accessibility → Touch → AssistiveTouch): without it an iPhone shows no pointer; " +
+    '1) AssistiveTouch is on (ask Siri "Turn on AssistiveTouch", or Settings → Accessibility → Touch → AssistiveTouch): without it an iPhone shows no pointer; ' +
     "2) the screen is still: a playing video, a game or an animation can hide the pointer, so go to the Home Screen; " +
     "3) no other device on the same Apple Account has the Manina keyboard: turn its Bluetooth off. " +
     "Then run `manina iphone pair` (or /connect in `manina`): it lets the phone in again and opens the window to pair",

@@ -15,8 +15,8 @@ A `busy` screen is a run driving the phone, not a failure.
 Do not try to choose Screen Mirroring yourself: without a picture you cannot see where the row is.
 
 When `doctor` fails on `pointer`, Manina could not see the Bluetooth pointer and turned the phone away. Ask the
-person to check, in this order: AssistiveTouch on (Settings > Accessibility > Touch > AssistiveTouch: an iPhone
-shows no pointer without it); a still screen (a playing video or a game can hide the pointer); no other device on
+person to check, in this order: AssistiveTouch on (asking Siri "Turn on AssistiveTouch" is quickest, or Settings >
+Accessibility > Touch > AssistiveTouch: an iPhone shows no pointer without it); a still screen (a playing video or a game can hide the pointer); no other device on
 their Apple Account holding the Manina keyboard. Then follow the rest of what `doctor` says (pairing again needs the
 person, as above) and run it again. A command that says `the pointer of iphone:NAME did not show ... the pairing
 is kept` turned nothing away: look with `manina iphone shot FILE`, close what is over the screen (a menu, a sheet,
