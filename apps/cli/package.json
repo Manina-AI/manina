@@ -1,6 +1,6 @@
 {
   "name": "@manina/cli",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "type": "module",
   "license": "BUSL-1.1",
