@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- While a newer release is out, `manina` says so after every command at a terminal (not once a day any more), in a
+  line under the box of the interface, and in `manina doctor` as a `version` note with the step that updates it;
+  `manina doctor --json` adds `update: { latest, current, command }` for agents. `MANINA_NO_UPDATE_CHECK=1`, CI and
+  `--json` still turn the line off.
+
 ## 0.2.8 · 2026-12-10
 
 0.2.7 was tagged but never published; 0.2.8 carries its changes too (below).

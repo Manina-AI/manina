@@ -15,6 +15,7 @@ manina doctor
 
 It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
 failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
+When it says a newer manina is out (`update` in `--json`), tell the person, with the command that updates it.
 With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
 `--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
 

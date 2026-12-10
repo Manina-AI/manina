@@ -1,14 +1,16 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Way } from "@manina/core"
-import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER } from "@manina/core"
+import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER, VERSION } from "@manina/core"
+import { compiled } from "@manina/server"
 import { join } from "node:path"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
+import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
 export interface Check {
-  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "pointer" | "input" | "stream" | "screen" | "account"
+  name: "server" | "phone" | "bluetooth" | "iphone" | "mirroring" | "pointer" | "input" | "stream" | "screen" | "account" | "version"
   ok: boolean
   /** An unavailable feature that still allows the person to use the phone directly. */
   optional?: boolean
@@ -68,9 +70,22 @@ function failureOf(c: Check): FailureCode {
 }
 const HELPER_OUTDATED_SAW = "the Bluetooth helper is older than this Manina"
 
+/**
+ * Whether this manina is the newest release, GitHub asked now (briefly: its answer from the last day otherwise). A
+ * newer one is a note with the step that gets it, not a failure. Nothing when releases are not looked for.
+ */
+export async function versionCheck(o: Parameters<typeof newerRelease>[0] & { timeout?: number } = {}): Promise<{ check: Check; newer?: Newer } | undefined> {
+  if (!updateCheckOn(o.env ?? process.env, o.compiled ?? compiled)) return undefined
+  const answered = await checkLatest({ ...o, timeout: o.timeout ?? 3_000 })
+  const newer = newerRelease(o)
+  if (newer) return { check: { name: "version", ok: false, optional: true, saw: `manina ${newer.latest} is out (you have ${VERSION})`, next: newer.step }, newer }
+  return { check: { name: "version", ok: true, saw: answered ? `${VERSION}, the newest` : `${VERSION}; could not ask GitHub for the newest` } }
+}
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
-export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<number> {
-  const checks = await diagnose(connectTo, chosen)
+export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string, version = () => versionCheck()): Promise<number> {
+  const [checks, latest] = await Promise.all([diagnose(connectTo, chosen), version()])
+  if (latest) checks.push(latest.check)
   const failed = checks.some((c) => !c.ok && !c.optional)
   // The report, with the mark of each check in its color where the stream takes colors: the rest stays plain.
   const report = (on: boolean, columns?: number) =>
@@ -88,7 +103,9 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
     ].join("\n")
   const first = checks.find((c) => !c.ok && !c.optional)
   if (first) failedAs(failureOf(first))
-  const data = { ready: !failed, checks }
+  // For an agent, which reads the JSON: the newer release and what gets it, to tell the person.
+  const newer = latest?.newer
+  const data = { ready: !failed, checks, ...(newer && { update: { latest: newer.latest, current: newer.current, command: newer.command } }) }
   if (out.json) return failed ? out.fail(report(false), data) : (out.print(data, ""), 0)
   // A report that found something in the way: said where a failure is, and as it is, its first check too.
   if (failed) console.error(report(colors(process.stderr), process.stderr.columns))

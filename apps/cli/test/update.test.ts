@@ -6,7 +6,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
 import { Output } from "../src/output.ts"
-import { compareVersions, howInstalled, latestRelease, NoStableRelease, update, type UpdateDeps } from "../src/update.ts"
+import { type Connection } from "@manina/client"
+import { doctor, versionCheck } from "../src/doctor.ts"
+import { UpdateLine } from "../src/tui/index.ts"
+import { compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, update, updateNotice, type UpdateDeps } from "../src/update.ts"
 import { fakeReleases, NAME, program } from "./fake-releases.ts"
 
 const [major] = VERSION.split(".").map(Number) as [number]
@@ -155,4 +158,74 @@ test("only an install made by the installer updates itself; npm, an archive and 
   expect(said.error).toContain("npm i -g manina@latest")
   const source = fake()
   expect((await updated({ ...source.deps, compiled: false })).error).toContain("git pull")
+})
+
+test("while a newer release is known, every command at a terminal says so; GitHub is asked at most once a day", () => {
+  const { root, exe, dir } = managed()
+  const file = join(dir, "update-check.json")
+  const env = { MANINA_MANAGED_INSTALL_ROOT: root }
+  let asked = 0
+  const said: string[] = []
+  const after = (args: string[], o: { json?: boolean; tty?: boolean; env?: Record<string, string>; compiled?: boolean; now?: number } = {}) =>
+    updateNotice(args, o.json ?? false, { env: o.env ?? env, tty: o.tty ?? true, compiled: o.compiled ?? true, program: exe, file, now: o.now ?? 1000, ask: () => void asked++, say: (line) => void said.push(line) })
+  after(["devices"])
+  expect([asked, said]).toEqual([1, []])
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
+  for (const now of [1000, 2000, 3000]) after(["tap", "1", "2"], { now })
+  expect(asked).toBe(1)
+  expect(said).toEqual(Array(3).fill(`manina ${NEWER} is out (you have ${VERSION}): run \`manina update\``))
+  // A day on, GitHub is asked again in the background, and the line still comes now.
+  after(["devices"], { now: 1000 + 86_400_000 })
+  expect([asked, said.length]).toEqual([2, 4])
+  // Not with --json, off a terminal, in CI, when turned off, from source, or after `manina update` and `doctor` (it has its own check).
+  for (const o of [{ json: true }, { tty: false }, { env: { ...env, CI: "1" } }, { env: { ...env, MANINA_NO_UPDATE_CHECK: "1" } }, { compiled: false }]) after(["devices"], o)
+  after(["update"])
+  after(["doctor"])
+  expect(said).toHaveLength(4)
+  // This version or older is nothing to say; an npm install is told its own command.
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: VERSION }))
+  after(["devices"])
+  expect(said).toHaveLength(4)
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
+  expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: RELEASES_PAGE, step: `get it at ${RELEASES_PAGE}` })
+})
+const RELEASES_PAGE = "https://github.com/Manina-AI/manina/releases"
+
+test("the interface shows the newer release in a line under the box, and nothing when there is none", () => {
+  const line = `manina ${NEWER} is out (you have ${VERSION}): run \`manina update\``
+  expect(new UpdateLine(line).render(80).map((row) => row.replace(/\x1b\[[0-9;]*m/g, ""))).toEqual([" " + line])
+  expect(new UpdateLine(undefined).render(80)).toEqual([])
+})
+
+test("doctor has a version check: a note with the step when a newer release is out, and the JSON names it for an agent", async () => {
+  const { root, exe, dir } = managed()
+  const file = join(dir, "update-check.json")
+  const o = { env: { MANINA_MANAGED_INSTALL_ROOT: root, MANINA_LATEST_URL: `${releases.url}/latest` }, compiled: true, program: exe, file, ask: () => {} }
+  releases.how.latest = NEWEST
+  const newer = await versionCheck(o)
+  expect(newer?.check).toEqual({ name: "version", ok: false, optional: true, saw: `manina ${NEWEST} is out (you have ${VERSION})`, next: "run `manina update`" })
+  releases.how.latest = VERSION
+  expect((await versionCheck(o))?.check).toEqual({ name: "version", ok: true, saw: `${VERSION}, the newest` })
+  expect(await versionCheck({ ...o, env: { ...o.env, MANINA_NO_UPDATE_CHECK: "1" } })).toBeUndefined()
+  expect(await versionCheck({ ...o, compiled: false })).toBeUndefined()
+
+  // A newer release does not fail doctor: it is a note, and the JSON carries what to tell the person.
+  const answers: Record<string, unknown> = {
+    "/devices": { devices: [{ platform: "iphone", id: "phone" }], problems: [] },
+    "/iphone": { name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, mirroring: true, stage: "" },
+    "/look": { pieces: [] },
+    "/auth": { providers: [] },
+  }
+  const api = { get: async (path: string) => answers[path.split("?")[0]!] } as unknown as Connection
+  const out = new Output(true)
+  const printed: unknown[] = []
+  spyOn(out, "print").mockImplementation((data) => void printed.push(data))
+  spyOn(out, "fail").mockImplementation((_text, data) => (printed.push(data), 1))
+  await doctor(out, async () => api, undefined, async () => newer)
+  const data = printed[0] as { checks: { name: string }[]; update: unknown }
+  expect(data.checks.at(-1)).toEqual(newer!.check)
+  expect(data.update).toEqual({ latest: NEWEST, current: VERSION, command: "manina update" })
+  printed.length = 0
+  await doctor(out, async () => api, undefined, async () => undefined)
+  expect(printed[0]).not.toHaveProperty("update")
 })

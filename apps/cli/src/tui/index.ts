@@ -12,6 +12,7 @@ import { VERSION } from "@manina/core"
 import { auth } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
 import { systemWords } from "../feedback.ts"
+import { newerRelease } from "../update.ts"
 import { bold, chip, dim, gray, hue, inverse, rule, signal, tone } from "../theme.ts"
 import { commands, Prompt, promptTheme, Slash } from "./editor.ts"
 import { gapBefore, planBlock, Said, wrap } from "./lines.ts"
@@ -200,6 +201,15 @@ export class Footer implements Component {
   invalidate() {}
 }
 
+/** The line under the footer while a newer release is out: what it is and how to get it. Nothing otherwise. */
+export class UpdateLine implements Component {
+  constructor(private line?: string) {}
+  render(width: number): string[] {
+    return this.line ? [truncateToWidth(" " + signal("turn")(this.line), width)] : []
+  }
+  invalidate() {}
+}
+
 /**
  * Esc and Ctrl+C. Esc clears what is typed; with nothing typed while a task runs, a first Esc only asks and a second
  * soon after stops the task (one followed here may have been started elsewhere). Ctrl+C clears what is typed; on an
@@ -274,6 +284,7 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   ui.addChild(live)
   ui.addChild(prompt)
   ui.addChild(new Footer(view, () => ({ typed: Boolean(prompt.getText()), menu: prompt.isShowingAutocomplete(), hint: keys.hint() })))
+  ui.addChild(new UpdateLine(newerRelease()?.line))
   ui.setFocus(prompt)
 
   // The lines of what has happened go into the scrollback as they come; the greeting is the header's to say.

@@ -4,9 +4,10 @@
 // versions other than it and the one that ran the update are removed. A failure before current-version changes
 // leaves the version in use as it was. One update at a time (update.lock). No package manager is involved.
 //
-// And the line that says, about once a day, that there is a newer release. What asks GitHub which release is the
-// newest carries nothing but a user agent that says "manina": no account, device or use. It is off with
-// MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
+// And the line that says, after each command at a terminal while one is out, that there is a newer release; the
+// interface (`manina`) and `manina doctor` say it too. GitHub is asked about once a day (doctor asks each time).
+// What asks GitHub which release is the newest carries nothing but a user agent that says "manina": no account,
+// device or use. It is off with MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
 
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -135,7 +136,7 @@ function howElse(install: Install): string {
   return `this manina was unpacked from an archive: the newest is at ${RELEASES}, or install it with \`${INSTALLER}\`, which \`manina update\` keeps up to date`
 }
 
-/** The short instruction in the line about a newer release. */
+/** What gets the newest release, for the line about it: a command, or where to download it. */
 const nextStep = (install: Install) => (install.kind === "managed" ? "manina update" : install.kind === "npm" ? "npm i -g manina@latest" : RELEASES)
 
 /** Run a program, its output kept, what it writes on stderr passed through unless `quiet`. */
@@ -428,8 +429,9 @@ function parsed(text: string): any {
   }
 }
 
-/** update-check.json in the config dir: when GitHub was last asked, the newest release it named, and when the line was last shown. */
-type Check = { checked?: number; latest?: string; told?: number }
+/** update-check.json in the config dir: when GitHub was last asked, and the newest release it named. */
+type Check = { checked?: number; latest?: string }
+const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
   try {
@@ -450,38 +452,57 @@ function noteCheck(file: string, change: Check): boolean {
   }
 }
 
-/**
- * Whether a command is followed by the line about a newer release: only for a person at a terminal, not with
- * --json, in CI, for a run from source or when MANINA_NO_UPDATE_CHECK is set, and not after the commands that
- * say the version themselves, or the server.
- */
-export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
-  const off = o.env.MANINA_NO_UPDATE_CHECK
-  if (!o.tty || o.json || o.env.CI || (off && off !== "0") || !o.compiled) return false
-  return !["update", "serve", "version", "--version", "help", "-h", "--help", CHECK].includes(args[0] ?? "")
+/** Whether newer releases are looked for at all: not when MANINA_NO_UPDATE_CHECK is set, in CI, or for a run from source. */
+export function updateCheckOn(env: Env, isCompiled: boolean): boolean {
+  const off = env.MANINA_NO_UPDATE_CHECK
+  return !env.CI && !(off && off !== "0") && isCompiled
 }
 
 /**
- * After a command: the line saying a newer release is out, from what GitHub said when it was last asked, shown
- * about once a day; and when it was last asked over a day ago, it is asked again by a process of its own, so this
- * command neither waits for it nor fails with it. Its answer is for the next command. When the time of asking
- * cannot be noted, it is not asked: else every command would.
+ * Whether a command is followed by the line about a newer release: only for a person at a terminal, not with
+ * --json or when releases are not looked for (updateCheckOn), and not after the commands that say the version
+ * themselves, or the server.
  */
-export function updateNotice(args: string[], json: boolean, o: { env?: Env; tty?: boolean; compiled?: boolean; program?: string; now?: number; file?: string; ask?: () => void; say?: (line: string) => void } = {}): void {
+export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
+  if (!o.tty || o.json || !updateCheckOn(o.env, o.compiled)) return false
+  return !["update", "doctor", "serve", "version", "--version", "help", "-h", "--help", CHECK].includes(args[0] ?? "")
+}
+
+/** A newer release than this one: its version, what gets it (`command`, and said as a step), and the line that says so. */
+export type Newer = { latest: string; current: string; command: string; step: string; line: string }
+
+/**
+ * The newer release GitHub named when it was last asked, if there is one and releases are looked for. When it was
+ * last asked over a day ago, it is asked again by a process of its own, so nothing waits for it or fails with it:
+ * its answer is for the next time. When the time of asking cannot be noted, it is not asked: else every command would.
+ */
+export function newerRelease(o: { env?: Env; compiled?: boolean; program?: string; now?: number; file?: string; ask?: () => void } = {}): Newer | undefined {
   try {
     const env = o.env ?? process.env
     const isCompiled = o.compiled ?? compiled
-    if (!noticeWanted(args, { json, env, tty: o.tty ?? Boolean(process.stderr.isTTY), compiled: isCompiled })) return
-    const file = o.file ?? join(configDir(), "update-check.json")
+    if (!updateCheckOn(env, isCompiled)) return undefined
+    const file = o.file ?? checkFile()
     const now = o.now ?? Date.now()
-    const within = (at: unknown) => typeof at === "number" && at <= now && now - at < DAY_MS
     const state = readCheck(file)
-    if (!within(state.checked) && noteCheck(file, { checked: now })) (o.ask ?? askInBackground)()
+    const asked = typeof state.checked === "number" && state.checked <= now && now - state.checked < DAY_MS
+    if (!asked && noteCheck(file, { checked: now })) (o.ask ?? askInBackground)()
     const latest = typeof state.latest === "string" && VERSION_NAME.test(state.latest) ? state.latest : undefined
-    if (latest && compareVersions(latest, VERSION)! > 0 && !within(state.told) && noteCheck(file, { told: now })) {
-      const next = nextStep(howInstalled(env, isCompiled, o.program))
-      ;(o.say ?? ((line) => process.stderr.write(line + "\n")))(`manina ${latest} is out (you have ${VERSION}): ${next}`)
-    }
+    if (!latest || !(compareVersions(latest, VERSION)! > 0)) return undefined
+    const command = nextStep(howInstalled(env, isCompiled, o.program))
+    const step = command === RELEASES ? `get it at ${RELEASES}` : `run \`${command}\``
+    return { latest, current: VERSION, command, step, line: `manina ${latest} is out (you have ${VERSION}): ${step}` }
+  } catch {
+    return undefined
+  }
+}
+
+/** After a command, at a terminal: the line saying a newer release is out, each time while one is (newerRelease). */
+export function updateNotice(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void } = {}): void {
+  try {
+    const env = o.env ?? process.env
+    if (!noticeWanted(args, { json, env, tty: o.tty ?? Boolean(process.stderr.isTTY), compiled: o.compiled ?? compiled })) return
+    const newer = newerRelease(o)
+    if (newer) (o.say ?? ((line) => process.stderr.write(line + "\n")))(newer.line)
   } catch {}
 }
 
@@ -489,12 +510,20 @@ function askInBackground(): void {
   spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true, windowsHide: true }).unref()
 }
 
-/** The hidden command: ask GitHub for the newest release, and note it; with none, no release is announced. */
-export async function checkInBackground(): Promise<void> {
-  const file = join(configDir(), "update-check.json")
+/** Ask GitHub for the newest release now, and note it; with none, no release is announced. Whether GitHub answered. */
+export async function checkLatest(o: { env?: Env; file?: string; now?: number; timeout?: number } = {}): Promise<boolean> {
+  const file = o.file ?? checkFile()
   try {
-    noteCheck(file, { latest: await latestRelease(process.env, 10_000) })
+    noteCheck(file, { checked: o.now ?? Date.now(), latest: await latestRelease(o.env ?? process.env, o.timeout ?? 10_000) })
+    return true
   } catch (error) {
-    if (error instanceof NoStableRelease) noteCheck(file, { latest: undefined })
+    if (!(error instanceof NoStableRelease)) return false
+    noteCheck(file, { checked: o.now ?? Date.now(), latest: undefined })
+    return true
   }
+}
+
+/** The hidden command: ask GitHub for the newest release, and note it. */
+export async function checkInBackground(): Promise<void> {
+  await checkLatest()
 }
