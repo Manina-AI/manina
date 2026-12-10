@@ -1,9 +1,10 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
-import type { Way } from "@manina/core"
+import type { FailureCode, Way } from "@manina/core"
 import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER } from "@manina/core"
 import { join } from "node:path"
 import { colors, paint, printable, type Output } from "./output.ts"
+import { failedAs } from "./ran.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
 export interface Check {
@@ -55,6 +56,18 @@ export function wrapped(text: string, width: number): string[] {
   return lines
 }
 
+/** The first failed check, for the usage stats: which one, and for some of them which way it failed. */
+function failureOf(c: Check): FailureCode {
+  if (c.name === "phone") return c.saw.startsWith("several") ? "several_phones" : c.saw.startsWith("could not list") ? "server_refused" : "no_phone"
+  if (c.name === "iphone") return c.saw.startsWith("not paired") ? "not_paired" : c.saw.startsWith("paired, not connected") ? "bluetooth_not_connected" : "phone_error"
+  if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : "bluetooth_not_connected"
+  if (c.name === "mirroring") return c.saw.startsWith("the picture on") ? "other_device" : "not_mirroring"
+  if (c.name === "account") return c.saw.startsWith("not signed in") || c.saw.startsWith("signed out") ? "signed_out" : c.saw.endsWith("no task can run") ? "out_of_credit" : "account_unavailable"
+  const by: Partial<Record<Check["name"], FailureCode>> = { server: "server_unreachable", pointer: "pointer_unseen", input: "phone_error", screen: "screenshot_failed" }
+  return by[c.name] ?? "other"
+}
+const HELPER_OUTDATED_SAW = "the Bluetooth helper is older than this Manina"
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
 export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string): Promise<number> {
   const checks = await diagnose(connectTo, chosen)
@@ -73,6 +86,8 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
           ? "Nothing is broken: a task is using the phone (see above)."
           : 'Ready. Run `manina` and type a goal, or `manina run "GOAL"`.',
     ].join("\n")
+  const first = checks.find((c) => !c.ok && !c.optional)
+  if (first) failedAs(failureOf(first))
   const data = { ready: !failed, checks }
   if (out.json) return failed ? out.fail(report(false), data) : (out.print(data, ""), 0)
   // A report that found something in the way: said where a failure is, and as it is, its first check too.
@@ -231,7 +246,7 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? "the Bluetooth helper is older than this Manina" : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (pointerRefused(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired) {
