@@ -163,6 +163,13 @@ export function render(v: PairView, st: Style): string[] {
     ...phone,
     `1  ${mark(step("pair")?.mark, `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
     ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`)]),
+    // Windows asks on the PC too, and lists the PC twice (its own Bluetooth beside Manina's keyboard, same name).
+    ...(v.mac?.windows && step("pair")?.mark !== "done"
+      ? [
+          st.dim(`      Windows asks on this PC too: click the “Add a device” notification and accept, within 30 seconds.`),
+          st.dim(`      Two entries with that name? If one says Pairing Unsuccessful, tap the other.`),
+        ]
+      : []),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Touch → AssistiveTouch on")}`,
     `3  ${mark(s.mirroring ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
