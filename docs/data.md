@@ -17,7 +17,7 @@ themselves are in [cli.md](cli.md).
 - **`manina feedback`** sends nothing until you send it: it shows what goes first. Feedback holds your words, the
   address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
   record as kept here (without the name you gave the iPhone), the lines of `server.log` of that run, the picture of
-  its last screen when it is the one kept (not with `--no-screenshot`), and the usage stats' random id when the stats
+  its last screen when it is the one kept (not with `--no-screenshot`), the state of the phones while Manina's server runs (as `manina doctor --ask` sends it below: kind, state and an iPhone's links, no name, serial or address), and the usage stats' random id when the stats
   are on. It goes to Manina's service, and `manina feedback --delete ID` deletes it there. Until that service takes
   feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
   signed out as a GitHub issue in your browser that only you send, by submitting it there; `--github` always does

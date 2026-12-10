@@ -8,7 +8,7 @@ import {
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
-import { draftFeedback, sendFeedback } from "./feedback.ts"
+import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
@@ -629,7 +629,8 @@ export function createApp(options: AppOptions) {
     const all = listRuns()
     const run = body.run ? all.find((r) => r.id === body.run) : all[0]
     if (body.run && !run) throw new InputError(`no run has the id ${body.run}`)
-    const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot })
+    const list = await phones.list().catch(() => undefined)
+    const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot, ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
     return c.json({ draft, ...(body.send ? { sent: await sendFeedback(feedback, run) } : {}) } satisfies FeedbackAnswer)
   })
 

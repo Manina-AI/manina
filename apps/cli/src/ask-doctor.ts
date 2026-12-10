@@ -8,6 +8,7 @@ import type { DeviceList, Diagnosis, Pairing } from "@manina/contracts"
 import { VERSION, type Way } from "@manina/core"
 import { networkInterfaces, release } from "node:os"
 import { diagnose } from "./doctor.ts"
+import { phonesSummary } from "@manina/server"
 
 type ConnectTo = (way?: Way) => Promise<Connection>
 
@@ -24,15 +25,7 @@ const CHECKS: Record<string, { doing: string; run: (api: Connection, connectTo: 
   phones: {
     doing: "reading the phones",
     // Without what a phone is called, its serial and its address: the kind, the state and an iPhone's links.
-    run: async (api, _connectTo, phone) => {
-      const list = await api.get<DeviceList>("/devices")
-      const phones = list.devices.map((d) => {
-        const s = d.iphone
-        // The phone the question is about, when one was named: the others are only beside it.
-        return { ...(phone && list.devices.length > 1 ? { askedAbout: d.id === phone || d.id === `iphone:${phone}` } : {}), platform: d.platform, state: d.state, ...(s ? { iphone: { bluetooth: s.bluetooth, paired: s.paired, keyboard: s.keyboard, mirroring: s.mirroring, mirroringLost: s.mirroringLost, pointerSeen: s.pointerSeen, stage: s.stage, model: s.model, secondsLeftToPair: s.pairingSeconds, otherPhonesPicture: Boolean(s.otherPicture) } } : {}) }
-      })
-      return JSON.stringify({ phones, problems: list.problems, iphonesFromHere: Boolean(list.mac), ...(list.mac ? { terminal: list.mac.app, terminalMayClick: list.mac.accessibility, windows: Boolean(list.mac.windows) } : {}) }, null, 1)
-    },
+    run: async (api, _connectTo, phone) => JSON.stringify(phonesSummary(await api.get<DeviceList>("/devices"), phone), null, 1),
   },
   network: {
     doing: "reading this computer's network",

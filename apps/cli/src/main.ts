@@ -216,7 +216,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         skillCommand(out, args)
         return 0
       case "feedback":
-        await feedback(out, args)
+        await feedback(out, args, connectTo)
         return 0
       case "doctor": {
         const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]\nmanina doctor --ask [\"WHAT IS WRONG\"] [--phone P]   Manina's model runs the checks and says what to do"

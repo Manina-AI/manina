@@ -433,6 +433,8 @@ export interface FeedbackDraft {
   logLines: number
   /** The run's last screen goes with it. */
   screenshot: boolean
+  /** The state of the phones goes with it (kind, paired, mirroring, …; no names or addresses). */
+  phones?: boolean
 }
 /**
  * How feedback was sent: to the developers (`feedback`, deleted with `manina feedback --delete ID`), as a report of

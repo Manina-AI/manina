@@ -691,6 +691,17 @@ export class Session {
     })
   }
 
+  /**
+   * Feedback about a task, sent straight to the developers (the page's form), with no account. What to say once it
+   * went; `url`: a GitHub issue to open instead, when Manina's service did not take it.
+   */
+  async sendFeedback(run: string | undefined, words: string): Promise<{ said: string; url?: string }> {
+    const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...(run ? { run } : {}), words, send: true })
+    if (sent && sent.via !== "github") return { said: "Sent to the developers. Thank you." }
+    const { runs } = await this.api.get<History>("/history")
+    return { said: `${sent?.why ?? "Not sent"}: open the GitHub issue, filled in, and submit it there.`, url: this.feedbackUrl(runs.find((r) => r.id === run), words) }
+  }
+
   private feedbackUrl(run: RunResult | undefined, words?: string): string {
     return feedbackUrl(run, { version: this.options.version, os: this.options.os ?? "unknown OS", actor: this.view.setup?.actor, planner: this.view.setup?.planner, words })
   }
