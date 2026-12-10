@@ -144,8 +144,10 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
-- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
-  again and start mirroring.
+- **The network:** the phone is let in by its address on the network. When that changes (another Wi-Fi, or a new
+  address on the same one), a phone that was used once is known again by the id it mirrors with: choose Screen
+  Mirroring > Manina on it as ever. A phone that is not known that way is not let in, and `manina iphone status`
+  says so: run `manina iphone pair` again and start mirroring.
 - **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
   here.
 
