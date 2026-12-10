@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.6 · 2026-12-10
+
 - Opening `manina` for the first time now leads you through it: the step to sign in comes first (Enter opens the page
   in your browser, and the interface waits there, with no `manina login` to know of), then the steps to connect a
   phone come by themselves, then you type a goal. Before, the steps to pair an iPhone came at once and the pairing
