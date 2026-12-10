@@ -4,9 +4,9 @@
 
 <h1>manina</h1>
 
-**在终端里使用一部真实的手机。**
+**AI 操控真机，开箱即用。**
 
-coding agent（Claude Code、Codex）也能用它：`manina skill install` 教会它们这些命令。
+用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -23,9 +23,9 @@ coding agent（Claude Code、Codex）也能用它：`manina skill install` 教�
 </div>
 
 <p align="center">
-  <img src="assets/terminal.gif" width="100%" alt="一次真实运行，三倍速：终端界面打开时是彩虹色的 Manina 标题，带版本号和手机；在底部的输入框里输入目标 “Work out 12 × 34 on the calculator”，计划出现，每次点击是一张卡片，7 步后以 DONE 结束；旁边是 iPhone 的镜像画面，显示 12×34 = 408">
+  <img src="assets/promo-demo.gif" width="100%" alt="iPhone 15 真机实跑（Manina-4B-Lite 驱动）：在 Amazon、Walmart、Target 和 Best Buy 四家商店同步对比 AirTag 四件装价格，选出支持次日达的 Walmart 并加入购物车">
 </p>
-<p align="center"><sub>在 iPhone 15 Pro Max 上的一次真实运行，三倍速播放。</sub></p>
+<p align="center"><sub>iPhone 15 真机实跑（Manina-4B-Lite 驱动，加速播放）：四家商店同步比价，并将次日达最低价加入购物车。</sub></p>
 
 ## 为什么用 Manina
 
