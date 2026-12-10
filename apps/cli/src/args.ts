@@ -17,7 +17,10 @@ export function parse<S extends Spec>(args: string[], spec: S, usage: string) {
       rest.push(arg)
       continue
     }
-    const [name, inline] = arg.slice(2).split(/=(.*)/s, 2) as [string, string | undefined]
+    // Accept both `--flag=value` and an unsplit shell variable (`P="--phone x"; manina tap 1 2 $P` in zsh).
+    const split = /^([a-z0-9-]+)(?:=([\s\S]*)|\s+([\s\S]*))$/i.exec(arg.slice(2))
+    const name = split ? split[1]! : arg.slice(2)
+    const inline = split ? (split[2] ?? split[3]) : undefined
     const kind = spec[name]
     if (!Object.hasOwn(spec, name)) throw new UsageError(`unknown option --${name}${hint(name, Object.keys(spec))}\n${usage}`)
     if (kind === true) {

@@ -63,11 +63,11 @@ export function localTime(at: string): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
-/** How a run ended, in words: the status, then what it said of itself when it did not finish. */
+/** How a run ended, in words: the status, then its final answer or why it did not finish. */
 export function runEnding(r: RunResult): { word: string; reason?: string } {
   const word = OUTCOME_WORD[r.status] ?? r.status
-  // A step limit says all there is in its word and its count of steps.
-  const said = r.status !== "done" && r.status !== "max_steps" && r.text && r.text !== r.status ? printable(r.text).replace(/\s+/g, " ").trim() : ""
+  // A step limit says all there is in its word and its count of steps; a plain "done" repeats nothing.
+  const said = r.status !== "max_steps" && r.text && r.text !== r.status && r.text !== word ? printable(r.text).replace(/\s+/g, " ").trim() : ""
   return { word, ...(said ? { reason: said } : {}) }
 }
 

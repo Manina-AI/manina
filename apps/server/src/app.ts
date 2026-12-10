@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
@@ -699,16 +699,20 @@ export function createApp(options: AppOptions) {
   })
   app.post("/runs/:id/stop", (c) => c.json(runs.stop(liveRun(c.req.param("id")))))
 
-  // Where one thing is on the phone's screen now; with `tap`, it is tapped.
+  // Where one thing is on the phone's screen now (in the same picture pixels as `manina screen` and `manina tap`); with `tap`, it is tapped.
   app.post("/find", async (c) => {
     const body = findBody.parse(await jsonBody(c))
     const device = await deps.pickDevice(resolvePhoneFor(c, body.phone))
     using held = await runs.hold(device)
     const shot = await makeShot(await device.frame())
+    frames.set(device.id, [shot.frameWidth, shot.frameHeight])
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
-    const [x, y] = toDevice(shot, hit.point.x, hit.point.y)
+    const [frameX, frameY] = toDevice(shot, hit.point.x, hit.point.y)
+    const [viewWidth, viewHeight] = viewSize(shot.frameWidth, shot.frameHeight)
+    const x = Math.min(viewWidth - 1, Math.max(0, Math.round((hit.point.x * viewWidth) / shot.width)))
+    const y = Math.min(viewHeight - 1, Math.max(0, Math.round((hit.point.y * viewHeight) / shot.height)))
     const tapped = Boolean(body.tap && hit.on_screen)
-    if (tapped) await device.tap(x, y)
+    if (tapped) await device.tap(frameX, frameY)
     return c.json({ x, y, on_screen: hit.on_screen, present_prob: hit.present_prob, tapped })
   })
 

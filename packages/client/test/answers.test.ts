@@ -61,6 +61,8 @@ test("a past run is told on this computer's clock, with how it ended and why it 
   const run = { id: "16aeb154aaaa", at, goal: "Open Douyin and read my followers", phone: "iPhone", planner: "auto" as const, plan: "1. Open Douyin", status: "max_steps" as const, text: "stopped after 60 steps without finishing (--max-steps)", seconds: 192, steps: [{ n: 1, op: "TAP", text: "Open Douyin", capture_ms: 1, act_ms: 1 }] }
   expect(historyLine(run)).toBe(`16aeb154  ${when}  step limit   1 steps  192s  Open Douyin and read my followers`)
   expect(historyLine({ ...run, status: "done", text: "done" })).not.toContain("·")
+  expect(historyLine({ ...run, status: "done", text: "888" })).toContain("· 888")
+  expect(describeRun({ ...run, status: "done", text: "888" })).toContain("ended: done · 1 steps · 192s · 888")
   expect(describeRun({ ...run, status: "needs", text: 'type "hello"' })).toBe(
     [`16aeb154 · ${when} · iPhone`, "goal: Open Douyin and read my followers", "plan:", "   1. Open Douyin", " 1 Open Douyin", 'ended: needs you · 1 steps · 192s · type "hello"'].join("\n"),
   )

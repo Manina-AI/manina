@@ -5,7 +5,8 @@ import type { Output } from "./output.ts"
 
 const USAGE = `manina android [status] [--phone android:SERIAL]   how the phone is driven: input allowed, video stream or screenshots
 manina android pair HOST:PORT CODE    Wi-Fi, Android 11 or later: pair with the code from Wireless debugging > Pair device with pairing code
-manina android connect HOST:PORT      Wi-Fi: connect to a phone paired before (or after \`adb tcpip 5555\` over a cable)`
+manina android connect HOST:PORT      Wi-Fi: connect to a phone paired before (or after \`adb tcpip 5555\` over a cable)
+manina android disconnect [HOST:PORT] Wi-Fi: disconnect one Wi-Fi phone, or all when none is named`
 
 export function describeAndroid(s: AndroidStatus): string {
   return [
@@ -42,9 +43,22 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
     const [address, code] = rest
     if (!address || !/^[^:\s]+:\d+$/.test(address) || (sub === "pair" ? !code || rest.length !== 2 : rest.length !== 1)) throw new UsageError(USAGE)
     const done = await adbHere(sub === "pair" ? ["pair", address, code!] : ["connect", address])
-    if (!done.ok) throw new Error(`adb ${sub} ${address}: ${done.said}`)
+    if (!done.ok) {
+      const authHint = sub === "connect" && /failed to authenticate|unauthorized/i.test(done.said)
+        ? ` — unlock the phone, allow USB debugging on its prompt, and run \`manina android connect ${address}\` again`
+        : ""
+      throw new Error(`adb ${sub} ${address}: ${done.said}${authHint}`)
+    }
     const next = sub === "pair" ? "Paired. Now `manina android connect IP:PORT` with the address and port shown on the Wireless debugging page (not the pairing port)." : `Connected: use it with --phone android:${address}.`
     out.print({ ok: true, said: done.said }, next)
+    return 0
+  }
+  if (sub === "disconnect") {
+    const [address] = rest
+    if (rest.length > 1 || (address !== undefined && !/^[^:\s]+:\d+$/.test(address))) throw new UsageError(USAGE)
+    const done = await adbHere(address ? ["disconnect", address] : ["disconnect"])
+    if (!done.ok) throw new Error(`adb disconnect${address ? " " + address : ""}: ${done.said}`)
+    out.print({ ok: true, said: done.said }, done.said || (address ? `Disconnected ${address}.` : "Disconnected."))
     return 0
   }
   throw new UsageError(USAGE)

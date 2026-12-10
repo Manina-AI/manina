@@ -62,7 +62,7 @@ const pickOne = async (spec = "") => {
   if (spec === "iphone") return { phone: spec, device: iphone }
   return spec === "android:big" ? { phone: spec, device: big } : { phone: "android:test", device }
 }
-const { app } = createApp({ token: "secret", pickDevice: async () => device, pickOne, resolveBrain: () => ({ actor, answerer }), pauses: { settle: 0, wait: 0 } })
+const { app } = createApp({ token: "secret", pickDevice: async (spec) => (await pickOne(spec)).device, pickOne, resolveBrain: () => ({ actor, answerer }), pauses: { settle: 0, wait: 0 } })
 let server: ReturnType<typeof Bun.serve>
 let api: Connection
 const configBefore = process.env.MANINA_CONFIG_DIR
@@ -518,9 +518,15 @@ test("a run says how far it is, and a question about it is answered beside it, f
   answerer = undefined
 })
 
-test("find says where a thing is in device pixels, and taps it when asked", async () => {
+test("find returns picture coordinates that match screen and tap, while --tap taps device pixels", async () => {
   expect(await api.post("/find", { what: "the button", tap: true })).toEqual({ x: 270, y: 585, on_screen: true, present_prob: 0.9, tapped: true })
   expect(did.at(-1)).toBe("tap 270 585")
+  // On a 1080x2400 phone (picture shrunk to 702x1560), --tap hits the 1080x2400 frame while x,y fit `manina tap X Y`.
+  const bigHit = await api.post("/find", { what: "the button", tap: true, phone: "android:big" })
+  expect(bigHit).toEqual({ x: 351, y: 761, on_screen: true, present_prob: 0.9, tapped: true })
+  expect(did.at(-1)).toBe("tap 540 1170")
+  await api.post("/phones/act", { op: "tap", x: bigHit.x, y: bigHit.y, phone: "android:big" })
+  expect(did.at(-1)).toBe("tap 540 1171")
 })
 
 test("a provider that is signed in to: the sign-in gives the page to open, the browser comes back to this computer, and the provider is connected", async () => {

@@ -9,6 +9,7 @@ test("flags may come before, between or after the rest", () => {
   expect(a.value("phone")).toBe("android:abc")
   expect(a.flag("yes")).toBe(true)
   expect(parse(["--phone=x"], spec, "usage").value("phone")).toBe("x")
+  expect(parse(["--phone android:192.168.1.2:5555"], spec, "usage").value("phone")).toBe("android:192.168.1.2:5555")
 })
 
 test("an unknown flag, or one without its value, is a usage error", () => {
