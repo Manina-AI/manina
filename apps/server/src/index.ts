@@ -8,16 +8,22 @@ export { IPhoneWatch, NotReadyError, SeveralError } from "./phones.ts"
 export { readServerInfo, serve, webAddress, webDoor, type ServerInfo } from "./serve.ts"
 export {
   agentOnboardingPrompt,
+  DEFAULT_ONBOARD_TTL_MINUTES,
+  generateOnboardLink,
   generateRemoteToken,
+  matchesAllowedPhone,
   normalizeHost,
   normalizeUrl,
+  onboardLinkUrl,
   readRemoteConfig,
   remoteEndpoint,
   remoteFile,
+  renderRemoteDocs,
   writeRemoteConfig,
   type RemoteClientConfig,
   type RemoteConfig,
   type RemoteHostConfig,
+  type RemoteOnboardLink,
 } from "./remote.ts"
 export {
   defaultExec,

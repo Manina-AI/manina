@@ -10,7 +10,7 @@ import {
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
-import { normalizeHost, readRemoteConfig } from "./remote.ts"
+import { matchesAllowedPhone, normalizeHost, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
@@ -46,10 +46,11 @@ export interface AppOptions extends Partial<RunDeps> {
   /** What reads the text on a picture (tests give their own). */
   readText?: (view: View, signal?: AbortSignal, phone?: DirectDevice) => Promise<Seen[]>
   /**
-   * Optional remote access configuration (extra allowed Host headers and persistent bearer token).
-   * Read dynamically on each request by default so `manina remote setup/rotate/off` takes effect without restarting.
+   * Optional remote access configuration (extra allowed Host headers, persistent bearer token, optional phone
+   * allowlist, and short-lived onboarding link). Read dynamically on each request by default so `manina remote`
+   * changes take effect without restarting.
    */
-  remote?: () => { token: string; hosts: string[] } | undefined
+  remote?: () => Pick<RemoteHostConfig, "token" | "hosts"> & Partial<Pick<RemoteHostConfig, "url" | "phones" | "onboard">> | undefined
 }
 
 /** How many looks a label gets to stand still before a tap on it, and the time between them. */
@@ -66,6 +67,9 @@ interface Going {
 
 /** A request body that is not JSON: refused (400) before anything is chosen or done for it. */
 class BadBody extends Error {}
+
+/** A remote-authenticated request targeting a phone outside the configured allowlist (403). */
+class ForbiddenPhoneError extends Error {}
 
 /**
  * The JSON body of a request; with `empty`, none at all is `{}`. A body that is not JSON is refused (400): taken
@@ -158,18 +162,29 @@ export function createApp(options: AppOptions) {
   /** The start that is under way for each provider: the next one waits for it. */
   const starting = new Map<string, Promise<void>>()
   let attempts = 0
-  const app = new Hono()
+  const app = new Hono<{ Variables: { isRemote?: boolean; allowedPhones?: string[] } }>()
 
   const remoteAccess =
     options.remote ??
     (() => {
       const host = readRemoteConfig().host
-      return host?.enabled ? { token: host.token, hosts: host.hosts } : undefined
+      return host?.enabled ? host : undefined
     })
 
   const tokenMatches = (given: Buffer, wanted: string) => {
     const target = Buffer.from(wanted)
     return given.length === target.length && timingSafeEqual(given, target)
+  }
+
+  /** Enforce the remote token's phone allowlist and fill in the sole allowed phone when none is specified. */
+  const resolvePhoneFor = (c: Context, requested?: string): string | undefined => {
+    const allowed = c.get("allowedPhones") as string[] | undefined
+    if (!c.get("isRemote") || !allowed?.length) return requested
+    if (!requested) return allowed.length === 1 ? allowed[0] : undefined
+    if (!matchesAllowedPhone(requested, allowed)) {
+      throw new ForbiddenPhoneError(`phone "${requested}" is not allowed for this remote token (allowed: ${allowed.join(", ")})`)
+    }
+    return requested
   }
 
   // Asked for by another name, the request came from a page that had that name pointed at this computer (the
@@ -191,12 +206,34 @@ export function createApp(options: AppOptions) {
   app.get("/web", (c) => c.redirect("/web/"))
   app.get("/web/", async (c) => (await webFile("index.html"))!)
   app.get("/web/:file", async (c) => (await webFile(c.req.param("file"))) ?? c.json({ error: "no such thing: " + c.req.path }, 404))
+  // Short-lived onboarding link: hands a remote agent its connection credentials and API guide without exposing
+  // the raw bearer token in chat history. Expires after a few minutes (`manina remote link` mints a fresh one).
+  app.get("/onboard/:code", (c) => {
+    const remote = remoteAccess()
+    const onboard = remote?.onboard
+    const given = Buffer.from(c.req.param("code"))
+    if (!remote || !onboard || !tokenMatches(given, onboard.code)) {
+      return c.json({ error: "invalid onboarding link" }, 404)
+    }
+    if (Date.now() > onboard.expiresAt) {
+      return c.json({ error: "onboarding link expired: ask the owner to run `manina remote link`" }, 410)
+    }
+    const baseUrl = remote.url ?? new URL(c.req.url).origin
+    return c.text(renderRemoteDocs({ url: baseUrl, token: remote.token, phones: remote.phones }), 200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+    })
+  })
 
   app.use(async (c, next) => {
     const given = Buffer.from(c.req.header("authorization")?.replace(/^Bearer /, "") ?? "")
     const remote = remoteAccess()
-    const ok = tokenMatches(given, options.token) || Boolean(remote?.token && tokenMatches(given, remote.token))
-    if (!ok) return c.json({ error: "unauthorized" }, 401)
+    const isLocal = tokenMatches(given, options.token)
+    const isRemote = !isLocal && Boolean(remote?.token && tokenMatches(given, remote.token))
+    if (!isLocal && !isRemote) return c.json({ error: "unauthorized" }, 401)
+    if (isRemote) {
+      c.set("isRemote", true)
+      if (remote?.phones?.length) c.set("allowedPhones", remote.phones)
+    }
     // A client whose stats are off by its environment: this server sends none from now on.
     if (c.req.header(STATS_HEADERS.off)) holdStatsOff()
     await next()
@@ -206,6 +243,7 @@ export function createApp(options: AppOptions) {
   app.onError((error, c) => {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
     if (error instanceof BadBody) return c.json({ error: error.message }, 400)
+    if (error instanceof ForbiddenPhoneError) return c.json({ error: error.message }, 403)
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
@@ -214,6 +252,15 @@ export function createApp(options: AppOptions) {
   })
 
   app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true, started: options.started, idle: options.idle?.() }))
+  const sendDocs = (c: Context) => {
+    const remote = remoteAccess()
+    const baseUrl = remote?.url ?? new URL(c.req.url).origin
+    return c.text(renderRemoteDocs({ url: baseUrl, phones: c.get("isRemote") ? remote?.phones : undefined }), 200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+    })
+  }
+  app.get("/docs", sendDocs)
+  app.get("/llms.txt", sendDocs)
   app.post("/shutdown", (c) => {
     setTimeout(() => options.shutdown?.(), 50)
     return c.json({ ok: true })
@@ -314,7 +361,20 @@ export function createApp(options: AppOptions) {
     return c.json({ email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null })
   })
 
-  app.get("/devices", async (c) => c.json(await phones.list()))
+  app.get("/devices", async (c) => {
+    const list = await phones.list()
+    const allowed = c.get("allowedPhones") as string[] | undefined
+    if (c.get("isRemote") && allowed?.length) {
+      return c.json({
+        ...list,
+        devices: list.devices.filter((d) => {
+          const spec = d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`
+          return matchesAllowedPhone(spec, allowed) || matchesAllowedPhone(d.id, allowed)
+        }),
+      })
+    }
+    return c.json(list)
+  })
 
   // The iPhones this Mac holds: their screens come over AirPlay, and this Mac is their Bluetooth keyboard and
   // pointer. Each request is for the one its `phone` names ("iphone:NAME", in the query or the body), else for the
@@ -389,7 +449,7 @@ export function createApp(options: AppOptions) {
   /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
   const frames = new Map<string, [width: number, height: number]>()
   app.get("/phones/screen", async (c) => {
-    const { phone, device } = await pickOne(c.req.query("phone"))
+    const { phone, device } = await pickOne(resolvePhoneFor(c, c.req.query("phone")))
     const signal = c.req.raw.signal
     signal.throwIfAborted()
     using held = await runs.hold(device)
@@ -552,7 +612,7 @@ export function createApp(options: AppOptions) {
   }
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await jsonBody(c))
-    const { phone, device } = await pickOne(body.phone)
+    const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
     using held = await runs.hold(device)
     const size = async () => {
       const { width, height } = await new Bun.Image(await device.frame()).metadata()
@@ -580,7 +640,9 @@ export function createApp(options: AppOptions) {
   })
 
   app.post("/runs", async (c) => {
-    const live = await runs.start(runBody.parse(await jsonBody(c)), {
+    const parsed = runBody.parse(await jsonBody(c))
+    const phone = resolvePhoneFor(c, parsed.phone)
+    const live = await runs.start(phone === parsed.phone ? parsed : { ...parsed, phone }, {
       way: oneOf(WAYS, c.req.header(STATS_HEADERS.way), "api"),
       agent: oneOf(AGENTS, c.req.header(STATS_HEADERS.agent) ?? "none", "other"),
     })
@@ -630,7 +692,7 @@ export function createApp(options: AppOptions) {
   // Where one thing is on the phone's screen now; with `tap`, it is tapped.
   app.post("/find", async (c) => {
     const body = findBody.parse(await jsonBody(c))
-    const device = await deps.pickDevice(body.phone)
+    const device = await deps.pickDevice(resolvePhoneFor(c, body.phone))
     using held = await runs.hold(device)
     const shot = await makeShot(await device.frame())
     const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })

@@ -4,6 +4,13 @@ import { join } from "node:path"
 import { configDir } from "@manina/core"
 import type { Endpoint } from "@manina/client"
 
+/** Short-lived onboarding link stored alongside host remote settings. */
+export interface RemoteOnboardLink {
+  code: string
+  /** Epoch milliseconds when this link expires. */
+  expiresAt: number
+}
+
 /** Host-side remote access settings, kept in remote.json (0600) beside server.json. */
 export interface RemoteHostConfig {
   enabled: boolean
@@ -19,6 +26,10 @@ export interface RemoteHostConfig {
   httpsPort?: number
   /** Local 127.0.0.1 port to reuse across server restarts so `tailscale serve` stays pointed at it. */
   localPort?: number
+  /** Optional device allowlist for remote-token requests (e.g. ["iphone:15pro"]). */
+  phones?: string[]
+  /** Short-lived onboarding link that serves credentials + API docs for a few minutes. */
+  onboard?: RemoteOnboardLink
 }
 
 /** Client-side saved remote server settings. */
@@ -32,6 +43,8 @@ export interface RemoteConfig {
   host?: RemoteHostConfig
   client?: RemoteClientConfig
 }
+
+export const DEFAULT_ONBOARD_TTL_MINUTES = 10
 
 export const remoteFile = () => join(configDir(), "remote.json")
 
@@ -53,6 +66,18 @@ export function generateRemoteToken(): string {
   return randomBytes(24).toString("hex")
 }
 
+export function generateOnboardLink(ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES): RemoteOnboardLink {
+  const minutes = Number.isFinite(ttlMinutes) && ttlMinutes > 0 ? ttlMinutes : DEFAULT_ONBOARD_TTL_MINUTES
+  return {
+    code: randomBytes(16).toString("hex"),
+    expiresAt: Date.now() + Math.round(minutes * 60_000),
+  }
+}
+
+export function onboardLinkUrl(baseUrl: string, code: string): string {
+  return `${normalizeUrl(baseUrl)}/onboard/${code}`
+}
+
 export function readRemoteConfig(): RemoteConfig {
   try {
     return JSON.parse(readFileSync(remoteFile(), "utf8")) as RemoteConfig
@@ -67,6 +92,19 @@ export function writeRemoteConfig(config: RemoteConfig): void {
     return
   }
   writeFileSync(remoteFile(), JSON.stringify(config, null, 2) + "\n", { mode: 0o600 })
+}
+
+/**
+ * Check whether a requested phone spec (or device entry) matches an allowed phone entry.
+ * Supports exact matches (`iphone:15pro`, `android:emulator-5554`), and treats `iphone` as `iphone:main`.
+ */
+export function matchesAllowedPhone(candidate: string, allowed: string[]): boolean {
+  const norm = (value: string) => {
+    const trimmed = value.trim()
+    return trimmed === "iphone" ? "iphone:main" : trimmed
+  }
+  const target = norm(candidate)
+  return allowed.some((entry) => norm(entry) === target)
 }
 
 /**
@@ -92,14 +130,102 @@ export function remoteEndpoint(): { endpoint: Endpoint; source: "env" | "config"
 }
 
 /**
- * A single ready-to-paste onboarding message for a remote agent on the same tailnet.
- * Covers both the `manina` CLI and direct HTTP API calls (in case the agent does not have `manina` installed yet).
+ * A single short, privacy-friendly message to paste into a remote agent chat.
+ * Contains only the temporary expiring onboarding URL (no raw bearer token in chat history).
  */
-export function agentOnboardingPrompt(url: string, token: string): string {
-  return [
-    `You can control my phone through Manina at ${url} (Bearer token: ${token}).`,
-    `Verify connection: curl -fsS -H "Authorization: Bearer ${token}" ${url}/devices`,
-    `If you have the manina CLI, run: MANINA_URL=${url} MANINA_TOKEN=${token} manina devices (or save with: manina remote connect ${url} ${token}) and then use manina run "GOAL", manina screen, manina tap, etc.`,
-    `Or call the HTTP API directly with Authorization: Bearer ${token}: GET /devices, GET /phones/screen?text=1, POST /phones/act, POST /runs, GET /runs/:id.`,
-  ].join(" ")
+export function agentOnboardingPrompt(url: string, code: string, ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES): string {
+  const link = onboardLinkUrl(url, code)
+  return `Connect to my phone via Manina by reading this temporary setup link (expires in ${ttlMinutes} min): ${link} — save the URL and Bearer token privately, do not repeat the token in chat, and prefer Planner mode (POST /runs) by default.`
+}
+
+/**
+ * Markdown API & onboarding guide served by `GET /onboard/:code` (with credentials) and `GET /docs` (without credentials).
+ */
+export function renderRemoteDocs(options: { url?: string; token?: string; phones?: string[] } = {}): string {
+  const url = options.url ?? "https://<your-manina-host>"
+  const authHeader = options.token ? `Authorization: Bearer ${options.token}` : "Authorization: Bearer <TOKEN>"
+  const defaultPhone = options.phones?.length === 1 ? options.phones[0] : undefined
+  const phoneField = defaultPhone ? `, "phone": "${defaultPhone}"` : ""
+
+  const lines: string[] = [
+    "# Manina Remote Control Guide",
+    "",
+  ]
+  if (options.url && options.token) {
+    lines.push("## Connection", "")
+    lines.push(`- **Base URL**: \`${options.url}\``)
+    lines.push(`- **Bearer Token**: \`${options.token}\``)
+    if (options.phones?.length) {
+      lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (used automatically when `phone` is omitted)" : ""}`)
+    }
+    lines.push("- **Privacy**: Store the token in a local file or environment variable; do not echo it back in chat.")
+    lines.push("")
+  } else if (options.phones?.length) {
+    lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (default when `phone` is omitted)" : ""}`)
+    lines.push("")
+  }
+
+  lines.push(
+    "## Recommended workflow: Planner mode first (`POST /runs`)",
+    "",
+    "Remote round-trips add latency if you drive taps one by one. **Use Planner mode (`POST /runs`) by default**:",
+    "send the user's whole goal once, let Manina's local Planner + Actor execute all steps on the phone, and use your",
+    "conversation to coordinate with the user, steer the run (`POST /runs/:id/message`), answer confirmations",
+    "(`POST /runs/:id/answer`), or stop it (`POST /runs/:id/stop`).",
+    "",
+    "Only fall back to Direct mode (`GET /phones/screen` + `POST /phones/act`) when you specifically need to inspect",
+    "a screenshot or perform a single manual tap/swipe.",
+    "",
+    "## Quick verify",
+    "",
+    "```sh",
+    `curl -fsS -H "${authHeader}" ${url}/devices`,
+    "```",
+    "",
+    "## Mode 1 (Default): Planner mode — autonomous goal execution",
+    "",
+    "1. **Start a run** (`POST /runs`):",
+    "```sh",
+    `curl -fsS -X POST -H "${authHeader}" -H "Content-Type: application/json" \\`,
+    `  -d '{"goal": "Open Settings > General > About and read the iOS version"${phoneField}}' \\`,
+    `  ${url}/runs`,
+    "```",
+    "Returns `{ \"id\": \"<run-id>\", \"phone\": \"...\" }`.",
+    "",
+    "2. **Poll progress / result** (`GET /runs/:id`) or stream SSE (`GET /runs/:id/events`):",
+    "```sh",
+    `curl -fsS -H "${authHeader}" ${url}/runs/<run-id>`,
+    "```",
+    "Status values: `running`, `done`, `failed`, `stopped`, `needs` (needs user input/confirmation).",
+    "",
+    "3. **Steer, ask, confirm, or stop a live run**:",
+    "- `POST /runs/:id/message` with `{\"text\": \"...\"}` — update instructions for the next step",
+    "- `POST /runs/:id/answer` with `{\"id\": <question-id>, \"yes\": true|false}` — answer a confirmation prompt",
+    "- `POST /runs/:id/ask` with `{\"question\": \"...\"}` — ask about current progress without pausing",
+    "- `POST /runs/:id/stop` — stop the run immediately",
+    "- `GET /runs` — list currently running tasks",
+    "- `GET /history` — list recent completed runs",
+    "",
+    "## Mode 2 (Optional): Direct screen & action control",
+    "",
+    "- `GET /devices` — list reachable phones and their readiness (`state`, `iphone.pointerSeen`, etc.)",
+    `- \`GET /phones/screen?text=1${defaultPhone ? `&phone=${encodeURIComponent(defaultPhone)}` : ""}\` — JSON with base64 JPEG \`picture\`, \`width\`, \`height\`, and OCR \`text\` boxes`,
+    "- `POST /phones/act` — perform one low-level action (`Content-Type: application/json`):",
+    "  - `{\"op\": \"tap\", \"x\": 100, \"y\": 200}` or `{\"op\": \"tap\", \"text\": \"General\"}`",
+    "  - `{\"op\": \"swipe\", \"direction\": \"up\"|\"down\"|\"left\"|\"right\"}`",
+    "  - `{\"op\": \"type\", \"text\": \"hello\"}`, `{\"op\": \"home\"}`, `{\"op\": \"back\"}`, `{\"op\": \"press\", \"x\": 100, \"y\": 200, \"ms\": 800}`",
+    "- `POST /find` with `{\"what\": \"Search button\", \"tap\": true}` — locate (and optionally tap) an element",
+    "- `GET /docs` — fetch this API reference anytime",
+    "",
+    "## Using the `manina` CLI (if installed)",
+    "",
+    "```sh",
+    options.url && options.token
+      ? `manina remote connect ${options.url} ${options.token}`
+      : `manina remote connect ${url} <TOKEN>`,
+    'manina run "Open Settings > General > About and read the iOS version"',
+    "```",
+    "",
+  )
+  return lines.join("\n")
 }

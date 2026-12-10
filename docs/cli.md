@@ -556,14 +556,17 @@ manina remote setup
 ```
 
 `manina remote setup` starts the local server if needed, generates a persistent bearer token in `remote.json` (`0600`),
-exposes the server over HTTPS on your tailnet with `tailscale serve --bg`, and prints a single ready-to-paste onboarding
-message for your remote agent.
+exposes the server over HTTPS on your tailnet with `tailscale serve --bg`, and prints a short-lived onboarding link
+(`/onboard/<code>`, expires in 10 minutes by default) so you never have to paste a raw bearer token into chat.
+The onboarding page (and `GET /docs`) documents the HTTP API and guides remote agents to prefer **Planner mode**
+(`POST /runs`) by default to avoid per-step network latency.
 
 | Command | |
 |---|---|
-| `manina remote setup [--https-port PORT]` | expose this computer's Manina server over Tailscale Serve and print the agent onboarding prompt (`--host HOST --url URL` for a custom reverse proxy) |
-| `manina remote status` | show host-side remote access status (with onboarding prompt) and client-side remote connection |
-| `manina remote rotate` | rotate the persistent remote bearer token (effective immediately without restarting the server) |
+| `manina remote setup [--phone P] [--ttl MIN]` | expose this computer's Manina server over Tailscale Serve and print a temporary onboarding link (`--https-port PORT`; `--host HOST --url URL` for a custom reverse proxy; `--phone` restricts remote access to specific phone(s)) |
+| `manina remote link [--ttl MIN]` | mint a fresh temporary `/onboard/<code>` link without rotating the bearer token |
+| `manina remote status` | show host-side remote access status and client-side remote connection |
+| `manina remote rotate [--ttl MIN]` | rotate the persistent remote bearer token and mint a fresh onboarding link (effective immediately without restarting the server) |
 | `manina remote off` | turn off remote access and remove the `tailscale serve` mapping |
 | `manina remote connect URL TOKEN` | verify and save a remote Manina server for all CLI commands on this machine |
 | `manina remote disconnect` | clear the saved remote server and return to the local `127.0.0.1` server |

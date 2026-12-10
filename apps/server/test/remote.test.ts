@@ -191,3 +191,89 @@ test("tailscaleServeOn surfaces Serve enable URL and succeeds when enabled", asy
   expect(stopped).toBe(true)
   expect(seen[1]).toEqual(["/usr/bin/tailscale", "serve", "--https=8443", "off"])
 })
+
+test("/onboard/:code serves short-lived credentials + Planner docs, expires with 410, and /docs requires auth", async () => {
+  const { app } = createApp({ token: "local-secret" })
+
+  writeRemoteConfig({
+    host: {
+      enabled: true,
+      token: "remote-secret",
+      hosts: ["my-mac.tail1234.ts.net"],
+      url: "https://my-mac.tail1234.ts.net",
+      via: "tailscale",
+      phones: ["iphone:15pro"],
+      onboard: { code: "good-code", expiresAt: Date.now() + 60_000 },
+    },
+  })
+
+  // Wrong code is 404
+  expect((await app.request("http://my-mac.tail1234.ts.net/onboard/wrong")).status).toBe(404)
+
+  // Valid code returns Markdown with credentials, allowed phone, and Planner mode guidance
+  const onboard = await app.request("http://my-mac.tail1234.ts.net/onboard/good-code")
+  expect(onboard.status).toBe(200)
+  const md = await onboard.text()
+  expect(md).toContain("https://my-mac.tail1234.ts.net")
+  expect(md).toContain("remote-secret")
+  expect(md).toContain("iphone:15pro")
+  expect(md).toContain("POST /runs")
+
+  // Expired link returns 410 Gone
+  writeRemoteConfig({
+    host: {
+      enabled: true,
+      token: "remote-secret",
+      hosts: ["my-mac.tail1234.ts.net"],
+      url: "https://my-mac.tail1234.ts.net",
+      via: "tailscale",
+      onboard: { code: "good-code", expiresAt: Date.now() - 1000 },
+    },
+  })
+  expect((await app.request("http://my-mac.tail1234.ts.net/onboard/good-code")).status).toBe(410)
+
+  // /docs requires Bearer token and does not echo the token
+  expect((await app.request("http://my-mac.tail1234.ts.net/docs")).status).toBe(401)
+  const docs = await app.request("http://my-mac.tail1234.ts.net/docs", {
+    headers: { Authorization: "Bearer remote-secret" },
+  })
+  expect(docs.status).toBe(200)
+  const docsText = await docs.text()
+  expect(docsText).toContain("POST /runs")
+  expect(docsText).not.toContain("remote-secret")
+})
+
+test("remote phone allowlist blocks disallowed phones with 403 and defaults to sole allowed phone", async () => {
+  const picked: (string | undefined)[] = []
+  const { app } = createApp({
+    token: "local-secret",
+    pickOne: async (spec) => {
+      picked.push(spec)
+      throw new Error("stop-after-pick")
+    },
+  })
+
+  writeRemoteConfig({
+    host: {
+      enabled: true,
+      token: "remote-secret",
+      hosts: ["my-mac.tail1234.ts.net"],
+      url: "https://my-mac.tail1234.ts.net",
+      via: "tailscale",
+      phones: ["iphone:15pro"],
+    },
+  })
+
+  // Disallowed phone is 403 before pickOne is even called
+  const denied = await app.request("http://my-mac.tail1234.ts.net/phones/screen?phone=android:emulator-5554", {
+    headers: { Authorization: "Bearer remote-secret" },
+  })
+  expect(denied.status).toBe(403)
+  expect(picked).toEqual([])
+
+  // Omitting phone defaults to the sole allowed phone ("iphone:15pro")
+  await app.request("http://my-mac.tail1234.ts.net/phones/screen", {
+    headers: { Authorization: "Bearer remote-secret" },
+  })
+  expect(picked).toEqual(["iphone:15pro"])
+})

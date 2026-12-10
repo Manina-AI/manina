@@ -48,7 +48,7 @@ const fakeLocal = async (): Promise<ServerInfo> => ({
   schedules: false,
 })
 
-test("remote setup via Tailscale writes remote.json and prints one-message agent onboarding prompt", async () => {
+test("remote setup via Tailscale writes remote.json and prints short-lived onboarding link without raw token in prompt", async () => {
   const calls: string[][] = []
   const exec: ExecFn = async (cmd) => {
     calls.push(cmd)
@@ -65,7 +65,7 @@ test("remote setup via Tailscale writes remote.json and prints one-message agent
     return { exitCode: 0, stdout: "", stderr: "" }
   }
 
-  const setup = await runJson(["setup"], {
+  const setup = await runJson(["setup", "--phone", "iphone:15pro"], {
     ensureLocal: fakeLocal,
     exec,
     findTailscale: () => "/usr/bin/tailscale",
@@ -76,16 +76,25 @@ test("remote setup via Tailscale writes remote.json and prints one-message agent
   expect(setup.data.url).toBe("https://work-mac.tail999.ts.net")
   expect(setup.data.via).toBe("tailscale")
   expect(setup.data.localPort).toBe(43210)
-  expect(setup.data.prompt).toContain("https://work-mac.tail999.ts.net")
-  expect(setup.data.prompt).toContain(setup.data.token)
-  expect(setup.data.prompt).toContain("MANINA_URL=https://work-mac.tail999.ts.net")
-  expect(readRemoteConfig().host?.hosts).toContain("work-mac.tail999.ts.net")
+  expect(setup.data.phones).toEqual(["iphone:15pro"])
+  expect(setup.data.onboardUrl).toStartWith("https://work-mac.tail999.ts.net/onboard/")
+  // Chat prompt uses the temporary onboarding link and never leaks the raw bearer token
+  expect(setup.data.prompt).toContain(setup.data.onboardUrl)
+  expect(setup.data.prompt).not.toContain(setup.data.token)
+  expect(readRemoteConfig().host?.phones).toEqual(["iphone:15pro"])
   expect(calls[1]).toEqual(["/usr/bin/tailscale", "serve", "--bg", "http://127.0.0.1:43210"])
 
-  // Rotate changes token immediately
+  // `remote link` mints a fresh link without rotating the bearer token
+  const relink = await runJson(["link", "--ttl", "5"])
+  expect(relink.code).toBe(0)
+  expect(relink.data.onboardUrl).not.toBe(setup.data.onboardUrl)
+  expect(readRemoteConfig().host?.token).toBe(setup.data.token)
+
+  // Rotate changes token immediately and mints a fresh onboarding link
   const rotated = await runJson(["rotate"])
   expect(rotated.code).toBe(0)
   expect(rotated.data.token).not.toBe(setup.data.token)
+  expect(rotated.data.onboardUrl).not.toBe(relink.data.onboardUrl)
   expect(readRemoteConfig().host?.token).toBe(rotated.data.token)
 
   // Off removes host config and calls tailscale serve off

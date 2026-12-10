@@ -93,8 +93,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
-  remote setup [--https-port PORT] expose this computer's phones to remote agents on your tailnet via Tailscale Serve, and
-                                   print a one-message onboarding prompt for the agent (--host HOST --url URL for manual proxy)
+  remote setup [--phone P]         expose this computer's phones to remote agents via Tailscale Serve and print a short-lived
+                                   onboarding link (--https-port PORT, --ttl MIN, --host HOST --url URL for manual proxy)
+  remote link [--ttl MINUTES]      mint a fresh temporary onboarding link without rotating the bearer token
   remote status | rotate | off     inspect remote access, rotate its bearer token, or turn it off
   remote connect URL TOKEN         point this computer's CLI at a remote Manina server (or set MANINA_URL + MANINA_TOKEN)
   remote disconnect                return this computer's CLI to its local server

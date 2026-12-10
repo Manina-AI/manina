@@ -3,11 +3,14 @@ import type { Health } from "@manina/contracts"
 import {
   agentOnboardingPrompt,
   connectLocal,
+  DEFAULT_ONBOARD_TTL_MINUTES,
   defaultExec,
   findTailscaleBin,
+  generateOnboardLink,
   generateRemoteToken,
   normalizeHost,
   normalizeUrl,
+  onboardLinkUrl,
   readRemoteConfig,
   remoteEndpoint,
   running,
@@ -31,9 +34,10 @@ export interface RemoteDeps {
 }
 
 const REMOTE_USAGE = [
-  "manina remote setup [--https-port PORT] [--host HOSTNAME --url URL]",
+  "manina remote setup [--https-port PORT] [--phone PHONE] [--ttl MINUTES] [--host HOSTNAME --url URL]",
+  "manina remote link [--ttl MINUTES]",
   "manina remote status",
-  "manina remote rotate",
+  "manina remote rotate [--ttl MINUTES]",
   "manina remote off",
   "manina remote connect URL TOKEN",
   "manina remote disconnect",
@@ -58,9 +62,26 @@ function parsePort(value: string | undefined, flagName: string): number | undefi
   return port
 }
 
+function parseTtl(value: string | undefined): number {
+  if (value === undefined) return DEFAULT_ONBOARD_TTL_MINUTES
+  const minutes = Number(value)
+  if (!Number.isFinite(minutes) || minutes <= 0) throw new UsageError("--ttl must be a positive number of minutes")
+  return minutes
+}
+
+function parsePhones(value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined
+  const phones = value
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (!phones.length) throw new UsageError("--phone must name at least one phone (e.g. iphone:15pro)")
+  return [...new Set(phones)]
+}
+
 /**
- * `manina remote` — expose this computer's Manina server to a remote agent over Tailscale (`setup`, `status`,
- * `rotate`, `off`), or point this computer's CLI at a remote Manina server (`connect`, `disconnect`).
+ * `manina remote` — expose this computer's Manina server to a remote agent over Tailscale (`setup`, `link`,
+ * `status`, `rotate`, `off`), or point this computer's CLI at a remote Manina server (`connect`, `disconnect`).
  */
 export async function remoteCommand(out: Output, args: string[], deps: RemoteDeps = {}): Promise<number> {
   const [sub = "status", ...rest] = args
@@ -72,10 +93,12 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
   switch (sub) {
     case "setup":
     case "on": {
-      const usage = "manina remote setup [--https-port PORT] [--host HOSTNAME] [--url URL]"
-      const a = parse(rest, { "https-port": "value", host: "value", url: "value" }, usage)
+      const usage = "manina remote setup [--https-port PORT] [--phone PHONE] [--ttl MINUTES] [--host HOSTNAME --url URL]"
+      const a = parse(rest, { "https-port": "value", host: "value", url: "value", phone: "value", ttl: "value" }, usage)
       if (a.rest.length) throw new UsageError(usage)
       const httpsPort = parsePort(a.value("https-port"), "--https-port") ?? 443
+      const ttl = parseTtl(a.value("ttl"))
+      const phones = parsePhones(a.value("phone"))
       const manualHost = a.value("host")?.trim()
       const manualUrl = a.value("url")?.trim()
       if ((manualHost && !manualUrl) || (!manualHost && manualUrl)) {
@@ -85,6 +108,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       const info = await ensureLocal()
       const existing = readRemoteConfig()
       const token = existing.host?.token || generateRemoteToken()
+      const onboard = generateOnboardLink(ttl)
 
       let hostConfig: RemoteHostConfig
       if (manualHost && manualUrl) {
@@ -92,7 +116,16 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
         const host = normalizeHost(manualHost)
         const urlHost = normalizeHost(new URL(url).hostname)
         const hosts = [...new Set([host, urlHost])]
-        hostConfig = { enabled: true, token, hosts, url, via: "manual", localPort: info.port }
+        hostConfig = {
+          enabled: true,
+          token,
+          hosts,
+          url,
+          via: "manual",
+          localPort: info.port,
+          ...(phones ? { phones } : {}),
+          onboard,
+        }
       } else {
         const status = await tailscaleStatus(exec, findTailscale)
         if (!status.ok) {
@@ -119,18 +152,22 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
           via: "tailscale",
           httpsPort,
           localPort: info.port,
+          ...(phones ? { phones } : {}),
+          onboard,
         }
       }
 
       writeRemoteConfig({ ...existing, host: hostConfig })
-      const prompt = agentOnboardingPrompt(hostConfig.url, hostConfig.token)
+      const link = onboardLinkUrl(hostConfig.url, onboard.code)
+      const prompt = agentOnboardingPrompt(hostConfig.url, onboard.code, ttl)
       const lines = [
         `Remote access is on (${hostConfig.via}).`,
-        `  URL:   ${hostConfig.url}`,
-        `  Local: http://127.0.0.1:${info.port}`,
-        `  Token: ${hostConfig.token}`,
+        `  URL:    ${hostConfig.url}`,
+        `  Local:  http://127.0.0.1:${info.port}`,
+        ...(hostConfig.phones?.length ? [`  Phones: ${hostConfig.phones.join(", ")}`] : []),
+        `  Link:   ${link} (expires in ${ttl} min)`,
         "",
-        "Paste this message to your remote agent:",
+        "Paste this message to your remote agent (no raw token in chat):",
         "",
         prompt,
       ]
@@ -140,11 +177,47 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
           url: hostConfig.url,
           token: hostConfig.token,
           hosts: hostConfig.hosts,
+          phones: hostConfig.phones ?? null,
           via: hostConfig.via,
           localPort: info.port,
+          onboardUrl: link,
+          onboardExpiresAt: new Date(onboard.expiresAt).toISOString(),
           prompt,
         },
         lines.join("\n"),
+      )
+      return 0
+    }
+
+    case "link": {
+      const usage = "manina remote link [--ttl MINUTES]"
+      const a = parse(rest, { ttl: "value" }, usage)
+      if (a.rest.length) throw new UsageError(usage)
+      const ttl = parseTtl(a.value("ttl"))
+      const existing = readRemoteConfig()
+      if (!existing.host?.enabled) {
+        throw new Error("remote access is not enabled: run `manina remote setup` first")
+      }
+      const onboard = generateOnboardLink(ttl)
+      const host: RemoteHostConfig = { ...existing.host, onboard }
+      writeRemoteConfig({ ...existing, host })
+      const link = onboardLinkUrl(host.url, onboard.code)
+      const prompt = agentOnboardingPrompt(host.url, onboard.code, ttl)
+      out.print(
+        {
+          ok: true,
+          onboardUrl: link,
+          onboardExpiresAt: new Date(onboard.expiresAt).toISOString(),
+          prompt,
+        },
+        [
+          `Fresh temporary onboarding link created (expires in ${ttl} min):`,
+          `  ${link}`,
+          "",
+          "Paste this message to your remote agent:",
+          "",
+          prompt,
+        ].join("\n"),
       )
       return 0
     }
@@ -169,21 +242,33 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
     }
 
     case "rotate": {
-      if (rest.length) throw new UsageError("manina remote rotate")
+      const usage = "manina remote rotate [--ttl MINUTES]"
+      const a = parse(rest, { ttl: "value" }, usage)
+      if (a.rest.length) throw new UsageError(usage)
+      const ttl = parseTtl(a.value("ttl"))
       const existing = readRemoteConfig()
       if (!existing.host?.enabled) {
         throw new Error("remote access is not enabled: run `manina remote setup` first")
       }
       const token = generateRemoteToken()
-      const host: RemoteHostConfig = { ...existing.host, token }
+      const onboard = generateOnboardLink(ttl)
+      const host: RemoteHostConfig = { ...existing.host, token, onboard }
       writeRemoteConfig({ ...existing, host })
-      const prompt = agentOnboardingPrompt(host.url, token)
+      const link = onboardLinkUrl(host.url, onboard.code)
+      const prompt = agentOnboardingPrompt(host.url, onboard.code, ttl)
       out.print(
-        { ok: true, url: host.url, token, prompt },
+        {
+          ok: true,
+          url: host.url,
+          token,
+          onboardUrl: link,
+          onboardExpiresAt: new Date(onboard.expiresAt).toISOString(),
+          prompt,
+        },
         [
           "Remote token rotated (effective immediately on the running server).",
-          `  URL:   ${host.url}`,
-          `  Token: ${token}`,
+          `  URL:  ${host.url}`,
+          `  Link: ${link} (expires in ${ttl} min)`,
           "",
           "Paste this message to your remote agent:",
           "",
@@ -234,17 +319,20 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
           clientError = (error as Error).message
         }
       }
-      const prompt = host ? agentOnboardingPrompt(host.url, host.token) : undefined
+      const activeOnboard = host?.onboard && host.onboard.expiresAt > Date.now() ? host.onboard : undefined
+      const link = host && activeOnboard ? onboardLinkUrl(host.url, activeOnboard.code) : undefined
       const lines: string[] = []
       if (host) {
         lines.push(`Host (serving this computer's phones): ON (${host.via})`)
-        lines.push(`  URL:   ${host.url}`)
-        lines.push(`  Hosts: ${host.hosts.join(", ")}`)
-        lines.push(`  Token: ${host.token}`)
-        lines.push("")
-        lines.push("Paste this message to your remote agent:")
-        lines.push("")
-        lines.push(prompt!)
+        lines.push(`  URL:    ${host.url}`)
+        lines.push(`  Hosts:  ${host.hosts.join(", ")}`)
+        if (host.phones?.length) lines.push(`  Phones: ${host.phones.join(", ")}`)
+        if (link && activeOnboard) {
+          const minsLeft = Math.max(1, Math.ceil((activeOnboard.expiresAt - Date.now()) / 60_000))
+          lines.push(`  Link:   ${link} (~${minsLeft} min left)`)
+        } else {
+          lines.push("  Link:   expired (`manina remote link` mints a fresh temporary onboarding link)")
+        }
       } else {
         lines.push("Host (serving this computer's phones): off (`manina remote setup` enables it over Tailscale)")
       }
@@ -257,7 +345,17 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       }
       out.print(
         {
-          host: host ? { enabled: true, url: host.url, hosts: host.hosts, via: host.via, token: host.token, prompt } : { enabled: false },
+          host: host
+            ? {
+                enabled: true,
+                url: host.url,
+                hosts: host.hosts,
+                phones: host.phones ?? null,
+                via: host.via,
+                onboardUrl: link ?? null,
+                onboardExpiresAt: activeOnboard ? new Date(activeOnboard.expiresAt).toISOString() : null,
+              }
+            : { enabled: false },
           client: client
             ? {
                 connected: true,
