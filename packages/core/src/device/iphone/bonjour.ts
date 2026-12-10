@@ -85,12 +85,19 @@ export function parseReplies(packets: Uint8Array[]): Receiver[] {
 /** "Manina (2)" → "Manina": the name before Bonjour renamed it. */
 const unrenamed = (name: string) => name.replace(/ \(\d+\)$/, "")
 
-/** What the network shows for the receiver announced as `name` with device id `identity`. */
-export function seenAs(receivers: Receiver[], identity: string, name: string, host = hostname()): Seen {
+/** A Manina receiver: its device id is a locally administered "02:…", its host "manina-…". */
+const manina = (r: Receiver) => /^02(:[0-9a-f]{2}){5}$/i.test(r.deviceId ?? "") || /^manina-/i.test(r.host ?? "")
+
+/**
+ * What the network shows for the receiver announced as `name` with device id `identity`. This computer's own
+ * AirPlay Receiver is a Mac's, on this host and not Manina's (this computer's other phones' receivers are not it);
+ * Windows has none.
+ */
+export function seenAs(receivers: Receiver[], identity: string, name: string, host = hostname(), windows = process.platform === "win32"): Seen {
   const mine = receivers.find((r) => r.deviceId?.toLowerCase() === identity.toLowerCase())
   const alike = receivers.filter((r) => r !== mine && unrenamed(r.name) === unrenamed(name)).map((r) => r.name)
   const local = (h: string) => h.toLowerCase().replace(/\.$/, "").replace(/\.local$/, "")
-  const own = receivers.find((r) => r !== mine && r.host && local(r.host) === local(host) && !alike.includes(r.name))
+  const own = windows ? undefined : receivers.find((r) => r !== mine && !manina(r) && r.host && local(r.host) === local(host) && !alike.includes(r.name))
   return { ...(mine ? { name: mine.name } : {}), alike: [...new Set(alike)].sort(), ...(own ? { own: own.name } : {}) }
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
-import { blockedScreen, hintFor, mirrorHint, noteOf, render, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { blockedScreen, doneLine, hintFor, mirrorHint, noteOf, notThese, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
 
@@ -48,6 +48,19 @@ test("the receiver's name is the one the network lists for its own device id, wi
     "Test-Mac.local",
   )
   expect(seen).toEqual({ name: "Manina (2)", alike: ["Manina"], own: "Test Mac" })
+})
+
+test("this computer's other phones' receivers are not its own AirPlay, a PC has none, and no name is said twice", () => {
+  const receivers = [
+    { name: "Manina", deviceId: "02:aa:aa:aa:aa:aa", host: "Test-PC.local" },
+    { name: "Manina work", deviceId: "02:cc:cc:cc:cc:cc", host: "Test-PC.local" },
+    { name: "Test Mac", deviceId: "E2:00:00:00:00:01", host: "Test-PC.local" },
+  ]
+  expect(seenAs(receivers, "02:aa:aa:aa:aa:aa", "Manina", "Test-PC.local", false).own).toBe("Test Mac")
+  expect(seenAs(receivers.slice(0, 2), "02:aa:aa:aa:aa:aa", "Manina", "Test-PC.local", false).own).toBeUndefined()
+  expect(seenAs(receivers, "02:aa:aa:aa:aa:aa", "Manina", "Test-PC.local", true).own).toBeUndefined()
+  const not = notThese({ status: phone({ receiver: "Manina", computerReceiver: "Manina work", receiversAlike: ["Manina work"] }), mac, otherPhones: [{ receiver: "Manina work", name: "work" }] })
+  expect(not).toEqual(["“Manina work” (iphone:work's)"])
 })
 
 test("an mDNS answer is read: instance names, device ids and hosts", () => {
@@ -120,6 +133,12 @@ test("state: a phone paired before holds the radio while a new name waits", () =
   expect(text).toContain("`manina iphone forget main`")
 })
 
+test("state: pairing a second phone while the first stays connected does not blame the first", () => {
+  const text = screen(view(waiting, { otherPhones: [{ receiver: "Manina", name: "main", keyboard: true }], connectedBefore: ["main"] }))
+  expect(text).not.toContain("manina iphone forget main")
+  expect(text).toContain("Nothing has paired over Bluetooth yet")
+})
+
 test("state: nothing pairs (the wrong entry tapped)", () => {
   const text = screen(view(waiting))
   expect(text).toContain("Nothing has paired over Bluetooth yet")
@@ -149,4 +168,27 @@ test("on a terminal the colour codes reach it whole: every [..m follows an ESC, 
   expect(text).toContain("\x1b[1m")
   expect(text.replace(/\x1b\[[0-9;]*m/g, "")).not.toMatch(/\[[0-9;]+m/)
   expect(text).not.toContain("\u0007")
+})
+
+test("TERM=dumb: no redraw, the plain lines once each", () => {
+  const term = process.env.TERM
+  process.env.TERM = "dumb"
+  try {
+    expect(redrawn({ isTTY: true })).toBe(false)
+  } finally {
+    if (term === undefined) delete process.env.TERM
+    else process.env.TERM = term
+  }
+  let said = ""
+  const plainScreen = new Screen(false, false, (text) => void (said += text))
+  plainScreen.draw(["Pair", "", "◐ waiting"])
+  plainScreen.draw(["Pair", "", "◐ waiting"])
+  expect(said).toBe("Pair\n\n◐ waiting\n")
+})
+
+test("piped stdout gets the last line when the phone mirrors, even with the block on a terminal", () => {
+  const done = view(phone({ mirroring: true, pointerSeen: true }))
+  expect(doneLine(done, true, false)).toBe("✓ iphone:demo is paired and mirroring.")
+  expect(doneLine(done, true, true)).toBe("")
+  expect(doneLine(done, false, true)).toContain("is paired and mirroring")
 })

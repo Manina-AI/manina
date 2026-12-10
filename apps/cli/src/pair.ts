@@ -1,7 +1,7 @@
 // `manina iphone pair`: one block that is redrawn in place while the phone pairs and starts mirroring. It names
 // exactly what to choose on the iPhone (the Bluetooth name, and the receiver as the network lists it now), what
-// not to choose beside it, and counts down the pairing window. Piped or with NO_COLOR: the same words without
-// colour, the steps said once and each new status line once.
+// not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
+// without colour or cursor moves, the steps said once and each new status line once.
 import { allDone, connectSteps, currentStep, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
@@ -49,6 +49,8 @@ export interface PairView {
   mac?: MacState
   /** This computer's other phones, by receiver: not the one to choose for this phone. */
   otherPhones?: { receiver: string; name: string; keyboard?: boolean }[]
+  /** This computer's other phones that were connected before pairing began: not taken as this iPhone. */
+  connectedBefore?: string[]
   /** Said under the block, once each: the next step after a long wait, what the phone reported. */
   notes?: string[]
   /** The command that opens the window again. */
@@ -62,22 +64,28 @@ const here = (mac?: MacState) => (mac?.windows ? "this PC" : "this Mac")
 /** The name the iPhone lists this computer under in Settings > Bluetooth: the PC's, or the Mac's computer name. */
 export const bluetoothName = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? BLUETOOTH_NAME
 
-/** The names an iPhone lists beside this phone's receiver that are not to be chosen, each with why. */
+/** This computer's own AirPlay Receiver, as the network lists it: a Mac's; a PC has none. */
+const ownAirPlay = (v: Pick<PairView, "status" | "mac">) => (v.mac?.windows ? undefined : v.status.computerReceiver)
+
+/** The names an iPhone lists beside this phone's receiver that are not to be chosen, each once with why. */
 export function notThese(v: Pick<PairView, "status" | "mac" | "otherPhones">): string[] {
   const s = v.status
-  const mine = new Set((v.otherPhones ?? []).map((p) => p.receiver))
-  return [
-    ...(v.otherPhones ?? []).filter((p) => p.receiver !== s.receiver).map((p) => [p.receiver, `iphone:${p.name}'s`]),
-    ...(s.computerReceiver ? [[s.computerReceiver, `${here(v.mac)}'s own AirPlay`]] : []),
-    ...(s.receiversAlike ?? []).filter((name) => !mine.has(name)).map((name) => [name, "another computer running Manina"]),
-  ].map(([name, why]) => `“${name}” (${why})`)
+  const own = ownAirPlay(v)
+  const said = new Map<string, string>()
+  for (const [name, why] of [
+    ...(v.otherPhones ?? []).map((p) => [p.receiver, `iphone:${p.name}'s`]),
+    ...(own ? [[own, `${here(v.mac)}'s own AirPlay`]] : []),
+    ...(s.receiversAlike ?? []).map((name) => [name, "another computer running Manina"]),
+  ] as [string, string][])
+    if (name !== s.receiver && !said.has(name)) said.set(name, why)
+  return [...said].map(([name, why]) => `“${name}” (${why})`)
 }
 
 /** The one next step when the phone is connected over Bluetooth and does not mirror. */
 export function mirrorHint(v: Pick<PairView, "status" | "mac">, st: Style): string {
   const s = v.status
   const alike = s.receiversAlike?.length ? ` Another computer on this network also runs Manina (${s.receiversAlike.map((n) => `“${n}”`).join(", ")}): ${here(v.mac)} is ${st.name(s.receiver)}.` : ""
-  const own = s.computerReceiver ? ` Mirroring to “${s.computerReceiver}” is ${here(v.mac)}'s own AirPlay: stop it and choose ${st.name(s.receiver)}.` : ""
+  const own = ownAirPlay(v) ? ` Mirroring to “${ownAirPlay(v)}” is ${here(v.mac)}'s own AirPlay: stop it and choose ${st.name(s.receiver)}.` : ""
   // On Windows the firewall may hold the receiver back: the installer's rule, or Windows' own prompt.
   const wall = v.mac?.windows ? " and allow the receiver through Windows Firewall (Allow on its prompt, or install Manina again for its rule)" : ""
   return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}${wall}.${alike}${own}`
@@ -99,7 +107,7 @@ export function hintFor(v: PairView, st: Style): string | undefined {
   if (now.key === "mirroring") return mirrorHint(v, st)
   if (now.key !== "pair") return now.stuck?.replace("/connect", `\`${v.retry}\``)
   // Another of this computer's phones is connected while this one waits: most likely this iPhone, paired before.
-  const holder = v.otherPhones?.find((p) => p.keyboard)
+  const holder = v.otherPhones?.find((p) => p.keyboard && !v.connectedBefore?.includes(p.name))
   if (holder && !v.status.paired) return connectedAs(holder.name, v.status.name)
   return !v.status.paired ? pairHint(v, st) : now.stuck
 }
@@ -180,11 +188,17 @@ export function blockedScreen(said: string, name: string | undefined, st: Style)
   ]
 }
 
+/** The block is redrawn in place where colours are allowed: a terminal, not TERM=dumb nor NO_COLOR. */
+export const redrawn = (stream: { isTTY?: boolean }) => colors(stream)
+
+/** The last line on stdout once the phone mirrors: said there unless the block already showed it on the same terminal. */
+export const doneLine = (v: PairView, redraw: boolean, stdoutTty: boolean) => (redraw && stdoutTty ? "" : statusLine(v, styleFor(false)))
+
 /** The block on stderr: redrawn in place on a terminal; piped, the steps once and each changed line once. */
-class Screen {
+export class Screen {
   private rows = 0
   private said = new Set<string>()
-  constructor(private tty: boolean, private quiet: boolean) {}
+  constructor(private tty: boolean, private quiet: boolean, private write: (text: string) => unknown = (text) => process.stderr.write(text)) {}
 
   draw(lines: string[]) {
     if (this.quiet) return
@@ -194,14 +208,14 @@ class Screen {
       for (const line of lines.slice(tail)) {
         if (line && this.said.has(line)) continue
         this.said.add(line)
-        console.error(shown(line))
+        this.write(shown(line) + "\n")
       }
       this.rows = 1
       return
     }
     const width = process.stderr.columns || 80
     const text = lines.map(shown)
-    process.stderr.write((this.rows ? `\x1b[${this.rows}A\r` : "") + "\x1b[J" + text.join("\n") + "\n")
+    this.write((this.rows ? `\x1b[${this.rows}A\r` : "") + "\x1b[J" + text.join("\n") + "\n")
     this.rows = text.reduce((n, line) => n + Math.max(1, Math.ceil(Bun.stringWidth(line) / width)), 0)
   }
 }
@@ -217,7 +231,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   const blocked = async () => (await api.get<{ said?: string }>("/others").catch(() => undefined))?.said
   let holding = await blocked()
   if (holding && (!tty0 || out.json)) throw new Error(holding)
-  const screen = new Screen(tty0, out.json)
+  const screen = new Screen(redrawn(process.stderr), out.json)
   while (holding) {
     screen.draw(blockedScreen(holding, name, styleFor(colors(process.stderr))))
     await Bun.sleep(1000)
@@ -226,7 +240,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: name === undefined ? undefined : `iphone:${name}` })
   let status: IPhoneStatus = pairing
   if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).`), 0
-  const tty = Boolean(process.stderr.isTTY)
+  const tty = redrawn(process.stderr)
   const st = styleFor(colors(process.stderr))
   const retry = `manina iphone pair${name ? " " + name : ""}`
   const notes: string[] = []
@@ -261,19 +275,19 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (now?.key !== waiting?.key) waiting = now ? { key: now.key, since: Date.now() } : undefined
     if (now && waiting && !waiting.told && Date.now() - waiting.since > HINT_MS) {
       waiting.told = true
-      note(hintFor({ status, mac, otherPhones, retry }, st))
+      note(hintFor({ status, mac, otherPhones, connectedBefore: [...connectedBefore], retry }, st))
     }
     const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
     if (pane && !opened.has(pane)) {
       opened.add(pane)
       await api.post("/mac/settings", { pane }).catch(() => {})
     }
-    const view: PairView = { status, mac, otherPhones, notes, retry, clock: tty }
+    const view: PairView = { status, mac, otherPhones, connectedBefore: [...connectedBefore], notes, retry, clock: tty }
     const done = allDone(steps)
     const over = now?.mark === "fail" || status.pairingSeconds === 0
     // Piped, the last line goes to stdout below: it is not said twice.
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - notes.length))
-    if (done) return out.print(status, tty ? "" : statusLine(view, styleFor(false))), 0
+    if (done) return out.print(status, doneLine(view, tty, Boolean(process.stdout.isTTY))), 0
     if (over) break
     await Bun.sleep(1000)
     try {

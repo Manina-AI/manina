@@ -401,8 +401,8 @@ export function createApp(options: AppOptions) {
     }
   }
   // Another Manina running on this computer (another version or config): what doctor and pairing warn about.
-  app.get("/others", (c) => {
-    const others = phones.othersRunning()
+  app.get("/others", async (c) => {
+    const others = await phones.othersRunning()
     return c.json({ others, ...(others.length ? { said: describeOthers(others, THIS_COMPUTER), stop: stopCommand(others) } : {}) })
   })
   app.post("/iphone/pair", async (c) => {
