@@ -45,6 +45,7 @@ export interface RemoteConfig {
 }
 
 export const DEFAULT_ONBOARD_TTL_MINUTES = 10
+export const DEFAULT_SHORTLINK_API = "https://manina.ai/r"
 
 export const remoteFile = () => join(configDir(), "remote.json")
 
@@ -76,6 +77,35 @@ export function generateOnboardLink(ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES): R
 
 export function onboardLinkUrl(baseUrl: string, code: string): string {
   return `${normalizeUrl(baseUrl)}/onboard/${code}`
+}
+
+/**
+ * Register a short-lived redirect (`https://manina.ai/r/<code>`) pointing to the user's own `/onboard/<code>` URL.
+ * Only the temporary redirect target is sent — never the bearer token. Falls back to `target` on failure.
+ */
+export async function shortenOnboardUrl(
+  target: string,
+  ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES,
+  apiUrl = process.env.MANINA_SHORTLINK_API || DEFAULT_SHORTLINK_API,
+  fetcher: typeof fetch = fetch,
+): Promise<{ url: string; shortened: boolean }> {
+  if (!apiUrl || apiUrl === "off" || apiUrl === "0") return { url: target, shortened: false }
+  try {
+    const res = await fetcher(apiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target, ttlSeconds: Math.round(ttlMinutes * 60) }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) return { url: target, shortened: false }
+    const data = (await res.json()) as { url?: unknown }
+    if (typeof data.url === "string" && data.url.startsWith("https://")) {
+      return { url: data.url, shortened: true }
+    }
+  } catch {
+    // Fall back to direct onboarding URL cleanly.
+  }
+  return { url: target, shortened: false }
 }
 
 export function readRemoteConfig(): RemoteConfig {
@@ -133,8 +163,8 @@ export function remoteEndpoint(): { endpoint: Endpoint; source: "env" | "config"
  * A minimal, privacy-friendly message to paste into a remote agent chat.
  * All instructions (credentials, privacy rules, Planner-first workflow, final screenshot) live inside the expiring link.
  */
-export function agentOnboardingPrompt(url: string, code: string): string {
-  return `Read ${onboardLinkUrl(url, code)} to control my phone via Manina.`
+export function agentOnboardingPrompt(linkUrl: string): string {
+  return `Read ${linkUrl} to control my phone via Manina.`
 }
 
 /**

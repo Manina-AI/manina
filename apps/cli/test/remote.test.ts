@@ -65,10 +65,14 @@ test("remote setup via Tailscale writes remote.json and prints short-lived onboa
     return { exitCode: 0, stdout: "", stderr: "" }
   }
 
+  let shortCount = 0
+  const shorten = async (_target: string) => ({ url: `https://manina.ai/r/test000${++shortCount}`, shortened: true })
+
   const setup = await runJson(["setup", "--phone", "iphone:15pro"], {
     ensureLocal: fakeLocal,
     exec,
     findTailscale: () => "/usr/bin/tailscale",
+    shorten,
   })
 
   expect(setup.code).toBe(0)
@@ -77,24 +81,25 @@ test("remote setup via Tailscale writes remote.json and prints short-lived onboa
   expect(setup.data.via).toBe("tailscale")
   expect(setup.data.localPort).toBe(43210)
   expect(setup.data.phones).toEqual(["iphone:15pro"])
-  expect(setup.data.onboardUrl).toStartWith("https://work-mac.tail999.ts.net/onboard/")
-  // Chat prompt uses the temporary onboarding link and never leaks the raw bearer token
-  expect(setup.data.prompt).toContain(setup.data.onboardUrl)
+  expect(setup.data.onboardUrl).toBe("https://manina.ai/r/test0001")
+  expect(setup.data.directOnboardUrl).toStartWith("https://work-mac.tail999.ts.net/onboard/")
+  // Chat prompt uses the temporary manina.ai shortlink and never leaks the raw bearer token
+  expect(setup.data.prompt).toBe("Read https://manina.ai/r/test0001 to control my phone via Manina.")
   expect(setup.data.prompt).not.toContain(setup.data.token)
   expect(readRemoteConfig().host?.phones).toEqual(["iphone:15pro"])
   expect(calls[1]).toEqual(["/usr/bin/tailscale", "serve", "--bg", "http://127.0.0.1:43210"])
 
   // `remote link` mints a fresh link without rotating the bearer token
-  const relink = await runJson(["link", "--ttl", "5"])
+  const relink = await runJson(["link", "--ttl", "5"], { shorten })
   expect(relink.code).toBe(0)
-  expect(relink.data.onboardUrl).not.toBe(setup.data.onboardUrl)
+  expect(relink.data.onboardUrl).toBe("https://manina.ai/r/test0002")
   expect(readRemoteConfig().host?.token).toBe(setup.data.token)
 
   // Rotate changes token immediately and mints a fresh onboarding link
-  const rotated = await runJson(["rotate"])
+  const rotated = await runJson(["rotate"], { shorten })
   expect(rotated.code).toBe(0)
   expect(rotated.data.token).not.toBe(setup.data.token)
-  expect(rotated.data.onboardUrl).not.toBe(relink.data.onboardUrl)
+  expect(rotated.data.onboardUrl).toBe("https://manina.ai/r/test0003")
   expect(readRemoteConfig().host?.token).toBe(rotated.data.token)
 
   // Off removes host config and calls tailscale serve off
@@ -109,7 +114,7 @@ test("remote setup via Tailscale writes remote.json and prints short-lived onboa
 })
 
 test("remote setup supports manual reverse-proxy mode without Tailscale", async () => {
-  const setup = await runJson(["setup", "--host", "phone.example.ts.net", "--url", "https://phone.example.ts.net"], {
+  const setup = await runJson(["setup", "--direct", "--host", "phone.example.ts.net", "--url", "https://phone.example.ts.net"], {
     ensureLocal: fakeLocal,
   })
   expect(setup.code).toBe(0)

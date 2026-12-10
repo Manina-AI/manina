@@ -9,6 +9,7 @@ export { readServerInfo, serve, webAddress, webDoor, type ServerInfo } from "./s
 export {
   agentOnboardingPrompt,
   DEFAULT_ONBOARD_TTL_MINUTES,
+  DEFAULT_SHORTLINK_API,
   generateOnboardLink,
   generateRemoteToken,
   matchesAllowedPhone,
@@ -19,6 +20,7 @@ export {
   remoteEndpoint,
   remoteFile,
   renderRemoteDocs,
+  shortenOnboardUrl,
   writeRemoteConfig,
   type RemoteClientConfig,
   type RemoteConfig,
