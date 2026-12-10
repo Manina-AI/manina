@@ -199,7 +199,7 @@ test("opened with nobody signed in, Enter signs in through the browser and the s
   const posts: string[] = []
   const api = {
     async get(path: string) {
-      if (path === "/auth") return { providers: [{ id: "manina", name: "Manina", method: "browser", connected: signedIn }], config: {} }
+      if (path === "/auth") return { providers: [{ id: "manina", name: "Manina", method: "browser", connected: signedIn }, { id: "google", name: "Google", method: "key", connected: true }], config: {} }
       if (path === "/devices") return { devices: [], problems: [], mac: {} }
       if (path === "/runs") return { runs: [] }
       if (path === "/auth/manina/login?attempt=7") return (signedIn = true) && { state: "done", email: "a@b.c" }

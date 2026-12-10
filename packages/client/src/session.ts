@@ -61,7 +61,7 @@ export interface Setup {
   actor: string
   planner: string
   mode: Mode
-  /** A provider is connected. */
+  /** Something can run a task: the Manina account, or the actor set with `manina model` (`canRun`). */
   connected: boolean
 }
 
@@ -329,8 +329,13 @@ export class Session {
         this.signingIn = undefined
         this.set({ signIn: undefined, guide: { email: now.email } })
         await this.refresh()
-        const credit = (await this.api.get<Account>("/account").catch(() => undefined))?.freeCredit?.remainingMicroUsd
-        this.say("info", `Signed in${now.email ? ` as ${now.email}` : ""}${typeof credit === "number" ? ` · free credit ${usd(credit)}` : ""}`)
+        const account = await this.api.get<Account>("/account").catch(() => undefined)
+        const email = now.email ?? account?.email
+        if (email && !now.email) this.set({ guide: { email } })
+        // What is there to spend: the free credit while some is left, else the balance.
+        const credit = account?.freeCredit?.remainingMicroUsd
+        const money = credit ? ` · free credit ${usd(credit)}` : typeof account?.balanceMicroUsd === "number" ? ` · balance ${usd(account.balanceMicroUsd)}` : ""
+        this.say("info", `Signed in${email ? ` as ${email}` : ""}${money}`)
         return this.lead()
       }
     })
@@ -352,7 +357,7 @@ export class Session {
       // Signed in elsewhere meanwhile (`manina login`, the page): the step goes, and what comes next follows.
       // A sign-in waited on here says so itself.
       const idle = () => this.view.signIn && !this.view.signIn.url
-      if (idle() && (await this.api.get<AuthState>("/auth")).providers.some((p) => p.connected) && idle()) {
+      if (idle() && canRun(await this.api.get<AuthState>("/auth")) && idle()) {
         this.set({ signIn: undefined })
         await this.refresh()
         this.say("info", "Signed in")
@@ -381,7 +386,7 @@ export class Session {
   private async refresh(): Promise<void> {
     const [auth, devices] = await Promise.all([this.api.get<AuthState>("/auth"), this.api.get<DeviceList>("/devices").catch(() => ({ devices: [], problems: [] }) as DeviceList)])
     const summary = phoneSummary(devices, this.phone)
-    const connected = auth.providers.some((p) => p.connected)
+    const connected = canRun(auth)
     const actor = auth.config.actor ?? "default"
     const planner = auth.config.planner ?? "default"
     const mode = auth.config.mode ?? "ask"
@@ -423,6 +428,8 @@ export class Session {
   hideConnect(): void {
     if (this.view.signIn) {
       this.stopSignIn()
+      // Waiting for the browser: Esc stops that, as the line says, and the steps stay; a second Esc hides them.
+      if (this.view.signIn.url) return this.set({ signIn: {} })
       return this.set({ signIn: undefined, guide: undefined })
     }
     if (!this.view.connect) return this.view.guide ? this.set({ guide: undefined }) : undefined
@@ -862,4 +869,14 @@ export class Session {
     }
     this.say("problem", `no command /${name}: /help`)
   }
+}
+
+/**
+ * Whether a task can run as things are: what the server takes as the actor when none is set is the Manina account
+ * (or a Typesafe key), so a key of another provider in the environment (a GEMINI_API_KEY, say) is no reason to skip
+ * the sign-in. An actor set by hand is the person's own choice.
+ */
+function canRun(auth: AuthState): boolean {
+  if (auth.config.actor) return true
+  return auth.providers.some((p) => (p.id === "manina" || p.id === "typesafe") && p.connected)
 }
