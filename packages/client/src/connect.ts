@@ -39,7 +39,7 @@ export interface PhoneSummary {
 }
 
 /** How long the step waited on is let be before its most common cause is said, in ms. */
-export const STUCK_MS = 30_000
+export const STUCK_MS = 20_000
 
 /** The Bluetooth helper is older than this Manina (`HELPER_OUTDATED` in the core). */
 const outdated = (bluetooth: string) => bluetooth.startsWith("the Bluetooth helper is older")
@@ -62,7 +62,8 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   const pc = mac?.windows
   const where = pc ? "PC" : "Mac"
   const here = pc ? "this PC" : "this Mac"
-  const name = pc?.name ?? "Manina"
+  // The name the iPhone shows under Bluetooth: the PC's, or the Mac's computer name.
+  const name = pc?.name ?? mac?.bluetoothName ?? "Manina"
   const steps: ConnectStep[] = []
   const bt = s?.bluetooth ?? "starting"
   const btOn = bt === "powered on"
@@ -99,7 +100,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: pc ? "this PC's name" : "it may show as this Mac's name",
+            aside: pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; under My Devices if it paired before" : "it may show as this Mac's name",
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
@@ -148,7 +149,7 @@ export function iphoneChecks(s: IPhoneStatus, mac?: MacState): Checks {
   if (checks.bluetooth && checks.keyboard && checks.mirroring) return checks
   let next: string
   if (turnedAway(s)) next = "/connect lets it in again: its pointer did not show on the picture (turn AssistiveTouch on first)"
-  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${mac?.windows?.name ?? "Manina"} → Pair`
+  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"} → Pair`
   else {
     const step = currentStep(connectSteps(s, mac).filter((step) => step.key !== "accessibility"))
     next = step ? doNext(step) : "wait a moment"

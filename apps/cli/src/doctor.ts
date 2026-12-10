@@ -105,6 +105,9 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     const hours = health?.started ? (Date.now() - health.started) / 3_600_000 : 0
     const since = !health?.started ? "" : hours < 1 ? ` for ${Math.max(1, Math.round(hours * 60))} min` : ` for ${Math.round(hours)} h`
     checks.push({ name: "server", ok: true, saw: `running${since}${health?.idle ? `; ends itself after ${health.idle} min unused` : ""}` })
+    // Another Manina on that computer holds the Bluetooth name and shows a second receiver (an older server has no /others).
+    const others = await api.get<{ said?: string; stop?: string }>("/others").catch(() => undefined)
+    if (others?.said) checks.push({ name: "server", ok: false, saw: others.said.split("\n").slice(0, -1).join("\n"), next: `stop it: ${others.stop}` })
   } catch (error) {
     checks.push({ name: "server", ok: false, saw: message(error), next: `read ${join(configDir(), "server.log")}; \`manina serve --stop\`, then any command starts it again` })
     return checks

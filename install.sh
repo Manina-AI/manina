@@ -186,7 +186,11 @@ main() {
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$home/bin/manina" ]; then
     :
   elif [ -e "$link" ] || [ -L "$link" ]; then
-    say "$link is already there and is not this install's: it was left as it is. This install's command is $home/bin/manina."
+    # Typing manina would still run that one (an older build, say): said loudly, with the one line that fixes it.
+    say ""
+    say "!! $link is another manina, not this install: typing manina still runs it."
+    say "!! To use this install instead:  ln -sf \"$home/bin/manina\" \"$link\""
+    say ""
     command=$home/bin/manina
   else
     ln -s "$home/bin/manina" "$link"
@@ -228,6 +232,7 @@ main() {
   esac
   # Another manina found first on the PATH would run instead of this one.
   found=$(command -v manina 2>/dev/null) || found=
+  [ "$command" = manina ] || found=
   case "$found" in
     "" | "$link" | "$home/bin/manina") ;;
     *)

@@ -1,11 +1,11 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
-import { allDone, connectSteps, currentStep, ServerError, STUCK_MS, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { ServerError, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, codingAgent, stat, THIS_COMPUTER } from "@manina/core"
-import type { DeviceList, IPhoneStatus, Pairing, PointerMeasured } from "@manina/contracts"
+import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
-import { failedAs } from "./ran.ts"
+import { pair } from "./pair.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (three minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
@@ -155,62 +155,4 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     out.print({ ok: true }, "ok")
   } else throw new UsageError(`unknown iphone command "${sub}"${hint(sub, SUBCOMMANDS, "iphone ")}\n${USAGE}`)
   return 0
-}
-
-const MARK: Record<ConnectStep["mark"], string> = { done: "✓", now: "◐", todo: "·", warn: "!", fail: "✕" }
-const stepLine = (step: ConnectStep) => `  ${MARK[step.mark]} ${step.where}: ${step.what}${step.aside && step.mark !== "done" ? `  (${step.aside})` : ""}`
-
-/**
- * Let an iPhone pair, and follow it there step by step as the terminal interface's /connect does: each step is said
- * again when it changes, and the most common cause when one is waited on for long. A phone that was turned away is
- * let in again first. System Settings opens where something is to be turned on or allowed on this Mac.
- */
-async function pair(api: Connection, out: Output, name?: string): Promise<number> {
-  const pairing = await api.post<Pairing>("/iphone/pair", { phone: named(name) })
-  let status: IPhoneStatus = pairing
-  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring.`), 0
-  if (pairing.advice) out.say(pairing.advice)
-  if (pairing.again) out.say(`Letting iphone:${status.name} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${status.receiver} on it again.`)
-  out.say("Connect your iPhone (three minutes to pair):")
-  let mac = await api.get<DeviceList>("/devices").then((list) => list.mac, () => undefined)
-  const shown = new Map<string, string>()
-  const opened = new Set<string>()
-  let waited: { key: string; since: number; told?: boolean } | undefined
-  for (;;) {
-    const steps = connectSteps(status, mac)
-    for (const step of steps) {
-      const line = stepLine(step)
-      if (shown.get(step.key) !== line) out.say(line)
-      shown.set(step.key, line)
-    }
-    const now = currentStep(steps)
-    if (now?.key !== waited?.key) waited = now ? { key: now.key, since: Date.now() } : undefined
-    if (now?.stuck && waited && !waited.told && Date.now() - waited.since > STUCK_MS) {
-      waited.told = true
-      out.say(`    ${now.stuck.replace("/connect", "`manina iphone pair`")}`)
-    }
-    const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
-    if (pane && !opened.has(pane)) {
-      opened.add(pane)
-      await api.post("/mac/settings", { pane }).catch(() => {})
-    }
-    if (allDone(steps)) return out.print(status, "The iPhone is paired and mirroring."), 0
-    if (now?.mark === "fail" || status.pairingSeconds === 0) break
-    await Bun.sleep(1000)
-    try {
-      const list = await api.get<DeviceList>("/devices")
-      mac = list.mac
-      status = list.devices.find((d) => d.iphone?.name === status.name)?.iphone ?? (await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: `iphone:${status.name}` })))
-    } catch (error) {
-      // A new name that no phone paired as is let go when its window closes.
-      if (!(error instanceof ServerError && error.code === "no_phone")) throw error
-      status = { ...status, paired: false, keyboard: false, pairingSeconds: 0 }
-    }
-  }
-  const retry = `manina iphone pair${name ? " " + name : ""}`
-  failedAs(turnedAway(status) ? "pointer_unseen" : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other")
-  if (turnedAway(status)) return out.print(status, `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`), 1
-  const none = `No iPhone paired within three minutes. To try again, run \`${retry}\` and on the iPhone choose ${BLUETOOTH_NAME} under Settings → Bluetooth while it waits.`
-  out.print(status, status.paired ? describe(status) : none)
-  return 1
 }

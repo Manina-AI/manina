@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
+  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, runningManinas, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
@@ -400,6 +400,11 @@ export function createApp(options: AppOptions) {
       throw error
     }
   }
+  // Another Manina running on this computer (another version or config): what doctor and pairing warn about.
+  app.get("/others", (c) => {
+    const others = runningManinas()
+    return c.json({ others, ...(others.length ? { said: describeOthers(others, THIS_COMPUTER), stop: stopCommand(others) } : {}) })
+  })
   app.post("/iphone/pair", async (c) => {
     const name = phones.pairTarget(await named(c))
     using _ = await changing(name, "paired again")

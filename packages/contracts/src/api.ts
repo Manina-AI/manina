@@ -249,6 +249,8 @@ export interface MacState {
   app: string
   /** This computer is a Windows PC, not a Mac: the name an iPhone lists it under in Settings > Bluetooth (the PC's own). */
   windows?: { name: string }
+  /** The name an iPhone lists this Mac under in Settings > Bluetooth: its computer name (System Settings > General > Sharing). */
+  bluetoothName?: string
 }
 
 /** POST /mac/settings: open a pane of this Mac's System Settings, for the person to allow or turn on something there. */
