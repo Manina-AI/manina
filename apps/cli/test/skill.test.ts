@@ -83,8 +83,9 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
 /**
  * The commands `main` hands to `connectTo` and nothing else: the stand-in is all they reach. Any other command acts
  * on this computer before or without a server (`serve --stop` ends the real one, `skill` writes files), so it is not run.
+ * `feedback` without --yes, out of a terminal, only says what it would send.
  */
-const STAND_IN = new Set(["help", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "doctor"])
+const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "doctor"])
 const STEPS = "Open Settings\nTap General\nTap About\n"
 
 function notForStandIn(line: string): string | undefined {
@@ -110,6 +111,7 @@ test("every manina command line the skill shows is taken as written by the progr
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
+    else if (line.startsWith("manina feedback")) expect([ran.code, ran.asked, ran.said]).toEqual([0, [], expect.stringContaining("Would send to the developers")])
     else if (line === "manina doctor") expect([ran.code, ran.said]).toEqual([1, expect.stringContaining("could not list devices: stand-in server")])
     else expect({ line, asked: ran.asked.length, said: ran.said }).toEqual({ line, asked: 1, said: expect.stringContaining("stand-in server") })
   }
