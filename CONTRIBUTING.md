@@ -8,6 +8,7 @@ With [Bun](https://bun.sh) 1.4 or later:
 bun install
 bun run dev version            # run from source: bun run dev <command>
 bun run web                    # open the page from source (built on the first request for a page file)
+bun run demo                   # a new user's first run in the real interface, on a scripted server: nothing real behind it
 bun run build                  # or build the programs into dist/VERSION/
 bun test && bun run typecheck  # check everything
 ```
