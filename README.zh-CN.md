@@ -93,6 +93,8 @@ Welcome to Manina   step 2 of 3
 
 ### iPhone
 
+手机设置分步教程（iPhone 和安卓）：[manina.ai/zh/docs/manina-cli#设置手机](https://manina.ai/zh/docs/manina-cli#设置手机)。
+
 iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上的 `manina` 里，登录之后如果还没有可用的手机，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
 
 ```
