@@ -7,6 +7,13 @@
   phone come by themselves, then you type a goal. Before, the steps to pair an iPhone came at once and the pairing
   window ran out while you were still signing in. A goal typed while nobody is signed in leads to the sign-in in
   place of the server's refusal. `/login` alone signs in from the interface, and `manina web` has a Sign in button.
+- The three steps stay as one list until the first goal: the signed-in account is ticked, the steps to connect the
+  phone tick under the second, and the third says to type the goal.
+- The window to pair no longer runs out while you read the steps: it is opened again by itself, three times at most.
+  A phone that was turned away (AssistiveTouch was off) is let in again with Enter, without `/connect`.
+- The step to mirror says at once that the iPhone is to be on the same Wi-Fi as the computer, not after half a minute.
+- Over ssh, or on a Linux with no display, the sign-in says to open its page on this computer instead of waiting for
+  a browser that never opened.
 - The installers end by naming the one command to run next, `manina`.
 - From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
   nothing is downloaded, started or opened, and no phone is touched.

@@ -74,14 +74,19 @@ release later.
 manina
 ```
 
-The first time, it leads you through three steps, and each gives way to the next by itself:
+The first time, it leads you through three steps in one list, and each gives way to the next by itself: Enter opens
+the sign-in page, then the steps to connect your phone tick as you do them, then you type a goal.
 
 ```
-Welcome to Manina   three steps to your first task
+Welcome to Manina   step 2 of 3
 
-    ⠋ 1  Sign in             press enter: the sign-in page opens in your browser
-    · 2  Connect your phone  step by step, each one ticks by itself
-    · 3  Give it a goal      in a sentence: “Open Settings and go to Wi-Fi”
+    ✓ 1  Sign in               you@example.com
+    ⠋ 2  Connect your iPhone   each step ticks by itself
+         ✓ Mac: Bluetooth on, permission given
+         ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+         · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+         · iPhone: Control Centre → Screen Mirroring → Manina
+    · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
 Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)).

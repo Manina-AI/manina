@@ -45,7 +45,10 @@ to connect an iPhone under the box (Esc hides them, `/connect` shows them again;
 `manina iphone pair` prints them). Each step says where (Mac, PC or iPhone) and the exact menu path, ticks by itself
 when it is done, and when one has waited half a minute the most common cause is said under it. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
-mirroring becomes the only one let in.
+mirroring becomes the only one let in. While the steps are shown in `manina`, a window that ran out is opened again
+by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
+nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
+the second.
 
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.

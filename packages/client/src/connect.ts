@@ -122,7 +122,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     where: "iPhone",
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
-    ...(why && !s?.mirroring ? { aside: why } : {}),
+    ...(s?.mirroring ? {} : { aside: why ?? `on the same Wi-Fi as ${here}` }),
     stuck: `${receiver} not listed? The iPhone and ${here} must be on the same Wi-Fi.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.

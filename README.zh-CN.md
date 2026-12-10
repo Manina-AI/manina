@@ -73,14 +73,18 @@ irm https://manina.ai/install.ps1 | iex
 manina
 ```
 
-第一次打开时，它会带你走完三步，每一步做完自动进入下一步：
+第一次打开时，它用一张清单带你走完三步，每一步做完自动进入下一步：按回车打开登录页，接着连接手机的步骤随你完成逐个打勾，然后输入目标。
 
 ```
-Welcome to Manina   three steps to your first task
+Welcome to Manina   step 2 of 3
 
-    ⠋ 1  Sign in             press enter: the sign-in page opens in your browser
-    · 2  Connect your phone  step by step, each one ticks by itself
-    · 3  Give it a goal      in a sentence: “Open Settings and go to Wi-Fi”
+    ✓ 1  Sign in               you@example.com
+    ⠋ 2  Connect your iPhone   each step ticks by itself
+         ✓ Mac: Bluetooth on, permission given
+         ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+         · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+         · iPhone: Control Centre → Screen Mirroring → Manina
+    · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
 任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。在界面之外用 `manina login` 登录，`manina auth` 显示已连接的内容。

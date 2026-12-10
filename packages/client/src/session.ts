@@ -7,7 +7,7 @@ import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepWords, usd } from "./faceplate.ts"
 import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
-import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, type ConnectStep } from "./connect.ts"
+import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, turnedAway, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
 export function whenNext(row: ScheduleState["schedules"][number]): string {
@@ -116,6 +116,11 @@ export interface View {
   connect?: Connecting
   /** The step to sign in, while it is shown: it comes before the steps to connect a phone. */
   signIn?: SigningIn
+  /**
+   * The first steps are shown as one list (sign in, connect a phone, give it a goal), from an opening with nobody
+   * signed in until the first goal or Esc. `email`: who signed in here.
+   */
+  guide?: { email?: string }
   /** The program should end. */
   quit: boolean
 }
@@ -203,6 +208,9 @@ export class Session {
   private opened = new Set<string>()
   /** The sign-in that is waited on: the server's number for it. */
   private signingIn?: number
+  /** How often the window to pair was opened again by itself since the steps were shown, and whether it is being now. */
+  private reopened = 0
+  private reopening = false
 
   constructor(private api: SessionApi, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
@@ -281,11 +289,12 @@ export class Session {
    */
   private async lead(): Promise<void> {
     if (this.view.run) return
-    if (this.view.setup && !this.view.setup.connected) return this.set({ signIn: {} })
+    if (this.view.setup && !this.view.setup.connected) return this.set({ signIn: {}, guide: this.view.guide ?? {} })
     const list = this.view.devices
     if (!list || list.devices.some(isReady)) return
     if (list.mac) return this.connect(undefined, true)
-    if (!list.devices.length) this.say("info", "No phone yet: plug in an Android phone with USB debugging on.")
+    // The list of first steps says it, where it is shown.
+    if (!list.devices.length && !this.view.guide) this.say("info", "No phone yet: plug in an Android phone with USB debugging on.")
   }
 
   /**
@@ -298,7 +307,7 @@ export class Session {
       const started = await this.api.post<Extract<SignIn, { state: "waiting" }>>("/auth/manina/login", {})
       const opened = this.options.open ? this.options.open(started.url) !== false : false
       this.signingIn = started.attempt
-      this.set({ signIn: { url: started.url, opened } })
+      this.set({ signIn: { url: started.url, opened }, guide: this.view.guide ?? {} })
       const path = `/auth/manina/login?attempt=${started.attempt}`
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, this.options.signInMs ?? 1000))
@@ -312,7 +321,7 @@ export class Session {
         }
         if (now?.state !== "done") continue
         this.signingIn = undefined
-        this.set({ signIn: undefined })
+        this.set({ signIn: undefined, guide: { email: now.email } })
         await this.refresh()
         const credit = (await this.api.get<Account>("/account").catch(() => undefined))?.freeCredit?.remainingMicroUsd
         this.say("info", `Signed in${now.email ? ` as ${now.email}` : ""}${typeof credit === "number" ? ` · free credit ${usd(credit)}` : ""}`)
@@ -397,6 +406,7 @@ export class Session {
     this.connectFor = spec ?? device?.id
     this.hidden = false
     this.waited = undefined
+    this.reopened = 0
     this.set({ connect: { steps: [], note } })
     await this.poll()
     this.followSteps()
@@ -406,11 +416,11 @@ export class Session {
   hideConnect(): void {
     if (this.view.signIn) {
       this.stopSignIn()
-      return this.set({ signIn: undefined })
+      return this.set({ signIn: undefined, guide: undefined })
     }
-    if (!this.view.connect) return
+    if (!this.view.connect) return this.view.guide ? this.set({ guide: undefined }) : undefined
     this.hidden = true
-    this.set({ connect: undefined })
+    this.set({ connect: undefined, guide: undefined })
   }
 
   /** The steps as the phones are now: ticked when done, the most common cause said when one is waited on long. */
@@ -421,13 +431,21 @@ export class Session {
     if (device && allDone(steps)) {
       this.set({ connect: undefined })
       this.connectFor = undefined
-      return this.say("info", `${iphoneLabel(device)} is ready: type a goal to start.`)
+      // The list of first steps says it, where it is shown.
+      return this.view.guide ? undefined : this.say("info", `${iphoneLabel(device)} is ready: type a goal to start.`)
     }
     const now = currentStep(steps)
     const at = this.now()
     if (now?.key !== this.waited?.key) this.waited = now ? { key: now.key, since: at } : undefined
     const stuck = now && this.waited && at - this.waited.since > STUCK_MS ? now.stuck : undefined
     this.set({ connect: { ...this.view.connect, steps, stuck } })
+    // The window to pair ran out while the steps are still read: it is opened again, a few times, without /connect.
+    const status = device?.iphone
+    if (now?.key === "pair" && status && !status.paired && !status.pairingSeconds && !turnedAway(status) && this.reopened < 3 && !this.reopening) {
+      this.reopened++
+      this.reopening = true
+      void this.api.post("/iphone/pair", { phone: this.connectFor ?? device.id }).catch(() => {}).finally(() => (this.reopening = false))
+    }
     // Where something is to be turned on or allowed on this Mac, its pane opens: once in a session.
     const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
     if (pane && !this.opened.has(pane)) {
@@ -443,7 +461,15 @@ export class Session {
   async submit(text: string, since = this.now()): Promise<void> {
     const line = text.trim()
     // Enter alone, while the step to sign in is shown, signs in.
-    if (!line) return this.view.signIn && !this.view.signIn.url ? this.signIn() : undefined
+    if (!line) {
+      if (this.view.signIn) return this.view.signIn.url ? undefined : this.signIn()
+      // Enter alone, on a phone that was turned away: it is let in again, as /connect does.
+      if (!this.view.run && this.view.connect?.steps.some((step) => step.key === "pair" && step.mark === "fail")) {
+        const named = this.connectFor?.startsWith("iphone:") ? this.connectFor.slice("iphone:".length) : undefined
+        return this.attempt(() => this.connect(named, true))
+      }
+      return
+    }
     if (line.startsWith("/")) {
       // A command that answers is said first; one that only sets something says nothing, and the view shows the setting.
       const mine = this.commanding.then(() => {
@@ -543,6 +569,7 @@ export class Session {
   private async start(task: { goal: string; steps?: string; phone?: string; intentId?: string }): Promise<void> {
     if (this.view.run) return this.say("problem", "a task is going on here: /stop it, or type a message to change it")
     this.say("goal", task.goal)
+    if (this.view.guide) this.set({ guide: undefined })
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
     this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "", queued: [] } })
     try {
