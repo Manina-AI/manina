@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Remote access over Tailscale: `manina remote setup` exposes the local server on your tailnet via `tailscale serve`
+  with a persistent bearer token and prints a one-message onboarding prompt for remote agents (`manina remote status`,
+  `rotate`, `off`, `connect`, `disconnect`, plus `MANINA_URL` / `MANINA_TOKEN`).
+
 ## 0.2.5 · 2026-12-10
 
 - Windows: `manina` no longer opens an empty console window for each of the server's helpers (`manina-helper` and

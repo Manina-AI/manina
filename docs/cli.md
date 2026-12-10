@@ -545,3 +545,29 @@ The choice is kept in `manina.json` in the config dir, where a provider of your 
 The last is then an actor like `typesafe`.
 
 </details>
+
+## Remote access over Tailscale
+
+By default, the Manina server listens on `127.0.0.1` only and rejects requests carrying any other `Host` header. To let
+a remote agent or another machine on your Tailscale network control the phones attached to this computer:
+
+```sh
+manina remote setup
+```
+
+`manina remote setup` starts the local server if needed, generates a persistent bearer token in `remote.json` (`0600`),
+exposes the server over HTTPS on your tailnet with `tailscale serve --bg`, and prints a single ready-to-paste onboarding
+message for your remote agent.
+
+| Command | |
+|---|---|
+| `manina remote setup [--https-port PORT]` | expose this computer's Manina server over Tailscale Serve and print the agent onboarding prompt (`--host HOST --url URL` for a custom reverse proxy) |
+| `manina remote status` | show host-side remote access status (with onboarding prompt) and client-side remote connection |
+| `manina remote rotate` | rotate the persistent remote bearer token (effective immediately without restarting the server) |
+| `manina remote off` | turn off remote access and remove the `tailscale serve` mapping |
+| `manina remote connect URL TOKEN` | verify and save a remote Manina server for all CLI commands on this machine |
+| `manina remote disconnect` | clear the saved remote server and return to the local `127.0.0.1` server |
+
+On a remote machine or agent container, you can either save the connection with `manina remote connect URL TOKEN` or
+pass `MANINA_URL` and `MANINA_TOKEN` per command (`MANINA_LOCAL=1` forces the local server). Every request still
+requires the bearer token, and requests with an unconfigured `Host` header are refused with `403`.

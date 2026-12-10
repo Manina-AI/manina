@@ -5,6 +5,7 @@ import { configDir, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
+import { remoteEndpoint } from "./remote.ts"
 import { alive, endpoint, readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
 import { compiled } from "./web.ts"
@@ -32,11 +33,9 @@ function health(info: ServerInfo): Promise<Health | undefined> {
 
 /**
  * Connect to the server on this computer, starting it when it is not running (or is another version with no task
- * going on). It stays up after the client leaves: it is what holds the phone. Each request carries `statsHeaders`,
- * the first one (whether it is running) too. One of another version with a task going on is used as it is: that is
- * said once on stderr, and with any refusal of it.
+ * going on). Always targets 127.0.0.1 even when a remote server is configured.
  */
-export async function connect(way?: Way): Promise<Connection> {
+export async function connectLocal(way?: Way): Promise<Connection> {
   const now = await current()
   if (now) return new Connection(endpoint(now), statsHeaders(way))
   const info = await alone(start)
@@ -46,6 +45,16 @@ export async function connect(way?: Way): Promise<Connection> {
   const note = info.version === VERSION ? "the Manina server running is from before several iPhones: it is replaced once its task ends" : `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
   process.stderr.write(`manina: ${note}\n`)
   return new Connection(endpoint(info), statsHeaders(way), note, !said?.iphones)
+}
+
+/**
+ * Connect to the configured remote server (MANINA_URL + MANINA_TOKEN, or saved via `manina remote connect`),
+ * or to the local server on this computer, starting it when needed.
+ */
+export async function connect(way?: Way): Promise<Connection> {
+  const remote = remoteEndpoint()
+  if (remote) return new Connection(remote.endpoint, statsHeaders(way))
+  return connectLocal(way)
 }
 
 /** Whether the server says a task is going on in it; a server that does not say has none. */

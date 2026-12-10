@@ -10,6 +10,7 @@ import {
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
+import { normalizeHost, readRemoteConfig } from "./remote.ts"
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
@@ -44,6 +45,11 @@ export interface AppOptions extends Partial<RunDeps> {
   iphoneInput?: (line: string) => Promise<void>
   /** What reads the text on a picture (tests give their own). */
   readText?: (view: View, signal?: AbortSignal, phone?: DirectDevice) => Promise<Seen[]>
+  /**
+   * Optional remote access configuration (extra allowed Host headers and persistent bearer token).
+   * Read dynamically on each request by default so `manina remote setup/rotate/off` takes effect without restarting.
+   */
+  remote?: () => { token: string; hosts: string[] } | undefined
 }
 
 /** How many looks a label gets to stand still before a tap on it, and the time between them. */
@@ -154,10 +160,26 @@ export function createApp(options: AppOptions) {
   let attempts = 0
   const app = new Hono()
 
+  const remoteAccess =
+    options.remote ??
+    (() => {
+      const host = readRemoteConfig().host
+      return host?.enabled ? { token: host.token, hosts: host.hosts } : undefined
+    })
+
+  const tokenMatches = (given: Buffer, wanted: string) => {
+    const target = Buffer.from(wanted)
+    return given.length === target.length && timingSafeEqual(given, target)
+  }
+
   // Asked for by another name, the request came from a page that had that name pointed at this computer (the
-  // browser then takes that page and this server for one site). Nothing is answered to it.
+  // browser then takes that page and this server for one site). Nothing is answered to it unless that host is
+  // explicitly allowed by `manina remote`.
   app.use(async (c, next) => {
-    if (!HERE.has(new URL(c.req.url).hostname)) return c.json({ error: "this server answers on 127.0.0.1 only" }, 403, { "Cache-Control": "no-store" })
+    const hostname = normalizeHost(new URL(c.req.url).hostname)
+    const remote = remoteAccess()
+    const allowed = HERE.has(hostname) || Boolean(remote?.hosts.some((h) => normalizeHost(h) === hostname))
+    if (!allowed) return c.json({ error: "this server answers on 127.0.0.1 only" }, 403, { "Cache-Control": "no-store" })
     await next()
     // A browser is a client now, and keeps what it is sent unless told not to: nothing this server says (a
     // picture of the phone's screen, the history, a refusal) is to stay in a browser's cache.
@@ -172,8 +194,9 @@ export function createApp(options: AppOptions) {
 
   app.use(async (c, next) => {
     const given = Buffer.from(c.req.header("authorization")?.replace(/^Bearer /, "") ?? "")
-    const wanted = Buffer.from(options.token)
-    if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return c.json({ error: "unauthorized" }, 401)
+    const remote = remoteAccess()
+    const ok = tokenMatches(given, options.token) || Boolean(remote?.token && tokenMatches(given, remote.token))
+    if (!ok) return c.json({ error: "unauthorized" }, 401)
     // A client whose stats are off by its environment: this server sends none from now on.
     if (c.req.header(STATS_HEADERS.off)) holdStatsOff()
     await next()
