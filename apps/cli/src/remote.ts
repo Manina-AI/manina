@@ -159,7 +159,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
 
       writeRemoteConfig({ ...existing, host: hostConfig })
       const link = onboardLinkUrl(hostConfig.url, onboard.code)
-      const prompt = agentOnboardingPrompt(hostConfig.url, onboard.code, ttl)
+      const prompt = agentOnboardingPrompt(hostConfig.url, onboard.code)
       const lines = [
         `Remote access is on (${hostConfig.via}).`,
         `  URL:    ${hostConfig.url}`,
@@ -202,7 +202,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       const host: RemoteHostConfig = { ...existing.host, onboard }
       writeRemoteConfig({ ...existing, host })
       const link = onboardLinkUrl(host.url, onboard.code)
-      const prompt = agentOnboardingPrompt(host.url, onboard.code, ttl)
+      const prompt = agentOnboardingPrompt(host.url, onboard.code)
       out.print(
         {
           ok: true,
@@ -255,7 +255,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       const host: RemoteHostConfig = { ...existing.host, token, onboard }
       writeRemoteConfig({ ...existing, host })
       const link = onboardLinkUrl(host.url, onboard.code)
-      const prompt = agentOnboardingPrompt(host.url, onboard.code, ttl)
+      const prompt = agentOnboardingPrompt(host.url, onboard.code)
       out.print(
         {
           ok: true,

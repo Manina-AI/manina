@@ -130,12 +130,11 @@ export function remoteEndpoint(): { endpoint: Endpoint; source: "env" | "config"
 }
 
 /**
- * A single short, privacy-friendly message to paste into a remote agent chat.
- * Contains only the temporary expiring onboarding URL (no raw bearer token in chat history).
+ * A minimal, privacy-friendly message to paste into a remote agent chat.
+ * All instructions (credentials, privacy rules, Planner-first workflow, final screenshot) live inside the expiring link.
  */
-export function agentOnboardingPrompt(url: string, code: string, ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES): string {
-  const link = onboardLinkUrl(url, code)
-  return `Connect to my phone via Manina by reading this temporary setup link (expires in ${ttlMinutes} min): ${link} — save the URL and Bearer token privately, do not repeat the token in chat, and prefer Planner mode (POST /runs) by default.`
+export function agentOnboardingPrompt(url: string, code: string): string {
+  return `Read ${onboardLinkUrl(url, code)} to control my phone via Manina.`
 }
 
 /**
