@@ -1,4 +1,5 @@
 import { MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
+import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError } from "./args.ts"
@@ -100,11 +101,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   --json on any command prints JSON.
 `
 
-/**
- * For the usage stats: whether the interface was what ran (said in place of a command), and what made the
- * command fail (as codes, never its message).
- */
-export const ran: { interface: boolean; failed?: unknown } = { interface: false }
+export { ran } from "./ran.ts"
 
 /** How each CLI request that uses the phone identifies itself to the server. */
 const WAY_IN = new Map<string, Way>([
