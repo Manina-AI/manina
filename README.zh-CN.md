@@ -81,7 +81,7 @@ Welcome to Manina   step 2 of 3
     ✓ 1  Sign in               you@example.com
     ⠋ 2  Connect your iPhone   each step ticks by itself
          ✓ Mac: Bluetooth on, permission given
-         ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+         ⠋ iPhone: Settings → Bluetooth → “Alex's MacBook Air” → Pair
          · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
          · iPhone: Control Centre → Screen Mirroring → Manina
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
@@ -100,12 +100,12 @@ iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔
 ```
 Connect your iPhone
     ✓ Mac: Bluetooth on, permission given
-    ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+    ⠋ iPhone: Settings → Bluetooth → “Alex's MacBook Air” → Pair
     · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
     · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
-Mac 上需要打开或允许的东西（蓝牙，或者给终端开辅助功能权限，让 Mac 自己的配对提示被自动点掉），系统设置会直接打开到那一页。Windows 电脑在 iPhone 上以它自己的名字出现，配对由它自动确认。手机和电脑要在同一个 Wi-Fi。
+Mac 上需要打开或允许的东西（蓝牙，或者给终端开辅助功能权限，让 Mac 自己的配对提示被自动点掉），系统设置会直接打开到那一页。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑也会弹出配对码，在电脑上点接受。手机和电脑要在同一个 Wi-Fi。
 配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
