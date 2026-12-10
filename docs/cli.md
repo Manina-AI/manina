@@ -1,6 +1,6 @@
 # Using Manina
 
-The [README](../README.md) is the quick start: install, connect a phone, sign in, a first task. This is the rest of
+The [README](../README.md) is the quick start: install, open `manina`, sign in, connect a phone, a first task. This is the rest of
 using Manina from the command line: pairing in detail, the two ways to use the phone, what a run asks before doing,
 the limits, every command, and models of your own. What Manina keeps and sends is in [data.md](data.md).
 
@@ -38,12 +38,17 @@ would replace that server and end its task.
 
 ## Pairing an iPhone
 
-On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`: with no phone ready it shows the steps
+On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`. While nobody is signed in it shows the
+step to sign in first (Enter opens the page in your browser; Esc hides it, `/login` brings it back), and a goal typed
+then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` prints them). Each step says where (Mac, PC or iPhone) and the exact menu path, ticks by itself
 when it is done, and when one has waited half a minute the most common cause is said under it. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
-mirroring becomes the only one let in.
+mirroring becomes the only one let in. While the steps are shown in `manina`, a window that ran out is opened again
+by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
+nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
+the second.
 
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.

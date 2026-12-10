@@ -192,3 +192,34 @@ test("an answer counts only when it was typed after the question was there, and 
   expect(posts().slice(1)).toEqual([["POST", "/runs/run-1/message", { text: "not that one" }], ["POST", "/runs/run-1/answer", { id: 9, yes: true }]])
   await say({ type: "end", result: result() })
 })
+
+test("opened with nobody signed in, Enter signs in through the browser and the steps to connect a phone follow", async () => {
+  let signedIn = false
+  const opened: string[] = []
+  const posts: string[] = []
+  const api = {
+    async get(path: string) {
+      if (path === "/auth") return { providers: [{ id: "manina", name: "Manina", method: "browser", connected: signedIn }], config: {} }
+      if (path === "/devices") return { devices: [], problems: [], mac: {} }
+      if (path === "/runs") return { runs: [] }
+      if (path === "/auth/manina/login?attempt=7") return (signedIn = true) && { state: "done", email: "a@b.c" }
+      if (path === "/account") return { freeCredit: { remainingMicroUsd: 2_000_000 } }
+      throw new ServerError("no such thing: " + path, 404)
+    },
+    async post(path: string) {
+      posts.push(path)
+      return path === "/auth/manina/login" ? { state: "waiting", attempt: 7, url: "https://manina.ai/cli/login" } : {}
+    },
+  } as unknown as Connection
+  const session = new Session(api, { version: "1.2.3", pollMs: 0, signInMs: 1, open: (url) => void opened.push(url) })
+  await session.open()
+  // The step to sign in comes first: no window to pair is opened yet.
+  expect(session.view.signIn).toEqual({})
+  expect(posts).toEqual([])
+  await session.submit("")
+  expect(opened).toEqual(["https://manina.ai/cli/login"])
+  expect(session.view.lines.at(-1)!.text).toBe("Signed in as a@b.c · free credit $2.00")
+  expect(session.view.signIn).toBeUndefined()
+  expect(session.view.connect).toBeDefined()
+  expect(posts).toEqual(["/auth/manina/login", "/iphone/pair"])
+})
