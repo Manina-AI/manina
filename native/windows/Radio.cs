@@ -92,6 +92,11 @@ sealed class Radio
             sessions[id]?.Dispose();
             sessions.Remove(id);
         }
+        foreach (var id in devices.Keys.Where(id => !owners.Contains(id)).ToList())
+        {
+            devices[id].Dispose();
+            devices.Remove(id);
+        }
     }
 
     static void Setup(string stage) => Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = stage });

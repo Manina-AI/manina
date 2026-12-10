@@ -133,7 +133,8 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "pair") return pair(api, out, rest[0])
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
-    out.print(status, `Forgotten. To remove the pairing itself, forget ${BLUETOOTH_NAME} in the iPhone's Bluetooth settings and the iPhone in ${THIS_COMPUTER}'s.`)
+    const shown = status.computerReceiver && status.computerReceiver !== BLUETOOTH_NAME ? `${status.computerReceiver} (or ${BLUETOOTH_NAME})` : BLUETOOTH_NAME
+    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} in the iPhone's Bluetooth settings and the iPhone in ${THIS_COMPUTER}'s.`)
   } else if (sub === "shot") {
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest

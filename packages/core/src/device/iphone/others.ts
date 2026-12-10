@@ -25,15 +25,33 @@ function kind(command: string): OtherManina["what"] | undefined {
 
 /**
  * The Manina processes in `ps -axo pid=,ppid=,command=` (or the same three columns from Windows) that are not
- * `self` nor started by it.
+ * `self`, an ancestor wrapper that started `self` (such as a scheduled task's shell or `bun run`), nor a descendant
+ * started by `self`.
  */
 export function otherManinas(listing: string, self: number): OtherManina[] {
-  const found: OtherManina[] = []
+  const rows: { pid: number; ppid: number; command: string }[] = []
+  const parent = new Map<number, number>()
   for (const line of listing.split(/\r?\n/)) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line)
     if (!match) continue
-    const [pid, ppid, command] = [Number(match[1]), Number(match[2]), match[3]!.trim()]
-    if (pid === self || ppid === self) continue
+    const pid = Number(match[1])
+    const ppid = Number(match[2])
+    rows.push({ pid, ppid, command: match[3]!.trim() })
+    parent.set(pid, ppid)
+  }
+  const ownTree = new Set<number>([self])
+  for (let cur = parent.get(self); cur !== undefined && !ownTree.has(cur); cur = parent.get(cur)) ownTree.add(cur)
+  const startedBySelf = (pid: number): boolean => {
+    const seen = new Set<number>()
+    for (let cur: number | undefined = pid; cur !== undefined && !seen.has(cur); cur = parent.get(cur)) {
+      if (cur === self) return true
+      seen.add(cur)
+    }
+    return false
+  }
+  const found: OtherManina[] = []
+  for (const { pid, command } of rows) {
+    if (ownTree.has(pid) || startedBySelf(pid)) continue
     const what = kind(command)
     if (!what) continue
     const path = (/^"([^"]+)"/.exec(command)?.[1] ?? command.split(/\s+/)[0])!

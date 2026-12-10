@@ -28,26 +28,51 @@ export const macos: Host = {
    */
   followPairing(pairing) {
     const predicate = 'process == "bluetoothd" AND (eventMessage CONTAINS "Denying pairing request from device" OR eventMessage CONTAINS "Displaying pairing request alert")'
-    let watcher
+    let confirming = false
+    let lastConfirmedAt = 0
+    const runConfirm = (tries: number) => {
+      if (confirming || Date.now() - lastConfirmedAt < 3000) return
+      confirming = true
+      void confirm(pairing, tries)
+        .then((clicked) => {
+          if (clicked) lastConfirmedAt = Date.now()
+        })
+        .finally(() => {
+          confirming = false
+        })
+    }
+    // Newer macOS releases open BluetoothUIServer without logging "Displaying pairing request alert" from bluetoothd:
+    // check for the prompt directly while a pairing window is open, and do nothing at all outside one.
+    const poll = setInterval(() => {
+      if (pairing.wanted()) runConfirm(1)
+    }, 1500)
+    poll.unref?.()
+    let watcher: ReturnType<typeof Bun.spawn> | undefined
     try {
       watcher = Bun.spawn(["/usr/bin/log", "stream", "--style", "compact", "--predicate", predicate], { stdin: "ignore", stdout: "pipe", stderr: "ignore" })
     } catch {
-      return () => {}
+      return () => clearInterval(poll)
     }
-    void (async () => {
-      let buffer = ""
-      for await (const chunk of watcher.stdout.pipeThrough(new TextDecoderStream())) {
-        buffer += chunk
-        for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
-          const line = buffer.slice(0, end)
-          if (line.includes("Denying pairing request")) {
-            const id = /device "([0-9A-Fa-f-]{36})"/.exec(line)?.[1]
-            if (id) pairing.identity(id)
-          } else if (line.includes(BUNDLE) && pairing.wanted()) void confirm(pairing)
+    if (watcher.stdout && typeof watcher.stdout !== "number") {
+      const stdout = watcher.stdout
+      void (async () => {
+        let buffer = ""
+        for await (const chunk of stdout.pipeThrough(new TextDecoderStream())) {
+          buffer += chunk
+          for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
+            const line = buffer.slice(0, end)
+            if (line.includes("Denying pairing request")) {
+              const id = /device "([0-9A-Fa-f-]{36})"/.exec(line)?.[1]
+              if (id) pairing.identity(id)
+            } else if (line.includes(BUNDLE) && pairing.wanted()) runConfirm(10)
+          }
         }
-      }
-    })()
-    return () => watcher.kill()
+      })()
+    }
+    return () => {
+      clearInterval(poll)
+      watcher?.kill()
+    }
   },
 
   /**
@@ -84,15 +109,38 @@ const PANES = {
   accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
 }
 
+/**
+ * AppleScript that clicks Connect / Pair on BluetoothUIServer's pairing sheet. Explicit loop avoids the `-1700`
+ * type-specifier error newer System Events throws on `whose name is in {...}`.
+ */
+export const CONFIRM_PAIRING_SCRIPT = [
+  'tell application "System Events"',
+  '  if not (exists process "BluetoothUIServer") then error "no prompt"',
+  '  tell process "BluetoothUIServer"',
+  '    if (count of windows) is 0 then error "no window"',
+  '    repeat with label in {"连接", "Connect", "配对", "Pair", "允许", "Allow"}',
+  '      if exists button (label as text) of window 1 then',
+  '        click button (label as text) of window 1',
+  '        return "clicked"',
+  '      end if',
+  '    end repeat',
+  '  end tell',
+  'end tell',
+  'error "no button"',
+].join("\n")
+
 /** Click Connect on the Mac's pairing prompt. The phone shows the same request, and its user confirms it there. */
-async function confirm(pairing: Pairing) {
-  const script =
-    'tell application "System Events" to tell process "BluetoothUIServer" to click (first button of window 1 whose name is in {"连接", "Connect", "配对", "Pair"})'
-  for (let i = 0; i < 10; i++) {
-    await Bun.sleep(1000)
-    const done = Bun.spawn(["/usr/bin/osascript", "-e", script], { stdout: "ignore", stderr: "ignore" })
-    if ((await done.exited) === 0) return pairing.note("confirmed the pairing request on this Mac")
+async function confirm(pairing: Pairing, tries = 10): Promise<boolean> {
+  for (let i = 0; i < tries; i++) {
+    if (tries > 1) await Bun.sleep(1000)
+    if (!pairing.wanted()) return false
+    const done = Bun.spawn(["/usr/bin/osascript", "-e", CONFIRM_PAIRING_SCRIPT], { stdout: "ignore", stderr: "ignore" })
+    if ((await done.exited) === 0) {
+      pairing.note("confirmed the pairing request on this Mac")
+      return true
+    }
   }
+  return false
 }
 
 let appPath: string | null | undefined

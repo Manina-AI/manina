@@ -11,7 +11,9 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
     6:30 AM, ending on the Alarms list".
 - **One run per app or outcome.** Split a bigger task into several runs, and look at the screen after each.
   Carry values across yourself: `manina screen`, read the picture at the path it prints (add `--text` where
-  text reading is available), put the value into the next goal.
+  text reading is available), put the value into the next goal. When a goal asks to read information off a screen,
+  let the run end on that screen rather than adding "then go back to the Home Screen" to the same run (`manina home`
+  afterward yourself), because the run's final check reads the screen where the plan ended.
 - **Your own steps**, when you already know the path: one per line in a file, then
   `manina run "Show the iOS version in Settings" --steps FILE` (`--steps -` reads them from stdin). They are a
   plan the actor gets: it may still pick another step or finish early, and a message sent to it does not rewrite
