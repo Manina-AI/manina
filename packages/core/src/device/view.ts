@@ -95,7 +95,7 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
       if (words) return words
     }
     const limit = AbortSignal.timeout(timeout)
-    const proc = Bun.spawn([program, "ocr", path], { stdout: "pipe", stderr: "pipe", signal: signal ? AbortSignal.any([signal, limit]) : limit })
+    const proc = Bun.spawn([program, "ocr", path], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal: signal ? AbortSignal.any([signal, limit]) : limit })
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
     signal?.throwIfAborted()
     if (code !== 0 && limit.aborted) throw coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")

@@ -13,7 +13,7 @@ export class Video {
 
   /** `helper`: where the host's helper program is. */
   constructor(helper: string) {
-    this.child = Bun.spawn([helper, "video"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+    this.child = Bun.spawn([helper, "video"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
     this.chunks = this.child.stdout[Symbol.asyncIterator]()
   }
 
