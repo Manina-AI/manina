@@ -6,7 +6,7 @@
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // ready and done, red for stop and for what broke.
 
-import { clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line } from "@manina/client"
+import { clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line, type SigningIn } from "@manina/client"
 import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
@@ -112,8 +112,8 @@ function Row({ line }: { line: Line }) {
     return (
       <div className="s">
         <span className="n">{s.n}</span>
-        <span className="v">{s.verb}</span>
-        <span className="t" title={s.target}>{s.target}</span>
+        <span className="v" title={s.text}>{s.text}</span>
+        <span className="t">{s.aside}</span>
         <span className="tm">{s.time}</span>
       </div>
     )
@@ -181,6 +181,52 @@ export function ConnectPanel({ connect, onHide }: { connect: Connecting; onHide:
         </div>
       ))}
       {connect.stuck && <p className="stuck">{connect.stuck}</p>}
+    </div>
+  )
+}
+
+/** The first steps while nobody is signed in, as the terminal interface shows them: to sign in, a phone, a goal. */
+export function SignInPanel({ signIn, onSignIn, onHide }: { signIn: SigningIn; onSignIn: () => void; onHide: () => void }) {
+  const waiting = Boolean(signIn.url)
+  return (
+    <div className="block connect" role="status" aria-live="polite">
+      <div className="bh">
+        <span className="l ink">Welcome to Manina</span>
+        <button className="btn" onClick={onHide}>
+          {waiting ? "Stop waiting" : "Not now"}
+        </button>
+      </div>
+      <div className="cs now">
+        <span className="m"><i className="lamp act" /></span>
+        <span>
+          <b>Sign in:</b>{" "}
+          {waiting ? (
+            <>
+              waiting for you to sign in and allow this computer.{" "}
+              <a className={signIn.opened ? undefined : "btn solid"} href={signIn.url} target="_blank" rel="noreferrer">
+                {signIn.opened ? "Open the sign-in page again" : "Open the sign-in page"}
+              </a>
+            </>
+          ) : (
+            <button className="btn solid" onClick={onSignIn}>
+              Sign in to Manina
+            </button>
+          )}
+        </span>
+      </div>
+      <div className="cs todo">
+        <span className="m">·</span>
+        <span>
+          <b>Connect your phone:</b> step by step, each one ticks by itself
+        </span>
+      </div>
+      <div className="cs todo">
+        <span className="m">·</span>
+        <span>
+          <b>Give it a goal:</b> in a sentence, such as “Open Settings and go to Wi-Fi”
+        </span>
+      </div>
+      {signIn.error && <p className="stuck">{signIn.error}. Try again.</p>}
     </div>
   )
 }
@@ -370,12 +416,17 @@ export function App({ session, api, version, frame }: { session: Session; api: A
           <footer>
             <span className="l">manina</span>
             <span className="mono">{version}</span>
+            {view.guide?.email && <span className="mono who">{[view.guide.email, view.guide.money].filter(Boolean).join(" · ")}</span>}
           </footer>
         </aside>
 
         <main className="run">
           <div className="task-content">
-            {view.connect && !run && <ConnectPanel connect={view.connect} onHide={() => session.hideConnect()} />}
+            {view.signIn && !run ? (
+              <SignInPanel signIn={view.signIn} onSignIn={() => void session.signIn()} onHide={() => session.hideConnect()} />
+            ) : (
+              view.connect && !run && <ConnectPanel connect={view.connect} onHide={() => session.hideConnect()} />
+            )}
             <div className="head">
               <span className="l">Goal</span>
               <h1 className={goal ? "goal" : "goal empty"}>{goal ?? "Say what you want done."}</h1>
@@ -408,13 +459,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                       {endedWord(ended.status)} · {ended.steps} steps · {clock(ended.seconds)}
                     </span>
                     {ended.text && <p>{ended.text}</p>}
-                    {ended.feedback && (
-                      <p>
-                        <a href={ended.feedback} target="_blank" rel="noopener noreferrer">
-                          {ended.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK}
-                        </a>
-                      </p>
-                    )}
+                    {ended.feedback && <Feedback key={ended.id} ask={ended.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK} send={(words) => session.sendFeedback(ended.id, words)} />}
                   </div>
                   <button className="btn" onClick={() => reuse(ended.goal)}>
                     Reuse goal
@@ -560,7 +605,9 @@ export function App({ session, api, version, frame }: { session: Session; api: A
               {setup && !setup.connected ? (
                 <span className="kv login">
                   <span className="l">Models</span>
-                  <span className="mono" title="No model is connected. Run manina login in a terminal.">manina login in a terminal</span>
+                  <button className="btn" title="No model is connected: sign in to the Manina account" onClick={() => say("/login")}>
+                    Sign in
+                  </button>
                 </span>
               ) : (
                 <>
@@ -606,5 +653,56 @@ export function App({ session, api, version, frame }: { session: Session; api: A
         </section>
       </div>
     </div>
+  )
+}
+
+/**
+ * Tell the developers about the task that ended: one line to write, if any, and Send. It goes with the task's steps,
+ * its log and its last screen, with no account; the page says so before it is sent.
+ */
+function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise<{ said: string; url?: string }> }) {
+  const [open, setOpen] = useState(false)
+  const [words, setWords] = useState("")
+  const [state, setState] = useState<{ sending?: boolean; said?: string; url?: string; error?: string }>({})
+  if (state.said)
+    return (
+      <p className="fb-said">
+        {state.said}
+        {state.url && (
+          <>
+            {" "}
+            <a href={state.url} target="_blank" rel="noopener noreferrer">
+              Open the issue
+            </a>
+          </>
+        )}
+      </p>
+    )
+  if (!open)
+    return (
+      <p>
+        <button type="button" className="link" onClick={() => setOpen(true)}>
+          {ask}
+        </button>
+      </p>
+    )
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    setState({ sending: true })
+    send(words.trim()).then(
+      (sent) => setState(sent),
+      // The words stay, to send again.
+      (error: Error) => setState({ error: `Not sent: ${error.message.replace(/(: try again later)?,? or (send it )?with --github.*$/, "")}. Try again in a moment.` }),
+    )
+  }
+  return (
+    <form className="fb" onSubmit={submit}>
+      <input autoFocus value={words} onChange={(e) => setWords(e.target.value)} placeholder="What went wrong? (optional)" maxLength={4000} aria-label="What went wrong" />
+      <button className="btn solid" type="submit" disabled={state.sending}>
+        {state.sending ? "Sending…" : "Send"}
+      </button>
+      {state.error && <span className="fb-note fb-error">{state.error}</span>}
+      <span className="fb-note">Sends your words, this task's steps, its log, its last screen and the phones' state (no names). No account needed.</span>
+    </form>
   )
 }

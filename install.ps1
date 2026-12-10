@@ -111,8 +111,6 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
     Write-Host 'Update it later with: manina update'
     Write-Host ''
     Write-Host 'Next (in a new terminal):'
-    Write-Host '  manina iphone pair     pair your iPhone with this PC'
-    Write-Host '  manina devices         the Android phones this computer reaches'
+    Write-Host '  manina                 open it: it leads you to sign in, connect your phone and give it a goal'
     Write-Host '  manina skill install   let Claude Code and Codex use the phone'
-    Write-Host '  manina login           sign in to the Manina account'
 }

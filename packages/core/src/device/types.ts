@@ -29,6 +29,12 @@ export interface Device {
   readonly id: string
   /** "adb" or "iphone", the way run records name the kind of phone. */
   readonly source: string
+  /**
+   * What this kind of phone does its own way that a planner cannot tell from the screen, as sentences for it: said
+   * when it checks the screen and writes the plan for what is left (an iPhone: a time wheel is set by typing, not
+   * by swiping its columns). The run loop passes it on without reading it.
+   */
+  readonly ways?: string
   /** When input and screen use separate connections, check that they reach the same phone. */
   verify?(): Promise<boolean>
   /**

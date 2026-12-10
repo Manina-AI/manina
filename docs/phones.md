@@ -1,19 +1,19 @@
 # Phones and computers
 
-Manina drives a phone from a computer. There are two kinds of phone and (for now) two computers that matter, so
+Manina drives a phone from a computer. There are two kinds of phone and two computers that matter, so
 four routes:
 
 | Route | State | What is left |
 |---|---|---|
 | Mac → iPhone | Works. Tried on an iPhone 15 Pro Max. | — |
-| Mac → several iPhones at once | Works. Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together. Not tried: a test across two accounts, and more than two phones. | [What is left](#several-iphones-from-one-mac) |
+| Mac → several iPhones at once | Works. Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together. | [Details](#several-iphones-from-one-mac) |
 | Mac → Android | Works. Tried on a Redmi Note 11 (Android 13), a Mi Note (Android 6) and the Android emulator. | — |
-| Windows → Android | The same code; the screen comes as screenshots (no video decoder there yet). **Not tried.** | [Try it](#1-android-from-windows) |
-| Windows → iPhone | Not written. | [Two native programs and one file](#2-iphone-from-windows) |
+| Windows → Android | Works. The same code; the screen comes as the video stream, decoded by the Windows helper's `video` (Media Foundation). | [How](#1-android-from-windows) |
+| Windows → iPhone | Works. Tried on Windows 11 (x64) with the PC's built-in Bluetooth. | [How it was built](#2-iphone-from-windows) |
 
 An **iOS Simulator** on a Mac is a fifth, smaller route (`--phone simulator`): for trying Manina without a phone.
-Linux drives Android with the same code and is in the same state as Windows → Android. An iPhone from Linux is
-the Windows plan with BlueZ in place of WinRT; nobody has asked for it.
+Linux drives Android with the same code, with screenshots (no helper there to decode the stream); not tried. An
+iPhone from Linux is the Windows plan with BlueZ in place of WinRT; nobody has asked for it.
 
 ## How the code is laid out for this
 
@@ -40,16 +40,20 @@ packages/core/src/device/
     hid.ts        keyboard and pointer reports
     pinyin.ts     which keys make which characters, and reading the candidate bar
     pointing.ts   finding the pointer on the mirrored picture
+    ways.ts       what iOS does its own way that a planner is told (Device.ways)
     radio.ts      ┐
     video.ts      ├ talk to the native programs through pipes (docs/native-programs.md)
     airplay.ts    ┘
     host.ts       Host: the few things that differ by computer, and which computer this is
     macos.ts      the Mac's Host
+    windows.ts    the Windows PC's Host
 native/
-  airplay/        C: the AirPlay receiver, from UxPlay. Portable source; built for macOS today.
+  airplay/        C: the AirPlay receiver, from UxPlay. Portable source; built for macOS and Windows.
   android/        scrcpy-server, run on an Android phone through adb (Apache-2.0; README says which and why)
   macos/          Swift: the Mac's helper (Bluetooth keyboard and pointer, video decoding, text recognition,
                   a simulator's input)
+  windows/        C#: the Windows helper, manina-helper.exe (Bluetooth keyboard and pointer, video decoding,
+                  Windows OCR)
   build.sh        builds both for a Mac
 apps/server/src/phones.ts   which phones this server reaches, and which one a run gets
 ```
@@ -59,12 +63,23 @@ The rules that keep it this way:
 1. **Nothing about a computer in `android.ts`.** It runs `adb`, and `adb` is the same everywhere. The one thing
    it borrows is the host's video decoder (the helper's `video`, as the iPhone's mirroring uses): where there is
    none, the phone gives screenshots instead.
-2. **Nothing about a computer in `device/iphone/` outside `host.ts` and the per-system file** (`macos.ts`). If
+2. **Nothing about a computer in `device/iphone/` outside `host.ts` and the per-system files** (`macos.ts`,
+   `windows.ts`). If
    `phone.ts` needs something that differs by computer, it becomes a member of `Host`.
 3. **No `process.platform` to decide about phones anywhere else.** The server asks `iphoneHost()`: it is
    undefined where an iPhone cannot be driven.
 4. **A native program is replaced, not branched.** Another operating system gets its own program that speaks the
    same pipes; the TypeScript above it does not change.
+5. **The run loop never asks which phone it drives.** `packages/core/src/run.ts` has no `device.source` and no
+   "on an iPhone": the checks against the goal, the look into an app just opened, the handling of repeats, plans
+   done in order and the Home Screen first are one logic for every phone. What a phone cannot do, or does its own
+   way, is a member of `Device` that the loop asks for by what it does (`pressKey`, `settle`, `blocked`,
+   `tapConfirmed`), or is inside that phone's own `open`, `back` or `home`. What a planner has to be told about a
+   phone (an iPhone's time wheel is set by typing, not by swiping) is that phone's `ways`: the loop passes it on with
+   each check and does not read it. A fix found on one phone is then a fix
+   on all of them, and is tried on both an iPhone and an Android phone before it is merged. (Until 2026-12-10 most
+   of this was for an iPhone only: on a real Android phone a run swiped an alarm's wheel to the step limit and saved
+   wrong alarms, with nothing checking.)
 
 So a new route costs: for Android, nothing; for an iPhone from another system, its native programs, one file
 beside `macos.ts`, and one line in `HOSTS` in `host.ts`.
@@ -117,15 +132,17 @@ How an Android phone is driven, on any computer:
 - **Wi-Fi.** `manina android pair HOST:PORT CODE` (Android 11+, Wireless debugging), then `manina android connect
   HOST:PORT`; Android 10 and earlier: `adb tcpip 5555` over a cable once, then `connect`.
 
-To do, on Windows:
-
-- [ ] Run the README's first task over a cable. Confirm `adb.exe` is found on the PATH, and the message when not.
-- [ ] A video decoder for Windows (Media Foundation) speaking the helper's `video` pipe, so the stream works there.
+On Windows, the helper's `video` is Media Foundation's H.264 decoder (`native/windows/Video.cs`), so the stream
+works there as on a Mac.
 
 ### 2. iPhone, from Windows
 
 Same method as the Mac: the phone mirrors its screen to the computer over AirPlay, and the computer is its
 Bluetooth keyboard and pointer. All of `device/iphone/` is reused. What is new is in `native/` and one file.
+
+**Done:** `native/windows/` (`manina-helper.exe`: `radio`, `video`, `ocr`), the receiver built for Windows, and
+`windows.ts`, shipped in the Windows release; tried on Windows 11 (x64) with the PC's built-in Bluetooth. The plan
+below is kept as it was written, for its reasons; its boxes were not ticked one by one.
 
 Everything below marked **read** comes from documentation and other projects' source, not from a Windows
 computer. The first job on a Windows computer is to turn each into **tried** or strike it out.
@@ -208,7 +225,7 @@ In order of preference:
 phone named, 6 of 6 each way, and typing went into each one's own field; one look at the screen took about 0.3 s per
 phone, 0.4 s with both at once; two runs at once with `--phone iphone:any` took one phone each and both ended `done`,
 and a third was refused at once with what each was doing; pairings were kept across server restarts, and renames
-kept mirroring. Not tried: a test across two accounts (a message from one to the other), three or four phones. One
+kept mirroring. One
 Mac holds several iPhones, each with a name (`manina iphone pair NAME`, then
 `--phone iphone:NAME`; the first is `main` unless it was paired or renamed under another, still plain `iphone` while
 it is the only one), each held on its own (`Device.id`: `iphone` for the first whatever its name, `iphone:NAME`), so
@@ -223,12 +240,25 @@ runs on two phones go at once and two on one phone do not.
   that phone. The new server with a helper from before drives one iPhone as before; with a second, the helper is
   said to be out of date (rebuild it, restart the server) and no report goes through it.
 - **Names**: 1 to 20 letters, digits and `-`, beginning with a letter or a digit (never taken for an option, and
-  one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Four iPhones at most (`MAX_IPHONES`):
-  each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at 5 frames a
-  second each), and a Bluetooth link to the one helper. Four is a guess at what a Mac's Bluetooth controller holds
-  beside its own keyboard, mouse and headphones; only two were meant to be tried.
+  one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Up to four iPhones on one computer
+  is what is recommended (`RECOMMENDED_IPHONES`), not a limit: pairing a fifth or more goes on, and the pairing says
+  once that it is past the number recommended (`advice` in the answer to `POST /iphone/pair`). Nothing else in the code
+  counts phones: each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at
+  5 frames a second each), and a Bluetooth link to the one helper, which keeps a set of phones with no number in it.
+  Four is a guess at what a Mac's Bluetooth controller holds beside its own keyboard, mouse and headphones, and at
+  the decoding one computer does with ease; past it, links that drop or pictures that come late are what to expect,
+  from the hardware, not from Manina.
 - **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
-  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
+  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address;
+  once the phone's AirPlay id is known (`mirrors`), a receiver that is not mirroring admits the next sender on the
+  local network instead (`admitKnown`), keeps it only when the session it begins has that id, and takes its address as
+  the phone's: a phone on another Wi-Fi, or with a new lease, mirrors again with nothing done on the computer. A
+  sender from another address that begins no session in 5 seconds, or one with another id, is put out and the next
+  waited for; the status says to pair again in case it was this phone, or, when the id is another of this Mac's
+  phones, which receiver to choose on it. Another phone's remembered address is no reason to refuse a phone whose
+  id is known: addresses change hands. (Tried on a 15 Pro Max, 2026-12-10: with
+  the address of another network remembered, choosing Manina mirrored at once and the new address was saved. It
+  rests on the id staying the same from one network to the next, see the list below.)
 - **Naming and renaming.** With no phone paired, `pair NAME` makes NAME the first phone (in an empty file it is
   made so; an unpaired first phone `iphone status` left there, `main`, is renamed to it); `pair` alone still gives
   `main`. `rename OLD NEW` (`IPhone.rename`, `POST /iphone/rename`) changes the name and nothing else: pairing,
@@ -281,7 +311,7 @@ runs on two phones go at once and two on one phone do not.
   picture (`pointerAnywhere`), so a travel that is another model's does not fail it. While the window is open, a sender
   that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
-  IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
+  IPv4 address (`phoneIp`) and by the AirPlay id the receiver reports as a session
   begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
   `verify`. A session from another phone's AirPlay id is not this phone's picture: it is not mirroring, and the
   person is told which name to choose. The keyboard is turned away for the pointer not showing only when the
@@ -337,7 +367,8 @@ To do, with two phones in hand:
 - [ ] A run on each at once (`--phone iphone:main`, `--phone iphone:work`): each pointer moves its own phone only.
 - [ ] The first phone choosing **Manina work** by mistake, after each has mirrored once: `work` says the picture is
       `main`'s, and nothing is turned away.
-- [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, and on Wi-Fi and on a cable.
+- [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, on Wi-Fi and on a cable, and from one
+      Wi-Fi network to another (a phone coming back from another address is let in by it).
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
 - [ ] `manina iphone pair` on the first phone while it works: nothing about it changes, and it is not turned away.
 - [ ] `manina iphone forget work`: **Manina work** leaves Screen Mirroring at once; then `pair third` with work still

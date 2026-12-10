@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, MAX_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, simulators, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, simulators, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -275,14 +275,17 @@ export class Phones {
 
   /**
    * Let an iPhone pair for a few minutes: `name`, a new one or one to pair again; with none, the only paired one
-   * (the first, when none has). One window at a time, and MAX_IPHONES at most.
+   * (the first, when none has). One window at a time. A new phone past RECOMMENDED_IPHONES pairs too, and its
+   * `advice` says so.
    */
-  pair(name?: string): IPhoneStatus {
+  pair(name?: string): Pairing {
     const paired = pairedIphones()
     const chosen = this.pairTarget(name)
-    if (!paired.includes(chosen) && paired.length >= MAX_IPHONES) {
-      throw coded(new InputError(`${THIS_COMPUTER} drives ${MAX_IPHONES} iPhones at most (${paired.join(", ")}): forget one first, \`manina iphone forget NAME\``), "input_invalid", "phones.pick")
-    }
+    const count = paired.includes(chosen) ? paired.length : paired.length + 1
+    const advice =
+      count > RECOMMENDED_IPHONES
+        ? `iphone:${chosen} is iPhone number ${count} on ${THIS_COMPUTER}: up to ${RECOMMENDED_IPHONES} on one computer is what is recommended. Pairing it anyway.`
+        : undefined
     for (const [other, { phone }] of this.held) {
       if (other !== chosen && phone.status().pairingSeconds > 0) {
         throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (three minutes at most)`), "busy", "phones.pick")
@@ -300,7 +303,7 @@ export class Phones {
     const phone = this.hold(chosen)
     phone.pair()
     this.held.get(chosen)?.watch.paired()
-    return phone.status()
+    return { ...phone.status(), ...(advice ? { advice } : {}) }
   }
 
   /**

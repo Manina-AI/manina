@@ -31,6 +31,7 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
         live.push({ id: "run-1", goal: (body as any).goal, phone: "Pixel", at: "", steps: 0 })
         return { id: "run-1", phone: "Pixel" }
       }
+      if (path === "/feedback") return (body as any).send ? { sent: { id: "fb-1", via: "feedback" } } : { draft: { words: (body as any).words, run: { id: "run-1", goal: "g", status: "done", steps: 1, notes: 0 }, logLines: 3, screenshot: false, about: "Manina 1.2.3" } }
       if (path.endsWith("/ask")) return { answer: "\u001b[2Jone step in", model: "mine/seer", sawScreen: false }
       if (path.endsWith("/message") && (body as any).text === "refuse me") throw new ServerError("this run has ended", 409)
       return { ok: true }
@@ -126,7 +127,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "info: manina 1.2.3 · type a goal, or /help",
     "goal: Open Settings and go to Wi-Fi",
     "plan: plan:\n   1. Open Settings\n   2. Tap Wi-Fi",
-    'step:  1 opened Settings  for: Open Settings',
+    'step:  1 Open Settings',
     // what the model wrote is shown without the escape that would clear the screen
     "answer: how far\n[2Jone step in\n(mine/seer answered from the steps alone)",
     expect.stringContaining("answer: run-1 · Pixel · g"),
@@ -138,7 +139,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "answer: which one\n[2Jone step in\n(mine/seer answered from the steps alone)",
     "you: yes",
     'problem: no question is waiting: "4821" was not sent',
-    "done: done · 1 step · 12s · run run-1\nWrong result? Tell the developers: /feedback run-1",
+    "done: done · 1 step · 12s · run run-1\nWrong result? Tell the developers: /feedback",
   ])
   // with no task: a stray answer is not a goal, and a question has nothing to be about
   await session.submit("y")
@@ -191,4 +192,71 @@ test("an answer counts only when it was typed after the question was there, and 
   await answered
   expect(posts().slice(1)).toEqual([["POST", "/runs/run-1/message", { text: "not that one" }], ["POST", "/runs/run-1/answer", { id: 9, yes: true }]])
   await say({ type: "end", result: result() })
+})
+
+test("/feedback shows what goes and Enter alone sends it; a goal typed instead lets it go", async () => {
+  const { session, posts } = server()
+  await session.open()
+  await session.submit("/feedback it tapped the wrong row")
+  expect(session.view.feedback).toBe(true)
+  await session.submit("")
+  expect(posts().filter(([, path]) => path === "/feedback").map(([, , body]) => (body as any).send ?? false)).toEqual([false, true])
+  expect(session.view.feedback).toBeUndefined()
+  await session.submit("/feedback")
+  await session.submit("Open Wi-Fi")
+  await session.submit("")
+  expect(posts().filter(([, path]) => path === "/feedback")).toHaveLength(3)
+})
+
+test("opened with nobody signed in, Enter signs in through the browser and the steps to connect a phone follow", async () => {
+  let signedIn = false
+  const opened: string[] = []
+  const posts: string[] = []
+  const api = {
+    async get(path: string) {
+      if (path === "/auth") return { providers: [{ id: "manina", name: "Manina", method: "browser", connected: signedIn }, { id: "google", name: "Google", method: "key", connected: true }], config: {} }
+      if (path === "/devices") return { devices: [], problems: [], mac: {} }
+      if (path === "/runs") return { runs: [] }
+      if (path === "/auth/manina/login?attempt=7") return (signedIn = true) && { state: "done", email: "a@b.c" }
+      if (path === "/account") return { freeCredit: { remainingMicroUsd: 2_000_000 } }
+      throw new ServerError("no such thing: " + path, 404)
+    },
+    async post(path: string) {
+      posts.push(path)
+      return path === "/auth/manina/login" ? { state: "waiting", attempt: 7, url: "https://manina.ai/cli/login" } : {}
+    },
+  } as unknown as Connection
+  const session = new Session(api, { version: "1.2.3", pollMs: 0, signInMs: 1, open: (url) => void opened.push(url) })
+  await session.open()
+  // The step to sign in comes first: no window to pair is opened yet.
+  expect(session.view.signIn).toEqual({})
+  expect(posts).toEqual([])
+  await session.submit("")
+  expect(opened).toEqual(["https://manina.ai/cli/login"])
+  expect(session.view.guide).toEqual({ email: "a@b.c", money: "free credit $2.00" })
+  expect(session.view.signIn).toBeUndefined()
+  expect(session.view.connect).toBeDefined()
+  expect(posts).toEqual(["/auth/manina/login", "/iphone/pair"])
+})
+
+test("manina doctor --ask runs the checks the model names on this computer and ends with its answer", async () => {
+  const { askDoctor } = await import("../src/ask-doctor.ts")
+  const sent: { turns: { tool: string; result: string }[] }[] = []
+  const api = {
+    async get(path: string) {
+      if (path === "/devices") return { devices: [{ id: "iphone", platform: "iphone", name: "Ada's iPhone", state: "connecting", iphone: { name: "main", receiver: "Manina", bluetooth: "powered on", paired: true, keyboard: true, mirroring: false, stage: "", model: "iPhone 15", phoneIp: null, pairingSeconds: 0 } }], problems: [], mac: { app: "Terminal" } }
+      throw new ServerError("no such thing: " + path, 404)
+    },
+    async post(_path: string, body: (typeof sent)[number]) {
+      sent.push(structuredClone(body))
+      return ["phones", "shell"][body.turns.length] ? { tool: ["phones", "shell"][body.turns.length]! } : { answer: "Choose Screen Mirroring → Manina on the iPhone." }
+    },
+  } as unknown as Connection
+  const notes: string[] = []
+  expect(await askDoctor(async () => api, { problem: "it never mirrors", note: (text) => notes.push(text) })).toBe("Choose Screen Mirroring → Manina on the iPhone.")
+  // What the phone is called stays here; a check this version does not have is said so, and run by nothing.
+  expect(sent[1]!.turns[0]!.result).toContain('"mirroring": false')
+  expect(sent[1]!.turns[0]!.result).not.toContain("Ada")
+  expect(sent[2]!.turns[1]).toEqual({ tool: "shell", result: "this version of Manina cannot run that check" })
+  expect(notes[0]).toBe("reading the phones")
 })

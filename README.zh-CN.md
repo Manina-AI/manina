@@ -4,9 +4,9 @@
 
 <h1>manina</h1>
 
-**在终端里使用一部真实的手机。**
+**AI 操控真机，开箱即用。**
 
-coding agent（Claude Code、Codex）也能用它：`manina skill install` 教会它们这些命令。
+用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -23,9 +23,9 @@ coding agent（Claude Code、Codex）也能用它：`manina skill install` 教�
 </div>
 
 <p align="center">
-  <img src="assets/terminal.gif" width="100%" alt="一次真实运行，三倍速：终端界面打开时是彩虹色的 Manina 标题，带版本号和手机；在底部的输入框里输入目标 “Work out 12 × 34 on the calculator”，计划出现，每次点击是一张卡片，7 步后以 DONE 结束；旁边是 iPhone 的镜像画面，显示 12×34 = 408">
+  <img src="assets/promo-demo.gif" width="100%" alt="iPhone 15 真机实跑（Manina-4B-Lite 驱动）：在 Amazon、Walmart、Target 和 Best Buy 四家商店同步对比 AirTag 四件装价格，选出支持次日达的 Walmart 并加入购物车">
 </p>
-<p align="center"><sub>在 iPhone 15 Pro Max 上的一次真实运行，三倍速播放。</sub></p>
+<p align="center"><sub>iPhone 15 真机实跑（Manina-4B-Lite 驱动，加速播放）：四家商店同步比价，并将次日达最低价加入购物车。</sub></p>
 
 ## 为什么用 Manina
 
@@ -35,7 +35,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 |---|---|---|
 | **Android 画面** | **H.264 视频流**（[scrcpy](https://github.com/Genymobile/scrcpy) 的服务端）：**每帧约 40 ms** | `adb screencap`：每张截图 400 到 1400 ms |
 | **Android 点击** | **自带一块触摸屏**（UHID）：点击像手指一样到达，没有注入事件 | 注入的 `input tap` 事件 |
-| **iPhone 画面** | **AirPlay 实时镜像**，直接投到你的 Mac | 由签名的调试辅助程序（WebDriverAgent）截图 |
+| **iPhone 画面** | **AirPlay 实时镜像**，直接投到你的 Mac 或 Windows 电脑 | 由签名的调试辅助程序（WebDriverAgent）截图 |
 | **iPhone 准备** | 蓝牙**配对一次**，从控制中心镜像 | Xcode、开发者模式、签名的辅助 App |
 | **模型** | **Manina 自己的手机模型**，专为在手机屏幕上定位和操作训练 | 通用视觉模型 |
 | **Coding agent** | `manina skill install`，支持 Claude Code 和 Codex | 不一定 |
@@ -67,11 +67,33 @@ irm https://manina.ai/install.ps1 | iex
 
 也可以在装有 Node.js 18 或更新版本的任何系统上用 npm 安装：`npm i -g manina`。以后用 `manina update` 更新到最新的正式版。
 
+## 开始
+
+```sh
+manina
+```
+
+第一次打开时，它用一张清单带你走完三步，每一步做完自动进入下一步：按回车打开登录页，接着连接手机的步骤随你完成逐个打勾，然后输入目标。
+
+```
+Welcome to Manina   step 2 of 3
+
+    ✓ 1  Sign in               you@example.com
+    ⠋ 2  Connect your iPhone   each step ticks by itself
+         ✓ Mac: Bluetooth on, permission given
+         ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+         · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+         · iPhone: Control Centre → Screen Mirroring → Manina
+    · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
+```
+
+任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。新账号有 $0.50 注册额度，最先扣用，付费前就能先试。在界面之外用 `manina login` 登录，`manina auth` 显示已连接的内容。
+
 ## 连接手机
 
 ### iPhone
 
-iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上打开 `manina`：还没有可用的手机时，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
+iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上的 `manina` 里，登录之后如果还没有可用的手机，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
 
 ```
 Connect your iPhone
@@ -87,7 +109,7 @@ Mac 上需要打开或允许的东西（蓝牙，或者给终端开辅助功能�
 
 ### Android
 
-可以从 Mac 使用（已测试，屏幕以视频流传回），也可以从 Windows 或 Linux 使用（截图方式，尚未测试）。
+可以从 Mac 或 Windows 电脑使用（屏幕以视频流传回），也可以从 Linux 使用（截图方式，尚未测试）。
 安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。或者通过 Wi-Fi（Android 11
 及以上），用 **无线调试** 里的配对码：
 
@@ -102,21 +124,9 @@ manina android connect HOST:PORT
 
 `manina devices` 列出这台电脑能连到的手机，`manina doctor` 说明哪里有问题，以及每一项下一步怎么做。
 
-## 登录
-
-```sh
-manina login              # 在浏览器里打开登录页面
-```
-
-任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。`manina auth` 显示已连接的内容。
-
 ## 第一个任务
 
-```sh
-manina
-```
-
-打开界面：用一句话输入要做的事，计划和每一步会一条条出现。任务执行中，输入的内容会修改它；Esc 停止；`/help` 列出其余命令。也可以一行完成：
+在 `manina` 里用一句话输入要做的事，计划和每一步会一条条出现。任务执行中，输入的内容会修改它；连按两次 Esc 停止；`/help` 列出其余命令。也可以一行完成：
 
 ```sh
 manina run "打开设置，进入 WLAN"
@@ -174,7 +184,7 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 - [Your data](docs/data.md)：Manina 保存和发送什么、匿名使用统计、本地服务进程如何工作
 - [CONTRIBUTING.md](CONTRIBUTING.md)：从源码运行、构建、测试、发布；其余见 [docs/](docs/README.md)
 - [CHANGELOG.md](CHANGELOG.md)：每个版本的改动
-- 有问题或缺什么？[提一个 issue](https://github.com/Manina-AI/manina/issues)，附上 `manina version`、`manina doctor` 中失败的那项检查、你预期的结果和实际发生的情况。发布前请删掉账号和设备信息。
+- 有问题或缺什么？`manina feedback ["哪里出了问题"]` 把它连同最近一次运行（另一次用 `manina feedback RUN_ID`）、Manina 版本和你的系统发给开发者，你先看到要发什么、按 Enter 才发；不需要账号（`--github` 改为打开一个 GitHub issue）。也可以自己[提一个 issue](https://github.com/Manina-AI/manina/issues)，附上 `manina version`、`manina doctor` 中失败的那项检查、你预期的结果和实际发生的情况。发布前请删掉账号和设备信息。
 
 ## Manina 全家
 

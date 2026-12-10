@@ -5,6 +5,7 @@ import type { DeviceList, IPhoneStatus, Pairing, PointerMeasured } from "@manina
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
+import { failedAs } from "./ran.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (three minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
@@ -168,6 +169,7 @@ async function pair(api: Connection, out: Output, name?: string): Promise<number
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: named(name) })
   let status: IPhoneStatus = pairing
   if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring.`), 0
+  if (pairing.advice) out.say(pairing.advice)
   if (pairing.again) out.say(`Letting iphone:${status.name} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${status.receiver} on it again.`)
   out.say("Connect your iPhone (three minutes to pair):")
   let mac = await api.get<DeviceList>("/devices").then((list) => list.mac, () => undefined)
@@ -206,6 +208,7 @@ async function pair(api: Connection, out: Output, name?: string): Promise<number
     }
   }
   const retry = `manina iphone pair${name ? " " + name : ""}`
+  failedAs(turnedAway(status) ? "pointer_unseen" : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other")
   if (turnedAway(status)) return out.print(status, `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`), 1
   const none = `No iPhone paired within three minutes. To try again, run \`${retry}\` and on the iPhone choose ${BLUETOOTH_NAME} under Settings → Bluetooth while it waits.`
   out.print(status, status.paired ? describe(status) : none)

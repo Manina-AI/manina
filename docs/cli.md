@@ -1,6 +1,6 @@
 # Using Manina
 
-The [README](../README.md) is the quick start: install, connect a phone, sign in, a first task. This is the rest of
+The [README](../README.md) is the quick start: install, open `manina`, sign in, connect a phone, a first task. This is the rest of
 using Manina from the command line: pairing in detail, the two ways to use the phone, what a run asks before doing,
 the limits, every command, and models of your own. What Manina keeps and sends is in [data.md](data.md).
 
@@ -13,7 +13,9 @@ curl -fsSL https://manina.ai/install.sh | sh
 ```
 
 It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
-release vX instead). Later, `manina update` brings it to the newest release. The website is
+release vX instead). When `~/.local/bin` is not on your PATH, it adds it in your shell's startup file (`~/.zshrc`,
+`~/.bash_profile` or `~/.bashrc`, or fish's `conf.d`), so `manina` is found in a new terminal window;
+`MANINA_NO_MODIFY_PATH=1` leaves the file alone and prints the line to add. Later, `manina update` brings it to the newest release. The website is
 [manina.ai](https://manina.ai).
 
 On Windows 10 or 11 (x64), the same in PowerShell:
@@ -38,12 +40,18 @@ would replace that server and end its task.
 
 ## Pairing an iPhone
 
-On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`: with no phone ready it shows the steps
+On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`. While nothing can run a task (no Manina
+sign-in and no actor set with `manina model`; a key of another provider in the environment does not count) it shows
+the step to sign in first (Enter opens the page in your browser; Esc stops waiting for it, a second Esc hides it,
+`/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` prints them). Each step says where (Mac, PC or iPhone) and the exact menu path, ticks by itself
 when it is done, and when one has waited half a minute the most common cause is said under it. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
-mirroring becomes the only one let in.
+mirroring becomes the only one let in. While the steps are shown in `manina`, a window that ran out is opened again
+by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
+nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
+the second.
 
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
@@ -82,16 +90,16 @@ is refused and the names are listed. `manina run "GOAL" --phone iphone:any` take
 they were paired, that is connected, mirroring and not busy, and says which (`iphone:NAME`, and `chosen` in
 `--json`; a run on an iPhone named with `--phone` says its name the same way); when none is, it is refused with
 what each one is doing. `any` and `all` cannot name a phone. One iPhone
-pairs at a time, four at most on one Mac. Manina measures each iPhone's pointer travel by itself before the first
+pairs at a time. Manina measures each iPhone's pointer travel by itself before the first
 command that moves the pointer (see below). Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together: each report reached
-only its phone, and two runs at once with `--phone iphone:any` took one phone each and both ended `done`; a test
-across two accounts (a message sent on one, received on the other) is not yet tried. The skill
+only its phone, and two runs at once with `--phone iphone:any` took one phone each and both ended `done`. The skill
 tells a coding agent how to test with two phones, such as a message sent on one arriving on the other.
 
 | Command | |
 |---|---|
 | `manina devices` | the phones this computer reaches |
 | `manina doctor` | checks the server, Bluetooth, mirroring, text reading and the account, and says when the phone was turned away because its pointer could not be seen, with the next step for each failure |
+| `manina doctor --ask ["WHAT IS WRONG"]` | Manina's model finds out why the phone does not connect: it asks for checks (those of `manina doctor`, the phones, the network, the system; it may open the window to pair), Manina runs them here and tells it what they found, and it answers with what is wrong and the steps to fix it. Signed in to the Manina account; `/diagnose` in `manina` is the same. What it sends is in [data.md](data.md) |
 | `manina iphone status [NAME]` | says what is missing, for each iPhone |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again |
@@ -130,16 +138,19 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
   and plans from the page shown.
 - **A key of the keyboard** a step names (换行, Return, the field's search or send key; delete) is pressed on the
-  Mac's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
+  computer's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
   finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
-  iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
+  iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
+  candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
-- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
-  again and start mirroring.
+- **The network:** the phone is let in by its address on the network. When that changes (another Wi-Fi, or a new
+  address on the same one), a phone that was used once is known again by the id it mirrors with: choose Screen
+  Mirroring > Manina on it as ever. A phone that is not known that way is not let in, and `manina iphone status`
+  says so: run `manina iphone pair` again and start mirroring.
 - **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
   here.
 
@@ -187,12 +198,12 @@ Esc clears what is typed; with nothing typed, Esc twice stops the task (the line
 first). `/` at the start of the box lists the commands, and after a command's name, what it takes (`/mode `,
 `/phone `, `/model `, `/login `): Enter on such a command opens its choices, Tab or Enter puts a choice in, and Enter
 runs it. They are `/phone`,
-`/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
+`/connect`, `/diagnose`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
 goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
-phone without a command typed. With no phone ready on a Mac, the steps to connect an iPhone are shown under the box
+phone without a command typed. With no phone ready on a Mac or a Windows PC, the steps to connect an iPhone are shown under the box
 ([Pairing an iPhone](#pairing-an-iphone)). A task that is waiting on a
 question when the last client following it leaves takes that as a no.
 
@@ -315,7 +326,7 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
+| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. A run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc twice or `/stop` in `manina`, Stop or Esc twice on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps (said as `step limit`) |
@@ -332,7 +343,7 @@ ask again is a new actor call, charged like any other. A 503 from Manina's API i
 lost on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges
 for one step.
 
-On an iPhone (an Android run does none of what follows):
+On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
   With a planner that sees the screen, it asks the planner to check completion up to three times per run,
@@ -378,6 +389,9 @@ On an iPhone (an Android run does none of what follows):
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
+  screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
+  when it checks counts only for the plan it writes then.)
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
@@ -390,8 +404,7 @@ What the phone and the computer must be:
 - An iPhone without a Home button (iPhone X or later, Face ID): one with a Home button is not supported.
 - An iPhone and a Mac or Windows PC on the same Wi-Fi (the same network name: a phone on another network of the same
   router does not see the receiver). The iPhone path has been tested on Apple silicon and on Windows 11 (x64) with the
-  PC's built-in Bluetooth. The Intel Mac package includes the same helpers, but control of a real iPhone on Intel is
-  untested.
+  PC's built-in Bluetooth. The Intel Mac package includes the same helpers.
 - On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years), and one
   computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
   apart by neither the phone nor Manina.
@@ -420,10 +433,10 @@ When using the phone:
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server
   refuses a second run or direct agent command on a busy phone. Separate servers do not share that lock.
 
-**Android** goes through `adb`. It is tested from a Mac, where the screen arrives as a video stream
-([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb), about 40 ms a frame
-instead of 400 to 1400 ms for a screenshot. From Windows or Linux the same code uses screenshots, and is not tried
-yet. Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in
+**Android** goes through `adb`. From a Mac or a Windows PC the screen arrives as a video stream
+([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb, decoded by Manina's helper on
+the computer), about 40 ms a frame instead of 400 to 1400 ms for a screenshot. From Linux the same code uses
+screenshots, and is not tried yet. Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in
 (Wi-Fi: `manina android pair HOST:PORT CODE`, then `manina android connect HOST:PORT`). Where the phone allows it, taps
 come from a touch screen of the phone's own (UHID), not injected events. Text in any language is pasted on
 Android 7 and later; Android 6 and earlier need [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) for it.
@@ -449,7 +462,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer, at this computer's time; the list starts each with its id and, for a run that did not finish, ends with how it ended and why; `show` takes the start of an id and tells the run in words (`--json`: the record as kept) |
-| `feedback [RUN_ID] ["WORDS"]` | tell the developers about a run (the last one unless RUN_ID, the start of its id; something shaped like an id that names no run is refused, not taken as words). It first shows what goes, in short, and sends it on Enter (Esc does not): your words, Manina's version, the OS, the phone's model, the actor and planner, the run as `runs.jsonl` keeps it (without the name you gave the iPhone), the lines of `server.log` written during that run, and a picture of its last screen when it was the last run. No GitHub account or sign-in is needed. `--show` prints all of it and sends nothing; `--yes` sends without asking (with `--json` or not in a terminal, only `--yes` sends); `--no-screenshot` leaves the picture out; `--contact EMAIL` adds where the developers may answer. It prints the feedback's id: `manina feedback --delete ID` deletes it. `--github` opens a new issue on github.com/Manina-AI/manina in your browser instead, filled in, for you to read and submit (`--no-open` prints its address). Until Manina's service takes feedback, it goes as a report of your Manina account when you are signed in, else as that GitHub issue, and it says so. A run that ends (not one you stopped) says how: `Wrong result? Tell the developers: manina feedback ID` under a done, `Not what you expected? Tell the developers: manina feedback ID` otherwise; in the interface `/feedback [ID] [WORDS]` shows what goes and `/feedback send` sends it; on the page a link opens the GitHub issue |
+| `feedback [RUN_ID] ["WORDS"]` | tell the developers about a run (the last one unless RUN_ID, the start of its id; something shaped like an id that names no run is refused, not taken as words). It first shows what goes, in short, and sends it on Enter (Esc does not): your words, Manina's version, the OS, the phone's model, the actor and planner, the run as `runs.jsonl` keeps it (without the name you gave the iPhone), the lines of `server.log` written during that run, and a picture of its last screen when it was the last run; and, while Manina's server is running, the state of the phones (each one's kind and state, and an iPhone's Bluetooth, pairing and mirroring; not its name, serial or address). No GitHub account or sign-in is needed. `--show` prints all of it and sends nothing; `--yes` sends without asking (with `--json` or not in a terminal, only `--yes` sends); `--no-screenshot` leaves the picture out; `--contact EMAIL` adds where the developers may answer. It prints the feedback's id: `manina feedback --delete ID` deletes it. `--github` opens a new issue on github.com/Manina-AI/manina in your browser instead, filled in, for you to read and submit (`--no-open` prints its address). Until Manina's service takes feedback, it goes as a report of your Manina account when you are signed in, else as that GitHub issue, and it says so. A run that ends (not one you stopped) says how: `Wrong result? Tell the developers: manina feedback ID` under a done, `Not what you expected? Tell the developers: manina feedback ID` otherwise; in the interface it says `/feedback`, about the task that just ended, and `/feedback [ID] [WORDS]` shows what goes and Enter sends it (anything else typed lets it go; `/feedback send` also sends it); on the page a link under the ended task opens a line to write in and Send, which sends the same, with no account |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
 | `android [status] [--phone android:SERIAL]`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT` | an Android phone: whether it takes input, video or screenshots, how taps arrive; pairing and connecting over Wi-Fi (a wrapper over `adb pair` and `adb connect`) |
 | `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac or a Windows PC; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
@@ -499,7 +512,7 @@ With nothing chosen:
 `manina model planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 
 The actor receives screenshots and task context. A chat planner receives the goal and, when replanning, the plan
-and recent actions. On an iPhone, a chat planner that is the actor's own model and takes pictures also receives the
+and recent actions. A chat planner that is the actor's own model and takes pictures also receives the
 screenshot when it checks whether the goal is done; no other chat planner is sent the screen.
 
 `manina login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on

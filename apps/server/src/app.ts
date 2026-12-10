@@ -2,13 +2,13 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
-import { draftFeedback, sendFeedback } from "./feedback.ts"
+import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
 import { matchesAllowedPhone, normalizeHost, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
@@ -354,6 +354,11 @@ export function createApp(options: AppOptions) {
     const going = attempt(c)
     going?.stop.abort()
     return c.json({ ok: true })
+  })
+  // One turn of asking the account's model why the phone does not connect: the client runs the checks it names.
+  app.post("/diagnose", async (c) => {
+    const body = diagnoseBody.parse(await jsonBody(c))
+    return c.json(await new Client(Session.load()).diagnose(body.problem, body.turns, c.req.raw.signal))
   })
   app.get("/account", async (c) => {
     const session = Session.load()
@@ -709,7 +714,8 @@ export function createApp(options: AppOptions) {
     const all = listRuns()
     const run = body.run ? all.find((r) => r.id === body.run) : all[0]
     if (body.run && !run) throw new InputError(`no run has the id ${body.run}`)
-    const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot })
+    const list = await phones.list().catch(() => undefined)
+    const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot, ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
     return c.json({ draft, ...(body.send ? { sent: await sendFeedback(feedback, run) } : {}) } satisfies FeedbackAnswer)
   })
 

@@ -43,7 +43,7 @@ test.skipIf(skip)("a fresh install: the newest release, checked, tried and moved
   releases.how.latest = "9.9.9"
   const done = await install()
   expect(done).toMatchObject({ code: 0, stderr: "" })
-  expect(done.stdout).toContain("Installed manina 9.9.9 in")
+  expect(done.stdout).toContain("Installed manina 9.9.9.")
   expect(readFileSync(join(done.root, "current-version"), "utf8")).toBe("9.9.9\n")
   expect(JSON.parse(readFileSync(join(done.root, "managed-install.json"), "utf8"))).toEqual({ kind: "manina-managed-install", schemaVersion: 1, layout: "versions-v1" })
   expect(readdirSync(join(done.root, "versions"))).toEqual(["9.9.9"])
@@ -52,6 +52,17 @@ test.skipIf(skip)("a fresh install: the newest release, checked, tried and moved
   expect(readlinkSync(join(done.home, ".local", "bin", "manina"))).toBe(join(done.root, "bin", "manina"))
   // Through the link, the command runs the version named, and says where the install is.
   expect(await manina(done.home, ["hi"])).toEqual({ code: 0, stdout: `9.9.9 hi root=${done.root}\n`, stderr: "" })
+})
+
+test.skipIf(skip || !existsSync("/bin/zsh"))("~/.local/bin is put on the PATH in ~/.zshrc once, and a new zsh finds manina", async () => {
+  releases.how.latest = "9.9.9"
+  const first = await install({ env: { PATH: "/usr/bin:/bin" } })
+  expect(first.stdout).toContain("Added ~/.local/bin to your PATH in ~/.zshrc.")
+  const again = await install({ home: first.home, env: { PATH: "/usr/bin:/bin" } })
+  expect(again.stdout).not.toContain("Added")
+  expect(readFileSync(join(first.home, ".zshrc"), "utf8").match(/\.local\/bin/g)).toHaveLength(1)
+  const zsh = Bun.spawnSync(["/bin/zsh", "-c", ". ~/.zshrc; command -v manina"], { env: { HOME: first.home, PATH: "/usr/bin:/bin" } })
+  expect(zsh.stdout.toString().trim()).toBe(join(first.home, ".local", "bin", "manina"))
 })
 
 test.skipIf(skip)("run again, it keeps a version that is there and whole, and moves to a newer one", async () => {

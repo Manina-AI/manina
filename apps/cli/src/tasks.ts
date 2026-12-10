@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepWords, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type AuthState, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
@@ -215,10 +215,9 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       else if (event.type === "message") say(indent("you: " + event.text))
       else if (event.type === "step") {
         const s = event.step
-        const words = stepWords(s)
-        // What was done first, then the plan line it was for; the times only for MANINA_DEBUG.
+        // The plan line, and what was done when it does not say it; the times only for MANINA_DEBUG.
         const debug = process.env.MANINA_DEBUG ? `  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)` : ""
-        say(`${String(s.n).padStart(2)} ${words.did}${words.for ? " ".repeat(Math.max(1, 15 - Bun.stringWidth(words.did))) + "for: " + words.for : ""}${debug}`)
+        say(stepText(s) + debug)
         lastStep = s.n
         acting = true
       } else if (event.type === "answered") acting = true

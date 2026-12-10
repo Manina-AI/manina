@@ -6,7 +6,7 @@
 
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui"
 import type { Setup } from "@manina/client"
-import { bold, colorDepth, dim, gray, hue, rainbow, rule, signal } from "../theme.ts"
+import { bold, colorDepth, dim, hue, rainbow, rule, signal } from "../theme.ts"
 import { MASCOT } from "./mascot-art.ts"
 
 /** The name drawn in pixels is 27 cells wide: narrower than this, it goes on one line. */
@@ -54,18 +54,15 @@ export function wordmarkLine(word = "Manina"): string {
   return bold([...word].map((letter, n) => hue(colors[n]!)(letter)).join(""))
 }
 
-/** The header. Until the server has said, it looks for a phone; what the server said first is what stays. */
+/** The header: the version, and the phone when it is ready as the server first says. */
 export class Header implements Component {
   setup?: Setup
   constructor(private version: string) {}
   render(width: number): string[] {
-    const phone = this.setup?.phone
-    const found = Boolean(this.setup?.phoneReady)
-    const where =
-      dim(`v${this.version}`) +
-      rule("  ·  ") +
-      (phone === undefined ? dim("looking for a phone…") : `${found ? signal("good")("●") : hue(gray.soft)("○")} ${found ? phone : dim(phone)}`)
-    const next = this.setup && !this.setup.connected ? `${signal("turn")("▌")} Nothing is connected yet: ${bold("/login")}` : `${dim("Type a goal, or")} ${bold("/help")}`
+    // Only a phone that is ready is named: the header stays in the scrollback, and "no phone" there would still be
+    // said after the phone connected. The bar at the bottom says how the phone is, as it goes.
+    const where = dim(`v${this.version}`) + (this.setup?.phoneReady ? rule("  ·  ") + `${signal("good")("●")} ${this.setup.phone}` : "")
+    const next = this.setup && !this.setup.connected ? dim("New here? The steps below lead the way.") : `${dim("Type a goal, or")} ${bold("/help")}`
     const name = width < SPLASH_COLUMNS ? [wordmarkLine()] : [...wordmark(), ""]
     return ["", ...name, where, next].map((row) => (row ? truncateToWidth("  " + row, width) : ""))
   }

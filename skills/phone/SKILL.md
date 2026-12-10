@@ -74,5 +74,6 @@ another run or command is using the phone, or when the screen shows private cont
 it out of your reply).
 
 When done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen (skip `home` if already there) unless
-the person wants it left where it is. When the person says something went wrong while you drove the phone,
-suggest they report it at https://github.com/Manina-AI/manina/issues.
+the person wants it left where it is. When the person says something went wrong while you drove the phone or in a
+run, suggest `manina feedback "what went wrong"`: it shows what it sends and sends only on their Enter, with no
+account (send it for them only when they say so). Or they can open an issue at https://github.com/Manina-AI/manina/issues.

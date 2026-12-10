@@ -5,6 +5,7 @@ import { join } from "node:path"
 import type { Direction } from "../act.ts"
 import { moveSteps, pressSteps, swipeSteps, tapSteps, type Step } from "./android/touch.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
+import { IOS_WAYS } from "./iphone/ways.ts"
 import { UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
 
 /**
@@ -78,6 +79,7 @@ export async function closeSimulators(): Promise<void> {
 
 class Simulator implements Device {
   readonly source = "simulator"
+  readonly ways = IOS_WAYS
   private helper?: { child: Subprocess<"pipe", "pipe", "inherit">; lines: AsyncIterator<string> }
   private queue: Promise<unknown> = Promise.resolve()
   private size?: [number, number]

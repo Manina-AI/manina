@@ -3,8 +3,68 @@
 ## Unreleased
 
 - Remote access over Tailscale: `manina remote setup` exposes the local server on your tailnet via `tailscale serve`
-  with a persistent bearer token and prints a one-message onboarding prompt for remote agents (`manina remote status`,
-  `rotate`, `off`, `connect`, `disconnect`, plus `MANINA_URL` / `MANINA_TOKEN`).
+  with a persistent bearer token, optional `--phone` allowlist, `GET /docs` API guide (Planner mode by default), and a
+  short-lived `https://manina.ai/r/<code>` onboarding link (`manina remote link`, `status`, `rotate`, `off`, `connect`,
+  `disconnect`, plus `MANINA_URL` / `MANINA_TOKEN`).
+
+## 0.2.6 · 2026-12-10
+
+- The interface's top no longer says "no phone: /connect" while the steps connect it: it stayed there, above the
+  steps, after the phone was ready. It names the phone only when it is ready; the bar at the bottom says how it goes.
+  The bar no longer says "default → default" when no model was chosen, and the line under an ending says `/feedback`
+  alone, the task that just ended, without its id.
+- A step is said once: its plan line ("Tap Wi-Fi  0.7s"), in the interface, on the page and in `manina run`. What
+  was done is added only when the line does not say it, as with a swipe made for "tap Like" ("tap Like · swiped
+  up"), a step that failed or one you did yourself. Before, every step said both: "tapped  for: Tap Wi-Fi".
+- `/feedback` shows what goes to the developers, and Enter sends it, as `manina feedback` does; anything else typed
+  lets it go. Before, it took a second command, `/feedback send` (which still works).
+- Once signed in, the email and the free credit (or the balance) stand on the ticked sign-in step, not again on a
+  line of their own above it; on the page, at the foot of the side bar.
+- The installer for macOS and Linux puts `~/.local/bin` on your PATH itself, in `~/.zshrc` (`~/.bash_profile` or
+  `~/.bashrc` for bash, a file in fish's `conf.d` for fish), as the one for Windows does: in a new terminal window
+  `manina` is found, with no line to copy and run first. `MANINA_NO_MODIFY_PATH=1` leaves the file alone and says
+  the line instead. Its last lines are shorter: no folder, no `manina update` (manina says when there is a newer one).
+
+- Opening `manina` for the first time now leads you through it: the step to sign in comes first (Enter opens the page
+  in your browser, and the interface waits there, with no `manina login` to know of), then the steps to connect a
+  phone come by themselves, then you type a goal. Before, the steps to pair an iPhone came at once and the pairing
+  window ran out while you were still signing in. A goal typed while nobody is signed in leads to the sign-in in
+  place of the server's refusal. `/login` alone signs in from the interface, and `manina web` has a Sign in button.
+- The three steps stay as one list until the first goal: the signed-in account is ticked, the steps to connect the
+  phone tick under the second, and the third says to type the goal.
+- The window to pair no longer runs out while you read the steps: it is opened again by itself, three times at most.
+  A phone that was turned away (AssistiveTouch was off) is let in again with Enter, without `/connect`.
+- The step to mirror says at once that the iPhone is to be on the same Wi-Fi as the computer, not after half a minute.
+- Over ssh, or on a Linux with no display, the sign-in says to open its page on this computer instead of waiting for
+  a browser that never opened.
+- `manina doctor --ask ["what is wrong"]`, and `/diagnose` in the interface: Manina's model finds out why the phone
+  does not connect. It names a check, Manina runs it on this computer and tells it what was found, and it answers
+  with what is wrong and the steps to fix it. The checks are fixed (those of `manina doctor`, the phones, the
+  network, the system, opening the window to pair): it runs no command of its own. Each turn is billed like a plan.
+- The step to sign in is no longer skipped because a key of another provider (a `GEMINI_API_KEY`, say) is in the
+  environment: it is shown until the Manina account, or an actor set with `manina model`, can run a task. Before,
+  the first goal ended in "run `manina login`, then `manina model`".
+- Esc while the sign-in waits for the browser stops the wait and keeps the steps; the header no longer says "Not
+  signed in yet" after you signed in; the line after signing in names the account and its balance once the free
+  credit is spent.
+- `/diagnose` and `manina doctor --ask` with two phones say which one the question is about: the model took the
+  other phone's state for it.
+- An iPhone that comes back from another address (the computer and the phone moved to another Wi-Fi, or the phone
+  got a new address) mirrors again when Screen Mirroring > Manina is chosen on it. Before, nothing happened on the
+  phone and `manina doctor` only said to choose it again; `manina iphone pair` was needed, and nothing said so.
+- The installers end by naming the one command to run next, `manina`.
+- From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
+  nothing is downloaded, started or opened, and no phone is touched.
+- A run does the same on every phone. An Android phone now gets what an iPhone had: before a run ends as `done` the
+  planner checks the screen against the goal; an app just opened is looked at before the plan goes on in it; a goal
+  that begins by opening an app starts from the Home Screen; a plan of keys (a sum on a calculator) is done in
+  order; and a run that repeats itself (the same tap, two pages back and forth, one step eight times) plans again
+  or hands back instead of going on to the step limit.
+- A swipe the planner wrote as a step with the screen in front of it is made even when the actor is unsure of it:
+  such a run ended as `needs`, stuck, without one swipe made.
+- On an Android phone the planner is no longer told how an iPhone's time wheel is set (tap the middle row, type the
+  digits): there it tapped the wheel in vain.
+>>>>>>> origin/main
 
 ## 0.2.5 · 2026-12-10
 
