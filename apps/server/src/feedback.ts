@@ -193,9 +193,10 @@ export async function sendFeedback(body: FeedbackBody, run: RunResult | undefine
   return { via: "report", id }
 }
 
-/** Delete feedback sent before: false when there is none with that id. */
+/** Delete feedback sent before: false when there is none with that id. No Content-Type: the API refuses a JSON
+ *  request that has no body. */
 export async function deleteFeedback(id: string, signal: AbortSignal = AbortSignal.timeout(30_000)): Promise<boolean> {
-  const res = await fetch(api() + "/api/feedback/" + encodeURIComponent(id), { method: "DELETE", headers: HEADERS, signal })
+  const res = await fetch(api() + "/api/feedback/" + encodeURIComponent(id), { method: "DELETE", headers: { "User-Agent": HEADERS["User-Agent"] }, signal })
   if (res.status === 404) return false
   if (res.status >= 300) throw await refusal(res)
   return true
