@@ -7,7 +7,7 @@ A `busy` screen is a run driving the phone, not a failure.
 
 | `status` says | What to do |
 |---|---|
-| `paired: false` | It has never been paired with this Mac. The person runs `manina iphone pair` and follows it on the phone. Do not start it for them without saying so: it opens three minutes in which a phone may pair. |
+| `paired: false` | It has never been paired with this Mac. The person runs `manina iphone pair` and follows it on the phone. Do not start it for them without saying so: it opens three minutes in which a phone may pair. If this computer does not show under Settings > Bluetooth on the iPhone, ask them to check Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices and forget any entry for it there (iOS hides a device from Settings > Bluetooth once added there). |
 | `keyboard: false` | Wait ten seconds and ask again: the Mac reaches for its phone by itself, also while the phone is locked. Still false: ask the person to bring the phone near and unlock it. If `stage` speaks of pairing, they pair again from Settings > Bluetooth while `manina iphone pair` is open. |
 | `keyboard: true`, `mirroring: false` | There is no picture, so `screen` fails. Ask the person to open Control Centre and choose Screen Mirroring > Manina (for another iPhone of several, the `receiver` in its status: Manina NAME). It has to be chosen again each time the manina server restarts. |
 | all three true | Go on. |

@@ -431,7 +431,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       reachPhone()
     case "accept":
       accepting = m["on"] as? Bool == true
-      if accepting { offered.removeAll() }
+      if accepting { offered.removeAll(); asked.removeAll() }
       adopt()
       dropped()
       if accepting { seen.values.forEach(requestPairing) }

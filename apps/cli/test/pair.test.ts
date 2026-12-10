@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
 import { blockedScreen, doneLine, hintFor, mirrorHint, noteOf, notThese, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { CONFIRM_PAIRING_SCRIPT } from "../../../packages/core/src/device/iphone/macos.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
 
@@ -82,8 +83,11 @@ test("another Manina left running on this computer is found, and this server's o
     "  500     1 /Users/x/.manina/versions/0.2.0/manina-darwin-arm64/manina serve --background",
     "  501   500 /Users/x/.manina/versions/0.2.0/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper radio",
     "  502   500 /Users/x/.manina/versions/0.2.0/manina-darwin-arm64/native/receiver Manina 02:aa:aa:aa:aa:aa /Users/x/.config/manina/airplay.pem 480 1040 5 192.168.1.2",
-    "  600     1 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/manina serve --background",
+    "  598     1 powershell.exe -NoProfile -Command bun run D:/app/manina/apps/cli/src/index.ts serve",
+    "  599   598 bun.exe run D:/app/manina/apps/cli/src/index.ts serve",
+    "  600   599 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/manina serve --background",
     "  601   600 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper radio",
+    "  602   601 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper video",
     "  700   650 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/manina serve --stop",
     "  800     1 /usr/bin/vim notes-about-manina serve",
   ].join("\n")
@@ -93,6 +97,12 @@ test("another Manina left running on this computer is found, and this server's o
     // A receiver says whose it is: one of this computer's own left running is ended before its phone's starts.
     [502, "receiver", "0.2.0", "02:aa:aa:aa:aa:aa"],
   ])
+})
+
+test("macOS Bluetooth pairing prompt AppleScript avoids type-specifier list filter", () => {
+  expect(CONFIRM_PAIRING_SCRIPT).toContain('process "BluetoothUIServer"')
+  expect(CONFIRM_PAIRING_SCRIPT).toContain("repeat with label in")
+  expect(CONFIRM_PAIRING_SCRIPT).not.toContain("whose name is in")
 })
 
 // Each state that keeps a phone from pairing: what is wrong, the one thing to do, and the step ticks once it is fixed.
