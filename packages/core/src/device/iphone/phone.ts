@@ -1168,6 +1168,7 @@ export class IPhone implements Device {
       return last
     }
     const samples: (Sample | undefined)[] = []
+    let movingStops = 0
     for (const [i, units] of stops.entries()) {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
       if (i) await this.input("home")
@@ -1176,10 +1177,18 @@ export class IPhone implements Device {
       // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
       await Bun.sleep((settle * 7) / 6)
       const found = await settled()
-      if (found.moving) return { samples, moving: MOVING }
+      // Hovering a large Home Screen widget (Weather, Calendar) highlights >2% of the screen even when the screen
+      // itself is still: skip that single stop instead of aborting the whole sweep, and only report MOVING when
+      // every stop sees the screen moving.
+      if (found.moving) {
+        movingStops++
+        samples.push(undefined)
+        continue
+      }
       const edge = found.at && (found.at[0] < 15 || found.at[0] > 985 || found.at[1] > 985)
       samples.push(found.at && !edge ? { units, seen: found.at } : undefined)
     }
+    if (stops.length > 0 && movingStops === stops.length) return { samples, moving: MOVING }
     return { samples }
   }
 
