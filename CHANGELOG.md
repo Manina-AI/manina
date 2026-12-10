@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 · 2026-12-10
+
+- `manina feedback --delete ID` deletes the feedback again: in 0.2.3 Manina refused it (`Manina did not take the
+  feedback (400)`).
+- The new Manina logo in the README.
+
 ## 0.2.3 · 2026-12-10
 
 ### The server
