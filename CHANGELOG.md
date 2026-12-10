@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.7 · 2026-12-10
 
 - Remote access over Tailscale: `manina remote setup` exposes the local server on your tailnet via `tailscale serve`
-  with a persistent bearer token, optional `--phone` allowlist, `GET /docs` API guide (Planner mode by default), and a
-  short-lived `https://manina.ai/r/<code>` onboarding link (`manina remote link`, `status`, `rotate`, `off`, `connect`,
-  `disconnect`, plus `MANINA_URL` / `MANINA_TOKEN`).
+  with a persistent bearer token, optional `--phone` allowlist, `GET /docs` API guide (Planner mode by default, with
+  final screenshot reporting), and a short-lived `https://manina.ai/r/<code>` onboarding link (`manina remote link`,
+  `status`, `rotate`, `off`, `connect`, `disconnect`, plus `MANINA_URL` / `MANINA_TOKEN`).
+- iPhone pointer calibration: hovering a large Home Screen widget during calibration now skips that stop instead of
+  aborting the whole sweep as a moving screen.
 
 ## 0.2.6 · 2026-12-10
 
