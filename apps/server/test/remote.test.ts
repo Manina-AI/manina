@@ -111,17 +111,24 @@ test("remoteEndpoint precedence: env over saved config, MANINA_LOCAL bypasses, m
 })
 
 test("connect() routes to remote server over HTTP when MANINA_URL and MANINA_TOKEN are set", async () => {
-  const { app } = createApp({
-    token: "local-only",
-    remote: () => ({ token: "remote-tok", hosts: ["127.0.0.1"] }),
+  // Use a lightweight HTTP stand-in rather than in-process createApp so CI=true stats headers
+  // do not flip the process-global holdStatsOff() flag for telemetry tests.
+  const srv = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(req) {
+      if (req.headers.get("authorization") !== "Bearer remote-tok") {
+        return Response.json({ error: "unauthorized" }, { status: 401 })
+      }
+      return Response.json({ version: "0.2.6", pid: process.pid, schedules: false })
+    },
   })
-  const srv = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch })
   try {
     process.env.MANINA_URL = `http://127.0.0.1:${srv.port}`
     process.env.MANINA_TOKEN = "remote-tok"
     const api = await connect("run")
     const health = await api.get("/health")
-    expect(health.version).toBeString()
+    expect(health.version).toBe("0.2.6")
   } finally {
     srv.stop(true)
   }
