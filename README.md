@@ -35,7 +35,7 @@ Manina looks at a live video of the phone's screen, not at screenshots, and acts
 |---|---|---|
 | **Android screen** | **H.264 video stream** ([scrcpy](https://github.com/Genymobile/scrcpy)'s server): **about 40 ms a frame** | `adb screencap`: 400 to 1400 ms a screenshot |
 | **Android taps** | **A touch screen of its own** (UHID): taps arrive like a finger's, no injected events | Injected `input tap` events |
-| **iPhone screen** | **Live AirPlay mirroring** straight to your Mac | Screenshots from a signed debug helper (WebDriverAgent) |
+| **iPhone screen** | **Live AirPlay mirroring** straight to your Mac or Windows PC | Screenshots from a signed debug helper (WebDriverAgent) |
 | **iPhone setup** | **Pair once** over Bluetooth, mirror from Control Centre | Xcode, Developer Mode, a signed helper app |
 | **Model** | **Manina's own phone model**, trained to locate and act on phone screens | A general-purpose vision model |
 | **Coding agents** | `manina skill install` for Claude Code and Codex | Varies |
@@ -94,7 +94,7 @@ It works with an iPhone without a Home button (iPhone X or later). To add anothe
 
 ### Android
 
-From a Mac (tested; the screen comes as a video stream), or from Windows or Linux (screenshots; not tried yet).
+From a Mac or a Windows PC (the screen comes as a video stream), or from Linux (screenshots; not tried yet).
 Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in. Or
 over Wi-Fi (Android 11 and later), with the code from **Wireless debugging**:
 
@@ -116,7 +116,8 @@ step for each.
 manina login              # opens the sign-in page in your browser
 ```
 
-Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). `manina auth` shows what is connected.
+Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). A new
+account gets a $0.50 signup credit, spent before anything else, so you can try Manina before paying. `manina auth` shows what is connected.
 
 ## Your first task
 
