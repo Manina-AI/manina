@@ -169,6 +169,11 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 
 ## Use it from a remote agent (Tailscale)
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=YK6IoZD-XiA"><img src="assets/remote-agent.gif" width="100%" alt="Grok, as a remote agent, connects to an iPhone 15 Pro through manina remote, opens Messages and reads back a verification code with a screenshot"></a>
+  <br><sub>Grok reads a verification code from a real iPhone (sped up; <a href="https://www.youtube.com/watch?v=YK6IoZD-XiA">watch on YouTube</a>)</sub>
+</p>
+
 Let a remote personal agent — such as **Grok, Muse, OpenClaw, Claude Code, Codex**, or any bot running on a VPS or another machine on your Tailscale network — control a phone attached to this computer:
 
 1. On the computer connected to your phone, run:

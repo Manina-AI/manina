@@ -157,6 +157,11 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 ## 从远程 Agent 控制（Tailscale）
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=YK6IoZD-XiA"><img src="assets/remote-agent.gif" width="100%" alt="Grok 作为远程 Agent，通过 manina remote 连上 iPhone 15 Pro，打开信息并读回验证码和截图"></a>
+  <br><sub>Grok 读取真机 iPhone 上的验证码（已加速；<a href="https://www.youtube.com/watch?v=YK6IoZD-XiA">YouTube 观看</a>）</sub>
+</p>
+
 让跑在另一台机器或云端上的个人 Agent —— 例如 **Grok、Muse、OpenClaw、Claude Code、Codex**，或同一 Tailscale 内网里的任意 Bot —— 直接操控连在这台电脑上的真机：
 
 1. 在连着手机的电脑上运行：
