@@ -197,7 +197,8 @@ jobs:
         run: |
           cd "dist/${{ needs.preflight.outputs.version }}"
           mkdir try
-          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q manina-${{ matrix.target }}.zip -d try; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
+          # The Windows runner's Git Bash no longer has unzip: PowerShell's own Expand-Archive.
+          if [[ "$RUNNER_OS" == Windows ]]; then pwsh -NoProfile -Command "Expand-Archive -Path manina-${{ matrix.target }}.zip -DestinationPath try"; else tar -xzf manina-${{ matrix.target }}.tar.gz -C try; fi
           test -s "try/manina-${{ matrix.target }}/THIRD_PARTY_LICENSES.txt"
           if [[ "$RUNNER_OS" == Windows ]]; then
             test -s "try/manina-${{ matrix.target }}/native/receiver.exe"
