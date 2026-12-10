@@ -283,9 +283,10 @@ export const phoneBody = z.object({ phone: z.string().optional() })
 /**
  * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
  * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
- * refusing its device. Mirroring is then chosen again on it.
+ * refusing its device. Mirroring is then chosen again on it. `advice`: said once when this pairing takes the
+ * computer's paired iPhones past the number recommended (4); the pairing goes on all the same.
  */
-export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean }
+export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean; advice?: string }
 
 /**
  * POST /iphone/rename: the iPhone `phone` names ("iphone:NAME"; with none, the only one) is called `name` from now on.

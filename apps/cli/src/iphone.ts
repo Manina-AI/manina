@@ -168,6 +168,7 @@ async function pair(api: Connection, out: Output, name?: string): Promise<number
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: named(name) })
   let status: IPhoneStatus = pairing
   if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring.`), 0
+  if (pairing.advice) out.say(pairing.advice)
   if (pairing.again) out.say(`Letting iphone:${status.name} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${status.receiver} on it again.`)
   out.say("Connect your iPhone (three minutes to pair):")
   let mac = await api.get<DeviceList>("/devices").then((list) => list.mac, () => undefined)

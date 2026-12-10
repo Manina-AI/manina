@@ -21,7 +21,10 @@
     # A throw, not exit: exit would close that window.
     function Fail($message) { throw "manina: $message" }
 
-    if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+    # The processor as Windows names it, also from a 32-bit PowerShell. Not RuntimeInformation: Windows PowerShell
+    # 5.1 may not have loaded it, and then it is empty.
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if ($arch -ne 'AMD64') {
         Fail 'there is a build of Manina for Windows on x64 only'
     }
     $name = 'manina-windows-x64'

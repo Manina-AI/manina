@@ -22,6 +22,13 @@
 - From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
   nothing is downloaded, started or opened, and no phone is touched.
 
+## 0.2.5 · 2026-12-10
+
+- Windows: `manina` no longer opens an empty console window for each of the server's helpers (`manina-helper` and
+  `receiver`) in front of the terminal.
+- Windows: `irm https://manina.ai/install.ps1 | iex` installs from a new Windows PowerShell 5.1 window too: it stopped
+  there with "there is a build of Manina for Windows on x64 only" on x64 PCs.
+
 ## 0.2.4 · 2026-12-10
 
 - `manina feedback --delete ID` deletes the feedback again: in 0.2.3 Manina refused it (`Manina did not take the

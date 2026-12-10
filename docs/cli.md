@@ -87,10 +87,9 @@ is refused and the names are listed. `manina run "GOAL" --phone iphone:any` take
 they were paired, that is connected, mirroring and not busy, and says which (`iphone:NAME`, and `chosen` in
 `--json`; a run on an iPhone named with `--phone` says its name the same way); when none is, it is refused with
 what each one is doing. `any` and `all` cannot name a phone. One iPhone
-pairs at a time, four at most on one Mac. Manina measures each iPhone's pointer travel by itself before the first
+pairs at a time. Manina measures each iPhone's pointer travel by itself before the first
 command that moves the pointer (see below). Tried on an iPhone 15 Pro Max (iOS 26) and an iPhone X (iOS 16.7) together: each report reached
-only its phone, and two runs at once with `--phone iphone:any` took one phone each and both ended `done`; a test
-across two accounts (a message sent on one, received on the other) is not yet tried. The skill
+only its phone, and two runs at once with `--phone iphone:any` took one phone each and both ended `done`. The skill
 tells a coding agent how to test with two phones, such as a message sent on one arriving on the other.
 
 | Command | |
@@ -136,12 +135,13 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
   and plans from the page shown.
 - **A key of the keyboard** a step names (换行, Return, the field's search or send key; delete) is pressed on the
-  Mac's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
+  computer's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
   finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
-  iPhone's keyboards: the candidate bar is read with the Mac's own text recognition and the right candidate taken.
+  iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
+  candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
 - **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
@@ -198,7 +198,7 @@ runs it. They are `/phone`,
 and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
 goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
-phone without a command typed. With no phone ready on a Mac, the steps to connect an iPhone are shown under the box
+phone without a command typed. With no phone ready on a Mac or a Windows PC, the steps to connect an iPhone are shown under the box
 ([Pairing an iPhone](#pairing-an-iphone)). A task that is waiting on a
 question when the last client following it leaves takes that as a no.
 
@@ -396,8 +396,7 @@ What the phone and the computer must be:
 - An iPhone without a Home button (iPhone X or later, Face ID): one with a Home button is not supported.
 - An iPhone and a Mac or Windows PC on the same Wi-Fi (the same network name: a phone on another network of the same
   router does not see the receiver). The iPhone path has been tested on Apple silicon and on Windows 11 (x64) with the
-  PC's built-in Bluetooth. The Intel Mac package includes the same helpers, but control of a real iPhone on Intel is
-  untested.
+  PC's built-in Bluetooth. The Intel Mac package includes the same helpers.
 - On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years), and one
   computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
   apart by neither the phone nor Manina.
@@ -426,10 +425,10 @@ When using the phone:
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server
   refuses a second run or direct agent command on a busy phone. Separate servers do not share that lock.
 
-**Android** goes through `adb`. It is tested from a Mac, where the screen arrives as a video stream
-([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb), about 40 ms a frame
-instead of 400 to 1400 ms for a screenshot. From Windows or Linux the same code uses screenshots, and is not tried
-yet. Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in
+**Android** goes through `adb`. From a Mac or a Windows PC the screen arrives as a video stream
+([scrcpy](https://github.com/Genymobile/scrcpy)'s server, run on the phone through adb, decoded by Manina's helper on
+the computer), about 40 ms a frame instead of 400 to 1400 ms for a screenshot. From Linux the same code uses
+screenshots, and is not tried yet. Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in
 (Wi-Fi: `manina android pair HOST:PORT CODE`, then `manina android connect HOST:PORT`). Where the phone allows it, taps
 come from a touch screen of the phone's own (UHID), not injected events. Text in any language is pasted on
 Android 7 and later; Android 6 and earlier need [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) for it.

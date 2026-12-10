@@ -88,7 +88,7 @@ export class Radio {
 
   /** Start the helper, and read what it says. */
   private spawn(denied: string[]): Subprocess<"pipe", "pipe", "inherit"> {
-    const child = (this.child = Bun.spawn([nativePath(this.o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" }))
+    const child = (this.child = Bun.spawn([nativePath(this.o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true }))
     // `owner` for a helper from before there could be several phones, which knows that alone.
     this.send({ op: "init", name: this.o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: Boolean(this.accepting), denied })
     void this.read(child)
