@@ -83,7 +83,7 @@ Welcome to Manina   step 2 of 3
     ✓ 1  Sign in               you@example.com
     ⠋ 2  Connect your iPhone   each step ticks by itself
          ✓ Mac: Bluetooth on, permission given
-         ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+         ⠋ iPhone: Settings → Bluetooth → “Alex's MacBook Air” → Pair
          · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
          · iPhone: Control Centre → Screen Mirroring → Manina
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
@@ -106,14 +106,16 @@ ticks by itself when it is done (`/connect` shows them again; `manina iphone pai
 ```
 Connect your iPhone
     ✓ Mac: Bluetooth on, permission given
-    ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+    ⠋ iPhone: Settings → Bluetooth → “Alex's MacBook Air” → Pair
     · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
     · iPhone: Control Centre → Screen Mirroring → Manina
 ```
 
 Where something on a Mac has to be turned on or allowed (Bluetooth, or Accessibility for your terminal so the Mac's
-own prompt is clicked for you), System Settings opens at that place. A Windows PC is listed on the iPhone under its own
-name, and confirms the pairing by itself. The phone and the computer are on the same Wi-Fi.
+own prompt is clicked for you), System Settings opens at that place. Under Bluetooth the iPhone lists the computer by
+its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
+pick under Screen Mirroring. A Windows PC asks too: accept the code on the PC. The phone and the computer are on the
+same Wi-Fi.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
 `iPhone ready`, or what it lacks and what to do next.
 It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run
