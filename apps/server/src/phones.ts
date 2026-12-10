@@ -415,7 +415,8 @@ export class Phones {
     const now = Date.now()
     if (!this.click || now - this.click.at > CLICK_MS) this.click = { at: now, may: host.mayClick() }
     const accessibility = await this.click.may
-    return accessibility === undefined ? named : { ...named, accessibility }
+    const appPath = accessibility === false ? host.appPath?.() : undefined
+    return accessibility === undefined ? named : { ...named, accessibility, ...(appPath ? { appPath } : {}) }
   }
 
   /** Open a pane of this Mac's System Settings. */

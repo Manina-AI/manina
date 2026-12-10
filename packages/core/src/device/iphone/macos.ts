@@ -64,8 +64,16 @@ export const macos: Host = {
     }
   },
 
+  appPath: () => startedFromApp(),
+
   openSettings(pane) {
     Bun.spawn(["/usr/bin/open", PANES[pane]], { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
+    if (pane !== "accessibility") return
+    // macOS's own prompt for the app this was started from, and that app shown in Finder to be dragged into the list.
+    const prompt = 'ObjC.import("ApplicationServices"); $.AXIsProcessTrustedWithOptions($({ AXTrustedCheckOptionPrompt: true }))'
+    Bun.spawn(["/usr/bin/osascript", "-l", "JavaScript", "-e", prompt], { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
+    const app = startedFromApp()
+    if (app) Bun.spawn(["/usr/bin/open", "-R", app], { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
   },
 }
 
@@ -85,4 +93,22 @@ async function confirm(pairing: Pairing) {
     const done = Bun.spawn(["/usr/bin/osascript", "-e", script], { stdout: "ignore", stderr: "ignore" })
     if ((await done.exited) === 0) return pairing.note("confirmed the pairing request on this Mac")
   }
+}
+
+let appPath: string | null | undefined
+
+/**
+ * Where the app this was started from is (the terminal, by the bundle id macOS gives what it starts): the one to
+ * allow under Accessibility. Looked up once.
+ */
+export function startedFromApp(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (appPath !== undefined) return appPath ?? undefined
+  const id = env.__CFBundleIdentifier
+  appPath = null
+  if (id && /^[\w.-]+$/.test(id)) {
+    const found = Bun.spawnSync(["/usr/bin/osascript", "-e", `POSIX path of (path to application id "${id}")`], { stderr: "ignore" })
+    const path = found.stdout.toString().trim().replace(/\/$/, "")
+    if (found.exitCode === 0 && path.endsWith(".app")) appPath = path
+  }
+  return appPath ?? undefined
 }

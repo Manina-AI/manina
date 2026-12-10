@@ -67,12 +67,30 @@ export function notThese(v: Pick<PairView, "status" | "mac" | "otherPhones">): s
 export function mirrorHint(v: Pick<PairView, "status" | "mac">, st: Style): string {
   const s = v.status
   const alike = s.receiversAlike?.length ? ` Another computer on this network also runs Manina (${s.receiversAlike.map((n) => `“${n}”`).join(", ")}): ${here(v.mac)} is ${st.name(s.receiver)}.` : ""
-  return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}.${alike}`
+  const own = s.computerReceiver ? ` Mirroring to “${s.computerReceiver}” is ${here(v.mac)}'s own AirPlay: stop it and choose ${st.name(s.receiver)}.` : ""
+  return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}.${alike}${own}`
 }
 
 /** An iPhone connected over Bluetooth as another of this computer's phones while this one waits to pair. */
 export const connectedAs = (other: string, name: string) =>
-  `An iPhone just connected as iphone:${other}, paired with this computer before. If that is this iPhone, use iphone:${other}; or run \`manina iphone forget ${other}\`, forget this computer under the iPhone's Settings → Bluetooth → My Devices, and run \`manina iphone pair ${name}\` again.`
+  `An iPhone is connected as iphone:${other}, paired with this computer before. If that is this iPhone, use iphone:${other}; or run \`manina iphone forget ${other}\`, forget this computer under the iPhone's Settings → Bluetooth → My Devices, and run \`manina iphone pair ${name}\` again.`
+
+/** The one next step when nothing has paired over Bluetooth for a while. */
+export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
+  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)}.`
+}
+
+/** The one next step said under the block once the step now has been waited on for `HINT_MS`. */
+export function hintFor(v: PairView, st: Style): string | undefined {
+  const now = currentStep(connectSteps(v.status, v.mac))
+  if (!now) return undefined
+  if (now.key === "mirroring") return mirrorHint(v, st)
+  if (now.key !== "pair") return now.stuck?.replace("/connect", `\`${v.retry}\``)
+  // Another of this computer's phones is connected while this one waits: most likely this iPhone, paired before.
+  const holder = v.otherPhones?.find((p) => p.keyboard)
+  if (holder && !v.status.paired) return connectedAs(holder.name, v.status.name)
+  return !v.status.paired ? pairHint(v, st) : now.stuck
+}
 
 /** What the phone itself reported that is worth a line (another phone took the receiver, an address was refused). */
 export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|the picture on|did not show/.test(s.stage) ? s.stage : undefined)
@@ -109,23 +127,45 @@ export function render(v: PairView, st: Style): string[] {
   const lines = [st.bold(`Pair iphone:${s.name} with ${here(v.mac)}`), ""]
   const phone = ["On the iPhone:"]
   // This computer's own steps show only while they are not done.
-  for (const key of ["bluetooth", "accessibility"] as const) {
-    const x = step(key)
-    if (x && x.mark !== "done") lines.push(`   ${mark(x.mark, `${x.where}: ${x.what}${x.aside ? `  (${x.aside})` : ""}`)}`)
-  }
+  const bt = step("bluetooth")
+  if (bt && bt.mark !== "done") lines.push(`   ${mark(bt.mark, `${bt.where}: ${bt.what}${bt.aside ? `  (${bt.aside})` : ""}`)}`)
+  // Accessibility lets Manina click Connect on the Mac's own Bluetooth prompt: what to turn on, and where it is.
+  if (step("accessibility")?.mark === "warn" && v.mac) {
+    const app = v.mac.app
+    lines.push(
+      `   ${mark("warn", `Mac: System Settings → Privacy & Security → Accessibility → turn on ${st.name(app)}`)}`,
+      st.dim(`      so Manina can click Connect on the Mac's Bluetooth prompt for you (or click it yourself).`),
+      st.dim(`      System Settings is open there${v.mac.appPath ? `; not in the list? drag in ${v.mac.appPath} (shown in Finder)` : ""}.`),
+    )
+  } else if (step("accessibility")?.mark === "done" && !s.keyboard) lines.push(`   ${mark("done", `Mac: ${v.mac?.app ?? "your terminal"} may click Connect for you (Accessibility)`)}`)
+  if (lines.length > 2) lines.push("")
   lines.push(
     ...phone,
     `1  ${mark(step("pair")?.mark, `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
-    ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${bluetooth === BLUETOOTH_NAME ? "it may show as this Mac's name" : `${here(v.mac)}'s name`}, under Other Devices (My Devices if it paired before). Names like Manina04 are ESP32 boards, not ${here(v.mac)}.`)]),
+    ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${bluetooth === BLUETOOTH_NAME ? "it may show as this Mac's name" : `${here(v.mac)}'s name`}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`)]),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Touch → AssistiveTouch on")}`,
     `3  ${mark(s.mirroring ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
     ...(not.length && !s.mirroring ? [st.dim(`      not ${not.join(" · ")}`)] : []),
     "",
     statusLine(v, st),
-    ...(v.notes ?? []).map((note) => st.turn("! ") + note),
+    ...(v.notes ?? []).map((note) => st.turn("! ") + note.charAt(0).toUpperCase() + note.slice(1)),
   )
   return lines
+}
+
+/** The screen while another Manina runs on this computer: what it is, and the command that stops it. */
+export function blockedScreen(said: string, name: string | undefined, st: Style): string[] {
+  const [what = "", ...rest] = said.split("\n")
+  const stop = rest.pop() ?? ""
+  return [
+    st.bold(`Pair ${name ? `iphone:${name}` : "an iPhone"} with this computer`),
+    "",
+    st.bad("✕ ") + what.charAt(0).toUpperCase() + what.slice(1),
+    ...rest.map((line) => st.dim(line)),
+    "",
+    st.turn("◐ ") + stop.replace("Stop it, then pair again:", "Stop it:") + st.dim("   (this goes on by itself once it has stopped)"),
+  ]
 }
 
 /** The block on stderr: redrawn in place on a terminal; piped, the steps once and each changed line once. */
@@ -159,12 +199,23 @@ class Screen {
  * Settings opens where something is to be turned on or allowed on this Mac.
  */
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
+  const tty0 = Boolean(process.stderr.isTTY)
+  // Another Manina on this computer holds the Bluetooth name: said first, and on a terminal waited out (the server
+  // refuses to pair while it runs). A server from before /others has nothing to say here.
+  const blocked = async () => (await api.get<{ said?: string }>("/others").catch(() => undefined))?.said
+  let holding = await blocked()
+  if (holding && (!tty0 || out.json)) throw new Error(holding)
+  const screen = new Screen(tty0, out.json)
+  while (holding) {
+    screen.draw(blockedScreen(holding, name, styleFor(colors(process.stderr))))
+    await Bun.sleep(1000)
+    holding = await blocked()
+  }
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: name === undefined ? undefined : `iphone:${name}` })
   let status: IPhoneStatus = pairing
   if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).`), 0
   const tty = Boolean(process.stderr.isTTY)
   const st = styleFor(colors(process.stderr))
-  const screen = new Screen(tty, out.json)
   const retry = `manina iphone pair${name ? " " + name : ""}`
   const notes: string[] = []
   const note = (text?: string) => text && !notes.includes(text) && notes.push(text)
@@ -198,7 +249,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (now?.key !== waiting?.key) waiting = now ? { key: now.key, since: Date.now() } : undefined
     if (now && waiting && !waiting.told && Date.now() - waiting.since > HINT_MS) {
       waiting.told = true
-      note(now.key === "mirroring" ? mirrorHint({ status, mac }, st) : now.stuck?.replace("/connect", `\`${retry}\``))
+      note(hintFor({ status, mac, otherPhones, retry }, st))
     }
     const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
     if (pane && !opened.has(pane)) {

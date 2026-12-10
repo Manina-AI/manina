@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
-import { mirrorHint, render, statusLine, styleFor } from "../src/pair.ts"
+import { blockedScreen, hintFor, mirrorHint, noteOf, render, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
 
@@ -79,4 +79,65 @@ test("another Manina left running on this computer is found, and this server's o
     [501, "radio", "0.2.0"],
     [502, "receiver", "0.2.0"],
   ])
+})
+
+// Each state that keeps a phone from pairing: what is wrong, the one thing to do, and the step ticks once it is fixed.
+const screen = (v: PairView) => render({ ...v, notes: [hintFor(v, plain)].filter((n): n is string => Boolean(n)) }, plain).join("\n")
+const waiting = phone({ paired: false, keyboard: false, stage: "waiting for the iPhone to connect and pair" })
+
+test("state: no Accessibility permission, then given", () => {
+  const without = screen(view(waiting, { mac: { ...mac, accessibility: false, appPath: "/Applications/Utilities/Terminal.app" } }))
+  expect(without).toContain("! Mac: System Settings → Privacy & Security → Accessibility → turn on “Terminal”")
+  expect(without).toContain("click Connect on the Mac's Bluetooth prompt for you")
+  expect(without).toContain("drag in /Applications/Utilities/Terminal.app")
+  expect(screen(view(waiting))).toContain("✓ Mac: Terminal may click Connect for you")
+})
+
+test("state: Bluetooth off, then on", () => {
+  const off = screen(view(phone({ ...waiting, bluetooth: "powered off" })))
+  expect(off).toContain("Mac: Control Centre → Bluetooth → turn it on")
+  expect(screen(view(waiting))).not.toContain("turn it on")
+})
+
+test("state: another Manina running on this computer", () => {
+  const text = blockedScreen('another Manina is running on this Mac (another version or config): it holds the Bluetooth name.\n  pid 500  manina serve 0.2.0  /x/manina\nStop it, then pair again:  kill 500', "demo", plain).join("\n")
+  expect(text).toContain("✕ Another Manina is running on this Mac")
+  expect(text).toContain("pid 500  manina serve 0.2.0")
+  expect(text).toContain("◐ Stop it:  kill 500")
+})
+
+test("state: a receiver of the same name elsewhere on the network", () => {
+  const text = screen(view(phone({ receiver: "Manina (2)", receiversAlike: ["Manina"] })))
+  expect(text).toContain("Screen Mirroring → “Manina (2)”")
+  expect(text).toContain("not “Manina” (another computer running Manina)")
+  expect(text).toContain("Another computer on this network also runs Manina")
+})
+
+test("state: a phone paired before holds the radio while a new name waits", () => {
+  const text = screen(view(waiting, { otherPhones: [{ receiver: "Manina", name: "main", keyboard: true }] }))
+  expect(text).toContain("An iPhone is connected as iphone:main, paired with this computer before")
+  expect(text).toContain("`manina iphone forget main`")
+})
+
+test("state: nothing pairs (the wrong entry tapped)", () => {
+  const text = screen(view(waiting))
+  expect(text).toContain("Nothing has paired over Bluetooth yet")
+  expect(text).toContain("tap “Test Mac” and then Pair, not “Mac”")
+})
+
+test("state: not mirroring (another Wi-Fi, or this Mac's own AirPlay chosen), then mirroring", () => {
+  const text = screen(view(phone({ computerReceiver: "Test Mac" })))
+  expect(text).toContain("Put the iPhone on the same Wi-Fi as this Mac")
+  expect(text).toContain("Mirroring to “Test Mac” is this Mac's own AirPlay: stop it and choose “Manina demo”")
+  expect(screen(view(phone({ mirroring: true, pointerSeen: true })))).toContain("✓ iphone:demo is paired and mirroring")
+})
+
+test("state: another of this computer's phones mirrors to this receiver", () => {
+  const stage = 'the picture on "Manina demo" is the iPhone "main": on that iPhone, choose Screen Mirroring > Manina; on this one ("demo"), Manina demo'
+  const text = render(view(phone({ stage }), { notes: [noteOf(phone({ stage }))!] }), plain).join("\n")
+  expect(text).toContain('! The picture on "Manina demo" is the iPhone "main"')
+})
+
+test("state: the pairing window closed", () => {
+  expect(screen(view(phone({ ...waiting, pairingSeconds: 0 })))).toContain("✕ The pairing window closed. Run `manina iphone pair demo` to open it again.")
 })

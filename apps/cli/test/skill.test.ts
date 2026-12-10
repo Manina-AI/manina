@@ -113,7 +113,8 @@ test("every manina command line the skill shows is taken as written by the progr
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
     else if (line.startsWith("manina feedback")) expect([ran.code, ran.asked, ran.said]).toEqual([0, [], expect.stringContaining("Would send to the developers")])
     else if (line === "manina doctor") expect([ran.code, ran.said]).toEqual([1, expect.stringContaining("could not list devices: stand-in server")])
-    else expect({ line, asked: ran.asked.length, said: ran.said }).toEqual({ line, asked: 1, said: expect.stringContaining("stand-in server") })
+    // `iphone pair` first asks whether another Manina runs on this computer, and goes on when that cannot be told.
+    else expect({ line, asked: ran.asked.length, said: ran.said }).toEqual({ line, asked: line === "manina iphone pair" ? 2 : 1, said: expect.stringContaining("stand-in server") })
   }
   // Every command that acts on the phone is shown, and asks for what the skill says it does.
   const named = new Set(shown.map((line) => words(line)[1]))

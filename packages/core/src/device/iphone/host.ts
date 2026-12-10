@@ -36,6 +36,8 @@ export interface Host {
   mayClick?(): Promise<boolean | undefined>
   /** Open the operating system's settings where the person allows or turns on something. */
   openSettings?(pane: SettingsPane): void
+  /** Where the app this was started from is: the one to allow under Accessibility. */
+  appPath?(): string | undefined
 }
 
 /** What a host's pairing follower may ask of the radio. */
