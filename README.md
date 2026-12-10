@@ -97,6 +97,8 @@ account gets a $0.50 signup credit, spent before anything else, so you can try M
 
 ### iPhone
 
+Step-by-step setup guide for iPhone and Android: [manina.ai/docs/manina-cli#set-up-your-phone](https://manina.ai/docs/manina-cli#set-up-your-phone).
+
 An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
 the phone). In `manina` on the computer, once you are signed in and no phone is ready, the steps to connect one come, and each step
 ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
