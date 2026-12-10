@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
-import { blockedScreen, hintFor, mirrorHint, noteOf, render, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { blockedScreen, hintFor, mirrorHint, noteOf, render, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
 
@@ -140,4 +140,12 @@ test("state: another of this computer's phones mirrors to this receiver", () => 
 
 test("state: the pairing window closed", () => {
   expect(screen(view(phone({ ...waiting, pairingSeconds: 0 })))).toContain("✕ The pairing window closed. Run `manina iphone pair demo` to open it again.")
+})
+
+test("on a terminal the colour codes reach it whole: every [..m follows an ESC, and a name's own control characters are taken out", () => {
+  const lines = render(view(phone({ receiver: "Manina\u0007 demo" })), styleFor(true)).map(shown)
+  const text = lines.join("\n")
+  expect(text).toContain("\x1b[1m")
+  expect(text.replace(/\x1b\[[0-9;]*m/g, "")).not.toMatch(/\[[0-9;]+m/)
+  expect(text).not.toContain("\u0007")
 })

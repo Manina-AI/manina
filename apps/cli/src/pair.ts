@@ -21,6 +21,16 @@ export interface Style {
   bold: (text: string) => string
 }
 
+/**
+ * A line as the terminal gets it: control characters taken out (a name from the network may carry them), except the
+ * colour codes the style itself put in (ESC [ … m), which `printable` alone would cut to "[1m" shown as text.
+ */
+export const shown = (line: string): string =>
+  line
+    .split(/(\x1b\[[0-9;]*m)/)
+    .map((part, i) => (i % 2 ? part : printable(part)))
+    .join("")
+
 export const styleFor = (on: boolean): Style => {
   const sgr = (open: string, close: string) => (text: string) => (on ? `\x1b[${open}m${text}\x1b[${close}m` : text)
   return {
@@ -184,13 +194,13 @@ class Screen {
       for (const line of lines.slice(tail)) {
         if (line && this.said.has(line)) continue
         this.said.add(line)
-        console.error(printable(line))
+        console.error(shown(line))
       }
       this.rows = 1
       return
     }
     const width = process.stderr.columns || 80
-    const text = lines.map(printable)
+    const text = lines.map(shown)
     process.stderr.write((this.rows ? `\x1b[${this.rows}A\r` : "") + "\x1b[J" + text.join("\n") + "\n")
     this.rows = text.reduce((n, line) => n + Math.max(1, Math.ceil(Bun.stringWidth(line) / width)), 0)
   }
