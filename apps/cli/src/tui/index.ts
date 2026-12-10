@@ -33,16 +33,57 @@ function stepMark(step: ConnectStep, tick: number): string {
 }
 
 /** The steps to connect an iPhone, one line each, and under them what most often holds up the one waited on. */
-export function connectBlock(connect: Connecting, width: number, tick: number): string[] {
-  const rows = [`  ${bold("Connect your iPhone")}${dim("   esc hides this · /connect brings it back")}`]
-  if (connect.note) rows.push(...wrap(connect.note, width, "  ", "  ", (row) => signal("turn")(row)))
-  if (!connect.steps.length) rows.push(`    ${signal("act")(SPIN[tick % SPIN.length]!)} ${dim("looking…")}`)
+function connectRows(connect: Connecting, width: number, tick: number, pad: string): string[] {
+  const rows: string[] = []
+  if (connect.note) rows.push(...wrap(connect.note, width, pad, pad, (row) => signal("turn")(row)))
+  if (!connect.steps.length) rows.push(`${pad}${signal("act")(SPIN[tick % SPIN.length]!)} ${dim("looking…")}`)
   for (const step of connect.steps) {
     const what = `${step.where}: ${step.what}`
     const text = step.mark === "done" ? dim(what) : step.mark === "now" || step.mark === "fail" ? bold(what) : what
-    rows.push(...wrap(text + (step.aside && step.mark !== "done" ? dim(`  (${step.aside})`) : ""), width, `    ${stepMark(step, tick)} `, "      "))
+    rows.push(...wrap(text + (step.aside && step.mark !== "done" ? dim(`  (${step.aside})`) : ""), width, `${pad}${stepMark(step, tick)} `, `${pad}  `))
   }
-  if (connect.stuck) rows.push(...wrap(connect.stuck, width, `    ${signal("turn")("▌")} `, "      "))
+  // A phone that was turned away is let in again with Enter.
+  if (connect.steps.some((step) => step.key === "pair" && step.mark === "fail")) rows.push(...wrap(`AssistiveTouch on now? Press ${bold(inverse(" enter "))} to let the phone in again.`, width, `${pad}${signal("turn")("▌")} `, `${pad}  `))
+  if (connect.stuck) rows.push(...wrap(`${connect.stuck} ${dim("Still stuck:")} ${bold("/diagnose")}${dim(" has Manina's model look into it.")}`, width, `${pad}${signal("turn")("▌")} `, `${pad}  `))
+  return rows
+}
+
+/** The steps to connect an iPhone under their heading: what a phone that stopped mirroring brings back. */
+export function connectBlock(connect: Connecting, width: number, tick: number): string[] {
+  return [`  ${bold("Connect your iPhone")}${dim("   esc hides this · /connect brings it back")}`, ...connectRows(connect, width, tick, "    ")]
+}
+
+/**
+ * The first steps as one list, from an opening with nobody signed in to the first goal: sign in (Enter), connect a
+ * phone (its own steps under it, each ticking by itself), give it a goal. One of the three is the one waited on.
+ */
+export function guideBlock(view: View, width: number, tick: number): string[] {
+  const { signIn, connect, setup, devices } = view
+  const ready = Boolean(setup?.phoneReady)
+  const at = signIn ? 1 : ready ? 3 : 2
+  const spin = signal("act")(SPIN[tick % SPIN.length]!)
+  // The step's name in a column of its own and what to do beside it; under it, where there is no room for both.
+  const beside = width >= 78
+  const under = " ".repeat(beside ? 31 : 9)
+  const step = (n: number, name: string, more: string) => {
+    const mark = n < at ? signal("good")("✓") : n === at ? spin : dim("·")
+    const style = n === at ? bold : n < at ? dim : (text: string) => text
+    const head = `    ${mark} ${dim(String(n))}  ${style(beside ? name.padEnd(22) : name)}`
+    return !more ? [head.trimEnd()] : beside ? wrap(more, width, head, under) : [head, ...wrap(more, width, under, under)]
+  }
+  const rows = [`  ${bold("Welcome to Manina")}${dim(`   step ${at} of 3 · ${signIn?.url ? "esc stops waiting" : "esc hides this"}`)}`, ""]
+
+  if (!signIn) rows.push(...step(1, "Sign in", dim(view.guide?.email ?? "signed in")))
+  else if (signIn.url) rows.push(...step(1, "Sign in", dim("waiting for you in the browser: sign in and allow this computer")))
+  else rows.push(...step(1, "Sign in", `press ${bold(inverse(" enter "))}${dim("  the sign-in page opens in your browser")}`))
+  if (signIn?.url) rows.push(...wrap(signIn.opened ? dim(signIn.url) : `${signal("turn")("Open this page on this computer:")} ${signIn.url}`, width, "         ", "         "))
+  if (signIn?.error) rows.push(...wrap(`${signIn.error}: press enter to try again`, width, under, under, (row) => signal("bad")(row)))
+
+  if (at === 2 && connect) rows.push(...step(2, "Connect your iPhone", dim("each step ticks by itself")), ...connectRows(connect, width, tick, "         "))
+  else if (at === 2) rows.push(...step(2, "Connect your phone", devices?.mac ? `${bold("/connect")}${dim(" shows the steps for an iPhone; an Android phone needs USB debugging on")}` : dim("plug in an Android phone with USB debugging on: it is seen by itself")))
+  else rows.push(...step(2, "Connect your phone", dim(at === 3 ? (setup?.phone ?? "ready") : "step by step, each one ticks by itself")))
+
+  rows.push(...step(3, "Give it a goal", at === 3 ? `type it below${dim(", in a sentence: “Open Settings and go to Wi-Fi”")}` : dim("in a sentence: “Open Settings and go to Wi-Fi”")))
   return rows
 }
 
@@ -76,7 +117,8 @@ class Live implements Component {
     // Sent, and not taken yet: the task takes them before its next step.
     for (const text of run?.queued ?? []) rows.push(...wrap(text + dim("  · waiting for the next step"), width, `  ${dim("›")} `))
     if (view.answering > 0) rows.push(dim(`  ${SPIN[tick % SPIN.length]} a model is answering…`))
-    if (view.connect && !run) rows.push(...connectBlock(view.connect, width, tick))
+    if (view.guide && !run) rows.push(...guideBlock(view, width, tick))
+    else if (view.connect && !run) rows.push(...connectBlock(view.connect, width, tick))
     // A blank row between what has happened and this, and between this and the box.
     return ["", ...rows.map((row) => truncateToWidth(row, width)), ...(rows.length ? [""] : [])]
   }
@@ -95,14 +137,16 @@ const shortModel = (id: string) => id.slice(id.indexOf("/") + 1)
 
 /** The keys that work now, said on the right of the line under the box. */
 export function keysNow(view: View, box: BoxState): string {
-  const { run, connect } = view
+  const { run, connect, signIn, guide } = view
   const asking = run?.asking
   if (box.hint) return box.hint
   if (box.menu) return "↑↓ move · tab/enter pick · esc close"
   if (asking) return asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop"
   if (box.typed) return run ? "enter send · esc clear" : "enter run · esc clear"
   if (run) return "type to change it · ? how far · esc stop"
-  return connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
+  if (signIn) return signIn.url ? "esc stop waiting · / commands" : "enter sign in · esc hide · / commands"
+  if (connect?.steps.some((step) => step.key === "pair" && step.mark === "fail")) return "enter let it in again · esc hide steps"
+  return connect || guide ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
 }
 
 /** What typing does now, shown dim in the empty box. */
@@ -110,6 +154,7 @@ export function placeholder(view: View): string {
   const asking = view.run?.asking
   if (asking) return asking.sent ? "" : asking.code ? "the code to do it, or n" : "y or n · ? to ask about it"
   if (view.run) return "a message changes the task · ? asks about it"
+  if (view.signIn) return view.signIn.url ? "waiting for the sign-in in your browser" : "press enter to sign in"
   return "a goal for the phone · / for commands"
 }
 
@@ -138,7 +183,7 @@ export class Footer implements Component {
       const ready = run ? true : Boolean(setup?.phoneReady)
       const tint = ready ? signal("good") : phone.startsWith("no phone") ? hue(gray.soft) : signal("turn")
       const doing = run ? (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   step ${String(run.steps).padStart(2, "0")}`) : ""
-      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   nothing is connected: /login") : "")
+      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   not signed in: /login") : "")
       const line = (name: string, more: string) => ` ${head}  ${tint("●")} ${run ? dim(name) : tint(name)}${dim(`${doing}${more}`)}`
       tries = [line(phone, models(false)), line(shortPhone(phone), models(false)), line(shortPhone(phone), models(true)), line(shortPhone(phone), "")]
     }
@@ -188,13 +233,26 @@ export class Keys {
   }
 }
 
-/** Run the interface until the person leaves it. Tasks started in it go on in the server. */
-export async function tui(api: Connection): Promise<number> {
+/**
+ * Open a page in the person's browser, when there is one here: over ssh, or on a Linux with no display, nothing
+ * would open, and the address is theirs to open (false).
+ */
+function openHere(url: string): boolean {
+  const { SSH_CONNECTION, SSH_TTY, DISPLAY, WAYLAND_DISPLAY } = process.env
+  if (SSH_CONNECTION || SSH_TTY || (process.platform === "linux" && !DISPLAY && !WAYLAND_DISPLAY)) return false
+  openBrowser(url)
+  return true
+}
+
+/** Run the interface until the person leaves it. Tasks started in it go on in the server. `open`: what opens a page. */
+export async function tui(api: Connection, open: (url: string) => boolean | void = openHere): Promise<number> {
+  const { askDoctor } = await import("../ask-doctor.ts")
   const session = new Session(api, {
     version: VERSION,
     os: systemWords(),
-    open: openBrowser,
-    // The sign-in asks its own questions, in the terminal as the command does.
+    open,
+    diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),
+    // A provider's sign-in asks its own questions, in the terminal as the command does.
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })
   const view = () => session.view
@@ -283,7 +341,7 @@ export async function tui(api: Connection): Promise<number> {
       if (now - live.hello.since > HELLO_MS) live.hello = undefined
       else if ((blink += 120) >= BLINK[live.hello.frame]!.ms) [blink, live.hello.frame] = [0, (live.hello.frame + 1) % BLINK.length]
       ui.requestRender()
-    } else if (session.view.run || session.view.answering > 0 || session.view.connect) ui.requestRender()
+    } else if (session.view.run || session.view.answering > 0 || session.view.connect || session.view.guide) ui.requestRender()
   }, 120)
 
   const left = new Promise<void>((resolve) => session.subscribe(() => session.view.quit && resolve()))

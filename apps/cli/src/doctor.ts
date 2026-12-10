@@ -68,7 +68,7 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
       }),
       "",
       failed
-        ? "Fix the first FAIL, then run `manina doctor` again."
+        ? "Fix the first FAIL, then run `manina doctor` again. Not clear what to do? `manina doctor --ask` has Manina's model look into it."
         : checks.some((c) => c.busy)
           ? "Nothing is broken: a task is using the phone (see above)."
           : 'Ready. Run `manina` and type a goal, or `manina run "GOAL"`.',

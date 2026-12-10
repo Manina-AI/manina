@@ -55,6 +55,7 @@ export function commands(api: Pick<Connection, "get">): Command[] {
       },
     },
     { name: "connect", args: "[NAME]", description: "connect an iPhone to this computer, step by step" },
+    { name: "diagnose", args: "[WHAT IS WRONG]", description: "ask Manina's model why the phone does not connect" },
     {
       name: "mode",
       args: "[ask|auto|always]",
