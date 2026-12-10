@@ -382,7 +382,7 @@ test("guessing again on a screen that stays the same goes back the phone's own w
 // actor chose that swipe at 0.0001 each time, and the run was handed back as stuck without one swipe made.
 test("a swipe the planner asks for on this very screen is made, though the actor is unsure of it", async () => {
   const asked: string[] = []
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : '1. 向上滑动屏幕\n2. 点"全部参数"') }
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : '1. 向上滑动屏幕\n2. 点"全部参数"') }
   let n = 0
   const actor: Actor = { id: "a", act: async () => (++n === 1 ? answer({ op: "SWIPE_UP", op_prob: 0.3, step_text: "向上滑动屏幕", confidence: 0.0001 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
   const { device, did } = phone(true)

@@ -13,6 +13,8 @@ export interface Planner {
    * that answers from text alone is never asked to check: the actor's word stands, as it did before checks.
    */
   readonly sees?: boolean
+  /** It is sent the screen when it writes a plan too, not only when it checks: its plan is for the screen it was shown. */
+  readonly plansSeeing?: boolean
   plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal }): Promise<string>
 }
 

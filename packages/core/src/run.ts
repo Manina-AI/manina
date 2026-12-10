@@ -398,6 +398,8 @@ const KEY = /["“「'][^"“”「」']{1,3}["”」']/
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
+/** The op of the way a line of the plan names for a swipe. */
+const WAY: Record<string, string> = { 上: "SWIPE_UP", up: "SWIPE_UP", 下: "SWIPE_DOWN", down: "SWIPE_DOWN", 左: "SWIPE_LEFT", left: "SWIPE_LEFT", 右: "SWIPE_RIGHT", right: "SWIPE_RIGHT" }
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
 const BACKWARD = 2
 /** Taps in a row at one place for one step of the plan before the planner checks the screen. */
@@ -769,7 +771,8 @@ class Loop {
   /** A plan from the planner, with its lines as written and its tags; undefined when none came. It replaces nothing. */
   private async planner(shot: Shot, ask: Ask & { kind: "plan" | "replan" | "check" }): Promise<Tagged | undefined> {
     const answer = await this.askPlanner(shot, ask)
-    if (answer && this.brain.planner?.sees) this.plannedAt = this.acted
+    // A chat planner is shown the screen only when it checks: the plan it writes otherwise is from the goal alone.
+    if (answer && (ask.kind === "check" ? this.brain.planner?.sees : this.brain.planner?.plansSeeing)) this.plannedAt = this.acted
     return answer ? readRisks(answer) : undefined
   }
 
@@ -1093,7 +1096,9 @@ class Loop {
     // (On a real Android phone, 我的设备 with the version below the fold: the planner wrote "swipe up" at each look,
     // the actor chose that swipe at 0.0001 each time, which went to a check, a new plan and then the person, and the
     // run was handed back without one swipe made.)
-    const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && this.plannedAt === this.acted && !this.tried.swipe
+    // Only the way the line says, when it says one: the planner words a swipe the way the finger goes ("向上滑").
+    const way = WAY[(/向?([上下左右])滑|swipe\s+(up|down|left|right)\b/i.exec(line)?.slice(1).find(Boolean) ?? "").toLowerCase()]
+    const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && (!way || answer.op === way) && this.plannedAt === this.acted && !this.tried.swipe
     if (told) this.tried.swipe = true
     const decision = told ? decide(answer, 0) : decide(answer)
     // Said done with another op beside it (a tap with the step "done"): it is the check that is made, and shown.
@@ -1559,9 +1564,10 @@ class Loop {
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
 
-    // A tap on the keyboard's own search, go or return key is that key pressed: the pointer on it missed, or was not
-    // taken (on the real phone, the App Store's search: "tap Search on the keyboard" twelve times, to the step limit).
-    if (d.kind === "tap" && this.device.pressKey && KEYBOARD_KEY.test(text || line)) {
+    // A tap on the keyboard's own search, go or return key is that key pressed, on a phone tapped with a pointer: the
+    // pointer on it missed, or was not taken (on the real iPhone, the App Store's search: "tap Search on the keyboard"
+    // twelve times, to the step limit). A phone tapped at the coordinates themselves taps that key where it is.
+    if (d.kind === "tap" && this.device.tapConfirmed && this.device.pressKey && KEYBOARD_KEY.test(text || line)) {
       d = { kind: "key" }
       step.op = "KEY"
     }

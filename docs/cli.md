@@ -378,8 +378,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
-- A swipe the planner wrote as a step with this very screen in front of it is made, once a screen, however unsure
-  the actor is of it: the planner saw the screen.
+- A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
+  screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
+  when it checks counts only for the plan it writes then.)
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
