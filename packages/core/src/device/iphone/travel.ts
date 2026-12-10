@@ -22,6 +22,37 @@ export const AIM: [number, number][] = [
   [500, 750],
 ]
 
+/**
+ * More places, looked at when the pointer showed at fewer than three of AIM: over an app's icon or a row of a list
+ * the pointer melts into it and no disc is seen, and a Home Screen full of icons can hide it at all four. These lie
+ * between the columns of icons, at other heights.
+ */
+export const AIM_MORE: [number, number][] = [
+  [250, 620],
+  [750, 620],
+  [250, 750],
+  [750, 750],
+  [500, 620],
+  [250, 380],
+  [750, 380],
+  [500, 880],
+]
+
+/**
+ * Three of the places seen to test a line at: the leftmost, the rightmost, and the one farthest up or down from
+ * them (two across and one down, as far apart as what was seen allows).
+ */
+export function spreadThree(seen: number[], spots: [number, number][]): number[] {
+  if (seen.length <= 3) return seen
+  const by = (pick: (a: number, b: number) => boolean) => seen.reduce((a, i) => (pick(spots[i]![0], spots[a]![0]) ? i : a))
+  const left = by((x, best) => x < best)
+  const right = seen.filter((i) => i !== left).reduce((a, i) => (spots[i]![0] > spots[a]![0] ? i : a))
+  const level = (spots[left]![1] + spots[right]![1]) / 2
+  const rest = seen.filter((i) => i !== left && i !== right)
+  const third = rest.reduce((a, i) => (Math.abs(spots[i]![1] - level) > Math.abs(spots[a]![1] - level) ? i : a))
+  return [left, right, third]
+}
+
 /** How far off (in units) a sample may be from the line through all of them, and the aim from its place. */
 export const FIT_UNITS = 5
 export const AIM_UNITS = 6
@@ -49,14 +80,14 @@ export function fitTravel(samples: Sample[]): { travel: Travel; off: number } | 
 }
 
 /**
- * `fitTravel`, leaving out the look farthest from the line while more than four are left and the line is still off
+ * `fitTravel`, leaving out the look farthest from the line while more than three are left and the line is still off
  * by more than FIT_UNITS: one look can be of something else that changed (a badge, the pointer melted into a button).
  */
 export function fitAmong(samples: Sample[]): { travel: Travel; off: number } | undefined {
   let kept = samples
   for (;;) {
     const fit = fitTravel(kept)
-    if (!fit || fit.off <= FIT_UNITS || kept.length <= 4) return fit
+    if (!fit || fit.off <= FIT_UNITS || kept.length <= 3) return fit
     const [x0, width, height] = fit.travel
     const far = (s: Sample) => Math.max(Math.abs(s.units[0] - (x0 + (width * s.seen[0]) / 1000)), Math.abs(s.units[1] - (height * s.seen[1]) / 1000))
     const worst = kept.reduce((a, s) => (far(s) > far(a) ? s : a))

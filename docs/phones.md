@@ -10,6 +10,7 @@ four routes:
 | Mac → Android | Works. Tried on a Redmi Note 11 (Android 13), a Mi Note (Android 6) and the Android emulator. | — |
 | Windows → Android | Works. The same code; the screen comes as the video stream, decoded by the Windows helper's `video` (Media Foundation). | [How](#1-android-from-windows) |
 | Windows → iPhone | Works. Tried on Windows 11 (x64) with the PC's built-in Bluetooth. | [How it was built](#2-iphone-from-windows) |
+| Windows → several iPhones at once | Works, the same way as from a Mac. Tried on Windows 11 (x64) with an iPhone 15 and an iPhone 13 Pro together: two runs at once, one phone each, both ended `done`. Each phone mirrors to its own receiver (**Manina** for the first, **Manina NAME** for the others; `manina iphone pair NAME` and `manina iphone status` say which). | [Details](#several-iphones-from-one-mac) |
 
 An **iOS Simulator** on a Mac is a fifth, smaller route (`--phone simulator`): for trying Manina without a phone.
 Linux drives Android with the same code, with screenshots (no helper there to decode the stream); not tried. An
