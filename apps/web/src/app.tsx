@@ -662,7 +662,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
 function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise<{ said: string; url?: string }> }) {
   const [open, setOpen] = useState(false)
   const [words, setWords] = useState("")
-  const [state, setState] = useState<{ sending?: boolean; said?: string; url?: string }>({})
+  const [state, setState] = useState<{ sending?: boolean; said?: string; url?: string; error?: string }>({})
   if (state.said)
     return (
       <p className="fb-said">
@@ -690,7 +690,8 @@ function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise
     setState({ sending: true })
     send(words.trim()).then(
       (sent) => setState(sent),
-      (error: Error) => setState({ said: `Not sent: ${error.message}` }),
+      // The words stay, to send again.
+      (error: Error) => setState({ error: `Not sent: ${error.message.replace(/(: try again later)?,? or (send it )?with --github.*$/, "")}. Try again in a moment.` }),
     )
   }
   return (
@@ -699,6 +700,7 @@ function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise
       <button className="btn solid" type="submit" disabled={state.sending}>
         {state.sending ? "Sending…" : "Send"}
       </button>
+      {state.error && <span className="fb-note fb-error">{state.error}</span>}
       <span className="fb-note">Sends your words, this task's steps, its log, its last screen and the phones' state (no names). No account needed.</span>
     </form>
   )

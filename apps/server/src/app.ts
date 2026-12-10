@@ -630,7 +630,7 @@ export function createApp(options: AppOptions) {
     const run = body.run ? all.find((r) => r.id === body.run) : all[0]
     if (body.run && !run) throw new InputError(`no run has the id ${body.run}`)
     const list = await phones.list().catch(() => undefined)
-    const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot, ...(list ? { phones: phonesSummary(list) } : {}) })
+    const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot, ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
     return c.json({ draft, ...(body.send ? { sent: await sendFeedback(feedback, run) } : {}) } satisfies FeedbackAnswer)
   })
 

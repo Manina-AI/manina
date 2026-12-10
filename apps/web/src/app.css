@@ -95,6 +95,7 @@ kbd { font: 500 10px/1 var(--mono); }
 .fb input { flex: 1 1 220px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 2px; font: inherit; font-size: 14px; background: transparent; color: var(--ink); }
 .fb-note { flex-basis: 100%; font-size: 12px; color: var(--ink3); }
 .fb-said { color: var(--ink2); }
+.fb-error { color: var(--stop); }
 .btn { font: 500 12px/1 var(--sans); height: 30px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 2px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .btn.solid { background: var(--ink); color: var(--on-ink); }
 .btn:disabled { opacity: 0.4; }

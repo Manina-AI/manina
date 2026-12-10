@@ -113,13 +113,15 @@ export interface FeedbackBody {
  * The phones as this server sees them, without what a phone is called, its serial and its address: the kind, the
  * state and an iPhone's links. What `manina doctor --ask` tells the model, and feedback takes along.
  */
-export function phonesSummary(list: DeviceList, phone?: string): Record<string, unknown> {
+export function phonesSummary(list: DeviceList, phone?: string, o: { problemsNamed?: boolean } = { problemsNamed: true }): Record<string, unknown> {
   const phones = list.devices.map((d) => {
     const s = d.iphone
     // The phone the question is about, when one was named: the others are only beside it.
     return { ...(phone && list.devices.length > 1 ? { askedAbout: d.id === phone || d.id === `iphone:${phone}` } : {}), platform: d.platform, state: d.state, ...(s ? { iphone: { bluetooth: s.bluetooth, paired: s.paired, keyboard: s.keyboard, mirroring: s.mirroring, mirroringLost: s.mirroringLost, pointerSeen: s.pointerSeen, stage: s.stage, model: s.model, secondsLeftToPair: s.pairingSeconds, otherPhonesPicture: Boolean(s.otherPicture) } } : {}) }
   })
-  return { phones, problems: list.problems, iphonesFromHere: Boolean(list.mac), ...(list.mac ? { terminal: list.mac.app, terminalMayClick: list.mac.accessibility, windows: Boolean(list.mac.windows) } : {}) }
+  // A problem's text can name the phone (an iPhone's name, an adb serial): feedback keeps only which kind it was about.
+  const problems = o.problemsNamed ? list.problems : list.problems.map((p) => (p.startsWith("android") ? "an Android phone could not be listed" : "an iPhone could not be read"))
+  return { phones, problems, iphonesFromHere: Boolean(list.mac), ...(list.mac ? { terminal: list.mac.app, terminalMayClick: list.mac.accessibility, windows: Boolean(list.mac.windows) } : {}) }
 }
 
 /** The run as it is kept, as JSON, without the name the person gave their iPhone; steps are left out from the middle of one too long. */

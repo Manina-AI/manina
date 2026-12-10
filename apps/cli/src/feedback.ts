@@ -73,7 +73,7 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
   const contact = a.value("contact")
   // The phones as the running server sees them (none is started for this): what goes wrong before any run is there.
   const list = connectTo && (await running()) ? await connectTo().then((api) => api.get<DeviceList>("/devices")).catch(() => undefined) : undefined
-  const { body, draft } = draftFeedback(run, { words, contact, screenshot: !a.flag("no-screenshot"), ...(list ? { phones: phonesSummary(list) } : {}) })
+  const { body, draft } = draftFeedback(run, { words, contact, screenshot: !a.flag("no-screenshot"), ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
   if (a.flag("show")) return out.print(shown(body), JSON.stringify(shown(body), null, 2))
   const asking = !out.json && Boolean(process.stdin.isTTY && process.stdout.isTTY)
   if (!a.flag("yes")) {
