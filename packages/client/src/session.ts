@@ -140,9 +140,9 @@ export interface SessionOptions {
   open?: (url: string) => boolean | void
   /**
    * Ask the account's model why the phone does not connect (`manina doctor --ask`): it gives the answer, and
-   * tells `note` each check as it runs it on this computer.
+   * tells `note` each check as it runs it on this computer. `phone`: the one being connected (--phone value).
    */
-  diagnose?: (problem: string | undefined, note: (text: string) => void) => Promise<string>
+  diagnose?: (problem: string | undefined, note: (text: string) => void, phone?: string) => Promise<string>
   /** How often a sign-in that is waited on is asked about, in ms. */
   signInMs?: number
 }
@@ -740,7 +740,8 @@ export class Session {
         // It is waited on beside the commands, not in their line: it takes a model's time, several times over.
         this.set({ answering: this.view.answering + 1 })
         const told = (kind: Line["kind"]) => (text: string) => this.say(kind, text)
-        return void diagnose(rest || undefined, told("note"))
+        // The phone the steps are shown for, when it is one of several: its window to pair is the one opened.
+        return void diagnose(rest || undefined, told("note"), this.connectFor)
           .then(told("answer"), (error: Error) => this.say("problem", error.message))
           .finally(() => this.set({ answering: this.view.answering - 1 }))
       }

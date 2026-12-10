@@ -251,7 +251,7 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
     version: VERSION,
     os: systemWords(),
     open,
-    diagnose: (problem, note) => askDoctor(async () => api, { problem, note }),
+    diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),
     // A provider's sign-in asks its own questions, in the terminal as the command does.
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })

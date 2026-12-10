@@ -193,6 +193,8 @@ export class Client {
     } catch (error) {
       // The account's side has no such route yet.
       if (error instanceof ApiError && error.kind === "soon") throw coded(new Error("Manina's model does not answer questions about the connection yet: `manina doctor` lists what it finds"), "account_not_open", "manina.api")
+      // It answered, and not in a form that can be read: not an outage.
+      if (error instanceof ApiError && error.status === 502) throw coded(new Error("the model gave no usable answer: ask again"), "model_refused", "manina.api")
       throw error
     }
   }
