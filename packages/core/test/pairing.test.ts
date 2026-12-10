@@ -196,3 +196,17 @@ test("a paired phone that comes back from a new address mirrors again, and anoth
   expect(main.log.admitted).toEqual(["closed", "any"])
   expect(raw().phoneIp).toBe("192.168.1.77")
 })
+
+test("a phone back on another phone's old address is let in by its id, and a sender turned away is told what to do", () => {
+  write({ ...MAIN, mirrors: ["AA:AA:AA:AA:AA:AA"], phones: [{ ...TWELVE, mirrors: ["CC:CC:CC:CC:CC:CC"] }] })
+  const main = phone("main", { mirroring: false })
+  const heard = (event: object) => (main.fake as any).heard(event)
+  // The router gave main the address twelve had.
+  heard({ type: "owner", ip: TWELVE.phoneIp })
+  heard({ type: "sender", id: "AA:AA:AA:AA:AA:AA" })
+  expect(raw().phoneIp).toBe(TWELVE.phoneIp)
+  heard({ type: "owner", ip: "192.168.1.50" })
+  heard({ type: "sender", id: "BB:BB:BB:BB:BB:BB" })
+  expect(main.fake.status().stage).toContain("manina iphone pair main")
+  clearTimeout((main.fake as any).looking)
+})

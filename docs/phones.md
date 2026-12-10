@@ -238,7 +238,16 @@ runs on two phones go at once and two on one phone do not.
   the decoding one computer does with ease; past it, links that drop or pictures that come late are what to expect,
   from the hardware, not from Manina.
 - **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
-  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
+  phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address;
+  once the phone's AirPlay id is known (`mirrors`), a receiver that is not mirroring admits the next sender on the
+  local network instead (`admitKnown`), keeps it only when the session it begins has that id, and takes its address as
+  the phone's: a phone on another Wi-Fi, or with a new lease, mirrors again with nothing done on the computer. A
+  sender from another address that begins no session in 5 seconds, or one with another id, is put out and the next
+  waited for; the status says to pair again in case it was this phone, or, when the id is another of this Mac's
+  phones, which receiver to choose on it. Another phone's remembered address is no reason to refuse a phone whose
+  id is known: addresses change hands. (Tried on a 15 Pro Max, 2026-12-10: with
+  the address of another network remembered, choosing Manina mirrored at once and the new address was saved. It
+  rests on the id staying the same from one network to the next, see the list below.)
 - **Naming and renaming.** With no phone paired, `pair NAME` makes NAME the first phone (in an empty file it is
   made so; an unpaired first phone `iphone status` left there, `main`, is renamed to it); `pair` alone still gives
   `main`. `rename OLD NEW` (`IPhone.rename`, `POST /iphone/rename`) changes the name and nothing else: pairing,
@@ -291,7 +300,7 @@ runs on two phones go at once and two on one phone do not.
   picture (`pointerAnywhere`), so a travel that is another model's does not fail it. While the window is open, a sender
   that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
-  IPv4 address (`phoneIp`, admitted alone outside pairing) and by the AirPlay id the receiver reports as a session
+  IPv4 address (`phoneIp`) and by the AirPlay id the receiver reports as a session
   begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
   `verify`. A session from another phone's AirPlay id is not this phone's picture: it is not mirroring, and the
   person is told which name to choose. The keyboard is turned away for the pointer not showing only when the
@@ -347,7 +356,8 @@ To do, with two phones in hand:
 - [ ] A run on each at once (`--phone iphone:main`, `--phone iphone:work`): each pointer moves its own phone only.
 - [ ] The first phone choosing **Manina work** by mistake, after each has mirrored once: `work` says the picture is
       `main`'s, and nothing is turned away.
-- [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, and on Wi-Fi and on a cable.
+- [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, on Wi-Fi and on a cable, and from one
+      Wi-Fi network to another (a phone coming back from another address is let in by it).
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
 - [ ] `manina iphone pair` on the first phone while it works: nothing about it changes, and it is not turned away.
 - [ ] `manina iphone forget work`: **Manina work** leaves Screen Mirroring at once; then `pair third` with work still

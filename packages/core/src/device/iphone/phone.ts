@@ -105,6 +105,11 @@ const NAME = "Manina"
 export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
 /**
+ * How long a sender from a new address, outside the window, has to begin a session (a phone that was chosen does
+ * within a second or two) before the next one is waited for: a device that only lists the receivers holds it no longer.
+ */
+const LOOK_MS = 5_000
+/**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
  * units, measured on an iPhone 15 Pro Max at the default tracking speed. Each phone's own is measured on its
  * picture (`measure`); until then, and when that fails, this one: see `pointerTravel`.
@@ -383,6 +388,8 @@ export class IPhone implements Device {
   private checkNote = ""
   /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
   private arriving?: string
+  /** Gives the receiver back when the sender that `arriving` names begins no session (`LOOK_MS`). */
+  private looking?: ReturnType<typeof setTimeout>
   /** The address taken as this phone's in the open window, and the one it had before. */
   private took?: { ip: string; before?: string }
   /** How many timed checks (`verify`) looked at this device and session: two at most, the second can turn it away. */
@@ -568,6 +575,7 @@ export class IPhone implements Device {
     // Forgotten beside other phones, it was taken out of iphone.json: it is one of them again.
     if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
     clearTimeout(this.pairingTimer)
+    clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
     this.radio.accept(true)
     if (!(this.saved.phoneIp && this.mirroring && !this.foreign)) this.air.admit("any")
@@ -640,6 +648,7 @@ export class IPhone implements Device {
    */
   forget(): void {
     clearTimeout(this.pairingTimer)
+    clearTimeout(this.looking)
     this.pairingUntil = 0
     this.tried = undefined
     clearInterval(this.pairingCheck)
@@ -660,6 +669,7 @@ export class IPhone implements Device {
 
   async stop(): Promise<void> {
     clearTimeout(this.pairingTimer)
+    clearTimeout(this.looking)
     clearInterval(this.pairingCheck)
     await Promise.all([this.radio.stop(), this.air.stop(), this.video.stop()])
   }
@@ -689,14 +699,26 @@ export class IPhone implements Device {
       else if (this.saved.phoneIp || this.saved.mirrors?.length) this.admitKnown()
     } else if (event.type === "owner") {
       // Another of this computer's iPhones chose this receiver: it is not taken for this one, and the next is waited for.
-      const other = loadAll().find((p) => p.name !== this.saved.name && p.phoneIp === event.ip)
+      // Outside the window, once this phone's AirPlay id is known, the id says it instead: addresses change hands.
+      const byId = !this.pairingUntil && this.saved.mirrors?.length
+      const other = !byId && loadAll().find((p) => p.name !== this.saved.name && p.phoneIp === event.ip)
       if (other) {
         this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.receiver}`
         this.air.admit("any")
       } else if (this.pairingUntil) {
         this.took = { ip: event.ip, before: this.took?.before ?? this.saved.phoneIp }
         this.save({ phoneIp: event.ip })
-      } else this.arriving = event.ip
+      } else {
+        const ip = (this.arriving = event.ip)
+        clearTimeout(this.looking)
+        this.looking = setTimeout(() => {
+          if (this.arriving !== ip || this.mirroring || this.pairingUntil) return
+          this.arriving = undefined
+          this.air.close()
+          this.admitKnown()
+        }, LOOK_MS)
+        this.looking.unref?.()
+      }
     } else if (event.type === "sender") this.senderIs(event.id)
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
@@ -737,10 +759,14 @@ export class IPhone implements Device {
     // (admitting nobody drops its connection), and the next is waited for.
     const arriving = this.arriving
     this.arriving = undefined
+    clearTimeout(this.looking)
     if (arriving && !this.pairingUntil) {
       if (this.saved.mirrors?.includes(id)) {
         if (arriving !== this.saved.phoneIp) this.save({ phoneIp: arriving })
+        this.checkNote = ""
       } else {
+        // Said in the status: another of this computer's phones is told its own receiver, anyone else how to pair.
+        this.checkNote = this.foreign ? this.wrongPicture() : `an iPhone at ${arriving} chose "${this.receiver}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.receiver} again`
         this.air.close()
         this.air.admit("any")
       }
