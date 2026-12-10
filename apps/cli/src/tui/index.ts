@@ -215,12 +215,12 @@ export class Keys {
   }
 }
 
-/** Run the interface until the person leaves it. Tasks started in it go on in the server. */
-export async function tui(api: Connection): Promise<number> {
+/** Run the interface until the person leaves it. Tasks started in it go on in the server. `open`: what opens a page. */
+export async function tui(api: Connection, open: (url: string) => boolean | void = openBrowser): Promise<number> {
   const session = new Session(api, {
     version: VERSION,
     os: systemWords(),
-    open: openBrowser,
+    open,
     // A provider's sign-in asks its own questions, in the terminal as the command does.
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })

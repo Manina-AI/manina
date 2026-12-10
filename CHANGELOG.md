@@ -8,6 +8,8 @@
   window ran out while you were still signing in. A goal typed while nobody is signed in leads to the sign-in in
   place of the server's refusal. `/login` alone signs in from the interface, and `manina web` has a Sign in button.
 - The installers end by naming the one command to run next, `manina`.
+- From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
+  nothing is downloaded, started or opened, and no phone is touched.
 
 ## 0.2.4 · 2026-12-10
 
