@@ -9,6 +9,8 @@ export interface OtherManina {
   /** The program's path, and its version when the path names one (`…/versions/0.2.6/…`). */
   path: string
   version?: string
+  /** A receiver's identity ("02:…"): which phone it is for. */
+  identity?: string
 }
 
 /** What a command line is, when it is Manina's. */
@@ -36,7 +38,8 @@ export function otherManinas(listing: string, self: number): OtherManina[] {
     if (!what) continue
     const path = (/^"([^"]+)"/.exec(command)?.[1] ?? command.split(/\s+/)[0])!
     const version = /[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/]*)[\\/]/.exec(command)?.[1]
-    found.push({ pid, what, path, ...(version ? { version } : {}) })
+    const identity = what === "receiver" ? /\s(02(?::[0-9a-f]{2}){5})\s/i.exec(command)?.[1]?.toLowerCase() : undefined
+    found.push({ pid, what, path, ...(version ? { version } : {}), ...(identity ? { identity } : {}) })
   }
   return found
 }
@@ -70,4 +73,21 @@ export function describeOthers(others: OtherManina[], computer: string): string 
     ...lines,
     `Stop it, then pair again:  ${stopCommand(others)}`,
   ].join("\n")
+}
+
+/**
+ * End the receivers of `identity` that are not this server's (left by a server before it), and wait a moment for
+ * them to go, so that this one is announced under its own name. Not under `bun test`.
+ */
+export function endStaleReceivers(identity: string, self = process.pid): void {
+  if (process.env.NODE_ENV === "test") return
+  const stale = () => runningManinas(self).filter((o) => o.what === "receiver" && o.identity === identity.toLowerCase())
+  const found = stale()
+  if (!found.length) return
+  for (const o of found) {
+    try {
+      process.kill(o.pid)
+    } catch {}
+  }
+  for (let i = 0; i < 20 && stale().length; i++) Bun.sleepSync(100)
 }

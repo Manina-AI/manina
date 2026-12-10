@@ -51,7 +51,7 @@ test("an iphone.json from before there could be several is one phone, main, plai
   const phone = Object.assign(Object.create(IPhone.prototype), {
     saved: { name: "main", identity: "02:aa:bb:cc:dd:ee", owner: "A", phoneIp: "192.168.1.9" },
     radio: { owners: () => {}, accept: () => {} },
-    air: { close: () => {} },
+    air: { close: () => {}, stop: async () => {} },
   }) as IPhone
   phone.forget()
   expect(JSON.parse(readFileSync(iphoneFile(), "utf8"))).toEqual({ identity: "02:aa:bb:cc:dd:ee", former: { A: "main" } })

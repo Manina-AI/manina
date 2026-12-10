@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, runningManinas, simulators, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -310,9 +310,18 @@ export class Phones {
    * `pair`, after letting an iPhone that was turned away for its pointer in again: it is forgotten, and the
    * Bluetooth helper starts again without refusing its device (it was told to, and only a new helper forgets that).
    */
+  /**
+   * Another Manina running on this computer. A receiver of one of this computer's own phones left alone (its server
+   * gone) is not counted: it is ended when that phone's receiver starts.
+   */
+  othersRunning(): OtherManina[] {
+    const ours = new Set(iphoneNames().map((n) => loadIphone(n).identity.toLowerCase()))
+    return runningManinas().filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
+  }
+
   async openPairing(name: string): Promise<Pairing> {
     // Another Manina's radio holds the Bluetooth name: pairing would wait three minutes for nothing.
-    const others = runningManinas()
+    const others = this.othersRunning()
     if (others.length) throw new NotReadyError("busy", describeOthers(others, THIS_COMPUTER))
     const before = this.held.get(name)?.phone.status()
     if (!before || !turnedAway(before)) return this.pair(name)

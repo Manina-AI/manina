@@ -74,10 +74,11 @@ test("another Manina left running on this computer is found, and this server's o
     "  700   650 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/manina serve --stop",
     "  800     1 /usr/bin/vim notes-about-manina serve",
   ].join("\n")
-  expect(otherManinas(listing, 600).map((o) => [o.pid, o.what, o.version])).toEqual([
-    [500, "server", "0.2.0"],
-    [501, "radio", "0.2.0"],
-    [502, "receiver", "0.2.0"],
+  expect(otherManinas(listing, 600).map((o) => [o.pid, o.what, o.version, o.identity])).toEqual([
+    [500, "server", "0.2.0", undefined],
+    [501, "radio", "0.2.0", undefined],
+    // A receiver says whose it is: one of this computer's own left running is ended before its phone's starts.
+    [502, "receiver", "0.2.0", "02:aa:aa:aa:aa:aa"],
   ])
 })
 

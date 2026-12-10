@@ -8,7 +8,8 @@ import { ocr, type Token } from "../view.ts"
 import { IOS_APPS } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
-import { AirPlay, type AirPlayEvent } from "./airplay.ts"
+import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
+import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
@@ -371,7 +372,7 @@ export class IPhone implements Device {
   private keyName = "airplay.pem"
   private helper: string
   private radio: RadioView
-  private air: AirPlay
+  private air: Pick<AirPlay, "admit" | "close" | "stop">
   private video: Video
   private pointer: Pointer
   private mirroring = false
@@ -458,7 +459,7 @@ export class IPhone implements Device {
       paired: (id) => this.offered(id),
     })
     this.pointer = new Pointer((report, data) => this.radio.report(report, data))
-    this.air = new AirPlay({
+    this.airOptions = {
       program: receiver,
       name: this.receiver,
       identity: this.saved.identity,
@@ -468,7 +469,30 @@ export class IPhone implements Device {
       fps,
       lanAddress: (this.lanAddress = host.lanAddress()),
       onEvent: (event) => this.heard(event),
-    })
+    }
+    // A phone that is not paired has no receiver until its window opens: nothing to choose it under Screen Mirroring.
+    this.air = this.saved.owner || this.saved.pending ? this.startAir() : AIR_OFF
+  }
+
+  /** What the receiver is started with. */
+  private airOptions?: AirPlayOptions
+
+  /**
+   * Start this phone's receiver. A receiver of this identity left running (by a server before this one) is ended
+   * first: two of them would make Bonjour rename this one "Manina (2)", which the phone then has to find.
+   */
+  private startAir(): AirPlay {
+    endStaleReceivers(this.saved.identity)
+    return new AirPlay({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity })
+  }
+
+  /** The receiver stopped: none is announced until the phone pairs again. */
+  private stopAir() {
+    if (this.air === AIR_OFF) return
+    const air = this.air
+    this.air = AIR_OFF
+    this.mirroring = false
+    void air.stop()
   }
 
   get name(): string {
@@ -608,6 +632,7 @@ export class IPhone implements Device {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
+    if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     this.radio.accept(true)
     this.lookAround(true)
     if (!(this.saved.phoneIp && this.mirroring && !this.foreign)) this.air.admit("any")
@@ -696,6 +721,8 @@ export class IPhone implements Device {
     }
     this.radio.accept(false)
     this.air.close()
+    // Its receiver is no longer announced: it would stay listed under Screen Mirroring for no phone.
+    this.stopAir()
     if (others) this.gone?.()
   }
 

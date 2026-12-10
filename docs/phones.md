@@ -280,8 +280,10 @@ runs on two phones go at once and two on one phone do not.
   (`{"phones": [{"name": "main", ...}]}`) is read too.
 - **Leftovers and forgetting**: a name nothing paired as is let go when its window closes (a mistyped `pair wrok`
   leaves nothing behind); one not paired is never among the phones `--phone iphone` or `pair`/`forget` without a
-  name choose from. `forget NAME` beside other paired phones stops that phone's receiver at once (it leaves Screen
-  Mirroring) and takes it out of the file (the first phone keeps its identity there); its Bluetooth device, still bonded with
+  name choose from. `forget` stops that phone's receiver at once (it leaves Screen Mirroring); a phone not paired has
+  no receiver until its window opens, and a receiver of the same identity left by an earlier server is ended before
+  one starts (else Bonjour lists this one as "Manina (2)"). Beside other paired phones, `forget NAME` also takes it out
+  of the file (the first phone keeps its identity there); its Bluetooth device, still bonded with
   the Mac, is never taken as another name's in a later pairing (it is said to pair it again under its old name).
 - **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
   NAME's window is open (one window at a time), the new Bluetooth device that pairs is NAME's, unless it is already
