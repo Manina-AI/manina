@@ -5,7 +5,9 @@
 import { draftLines, feedbackUrl } from "@manina/client"
 import type { RunResult } from "@manina/contracts"
 import { listRuns, readConfig, VERSION } from "@manina/core"
-import { deleteFeedback, draftFeedback, sendFeedback, systemWords, type FeedbackBody } from "@manina/server"
+import type { Connection } from "@manina/client"
+import type { DeviceList } from "@manina/contracts"
+import { deleteFeedback, draftFeedback, phonesSummary, running, sendFeedback, systemWords, type FeedbackBody } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
@@ -47,7 +49,7 @@ function github(out: Output, run: RunResult | undefined, words: string, open: bo
   )
 }
 
-export async function feedback(out: Output, args: string[], open: (url: string) => void = openBrowser): Promise<void> {
+export async function feedback(out: Output, args: string[], connectTo?: () => Promise<Connection>, open: (url: string) => void = openBrowser): Promise<void> {
   const a = parse(args, { "no-open": true, github: true, show: true, yes: true, "no-screenshot": true, contact: "value", delete: "value" }, USAGE)
   const gone = a.value("delete")
   if (gone) {
@@ -69,7 +71,9 @@ export async function feedback(out: Output, args: string[], open: (url: string) 
 
   if (!run && !words.trim()) throw new UsageError('there is no run on this computer yet: say what went wrong, manina feedback "WORDS"')
   const contact = a.value("contact")
-  const { body, draft } = draftFeedback(run, { words, contact, screenshot: !a.flag("no-screenshot") })
+  // The phones as the running server sees them (none is started for this): what goes wrong before any run is there.
+  const list = connectTo && (await running()) ? await connectTo().then((api) => api.get<DeviceList>("/devices")).catch(() => undefined) : undefined
+  const { body, draft } = draftFeedback(run, { words, contact, screenshot: !a.flag("no-screenshot"), ...(list ? { phones: phonesSummary(list) } : {}) })
   if (a.flag("show")) return out.print(shown(body), JSON.stringify(shown(body), null, 2))
   const asking = !out.json && Boolean(process.stdin.isTTY && process.stdout.isTTY)
   if (!a.flag("yes")) {

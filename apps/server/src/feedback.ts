@@ -8,7 +8,7 @@ import { arch, release } from "node:os"
 import { join } from "node:path"
 import { format } from "node:util"
 import { describeRun } from "@manina/client"
-import type { FeedbackDraft, FeedbackSent, RunResult } from "@manina/contracts"
+import type { FeedbackDraft, FeedbackSent, RunResult, DeviceList } from "@manina/contracts"
 import { account, Client, configDir, envNamed, readConfig, Session, VERSION } from "@manina/core"
 
 const MAX = { details: 300_000, log: 100_000, image: 1_500_000, told: 8000 }
@@ -109,9 +109,22 @@ export interface FeedbackBody {
   image?: string
 }
 
+/**
+ * The phones as this server sees them, without what a phone is called, its serial and its address: the kind, the
+ * state and an iPhone's links. What `manina doctor --ask` tells the model, and feedback takes along.
+ */
+export function phonesSummary(list: DeviceList, phone?: string): Record<string, unknown> {
+  const phones = list.devices.map((d) => {
+    const s = d.iphone
+    // The phone the question is about, when one was named: the others are only beside it.
+    return { ...(phone && list.devices.length > 1 ? { askedAbout: d.id === phone || d.id === `iphone:${phone}` } : {}), platform: d.platform, state: d.state, ...(s ? { iphone: { bluetooth: s.bluetooth, paired: s.paired, keyboard: s.keyboard, mirroring: s.mirroring, mirroringLost: s.mirroringLost, pointerSeen: s.pointerSeen, stage: s.stage, model: s.model, secondsLeftToPair: s.pairingSeconds, otherPhonesPicture: Boolean(s.otherPicture) } } : {}) }
+  })
+  return { phones, problems: list.problems, iphonesFromHere: Boolean(list.mac), ...(list.mac ? { terminal: list.mac.app, terminalMayClick: list.mac.accessibility, windows: Boolean(list.mac.windows) } : {}) }
+}
+
 /** The run as it is kept, as JSON, without the name the person gave their iPhone; steps are left out from the middle of one too long. */
-function details(run: RunResult): string {
-  const kept = { ...run, local: undefined, steps: [...run.steps] }
+function details(run: RunResult, phones?: Record<string, unknown>): string {
+  const kept = { ...run, local: undefined, steps: [...run.steps], ...(phones ? { phones } : {}) }
   let text = JSON.stringify(kept)
   while (text.length > MAX.details && kept.steps.length > 0) {
     kept.steps.splice(Math.floor(kept.steps.length / 2), Math.max(1, Math.ceil(kept.steps.length / 10)))
@@ -121,7 +134,7 @@ function details(run: RunResult): string {
 }
 
 /** What feedback about this run (or about none) holds, and a short account of it for the person to read first. */
-export function draftFeedback(run: RunResult | undefined, o: { words?: string; contact?: string; screenshot?: boolean } = {}): { body: FeedbackBody; draft: FeedbackDraft } {
+export function draftFeedback(run: RunResult | undefined, o: { words?: string; contact?: string; screenshot?: boolean; phones?: Record<string, unknown> } = {}): { body: FeedbackBody; draft: FeedbackDraft } {
   const config = readConfig()
   const words = o.words?.trim()
   const log = run ? logOf(run.id) : ""
@@ -133,7 +146,7 @@ export function draftFeedback(run: RunResult | undefined, o: { words?: string; c
     ...(words ? { comment: words } : {}),
     ...(o.contact ? { contact: o.contact } : {}),
     about: [`manina ${VERSION}`, systemWords(), `actor ${config.actor || "default"}`, `planner ${config.planner || "default"}`, ...(run ? [run.phone] : [])].join(" · "),
-    ...(run ? { run_id: run.id, status: run.status, details: details(run) } : {}),
+    ...(run ? { run_id: run.id, status: run.status, details: details(run, o.phones) } : o.phones ? { details: JSON.stringify({ phones: o.phones }) } : {}),
     ...(log ? { log } : {}),
     ...(image && image.length <= MAX.image ? { image } : {}),
   }
@@ -143,6 +156,7 @@ export function draftFeedback(run: RunResult | undefined, o: { words?: string; c
     ...(run ? { run: { id: run.id, goal: run.goal, status: run.status, steps: run.steps.length, notes: run.notes?.length ?? 0 } } : {}),
     logLines: log ? log.split("\n").length : 0,
     screenshot: Boolean(body.image),
+    phones: Boolean(o.phones),
   }
   return { body, draft }
 }

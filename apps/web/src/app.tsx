@@ -458,13 +458,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                       {endedWord(ended.status)} · {ended.steps} steps · {clock(ended.seconds)}
                     </span>
                     {ended.text && <p>{ended.text}</p>}
-                    {ended.feedback && (
-                      <p>
-                        <a href={ended.feedback} target="_blank" rel="noopener noreferrer">
-                          {ended.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK}
-                        </a>
-                      </p>
-                    )}
+                    {ended.feedback && <Feedback key={ended.id} ask={ended.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK} send={(words) => session.sendFeedback(ended.id, words)} />}
                   </div>
                   <button className="btn" onClick={() => reuse(ended.goal)}>
                     Reuse goal
@@ -658,5 +652,54 @@ export function App({ session, api, version, frame }: { session: Session; api: A
         </section>
       </div>
     </div>
+  )
+}
+
+/**
+ * Tell the developers about the task that ended: one line to write, if any, and Send. It goes with the task's steps,
+ * its log and its last screen, with no account; the page says so before it is sent.
+ */
+function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise<{ said: string; url?: string }> }) {
+  const [open, setOpen] = useState(false)
+  const [words, setWords] = useState("")
+  const [state, setState] = useState<{ sending?: boolean; said?: string; url?: string }>({})
+  if (state.said)
+    return (
+      <p className="fb-said">
+        {state.said}
+        {state.url && (
+          <>
+            {" "}
+            <a href={state.url} target="_blank" rel="noopener noreferrer">
+              Open the issue
+            </a>
+          </>
+        )}
+      </p>
+    )
+  if (!open)
+    return (
+      <p>
+        <button type="button" className="link" onClick={() => setOpen(true)}>
+          {ask}
+        </button>
+      </p>
+    )
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    setState({ sending: true })
+    send(words.trim()).then(
+      (sent) => setState(sent),
+      (error: Error) => setState({ said: `Not sent: ${error.message}` }),
+    )
+  }
+  return (
+    <form className="fb" onSubmit={submit}>
+      <input autoFocus value={words} onChange={(e) => setWords(e.target.value)} placeholder="What went wrong? (optional)" maxLength={4000} aria-label="What went wrong" />
+      <button className="btn solid" type="submit" disabled={state.sending}>
+        {state.sending ? "Sending…" : "Send"}
+      </button>
+      <span className="fb-note">Sends your words, this task's steps, its log, its last screen and the phones' state (no names). No account needed.</span>
+    </form>
   )
 }
