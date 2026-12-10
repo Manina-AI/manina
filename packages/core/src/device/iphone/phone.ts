@@ -15,7 +15,7 @@ import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
-import { AIM, aimOff, FIT_UNITS, fitAmong, landed, plausible, unitsTo, type Sample, type Travel } from "./travel.ts"
+import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
@@ -131,7 +131,7 @@ export type TravelFrom = "env" | "saved" | "measured" | "default"
 /** How many times a phone's travel is measured by itself while the server runs, at most. */
 const MEASURE_TRIES = 3
 /** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
-const MEASURE_ROUNDS = 3
+const MEASURE_ROUNDS = 4
 /** Units the first aim may land off before a tap counts as far off; this many far off in a row measure it again. */
 const FAR_UNITS = 20
 const FAR_IN_A_ROW = 3
@@ -1205,7 +1205,8 @@ export class IPhone implements Device {
    * as a tap's first aim is, and found anywhere on the picture. The first round aims with the travel in use; a
    * straight line through every look so far (`fitAmong`: one look of something else may be left out) gives the next
    * travel, and the next round aims with it. A round whose aims land within AIM_UNITS, three places seen at least
-   * (`landed`: the pointer over an icon may not show as a disc), is the travel saved; three rounds at most. Nothing is saved from
+   * (`landed`: the pointer over an icon may not show as a disc), is the travel saved; four rounds at most. Where the pointer shows at fewer than three of the four (a Home Screen
+   * full of icons), the places of AIM_MORE are looked at too, and the rounds after aim at where it showed. Nothing is saved from
    * a screen that moves by itself, looks off the line, a travel no iPhone has, or an aim still off; an InputError
    * says which.
    */
@@ -1218,23 +1219,34 @@ export class IPhone implements Device {
     const samples: Sample[] = []
     let aimedAt = 0
     // A place where the pointer did not show (over an icon, say) is left out of the rounds after.
+    const SPOTS = [...AIM, ...AIM_MORE]
     let places = AIM.map((_, i) => i)
     // How far off each of the four places was aimed (-1: not seen, or not aimed at).
     const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
     let halved = false
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
-      const aimed = await this.sweep(places.map((i) => unitsTo(travel, AIM[i]!)), round === 0)
+      let aimed = await this.sweep(places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
       if (aimed.moving) throw fail(aimed.moving)
+      // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
+      // more places are looked at, between the icons, and the ones it shows at are measured with.
+      if (round === 0 && places.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
+        const more = AIM_MORE.map((_, i) => AIM.length + i)
+        const extra = await this.sweep(more.map((i) => unitsTo(travel, SPOTS[i]!)))
+        if (extra.moving) throw fail(extra.moving)
+        places = [...places, ...more]
+        aimed = { samples: [...aimed.samples, ...extra.samples] }
+      }
       // A pointer much faster than the travel in use (a faster tracking speed) sends most places past the screen's
       // edges, where nothing is seen: the first round is made again, once, with half the travel.
       if (round === 0 && !halved && aimed.samples.filter(Boolean).length < 3) {
         halved = true
         travel = travel.map((v) => Math.round(v / 2)) as Travel
+        places = AIM.map((_, i) => i)
         round--
         continue
       }
       aimedAt += places.length
-      const off = aimed.samples.map((s, k) => (s ? aimOff(travel, AIM[places[k]!]!, s.seen) : Infinity))
+      const off = aimed.samples.map((s, k) => (s ? aimOff(travel, SPOTS[places[k]!]!, s.seen) : Infinity))
       const byPlace: (number | undefined)[] = []
       places.forEach((i, k) => (byPlace[i] = Number.isFinite(off[k]!) ? Math.round(off[k]!) : -1))
       // The travel in use at first is not taken as measured: it may be another phone's that happens to land close.
@@ -1250,15 +1262,20 @@ export class IPhone implements Device {
       samples.push(...aimed.samples.filter((s): s is Sample => Boolean(s)))
       const fit = fitAmong(samples)
       if (!fit) throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
-      if (fit.off > FIT_UNITS) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
       if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`)
+      // A look that is off the line (the pointer half melted into an icon) does not end the measurement while rounds
+      // are left: the next aims with the line so far, and its looks, closer to where they were sent, say which was off.
       if (round === MEASURE_ROUNDS - 1) {
+        if (fit.off > FIT_UNITS) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
         const worst = Math.max(...off)
         throw fail(Number.isFinite(worst) ? `aimed with ${travel.join(" ")}, the pointer landed up to ${Math.round(worst)} units off` : `aimed with ${travel.join(" ")}, the pointer was not seen at enough places`)
       }
       // The rounds after test the line at three places seen, two across and one down: a place less to go to.
+      // They are aimed at where the pointer showed, not where it was sent: with a travel that was off, that is
+      // another place, and the one it was sent to may be over an icon once the aim is right.
+      places.forEach((i, k) => aimed.samples[k] && (SPOTS[i] = aimed.samples[k]!.seen))
       const seen = places.filter((_, k) => aimed.samples[k])
-      if (seen.length >= 3) places = seen.slice(0, 3)
+      if (seen.length >= 3) places = spreadThree(seen, SPOTS)
       travel = fit.travel
     }
     throw fail("no round was made")

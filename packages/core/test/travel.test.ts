@@ -114,8 +114,9 @@ test("one look of something else is left out of the line; a round tests a travel
   expect(fitTravel(samples)!.off).toBeGreaterThan(5)
   expect(fitAmong(samples)).toEqual({ travel: X, off: expect.any(Number) })
   expect(fitAmong(samples)!.off).toBeLessThan(0.01)
-  // Four left: nothing more is left out.
-  expect(fitAmong([...samples.slice(0, 3), { units: [190, 258], seen: [800, 900] }])!.off).toBeGreaterThan(5)
+  // Of four, one is still left out; of three, nothing more is.
+  expect(fitAmong([...samples.slice(0, 3), { units: [190, 258], seen: [800, 900] }])!.off).toBeLessThan(0.01)
+  expect(fitAmong([...samples.slice(0, 2), { units: [190, 258], seen: [800, 900] }])!.off).toBeGreaterThan(5)
   expect([landed([1, 2, 3, Infinity]), landed([1, 2, Infinity, Infinity]), landed([1, 2, 7, 3]), landed([1, 2, 3])]).toEqual([true, false, false, true])
 })
 
