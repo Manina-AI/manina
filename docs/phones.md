@@ -40,6 +40,7 @@ packages/core/src/device/
     hid.ts        keyboard and pointer reports
     pinyin.ts     which keys make which characters, and reading the candidate bar
     pointing.ts   finding the pointer on the mirrored picture
+    ways.ts       what iOS does its own way that a planner is told (Device.ways)
     radio.ts      ┐
     video.ts      ├ talk to the native programs through pipes (docs/native-programs.md)
     airplay.ts    ┘
@@ -69,6 +70,16 @@ The rules that keep it this way:
    undefined where an iPhone cannot be driven.
 4. **A native program is replaced, not branched.** Another operating system gets its own program that speaks the
    same pipes; the TypeScript above it does not change.
+5. **The run loop never asks which phone it drives.** `packages/core/src/run.ts` has no `device.source` and no
+   "on an iPhone": the checks against the goal, the look into an app just opened, the handling of repeats, plans
+   done in order and the Home Screen first are one logic for every phone. What a phone cannot do, or does its own
+   way, is a member of `Device` that the loop asks for by what it does (`pressKey`, `settle`, `blocked`,
+   `tapConfirmed`), or is inside that phone's own `open`, `back` or `home`. What a planner has to be told about a
+   phone (an iPhone's time wheel is set by typing, not by swiping) is that phone's `ways`: the loop passes it on with
+   each check and does not read it. A fix found on one phone is then a fix
+   on all of them, and is tried on both an iPhone and an Android phone before it is merged. (Until 2026-12-10 most
+   of this was for an iPhone only: on a real Android phone a run swiped an alarm's wheel to the step limit and saved
+   wrong alarms, with nothing checking.)
 
 So a new route costs: for Android, nothing; for an iPhone from another system, its native programs, one file
 beside `macos.ts`, and one line in `HOSTS` in `host.ts`.

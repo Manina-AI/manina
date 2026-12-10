@@ -132,7 +132,7 @@ test("a finished run's meter is let go, however it ended", async () => {
 })
 
 /** The service's answers: as given, or made from the request (its run_id). */
-type Reply = unknown | ((body: { run_id?: string }) => unknown)
+type Reply = unknown | ((body: { run_id?: string; history?: string | null }) => unknown)
 let reply: { plan: Reply; act: Reply; raw?: string } = { plan: null, act: null }
 const service = Bun.serve({
   port: 0,
@@ -159,11 +159,12 @@ const byRun = (body: { run_id?: string }) => {
 }
 
 test("two hosted runs at once each keep their own ids and readings", async () => {
-  reply = { plan: { plan: ["Tap OK"] }, act: byRun }
+  // Before a run ends as done its planner checks the screen against the goal: here it says done.
+  reply = { plan: (body: { history?: string | null }) => ({ plan: [body.history?.includes("Check the screen against the goal") ? "DONE" : "Tap OK"] }), act: byRun }
   const [a, b] = await Promise.all(["run-a", "run-b"].map((runId) => {
     const brain = maninaBrain(client())
     return run({ actor: brain, planner: brain }, phone(), { id: runId, goal: "g" })
   }))
-  expect(a!.calls).toEqual({ ...none, act: 1, plan: 1, act_ids: [id(0xa)], balance_micro_usd: { first: 100, last: 100 }, free_credit_micro_usd: { first: 10, last: 10 } })
-  expect(b!.calls).toEqual({ ...none, act: 1, plan: 1, act_ids: [id(0xb)], balance_micro_usd: { first: 110, last: 110 }, free_credit_micro_usd: { first: 11, last: 11 } })
+  expect(a!.calls).toEqual({ ...none, act: 1, plan: 1, check: 1, act_ids: [id(0xa)], balance_micro_usd: { first: 100, last: 100 }, free_credit_micro_usd: { first: 10, last: 10 } })
+  expect(b!.calls).toEqual({ ...none, act: 1, plan: 1, check: 1, act_ids: [id(0xb)], balance_micro_usd: { first: 110, last: 110 }, free_credit_micro_usd: { first: 11, last: 11 } })
 })

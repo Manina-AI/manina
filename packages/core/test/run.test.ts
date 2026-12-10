@@ -70,7 +70,8 @@ test("a plan is followed to done: open by name, tap in device pixels, type the q
   const asked: string[] = []
   const planner: Planner = {
     id: "p",
-    plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "type" ? "hello" : '1. 打开设置\n2. Tap WLAN\n3. Type "hello"'),
+    // The app just opened, the planner looks at what it holds: here, nothing that changes what is left of the plan.
+    plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "type" ? "hello" : ask.kind === "check" ? ask.plan! : '1. 打开设置\n2. Tap WLAN\n3. Type "hello"'),
   }
   const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const { device, did } = phone(true)
@@ -78,10 +79,10 @@ test("a plan is followed to done: open by name, tap in device pixels, type the q
   const result = await run({ actor, planner }, device, { goal: "g", onEvent: (e) => events.push(e) })
   expect(result.status).toBe("done")
   expect(did).toEqual(["open 设置", "tap 270 585", "type hello"])
-  expect(asked).toEqual(["plan", "type"])
+  expect(asked).toEqual(["plan", "check", "type"])
   expect(result.steps.map((s) => s.op)).toEqual(["TAP", "TAP", "TYPE", "DONE"])
   // "planning" is said for the plan, not for the text one step types
-  expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "step", "step", "step", "end"])
+  expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "note", "step", "step", "step", "end"])
 })
 
 test("the person's own steps are used as written, and an unsure action is asked about", async () => {
@@ -210,19 +211,19 @@ test("a message sent while it runs is taken up before the next step: the plan is
   }
   const { device, did } = phone(true)
   const events: RunEvent[] = []
-  const result = await run({ actor, planner }, device, { goal: "open a result", messages: () => waiting.splice(0), onEvent: (e) => events.push(e) })
+  const result = await run({ actor, planner }, device, { goal: "show a result", messages: () => waiting.splice(0), onEvent: (e) => events.push(e) })
   expect(result.status).toBe("done")
   // the step in flight finished on the old plan; the next one is from the new plan
   expect(result.steps.map((s) => s.text)).toEqual(["Tap the first result", "Tap the second result", undefined])
   expect(did.length).toBe(2)
   expect(events.map((e) => (e.type === "plan" ? `plan ${e.why ?? ""}` : e.type))).toEqual(["planning", "plan ", "step", "message", "planning", "plan replanned for your message", "step", "step", "end"])
-  expect(planned[0]).toBe("plan: open a result")
-  expect(planned[1]).toStartWith("replan: open a result\n")
+  expect(planned[0]).toBe("plan: show a result")
+  expect(planned[1]).toStartWith("replan: show a result\n")
   expect(planned[1]).toEndWith("- not that one, the second result")
-  expect(goals[0]).toBe("open a result")
+  expect(goals[0]).toBe("show a result")
   expect(goals[1]).toEndWith("- not that one, the second result")
   // the record keeps the goal as it was given, and what was sent
-  expect(result.goal).toBe("open a result")
+  expect(result.goal).toBe("show a result")
   expect(result.messages).toEqual(["not that one, the second result"])
 })
 
@@ -377,6 +378,20 @@ test("guessing again on a screen that stays the same goes back the phone's own w
   expect(stats).toMatchObject({ backs: 1, stalls: 1, taps: 0 })
 })
 
+// On a real Android phone, 我的设备 with the version below the fold: the planner wrote "swipe up" at each look, the
+// actor chose that swipe at 0.0001 each time, and the run was handed back as stuck without one swipe made.
+test("a swipe the planner asks for on this very screen is made, though the actor is unsure of it", async () => {
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : '1. 向上滑动屏幕\n2. 点"全部参数"') }
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 1 ? answer({ op: "SWIPE_UP", op_prob: 0.3, step_text: "向上滑动屏幕", confidence: 0.0001 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const { device, did } = phone(true)
+  const result = await run({ actor, planner }, device, { goal: "g" })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["swipe up"])
+  expect(asked).toEqual(["plan", "check done"])
+})
+
 test("a third tap where two taps changed nothing is not made: the run plans again, then asks the person", async () => {
   const tapper = (): Actor => ({ id: "a", act: async () => answer({ step_text: "Tap the toggle", point: { x: 270, y: 585 }, present_prob: 0.9, confidence: 0.9 }), locate: nowhere })
   // Attended, with the person's own steps: two taps, then the person is asked.
@@ -495,7 +510,7 @@ function clock(late = 0) {
   return { busy, waits, tick: (ms: number) => void (at += ms) }
 }
 
-/** The account's API for a run: plans, and the actor's answers in turn, each from what it is sent; then 503. */
+/** The account's API for a run: plans (a check of the screen against the goal is answered DONE), and the actor's answers in turn, each from what it is sent; then 503. */
 function account(acts: ((image: string) => Response)[], plans: (() => Response)[] = []) {
   const calls = { plan: 0, act: 0 }
   const images: string[] = []
@@ -505,8 +520,8 @@ function account(acts: ((image: string) => Response)[], plans: (() => Response)[
     port: 0,
     async fetch(req) {
       const text = await req.text()
-      const body = JSON.parse(text) as { image: string }
-      if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, plans.shift()?.() ?? Response.json({ plan: ["Tap WLAN"] }))
+      const body = JSON.parse(text) as { image: string; history?: string | null }
+      if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, plans.shift()?.() ?? Response.json({ plan: [body.history?.includes("Check the screen against the goal") ? "DONE" : "Tap WLAN"] }))
       calls.act++
       images.push(body.image)
       bodies.push(text)
@@ -559,7 +574,7 @@ test("a busy model's step asks again about its own screenshot, and is one step: 
   }
   const plain = await runOf([() => tapAt(270, 100), finished])
   const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
-  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 1, acts: 2, waits: [], asked: [], frames: 2, did: ["tap 270 100"] })
+  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 2, did: ["tap 270 100"] })
   const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
   expect(same(busier)).toEqual(same(plain))
   expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 5 })

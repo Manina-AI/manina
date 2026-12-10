@@ -16,6 +16,7 @@ import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, p
 import { AIM, aimOff, FIT_UNITS, fitAmong, landed, plausible, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
+import { IOS_WAYS } from "./ways.ts"
 import { coded } from "../../stats.ts"
 
 /**
@@ -345,6 +346,7 @@ export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
   id: string
   readonly source = "iphone"
+  readonly ways = IOS_WAYS
   /** What the phone chooses under Screen Mirroring: "Manina" for the first phone, "Manina NAME" for another. */
   readonly receiver: string
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
