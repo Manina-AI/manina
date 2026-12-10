@@ -86,7 +86,7 @@ async function start(): Promise<ServerInfo> {
   if (service) installService(serveCommand(true))
   else {
     const log = openSync(join(configDir(), "server.log"), "a", 0o600)
-    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true }).unref()
+    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true, windowsHide: true }).unref()
   }
   for (let i = 0; i < 100; i++) {
     await Bun.sleep(100)

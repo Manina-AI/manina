@@ -313,7 +313,7 @@ const senders = new Set<ChildProcess>()
  * 1.5 s and more). Only release builds have the key, so it is always the manina program.
  */
 function spawnSender(body: string): void {
-  const child = spawn(process.execPath, [SEND], { env: { ...process.env, MANINA_STATS: body }, stdio: "ignore", detached: true })
+  const child = spawn(process.execPath, [SEND], { env: { ...process.env, MANINA_STATS: body }, stdio: "ignore", detached: true, windowsHide: true })
   senders.add(child)
   child.once("exit", () => senders.delete(child))
   child.once("error", () => senders.delete(child))

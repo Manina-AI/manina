@@ -42,7 +42,7 @@ export class AirPlay {
   constructor(o: AirPlayOptions) {
     const args = [o.name, o.identity, o.keyFile, String(o.width), String(o.height), String(o.fps)]
     if (o.lanAddress) args.push(o.lanAddress)
-    this.child = Bun.spawn([o.program, ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+    this.child = Bun.spawn([o.program, ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
     void this.read(o.onEvent)
   }
 
