@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.8 · 2026-12-10
+
+0.2.7 was tagged but never published; 0.2.8 carries its changes too (below).
+
+- `manina iphone pair` names exactly what to choose on the phone: the name it shows under Bluetooth (the Mac's or the
+  PC's own name, not "Manina") and the receiver to pick under Screen Mirroring, and which entry not to pick (the
+  Mac's own AirPlay). The four steps stay on screen as one block redrawn in place, each ticked when it is done, with
+  the pairing window counting down from 3 minutes. Piped, or with `NO_COLOR` or `TERM=dumb`, it says each line once.
+- When pairing is blocked it says why and what to do next: Accessibility not allowed for the terminal app,
+  another Manina already running, the phone paired before, nothing paired yet, or
+  Screen Mirroring sent to the Mac's own AirPlay. It no longer starts pairing beside another running Manina.
+- On Windows, pairing says the PC asks too (accept the code on the PC within about 30 seconds) and that the iPhone may
+  list the PC twice; the mirroring hint names the firewall. `install.ps1` says when an older `manina` comes first on
+  the PATH.
+- Pairing a second phone no longer blames the phone that is already connected.
+- `manina iphone forget` stops that phone's receiver, and a receiver that starts ends a stale one of the same phone,
+  so the receiver is not renamed "Manina (2)" against itself.
+
 ## 0.2.7 · 2026-12-10
 
 - Remote access over Tailscale: `manina remote setup` exposes the local server on your tailnet via `tailscale serve`
