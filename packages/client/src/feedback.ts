@@ -13,10 +13,13 @@ export const FEEDBACK_ASK = "Not what you expected? Tell the developers"
 /** The same under a done: a wrong done is the one that most needs telling. */
 export const FEEDBACK_ASK_DONE = "Wrong result? Tell the developers"
 
-/** The line under an ending (not one the person stopped), with the command that tells the developers. */
+/**
+ * The line under an ending (not one the person stopped), with the command that tells the developers. In the
+ * interface `/feedback` alone is about the task that just ended; a command run later names it by its id.
+ */
 export function feedbackHint(result: RunResult, command = "manina feedback"): string | undefined {
   if (result.status === "stopped") return undefined
-  return `${result.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK}: ${command} ${result.id.slice(0, 8)}`
+  return `${result.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK}: ${command}${command.startsWith("/") ? "" : " " + result.id.slice(0, 8)}`
 }
 
 /** What feedback sends, in a few lines, for the person to read before it goes. */

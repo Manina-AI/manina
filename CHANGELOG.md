@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The interface's top no longer says "no phone: /connect" while the steps connect it: it stayed there, above the
+  steps, after the phone was ready. It names the phone only when it is ready; the bar at the bottom says how it goes.
+  The bar no longer says "default → default" when no model was chosen, and the line under an ending says `/feedback`
+  alone, the task that just ended, without its id.
+- A step is said once: its plan line ("Tap Wi-Fi  0.7s"), in the interface, on the page and in `manina run`. What
+  was done is added only when the line does not say it, as with a swipe made for "tap Like" ("tap Like · swiped
+  up"), a step that failed or one you did yourself. Before, every step said both: "tapped  for: Tap Wi-Fi".
+- `/feedback` shows what goes to the developers, and Enter sends it, as `manina feedback` does; anything else typed
+  lets it go. Before, it took a second command, `/feedback send` (which still works).
+- Once signed in, the email and the free credit (or the balance) stand on the ticked sign-in step, not again on a
+  line of their own above it; on the page, at the foot of the side bar.
 - The installer for macOS and Linux puts `~/.local/bin` on your PATH itself, in `~/.zshrc` (`~/.bash_profile` or
   `~/.bashrc` for bash, a file in fish's `conf.d` for fish), as the one for Windows does: in a new terminal window
   `manina` is found, with no line to copy and run first. `MANINA_NO_MODIFY_PATH=1` leaves the file alone and says

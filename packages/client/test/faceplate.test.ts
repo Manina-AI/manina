@@ -16,20 +16,21 @@ test("a plan's lines become numbered rows, with the numbers it was written with 
   expect(planRows("")).toEqual([])
 })
 
-test("a step says first what was done on the phone, then the plan line it was for", () => {
-  expect(stepParts({ n: 3, op: "TYPE", text: "the search field", value: "Lin", capture_ms: 200, act_ms: 700 })).toEqual({ n: "03", verb: 'typed "Lin"', target: "for: the search field", time: "0.9s" })
-  // a swipe made for a line that taps is a swipe
-  expect(stepParts({ n: 4, op: "SWIPE_UP", text: '点右侧"点赞"按钮', capture_ms: 1, act_ms: 1 })).toMatchObject({ verb: "swiped up", target: 'for: 点右侧"点赞"按钮' })
-  // an app opened for a tap on a line that opens it, and text typed for a line that types it
-  expect(stepParts({ n: 5, op: "TAP", text: "打开抖音", value: "抖音", capture_ms: 1, act_ms: 1 }).verb).toBe("opened 抖音")
-  expect(stepParts({ n: 6, op: "TAP", text: '输入"林"', value: "林", capture_ms: 1, act_ms: 1 }).verb).toBe('typed "林"')
-  expect(stepParts({ n: 12, op: "TAP", by: "you", capture_ms: 0, act_ms: 0 })).toEqual({ n: "12", verb: "you did it", target: "", time: "0.0s" })
+test("a step is its plan line, and says what was done only when the line does not", () => {
+  expect(stepParts({ n: 2, op: "TAP", text: "Tap Wi-Fi", capture_ms: 200, act_ms: 500 })).toEqual({ n: "02", text: "Tap Wi-Fi", aside: "", time: "0.7s" })
+  // what was typed or opened is in the line: said once
+  expect(stepParts({ n: 3, op: "TYPE", text: 'Type "Lin" in the search field', value: "Lin", capture_ms: 1, act_ms: 1 }).aside).toBe("")
+  expect(stepParts({ n: 5, op: "TAP", text: "打开抖音", value: "抖音", capture_ms: 1, act_ms: 1 }).aside).toBe("")
+  // a swipe made for a line that taps is a swipe, and says so
+  expect(stepParts({ n: 4, op: "SWIPE_UP", text: '点右侧"点赞"按钮', capture_ms: 1, act_ms: 1 })).toMatchObject({ text: '点右侧"点赞"按钮', aside: "swiped up" })
+  expect(stepParts({ n: 6, op: "TYPE", text: "the search field", value: "Lin", capture_ms: 1, act_ms: 1 }).aside).toBe('typed "Lin"')
+  expect(stepParts({ n: 12, op: "TAP", by: "you", capture_ms: 0, act_ms: 0 })).toEqual({ n: "12", text: "you did it", aside: "", time: "0.0s" })
 })
 
 test("structured action text is printable just like the transcript", () => {
   const parts = stepParts({ n: 1, op: "T\u0007AP", text: "打\r开", value: "设\u001b置", capture_ms: 0, act_ms: 10 })
-  expect(parts.verb).toBe("opened 设置")
-  expect(parts.target).toBe("for: 打开")
+  expect(parts.text).toBe("打开")
+  expect(parts.aside).toBe("opened 设置")
 })
 
 test("an error whose reason is only a code says in words what happened and where to look", () => {

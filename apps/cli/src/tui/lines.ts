@@ -35,9 +35,8 @@ export function wrap(text: string, width: number, first = "  ", rest = " ".repea
 /** A step on one line, for a narrow terminal: what does not fit is cut from the text, never from the time. */
 export function stepLine(step: Step, width: number): string {
   const s = stepParts(step)
-  const verb = pad(s.verb, width >= 60 ? 16 : 1)
   const time = " " + s.time
-  const text = truncateToWidth(`  ${dim(s.n)}  ${verbTone(step)(verb)}${s.target}`, Math.max(1, width - visibleWidth(time)))
+  const text = truncateToWidth(`  ${dim(s.n)}  ${verbTone(step)(s.text)}${s.aside ? dim("  " + s.aside) : ""}`, Math.max(1, width - visibleWidth(time)))
   return text + " ".repeat(Math.max(0, width - visibleWidth(text) - visibleWidth(time))) + dim(time)
 }
 
@@ -45,13 +44,15 @@ export function stepCard(step: Step, width: number): string[] {
   if (width < CARD_COLUMNS) return [stepLine(step, width)]
   const s = stepParts(step)
   const outer = Math.min(width - 4, 96)
-  // Inside the border and its one cell of padding each side: the number, the verb, what it was done to, the time.
+  // Inside the border and its one cell of padding each side: the number, the plan line (and what was done when it
+  // does not say it), the time.
   const inner = outer - 4
   const time = "  " + s.time
-  const lead = pad(s.n, 4) + bold(verbTone(step)(pad(s.verb, 16)))
-  // A long target wraps under itself inside the card; the time stays on its first row.
+  const lead = pad(s.n, 4)
+  // A long line wraps under itself inside the card; the time stays on its first row.
   const room = Math.max(1, inner - visibleWidth(lead) - visibleWidth(time))
-  const rows = (s.target ? wrapTextWithAnsi(s.target, room) : [""]).map((text, n) => {
+  const words = bold(verbTone(step)(s.text)) + (s.aside ? dim("  " + s.aside) : "")
+  const rows = wrapTextWithAnsi(words, room).map((text, n) => {
     const row = (n ? " ".repeat(visibleWidth(lead)) : lead) + text
     const end = n ? "" : time
     return `  ${rule("│")} ${row}${" ".repeat(Math.max(0, inner - visibleWidth(row) - visibleWidth(end)))}${dim(end)} ${rule("│")}`

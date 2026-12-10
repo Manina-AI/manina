@@ -5,7 +5,7 @@ import { ServerError, type Connection } from "./connection.ts"
 import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent, SignIn } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
-import { endingText, forPerson, plainNote, planHeading, stepWords, usd } from "./faceplate.ts"
+import { endingText, forPerson, plainNote, planHeading, stepText, usd } from "./faceplate.ts"
 import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
 import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, turnedAway, type ConnectStep } from "./connect.ts"
 
@@ -118,9 +118,11 @@ export interface View {
   signIn?: SigningIn
   /**
    * The first steps are shown as one list (sign in, connect a phone, give it a goal), from an opening with nobody
-   * signed in until the first goal or Esc. `email`: who signed in here.
+   * signed in until the first goal or Esc. `email`: who signed in here; `money`: the free credit or balance then.
    */
-  guide?: { email?: string }
+  guide?: { email?: string; money?: string }
+  /** What /feedback showed waits for Enter to send it; anything else typed drops it. */
+  feedback?: true
   /** The program should end. */
   quit: boolean
 }
@@ -330,12 +332,11 @@ export class Session {
         this.set({ signIn: undefined, guide: { email: now.email } })
         await this.refresh()
         const account = await this.api.get<Account>("/account").catch(() => undefined)
-        const email = now.email ?? account?.email
-        if (email && !now.email) this.set({ guide: { email } })
-        // What is there to spend: the free credit while some is left, else the balance.
+        // Said on the step's own line, ticked: who, and what is there to spend (the free credit while some is left,
+        // else the balance).
         const credit = account?.freeCredit?.remainingMicroUsd
-        const money = credit ? ` · free credit ${usd(credit)}` : typeof account?.balanceMicroUsd === "number" ? ` · balance ${usd(account.balanceMicroUsd)}` : ""
-        this.say("info", `Signed in${email ? ` as ${email}` : ""}${money}`)
+        const money = credit ? `free credit ${usd(credit)}` : typeof account?.balanceMicroUsd === "number" ? `balance ${usd(account.balanceMicroUsd)}` : undefined
+        this.set({ guide: { email: now.email ?? account?.email, money } })
         return this.lead()
       }
     })
@@ -474,6 +475,12 @@ export class Session {
    */
   async submit(text: string, since = this.now()): Promise<void> {
     const line = text.trim()
+    // What /feedback showed is sent by Enter alone; anything else typed lets it go.
+    if (this.draft && !line && !this.view.run) return this.attempt(() => this.command("/feedback send"))
+    if (this.draft && line && !/^\/feedback\b/.test(line)) {
+      this.draft = undefined
+      this.set({ feedback: undefined })
+    }
     // Enter alone, while the step to sign in is shown, signs in.
     if (!line) {
       if (this.view.signIn) return this.view.signIn.url ? undefined : this.signIn()
@@ -659,8 +666,7 @@ export class Session {
       this.say("you", event.text)
     } else if (event.type === "step") {
       const s = event.step
-      const words = stepWords(s)
-      this.say("step", `${String(s.n).padStart(2)} ${words.did}${words.for ? "  for: " + words.for : ""}`, { step: s })
+      this.say("step", stepText(s), { step: s })
       this.run({ phase: "acting", steps: s.n })
     } else if (event.type === "ask") {
       const code = event.final ? (this.options.code ?? confirmCode)() : undefined
@@ -865,9 +871,11 @@ export class Session {
           this.draft = { run: run?.id, words: (named[0] ? more : args).join(" ") }
           if (!run && !this.draft.words.trim()) return this.say("problem", "no task yet: say what went wrong, /feedback WORDS")
           const { draft } = await this.api.post<FeedbackAnswer>("/feedback", this.draft)
-          return this.say("info", `This goes to the developers:\n${draftLines(draft)}\n/feedback send sends it.`)
+          this.set({ feedback: true })
+          return this.say("info", `This goes to the developers:\n${draftLines(draft)}\nEnter sends it.`)
         }
         this.draft = undefined
+        this.set({ feedback: undefined })
         const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...ask, send: true })
         if (sent?.via !== "github") return this.say("info", `Sent to the developers: ${sent?.id}. Thank you.` + (sent?.via === "feedback" ? `\n\`manina feedback --delete ${sent.id}\` deletes it.` : ""))
         const { runs } = await this.api.get<History>("/history")

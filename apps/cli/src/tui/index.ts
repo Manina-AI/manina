@@ -73,7 +73,7 @@ export function guideBlock(view: View, width: number, tick: number): string[] {
   }
   const rows = [`  ${bold("Welcome to Manina")}${dim(`   step ${at} of 3 · ${signIn?.url ? "esc stops waiting" : "esc hides this"}`)}`, ""]
 
-  if (!signIn) rows.push(...step(1, "Sign in", dim(view.guide?.email ?? "signed in")))
+  if (!signIn) rows.push(...step(1, "Sign in", dim([view.guide?.email ?? "signed in", view.guide?.money].filter(Boolean).join(" · "))))
   else if (signIn.url) rows.push(...step(1, "Sign in", dim("waiting for you in the browser: sign in and allow this computer")))
   else rows.push(...step(1, "Sign in", `press ${bold(inverse(" enter "))}${dim("  the sign-in page opens in your browser")}`))
   if (signIn?.url) rows.push(...wrap(signIn.opened ? dim(signIn.url) : `${signal("turn")("Open this page on this computer:")} ${signIn.url}`, width, "         ", "         "))
@@ -144,6 +144,7 @@ export function keysNow(view: View, box: BoxState): string {
   if (asking) return asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop"
   if (box.typed) return run ? "enter send · esc clear" : "enter run · esc clear"
   if (run) return "type to change it · ? how far · esc stop"
+  if (view.feedback) return "enter send it · / commands"
   if (signIn) return signIn.url ? "esc stop waiting · / commands" : "enter sign in · esc hide · / commands"
   if (connect?.steps.some((step) => step.key === "pair" && step.mark === "fail")) return "enter let it in again · esc hide steps"
   return connect || guide ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
@@ -155,6 +156,7 @@ export function placeholder(view: View): string {
   if (asking) return asking.sent ? "" : asking.code ? "the code to do it, or n" : "y or n · ? to ask about it"
   if (view.run) return "a message changes the task · ? asks about it"
   if (view.signIn) return view.signIn.url ? "waiting for the sign-in in your browser" : "press enter to sign in"
+  if (view.feedback) return "press enter to send it to the developers, or type a goal"
   return "a goal for the phone · / for commands"
 }
 
@@ -183,7 +185,9 @@ export class Footer implements Component {
       const ready = run ? true : Boolean(setup?.phoneReady)
       const tint = ready ? signal("good") : phone.startsWith("no phone") ? hue(gray.soft) : signal("turn")
       const doing = run ? (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   step ${String(run.steps).padStart(2, "0")}`) : ""
-      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   not signed in: /login") : "")
+      // Models are named only when one was chosen: "default → default" says nothing.
+      const chosen = setup?.planner !== "default" || setup?.actor !== "default"
+      const models = (short: boolean) => (setup ? (setup.connected ? (!chosen ? "" : `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}`) : "   not signed in: /login") : "")
       const line = (name: string, more: string) => ` ${head}  ${tint("●")} ${run ? dim(name) : tint(name)}${dim(`${doing}${more}`)}`
       tries = [line(phone, models(false)), line(shortPhone(phone), models(false)), line(shortPhone(phone), models(true)), line(shortPhone(phone), "")]
     }

@@ -112,8 +112,8 @@ function Row({ line }: { line: Line }) {
     return (
       <div className="s">
         <span className="n">{s.n}</span>
-        <span className="v">{s.verb}</span>
-        <span className="t" title={s.target}>{s.target}</span>
+        <span className="v" title={s.text}>{s.text}</span>
+        <span className="t">{s.aside}</span>
         <span className="tm">{s.time}</span>
       </div>
     )
@@ -416,6 +416,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
           <footer>
             <span className="l">manina</span>
             <span className="mono">{version}</span>
+            {view.guide?.email && <span className="mono who">{[view.guide.email, view.guide.money].filter(Boolean).join(" · ")}</span>}
           </footer>
         </aside>
 

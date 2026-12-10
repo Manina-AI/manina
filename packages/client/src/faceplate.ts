@@ -58,10 +58,43 @@ export function stepWords(step: Step): { did: string; for: string } {
   return { did, for: text }
 }
 
-/** One action in columns: its number, what it did, the plan line it was for, and how long looking and acting took. */
-export function stepParts(step: Step): { n: string; verb: string; target: string; time: string } {
-  const words = stepWords(step)
-  return { n: String(step.n).padStart(2, "0"), verb: words.did, target: words.for && "for: " + words.for, time: ((step.capture_ms + step.act_ms) / 1000).toFixed(1) + "s" }
+/** What each operation is called in a plan line that asks for it, so that saying it again says nothing. */
+const ASKED: Record<string, RegExp> = {
+  TAP: /tap|click|press|select|choose|pick|open|go to|turn|点|按|选|轻触|打开|进入|开启|关闭/i,
+  SWIPE_UP: /swipe|scroll|滑|翻/i,
+  SWIPE_DOWN: /swipe|scroll|pull|滑|翻|下拉/i,
+  SWIPE_LEFT: /swipe|scroll|滑|翻/i,
+  SWIPE_RIGHT: /swipe|scroll|滑|翻/i,
+  HOME: /home|主屏|桌面/i,
+  BACK: /back|返回/i,
+  WAIT: /wait|等/i,
+  DONE: /check|verify|confirm|make sure|检查|确认|看/i,
+  KEY: /key|press|enter|return|search|回车|按|搜索/i,
+  OPEN: /open|launch|start|打开|启动/i,
+}
+
+/**
+ * A step as one line: the plan line it was for, and what was done only when the plan line does not already say it (a
+ * swipe made for "tap Like", a step that failed, one you did yourself). With no plan line, what was done.
+ */
+export function stepSaid(step: Step): { text: string; aside: string } {
+  const { did, for: line } = stepWords(step)
+  if (!line) return { text: did, aside: "" }
+  if (step.by === "you" || step.failed) return { text: line, aside: did }
+  const value = step.value && printable(step.value)
+  const said = value && /^(typed|opened) /.test(did) ? line.includes(value) : (ASKED[step.op]?.test(line) ?? false)
+  return { text: line, aside: said ? "" : did }
+}
+
+/** A step on one line of text: the plan line, and what was done when it does not say it. */
+export function stepText(step: Step): string {
+  const s = stepSaid(step)
+  return `${String(step.n).padStart(2)} ${s.text}${s.aside ? " · " + s.aside : ""}`
+}
+
+/** One action in columns: its number, the plan line it was for, what was done when that does not say it, and how long looking and acting took. */
+export function stepParts(step: Step): { n: string; text: string; aside: string; time: string } {
+  return { n: String(step.n).padStart(2, "0"), ...stepSaid(step), time: ((step.capture_ms + step.act_ms) / 1000).toFixed(1) + "s" }
 }
 
 /** The line a plan comes under: why it was written, as a person reads it. */
