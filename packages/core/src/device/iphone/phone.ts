@@ -100,7 +100,11 @@ export type Locator = (frame: Uint8Array, text: string) => Promise<[x: number, y
 
 export type { IPhoneStatus } from "@manina/contracts"
 
-const NAME = "Manina"
+/**
+ * A Windows PC in debug mode (MANINA_DEBUG) mirrors as "Manina Win": beside a Mac whose phones mirror to "Manina" on
+ * the same network, Screen Mirroring tells the two apart.
+ */
+const NAME = process.platform === "win32" && process.env.MANINA_DEBUG ? "Manina Win" : "Manina"
 /**
  * The name of the first phone when it was given none: the one a file from before there could be several holds,
  * and the one `manina iphone pair` with no name pairs. Its receiver is plain NAME whatever it is called.
