@@ -89,6 +89,14 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
     }
     $env:Path = "$env:Path;$bin"
     Write-Host "Installed manina $version in $home_."
+    # Another manina found first on the PATH (an older build) would run instead of this one: said loudly, with the fix.
+    $first = Get-Command manina -All -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($first -and $first.Source -and ((Split-Path $first.Source -Parent) -ne $bin)) {
+        Write-Host ''
+        Write-Host "!! $($first.Source) is another manina, not this install: typing manina still runs it." -ForegroundColor Yellow
+        Write-Host "!! To use this install instead, remove that file, or run this install's own: $bin\manina.cmd" -ForegroundColor Yellow
+        Write-Host ''
+    }
 
     # The firewall rule for the receiver, made by an administrator: Windows asks once.
     $receiver = Join-Path $target "$name\native\receiver.exe"

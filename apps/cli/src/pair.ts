@@ -68,7 +68,9 @@ export function mirrorHint(v: Pick<PairView, "status" | "mac">, st: Style): stri
   const s = v.status
   const alike = s.receiversAlike?.length ? ` Another computer on this network also runs Manina (${s.receiversAlike.map((n) => `“${n}”`).join(", ")}): ${here(v.mac)} is ${st.name(s.receiver)}.` : ""
   const own = s.computerReceiver ? ` Mirroring to “${s.computerReceiver}” is ${here(v.mac)}'s own AirPlay: stop it and choose ${st.name(s.receiver)}.` : ""
-  return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}.${alike}${own}`
+  // On Windows the firewall may hold the receiver back: the installer's rule, or Windows' own prompt.
+  const wall = v.mac?.windows ? " and allow the receiver through Windows Firewall (Allow on its prompt, or install Manina again for its rule)" : ""
+  return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}${wall}.${alike}${own}`
 }
 
 /** An iPhone connected over Bluetooth as another of this computer's phones while this one waits to pair. */
@@ -142,7 +144,7 @@ export function render(v: PairView, st: Style): string[] {
   lines.push(
     ...phone,
     `1  ${mark(step("pair")?.mark, `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
-    ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${bluetooth === BLUETOOTH_NAME ? "it may show as this Mac's name" : `${here(v.mac)}'s name`}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`)]),
+    ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`)]),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Touch → AssistiveTouch on")}`,
     `3  ${mark(s.mirroring ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
