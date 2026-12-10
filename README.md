@@ -68,12 +68,31 @@ Windows then asks once for an administrator, to let the iPhone's screen in throu
 Or from npm, on any system with Node.js 18 or later: `npm i -g manina`. `manina update` brings it to the newest
 release later.
 
+## Start
+
+```sh
+manina
+```
+
+The first time, it leads you through three steps, and each gives way to the next by itself:
+
+```
+Welcome to Manina   three steps to your first task
+
+    ⠋ 1  Sign in             press enter: the sign-in page opens in your browser
+    · 2  Connect your phone  step by step, each one ticks by itself
+    · 3  Give it a goal      in a sentence: “Open Settings and go to Wi-Fi”
+```
+
+Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)).
+`manina login` signs in outside the interface, and `manina auth` shows what is connected.
+
 ## Connect a phone
 
 ### iPhone
 
 An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
-the phone). Open `manina` on the computer: with no phone ready, it shows the steps to connect one, and each step
+the phone). In `manina` on the computer, once you are signed in and no phone is ready, the steps to connect one come, and each step
 ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
 
 ```
@@ -110,21 +129,9 @@ On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` 
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.
 
-## Sign in
-
-```sh
-manina login              # opens the sign-in page in your browser
-```
-
-Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). `manina auth` shows what is connected.
-
 ## Your first task
 
-```sh
-manina
-```
-
-opens the interface: type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
+In `manina`, type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
 change it; Esc twice stops it; `/help` lists the rest. Or in one line:
 
 ```sh

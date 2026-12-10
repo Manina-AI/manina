@@ -2,7 +2,7 @@
 // what was typed. The terminal interface (apps/cli/src/tui) and the page in a browser (apps/web) are views of it.
 
 import { ServerError, type Connection } from "./connection.ts"
-import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent } from "@manina/contracts"
+import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent, SignIn } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepWords, usd } from "./faceplate.ts"
@@ -89,6 +89,16 @@ export interface Connecting {
   note?: string
 }
 
+/** The step to sign in to Manina, while it is shown: when nothing is connected yet, or after /login. */
+export interface SigningIn {
+  /** The sign-in page, once it was asked for: from then on it is waited on. */
+  url?: string
+  /** The page was opened in the person's browser from here; when not, the address is theirs to open. */
+  opened?: boolean
+  /** Why the last try did not sign in. */
+  error?: string
+}
+
 export interface View {
   lines: Line[]
   run?: Following
@@ -104,6 +114,8 @@ export interface View {
   devices?: DeviceList
   /** The steps to connect an iPhone, while they are shown (/connect, or by themselves when no phone is ready). */
   connect?: Connecting
+  /** The step to sign in, while it is shown: it comes before the steps to connect a phone. */
+  signIn?: SigningIn
   /** The program should end. */
   quit: boolean
 }
@@ -121,6 +133,8 @@ export interface SessionOptions {
   os?: string
   /** Open an address in the person's browser (/feedback); without it, or when it says false, the address is said. */
   open?: (url: string) => boolean | void
+  /** How often a sign-in that is waited on is asked about, in ms. */
+  signInMs?: number
 }
 
 /** What /help says: what to type, and what it does. The rows marked `terminal` do nothing in a browser. */
@@ -137,7 +151,8 @@ const HELP: [string, string, "terminal"?][] = [
   ["/model [actor|planner MODEL]", "which model looks at the screen, and which plans"],
   ["/model list [PROVIDER]", "the models"],
   ["/auth", "what is connected, and the Manina account's balance"],
-  ["/login [PROVIDER]", "sign in to Manina, or connect a provider", "terminal"],
+  ["/login", "sign in to Manina: the page opens in your browser"],
+  ["/login PROVIDER", "connect a model provider of your own", "terminal"],
   ["/intents", "the saved intents"],
   ["/run NAME", "run a saved intent"],
   ["/schedule", "when the scheduled intents run next"],
@@ -149,7 +164,7 @@ const HELP: [string, string, "terminal"?][] = [
 ]
 
 /** What a session needs of the server: a Connection, or anything that reaches one (the page in a browser watches its own for the server going away). */
-export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events">
+export type SessionApi = Pick<Connection, "get" | "post" | "put" | "events"> & Partial<Pick<Connection, "delete">>
 
 export class Session {
   view: View = { lines: [], status: "", answering: 0, quit: false }
@@ -186,6 +201,8 @@ export class Session {
   private waited?: { key: string; since: number }
   /** System Settings panes opened in this session: each once. */
   private opened = new Set<string>()
+  /** The sign-in that is waited on: the server's number for it. */
+  private signingIn?: number
 
   constructor(private api: SessionApi, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
@@ -248,9 +265,7 @@ export class Session {
       const { runs } = await this.api.get<LiveRuns>("/runs")
       if (runs.length === 1) this.follow(runs[0]!)
       else if (runs.length > 1) this.say("info", `${runs.length} tasks are going on: /runs lists them, /follow ID follows one`)
-      // No phone ready, on a Mac, and no task: the steps to connect an iPhone come by themselves.
-      const list = this.view.devices
-      if (list?.mac && !list.devices.some(isReady) && !this.view.run) await this.connect(undefined, true)
+      await this.lead()
     })
     const every = this.options.pollMs ?? 2000
     if (every > 0 && !this.view.quit) {
@@ -258,6 +273,59 @@ export class Session {
       this.poller = setInterval(() => void this.poll(), every)
       ;(this.poller as { unref?: () => void }).unref?.()
     }
+  }
+
+  /**
+   * What comes next by itself, when the interface opens and once signed in: the step to sign in while nothing is
+   * connected, then the steps to connect an iPhone when no phone is ready (where this computer can drive one).
+   */
+  private async lead(): Promise<void> {
+    if (this.view.run) return
+    if (this.view.setup && !this.view.setup.connected) return this.set({ signIn: {} })
+    const list = this.view.devices
+    if (!list || list.devices.some(isReady)) return
+    if (list.mac) return this.connect(undefined, true)
+    if (!list.devices.length) this.say("info", "No phone yet: plug in an Android phone with USB debugging on.")
+  }
+
+  /**
+   * Sign in to the Manina account: its page opens in the browser, and this waits for it there. Once signed in,
+   * what comes next follows by itself (the steps to connect a phone).
+   */
+  async signIn(): Promise<void> {
+    if (this.view.signIn?.url) return
+    await this.attempt(async () => {
+      const started = await this.api.post<Extract<SignIn, { state: "waiting" }>>("/auth/manina/login", {})
+      const opened = this.options.open ? this.options.open(started.url) !== false : false
+      this.signingIn = started.attempt
+      this.set({ signIn: { url: started.url, opened } })
+      const path = `/auth/manina/login?attempt=${started.attempt}`
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, this.options.signInMs ?? 1000))
+        if (this.signingIn !== started.attempt) return
+        // The server is away for a moment: it is asked again.
+        const now = await this.api.get<SignIn>(path).catch(() => undefined)
+        if (this.signingIn !== started.attempt) return
+        if (now?.state === "error") {
+          this.signingIn = undefined
+          return this.set({ signIn: { error: now.error } })
+        }
+        if (now?.state !== "done") continue
+        this.signingIn = undefined
+        this.set({ signIn: undefined })
+        await this.refresh()
+        const credit = (await this.api.get<Account>("/account").catch(() => undefined))?.freeCredit?.remainingMicroUsd
+        this.say("info", `Signed in${now.email ? ` as ${now.email}` : ""}${typeof credit === "number" ? ` · free credit ${usd(credit)}` : ""}`)
+        return this.lead()
+      }
+    })
+  }
+
+  /** Wait for the sign-in no longer: the server lets go of what it held for it. */
+  private stopSignIn(): void {
+    const attempt = this.signingIn
+    this.signingIn = undefined
+    if (attempt !== undefined) void this.api.delete?.(`/auth/manina/login?attempt=${attempt}`).catch(() => {})
   }
 
   /** The phones again: the line under the box, and the steps while they are shown, follow them without a word typed. */
@@ -282,7 +350,7 @@ export class Session {
   }
 
   private statusOf(setup: Setup): string {
-    return setup.connected ? `${setup.phone} · actor ${setup.actor} · planner ${setup.planner} · mode ${setup.mode}` : `${setup.phone} · nothing is connected: /login`
+    return setup.connected ? `${setup.phone} · actor ${setup.actor} · planner ${setup.planner} · mode ${setup.mode}` : `${setup.phone} · not signed in: /login`
   }
 
   /** The line under the input box. */
@@ -325,8 +393,12 @@ export class Session {
     this.followSteps()
   }
 
-  /** Hide the steps (Esc): they come back with /connect. */
+  /** Hide the steps (Esc): they come back with /connect, and the step to sign in with /login. */
   hideConnect(): void {
+    if (this.view.signIn) {
+      this.stopSignIn()
+      return this.set({ signIn: undefined })
+    }
     if (!this.view.connect) return
     this.hidden = true
     this.set({ connect: undefined })
@@ -361,7 +433,8 @@ export class Session {
    */
   async submit(text: string, since = this.now()): Promise<void> {
     const line = text.trim()
-    if (!line) return
+    // Enter alone, while the step to sign in is shown, signs in.
+    if (!line) return this.view.signIn && !this.view.signIn.url ? this.signIn() : undefined
     if (line.startsWith("/")) {
       // A command that answers is said first; one that only sets something says nothing, and the view shows the setting.
       const mine = this.commanding.then(() => {
@@ -397,6 +470,14 @@ export class Session {
           },
         ),
       )
+    }
+    // Nothing can run a task yet: the person is led to sign in, and not left with the server's refusal.
+    if (this.view.setup && !this.view.setup.connected) {
+      await this.attempt(() => this.refresh())
+      if (!this.view.setup.connected) {
+        this.say("problem", "Sign in to Manina first, then say the goal again.")
+        return this.signIn()
+      }
     }
     return this.start({ goal: line })
   }
@@ -446,6 +527,7 @@ export class Session {
     await Promise.race([this.sending, new Promise((resolve) => setTimeout(resolve, 5000))])
     this.unfollow?.abort()
     clearInterval(this.poller)
+    this.stopSignIn()
     this.set({ quit: true })
   }
 
@@ -651,6 +733,8 @@ export class Session {
         return this.sayTable(connected.map((p) => [`● ${p.name}`, p.id + (p.id === "manina" && account ? ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}` : "")]))
       }
       case "login": {
+        // The Manina account asks nothing: it is signed in to from here, in a terminal and in a browser alike.
+        if (!args.length || args.join(" ") === "manina") return this.signIn()
         const login = this.options.login
         if (!login || !this.suspend) return this.say("problem", "run `manina login` in a terminal")
         if (this.view.run?.asking) return this.say("problem", "answer the task's question first")

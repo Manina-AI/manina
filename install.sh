@@ -223,13 +223,8 @@ main() {
   say "Update it later with: manina update"
   say ""
   say "Next:"
-  if [ "$os" = darwin ]; then
-    say "  $command iphone pair     pair your iPhone with this Mac"
-  else
-    say "  $command devices         the Android phones this computer reaches"
-  fi
+  say "  $command                 open it: it leads you to sign in, connect your phone and give it a goal"
   say "  $command skill install   let Claude Code and Codex use the phone"
-  say "  $command login           sign in to the Manina account"
 }
 
 # The command: a small launcher. It finds the install through its own path (links followed),

@@ -7,7 +7,7 @@
 // models and the keys that work now. Everything it knows comes from the Session.
 
 import { Container, ProcessTerminal, TuiMainScreen, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui"
-import { clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
+import { clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type SigningIn, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
 import { auth } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
@@ -46,6 +46,30 @@ export function connectBlock(connect: Connecting, width: number, tick: number): 
   return rows
 }
 
+/**
+ * The first steps, while nobody is signed in: to sign in (Enter), then to connect a phone, then a goal. The first
+ * is the one waited on; the page's address is said under it, for a browser that did not open.
+ */
+export function signInBlock(signIn: SigningIn, width: number, tick: number): string[] {
+  const waiting = Boolean(signIn.url)
+  const rows = [`  ${bold("Welcome to Manina")}${dim(waiting ? "   esc stops waiting" : "   three steps to your first task · esc hides this")}`, ""]
+  // The step's name in a column of its own and what to do beside it; under it, where there is no room for both.
+  const beside = width >= 76
+  const under = " ".repeat(beside ? 29 : 9)
+  const step = (mark: string, n: number, name: string, more: string, style = (text: string) => text) => {
+    const head = `    ${mark} ${dim(String(n))}  ${style(beside ? name.padEnd(20) : name)}`
+    return beside ? wrap(more, width, head, under) : [head, ...wrap(more, width, under, under)]
+  }
+  const spin = signal("act")(SPIN[tick % SPIN.length]!)
+  if (waiting) rows.push(...step(spin, 1, "Sign in", dim("waiting for you in the browser: sign in and allow this computer"), bold))
+  else rows.push(...step(spin, 1, "Sign in", `press ${bold(inverse(" enter "))}${dim("  the sign-in page opens in your browser")}`, bold))
+  if (signIn.url) rows.push(...wrap(signIn.opened ? dim(signIn.url) : `${signal("turn")("It did not open by itself. Open:")} ${signIn.url}`, width, "         ", "         "))
+  if (signIn.error) rows.push(...wrap(`${signIn.error}: press enter to try again`, width, under, under, (row) => signal("bad")(row)))
+  rows.push(...step(dim("·"), 2, "Connect your phone", dim("step by step, each one ticks by itself")))
+  rows.push(...step(dim("·"), 3, "Give it a goal", dim("in a sentence: “Open Settings and go to Wi-Fi”")))
+  return rows
+}
+
 /** What is going on, between what has happened and the box to type in: drawn again as it changes. */
 class Live implements Component {
   /** When /hi was typed, and the frame of the blink. */
@@ -76,7 +100,8 @@ class Live implements Component {
     // Sent, and not taken yet: the task takes them before its next step.
     for (const text of run?.queued ?? []) rows.push(...wrap(text + dim("  · waiting for the next step"), width, `  ${dim("›")} `))
     if (view.answering > 0) rows.push(dim(`  ${SPIN[tick % SPIN.length]} a model is answering…`))
-    if (view.connect && !run) rows.push(...connectBlock(view.connect, width, tick))
+    if (view.signIn && !run) rows.push(...signInBlock(view.signIn, width, tick))
+    else if (view.connect && !run) rows.push(...connectBlock(view.connect, width, tick))
     // A blank row between what has happened and this, and between this and the box.
     return ["", ...rows.map((row) => truncateToWidth(row, width)), ...(rows.length ? [""] : [])]
   }
@@ -95,13 +120,14 @@ const shortModel = (id: string) => id.slice(id.indexOf("/") + 1)
 
 /** The keys that work now, said on the right of the line under the box. */
 export function keysNow(view: View, box: BoxState): string {
-  const { run, connect } = view
+  const { run, connect, signIn } = view
   const asking = run?.asking
   if (box.hint) return box.hint
   if (box.menu) return "↑↓ move · tab/enter pick · esc close"
   if (asking) return asking.sent ? "answering…" : asking.code ? "4 digits · n no · esc stop" : "y yes · n no · esc stop"
   if (box.typed) return run ? "enter send · esc clear" : "enter run · esc clear"
   if (run) return "type to change it · ? how far · esc stop"
+  if (signIn) return signIn.url ? "esc stop waiting · / commands" : "enter sign in · esc hide · / commands"
   return connect ? "esc hide steps · / commands" : "/ commands · ctrl+d quit"
 }
 
@@ -110,6 +136,7 @@ export function placeholder(view: View): string {
   const asking = view.run?.asking
   if (asking) return asking.sent ? "" : asking.code ? "the code to do it, or n" : "y or n · ? to ask about it"
   if (view.run) return "a message changes the task · ? asks about it"
+  if (view.signIn) return view.signIn.url ? "waiting for the sign-in in your browser" : "press enter to sign in"
   return "a goal for the phone · / for commands"
 }
 
@@ -138,7 +165,7 @@ export class Footer implements Component {
       const ready = run ? true : Boolean(setup?.phoneReady)
       const tint = ready ? signal("good") : phone.startsWith("no phone") ? hue(gray.soft) : signal("turn")
       const doing = run ? (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   step ${String(run.steps).padStart(2, "0")}`) : ""
-      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   nothing is connected: /login") : "")
+      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   not signed in: /login") : "")
       const line = (name: string, more: string) => ` ${head}  ${tint("●")} ${run ? dim(name) : tint(name)}${dim(`${doing}${more}`)}`
       tries = [line(phone, models(false)), line(shortPhone(phone), models(false)), line(shortPhone(phone), models(true)), line(shortPhone(phone), "")]
     }
@@ -194,7 +221,7 @@ export async function tui(api: Connection): Promise<number> {
     version: VERSION,
     os: systemWords(),
     open: openBrowser,
-    // The sign-in asks its own questions, in the terminal as the command does.
+    // A provider's sign-in asks its own questions, in the terminal as the command does.
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })
   const view = () => session.view
@@ -283,7 +310,7 @@ export async function tui(api: Connection): Promise<number> {
       if (now - live.hello.since > HELLO_MS) live.hello = undefined
       else if ((blink += 120) >= BLINK[live.hello.frame]!.ms) [blink, live.hello.frame] = [0, (live.hello.frame + 1) % BLINK.length]
       ui.requestRender()
-    } else if (session.view.run || session.view.answering > 0 || session.view.connect) ui.requestRender()
+    } else if (session.view.run || session.view.answering > 0 || session.view.connect || session.view.signIn) ui.requestRender()
   }, 120)
 
   const left = new Promise<void>((resolve) => session.subscribe(() => session.view.quit && resolve()))

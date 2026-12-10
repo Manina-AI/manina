@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Opening `manina` for the first time now leads you through it: the step to sign in comes first (Enter opens the page
+  in your browser, and the interface waits there, with no `manina login` to know of), then the steps to connect a
+  phone come by themselves, then you type a goal. Before, the steps to pair an iPhone came at once and the pairing
+  window ran out while you were still signing in. A goal typed while nobody is signed in leads to the sign-in in
+  place of the server's refusal. `/login` alone signs in from the interface, and `manina web` has a Sign in button.
+- The installers end by naming the one command to run next, `manina`.
+
 ## 0.2.4 · 2026-12-10
 
 - `manina feedback --delete ID` deletes the feedback again: in 0.2.3 Manina refused it (`Manina did not take the

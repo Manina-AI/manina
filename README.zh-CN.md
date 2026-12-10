@@ -67,11 +67,29 @@ irm https://manina.ai/install.ps1 | iex
 
 也可以在装有 Node.js 18 或更新版本的任何系统上用 npm 安装：`npm i -g manina`。以后用 `manina update` 更新到最新的正式版。
 
+## 开始
+
+```sh
+manina
+```
+
+第一次打开时，它会带你走完三步，每一步做完自动进入下一步：
+
+```
+Welcome to Manina   three steps to your first task
+
+    ⠋ 1  Sign in             press enter: the sign-in page opens in your browser
+    · 2  Connect your phone  step by step, each one ticks by itself
+    · 3  Give it a goal      in a sentence: “Open Settings and go to Wi-Fi”
+```
+
+任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。在界面之外用 `manina login` 登录，`manina auth` 显示已连接的内容。
+
 ## 连接手机
 
 ### iPhone
 
-iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上打开 `manina`：还没有可用的手机时，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
+iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔记本都有；不用加任何硬件，手机也不用开开发者模式）。在电脑上的 `manina` 里，登录之后如果还没有可用的手机，它会列出连接步骤，每一步做完会自动打勾（`/connect` 可以再次显示；`manina iphone pair` 在外面显示同样的步骤）：
 
 ```
 Connect your iPhone
@@ -102,21 +120,9 @@ manina android connect HOST:PORT
 
 `manina devices` 列出这台电脑能连到的手机，`manina doctor` 说明哪里有问题，以及每一项下一步怎么做。
 
-## 登录
-
-```sh
-manina login              # 在浏览器里打开登录页面
-```
-
-任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。`manina auth` 显示已连接的内容。
-
 ## 第一个任务
 
-```sh
-manina
-```
-
-打开界面：用一句话输入要做的事，计划和每一步会一条条出现。任务执行中，输入的内容会修改它；Esc 停止；`/help` 列出其余命令。也可以一行完成：
+在 `manina` 里用一句话输入要做的事，计划和每一步会一条条出现。任务执行中，输入的内容会修改它；Esc 停止；`/help` 列出其余命令。也可以一行完成：
 
 ```sh
 manina run "打开设置，进入 WLAN"
