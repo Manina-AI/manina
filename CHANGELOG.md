@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.9 · 2026-12-11
 
+- iPhone pointer travel is measured on a Home Screen full of icons too. Over an icon the pointer is no disc, so on
+  such a screen it showed at too few of the test places and the phone went on with the default travel (taps landed
+  off on phones of another size). More places are looked at, the rounds after aim at where the pointer showed, and
+  one look that is off no longer ends the measurement.
+- docs: Windows drives several iPhones at once, each mirroring to its own receiver (**Manina** for the first,
+  **Manina NAME** for the others).
 - While a newer release is out, `manina` says so after every command at a terminal (not once a day any more), in a
   line under the box of the interface, and in `manina doctor` as a `version` note with the step that updates it;
   `manina doctor --json` adds `update: { latest, current, command }` for agents. `MANINA_NO_UPDATE_CHECK=1`, CI and
