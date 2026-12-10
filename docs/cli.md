@@ -45,7 +45,8 @@ sign-in and no actor set with `manina model`; a key of another provider in the e
 the step to sign in first (Enter opens the page in your browser; Esc stops waiting for it, a second Esc hides it,
 `/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
-`manina iphone pair` draws them as one block redrawn in place, with the pairing window counting down). Each step says
+`manina iphone pair` draws them as one block redrawn in place, with the pairing window counting down; piped,
+with NO_COLOR or TERM=dumb it says each line once instead). Each step says
 where (Mac, PC or iPhone) and the exact menu path, ticks by itself when it is done, and when one has waited 20 seconds
 the most common cause is said under it. `manina iphone pair` names exactly what to choose: the name the iPhone shows
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another

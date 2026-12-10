@@ -44,21 +44,48 @@ export function otherManinas(listing: string, self: number): OtherManina[] {
   return found
 }
 
-/** The processes of this computer, as `otherManinas` reads them; empty when they cannot be listed. */
-function listing(): string {
+/** The command that lists this computer's processes as `otherManinas` reads them. */
+const LIST =
+  process.platform === "win32"
+    ? ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"]
+    : ["/bin/ps", "-axo", "pid=,ppid=,command="]
+
+/**
+ * A listing is used again for this long: /others is asked every second while pairing waits, and on Windows one
+ * listing (PowerShell) takes about a second.
+ */
+const FRESH_MS = 3000
+let last: { at: number; text: string } | undefined
+let pending: Promise<string> | undefined
+const fresh = () => (last && Date.now() - last.at < FRESH_MS ? last.text : undefined)
+const keep = (text: string) => ((last = { at: Date.now(), text }), text)
+
+/** The processes of this computer now, without holding the event loop; empty when they cannot be listed. */
+async function read(): Promise<string> {
   try {
-    if (process.platform === "win32") {
-      const script = "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"
-      return Bun.spawnSync(["powershell", "-NoProfile", "-Command", script], { stderr: "ignore", windowsHide: true }).stdout.toString()
-    }
-    return Bun.spawnSync(["/bin/ps", "-axo", "pid=,ppid=,command="], { stderr: "ignore" }).stdout.toString()
+    const child = Bun.spawn(LIST, { stdout: "pipe", stderr: "ignore", windowsHide: true })
+    const text = await new Response(child.stdout).text()
+    await child.exited
+    return keep(text)
   } catch {
     return ""
   }
 }
 
-/** Every other Manina running on this computer now. */
-export const runningManinas = (self = process.pid): OtherManina[] => otherManinas(listing(), self)
+/** The same, waited for: only where the caller cannot wait (a receiver about to start), and a fresh one is used. */
+function readNow(): string {
+  try {
+    return fresh() ?? keep(Bun.spawnSync(LIST, { stderr: "ignore", windowsHide: true }).stdout.toString())
+  } catch {
+    return ""
+  }
+}
+
+/** Every other Manina running on this computer now (or a few seconds ago). */
+export async function runningManinas(self = process.pid): Promise<OtherManina[]> {
+  const text = fresh() ?? (await (pending ??= read().finally(() => (pending = undefined))))
+  return otherManinas(text, self)
+}
 
 /** The one command that stops them. */
 export const stopCommand = (others: OtherManina[]): string =>
@@ -81,13 +108,20 @@ export function describeOthers(others: OtherManina[], computer: string): string 
  */
 export function endStaleReceivers(identity: string, self = process.pid): void {
   if (process.env.NODE_ENV === "test") return
-  const stale = () => runningManinas(self).filter((o) => o.what === "receiver" && o.identity === identity.toLowerCase())
-  const found = stale()
+  const found = otherManinas(readNow(), self).filter((o) => o.what === "receiver" && o.identity === identity.toLowerCase())
   if (!found.length) return
+  const alive = (pid: number) => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  }
   for (const o of found) {
     try {
       process.kill(o.pid)
     } catch {}
   }
-  for (let i = 0; i < 20 && stale().length; i++) Bun.sleepSync(100)
+  for (let i = 0; i < 20 && found.some((o) => alive(o.pid)); i++) Bun.sleepSync(100)
+  last = undefined
 }

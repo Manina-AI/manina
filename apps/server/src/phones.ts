@@ -314,14 +314,15 @@ export class Phones {
    * Another Manina running on this computer. A receiver of one of this computer's own phones left alone (its server
    * gone) is not counted: it is ended when that phone's receiver starts.
    */
-  othersRunning(): OtherManina[] {
+  async othersRunning(): Promise<OtherManina[]> {
     const ours = new Set(iphoneNames().map((n) => loadIphone(n).identity.toLowerCase()))
-    return runningManinas().filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
+    return (await runningManinas()).filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
   }
 
   async openPairing(name: string): Promise<Pairing> {
     // Another Manina's radio holds the Bluetooth name: pairing would wait three minutes for nothing.
-    const others = this.othersRunning()
+    // Listed without holding the event loop; the receiver that starts below uses the same listing.
+    const others = await this.othersRunning()
     if (others.length) throw new NotReadyError("busy", describeOthers(others, THIS_COMPUTER))
     const before = this.held.get(name)?.phone.status()
     if (!before || !turnedAway(before)) return this.pair(name)
