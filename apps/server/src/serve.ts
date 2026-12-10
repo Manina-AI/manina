@@ -5,6 +5,7 @@ import { configDir, readConfig, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp } from "./app.ts"
+import { readRemoteConfig } from "./remote.ts"
 import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
 import { tagLogLines } from "./feedback.ts"
@@ -74,7 +75,8 @@ export function idleMinutes(mirroring: boolean, set: string | number | undefined
 export async function serve(options: { schedules?: boolean; port?: number; background?: boolean } = {}): Promise<void> {
   // Lines written during a run start with its short id: feedback about it takes them.
   tagLogLines()
-  const port = options.port ?? (Number(process.env.MANINA_PORT) || 0)
+  const remoteHost = readRemoteConfig().host
+  const preferredPort = options.port ?? (Number(process.env.MANINA_PORT) || (remoteHost?.enabled && remoteHost.localPort ? remoteHost.localPort : 0))
   const schedules = Boolean(options.schedules)
   // One server per config dir: two would both hold the phone.
   const other = readServerInfo()
@@ -88,19 +90,30 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   let end!: () => void
   const ended = new Promise<void>((resolve) => (end = resolve))
   const leaves = Boolean(options.background) && !schedules
+  const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
-  const { app, runs, phones } = createApp({ token, shutdown: end, schedules, started, idle: () => (leaves ? idleMinutes(phones.mirroring()) : 0) })
-  const server = Bun.serve({
+  const { app, runs, phones } = createApp({ token, shutdown: end, schedules, started, idle: effectiveIdle })
+  const serveOptions = {
     hostname: "127.0.0.1",
-    port,
-    fetch: (request, bun) => {
+    fetch: (request: Request, bun: unknown) => {
       // Any request is a use of it: an open page or interface asks every few seconds, so it stays for them.
       asked = Date.now()
-      return app.fetch(request, bun)
+      return app.fetch(request, bun as never)
     },
     idleTimeout: 0,
-  })
+  }
+  let server: ReturnType<typeof Bun.serve>
+  try {
+    server = Bun.serve({ ...serveOptions, port: preferredPort })
+  } catch (error) {
+    // If the saved remote localPort is already taken, fall back to an ephemeral port rather than failing to start.
+    if (!options.port && !process.env.MANINA_PORT && preferredPort !== 0) {
+      server = Bun.serve({ ...serveOptions, port: 0 })
+    } else {
+      throw error
+    }
+  }
   const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })
   console.error(`manina ${VERSION} serving on http://127.0.0.1:${server.port}`)
@@ -108,7 +121,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
   const watch = setInterval(() => {
-    const minutes = leaves ? idleMinutes(phones.mirroring()) : 0
+    const minutes = effectiveIdle()
     if (!minutes || runs.tasks() || Date.now() - asked < minutes * 60_000) return
     console.error(`manina: nothing asked for ${minutes} minutes, the server ends (the next command starts it again)`)
     end()

@@ -155,6 +155,27 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 </details>
 
+## 从远程 Agent 控制（Tailscale）
+
+让跑在另一台机器或云端上的个人 Agent —— 例如 **Grok、Muse、OpenClaw、Claude Code、Codex**，或同一 Tailscale 内网里的任意 Bot —— 直接操控连在这台电脑上的真机：
+
+1. 在连着手机的电脑上运行：
+
+```sh
+manina remote setup --phone iphone:15pro   # 通过 Tailscale Serve 暴露本机服务并生成短期接入短链
+```
+
+2. 把输出的一句话短链直接粘给远程 Agent：
+
+```text
+Read https://manina.ai/r/<code> to control my phone via Manina.
+```
+
+3. Agent 确认连上后，直接派任务即可（例如：“打开短信告诉我最新的 6 位验证码，完成后发一张截图给我”）。Agent 默认走 **Planner 模式（`POST /runs`）**，多步操作在本机高速执行，完成后自动回传终态截图。
+
+- 常用命令：`manina remote link` 重新生成临时短链；`manina remote status` / `rotate` / `off` 管理状态、轮换密钥或关闭；`manina remote connect URL TOKEN` 让另一台电脑的 CLI 直接连过来。
+- **隐私与数据声明**：`manina remote` **不会**通过 Manina AI 的服务器中转你的任何远程流量、截图或 Bearer Token。临时短链 `manina.ai/r/<code>` 仅暂存几分钟过期的跳转地址（**从不存储你的 Token**），到期自动清除；加 `--direct` 可完全跳过短链跳转（[详见](docs/cli.md#remote-access-over-tailscale)）。
+
 ## 更多
 
 以下文档为英文：

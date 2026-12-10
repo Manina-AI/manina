@@ -167,6 +167,27 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 
 </details>
 
+## Use it from a remote agent (Tailscale)
+
+Let a remote personal agent — such as **Grok, Muse, OpenClaw, Claude Code, Codex**, or any bot running on a VPS or another machine on your Tailscale network — control a phone attached to this computer:
+
+1. On the computer connected to your phone, run:
+
+```sh
+manina remote setup --phone iphone:15pro   # exposes this server over Tailscale Serve and prints a short-lived link
+```
+
+2. Paste the one-line link it prints into your remote agent:
+
+```text
+Read https://manina.ai/r/<code> to control my phone via Manina.
+```
+
+3. Once the agent confirms it is connected, give it a task (for example: *"Open Messages and tell me the latest 6-digit verification code. Send me a screenshot when done."*). The agent uses **Planner mode (`POST /runs`)** by default so multi-step tasks run locally without per-step network latency, and sends back a final screenshot when finished.
+
+- `manina remote link` mints a fresh temporary link; `manina remote status`, `rotate`, and `off` manage access; `manina remote connect URL TOKEN` points another machine's CLI at this server.
+- **Your data stays on your own tailnet**: `manina remote` does **not** relay traffic, screenshots, or bearer tokens through Manina AI's servers. The temporary `manina.ai/r/<code>` link stores only a short-lived redirect (never your token) and expires automatically; pass `--direct` to skip the redirect altogether ([details](docs/cli.md#remote-access-over-tailscale)).
+
 ## More
 
 - [Using Manina](docs/cli.md): installing and updating, pairing in detail, the two ways an agent uses the phone,

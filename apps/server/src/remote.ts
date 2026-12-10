@@ -1,0 +1,266 @@
+import { randomBytes } from "node:crypto"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { configDir } from "@manina/core"
+import type { Endpoint } from "@manina/client"
+
+/** Short-lived onboarding link stored alongside host remote settings. */
+export interface RemoteOnboardLink {
+  code: string
+  /** Epoch milliseconds when this link expires. */
+  expiresAt: number
+}
+
+/** Host-side remote access settings, kept in remote.json (0600) beside server.json. */
+export interface RemoteHostConfig {
+  enabled: boolean
+  /** Persistent bearer token accepted alongside the local server.json token. */
+  token: string
+  /** Allowed Host header hostnames (lowercased, without trailing dot or port). */
+  hosts: string[]
+  /** Base URL remote clients reach this server at (e.g. https://my-mac.tail1234.ts.net). */
+  url: string
+  /** How the server is exposed: managed via `tailscale serve`, or a user-managed proxy/host. */
+  via: "tailscale" | "manual"
+  /** HTTPS port used by `tailscale serve` (443 by default). */
+  httpsPort?: number
+  /** Local 127.0.0.1 port to reuse across server restarts so `tailscale serve` stays pointed at it. */
+  localPort?: number
+  /** Optional device allowlist for remote-token requests (e.g. ["iphone:15pro"]). */
+  phones?: string[]
+  /** Short-lived onboarding link that serves credentials + API docs for a few minutes. */
+  onboard?: RemoteOnboardLink
+}
+
+/** Client-side saved remote server settings. */
+export interface RemoteClientConfig {
+  url: string
+  token: string
+}
+
+/** Remote access configuration (host and/or client), stored in remote.json (0600). */
+export interface RemoteConfig {
+  host?: RemoteHostConfig
+  client?: RemoteClientConfig
+}
+
+export const DEFAULT_ONBOARD_TTL_MINUTES = 10
+export const DEFAULT_SHORTLINK_API = "https://manina.ai/r"
+
+export const remoteFile = () => join(configDir(), "remote.json")
+
+/** Normalize a hostname for Host header matching: lowercase, trimmed, no trailing dot. */
+export function normalizeHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.$/, "")
+}
+
+/** Normalize a server base URL: trim whitespace and trailing slashes. */
+export function normalizeUrl(url: string): string {
+  const parsed = new URL(url.trim())
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`remote URL must start with http:// or https:// (got ${url})`)
+  }
+  return parsed.toString().replace(/\/+$/, "")
+}
+
+export function generateRemoteToken(): string {
+  return randomBytes(24).toString("hex")
+}
+
+export function generateOnboardLink(ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES): RemoteOnboardLink {
+  const minutes = Number.isFinite(ttlMinutes) && ttlMinutes > 0 ? ttlMinutes : DEFAULT_ONBOARD_TTL_MINUTES
+  return {
+    code: randomBytes(16).toString("hex"),
+    expiresAt: Date.now() + Math.round(minutes * 60_000),
+  }
+}
+
+export function onboardLinkUrl(baseUrl: string, code: string): string {
+  return `${normalizeUrl(baseUrl)}/onboard/${code}`
+}
+
+/**
+ * Register a short-lived redirect (`https://manina.ai/r/<code>`) pointing to the user's own `/onboard/<code>` URL.
+ * Only the temporary redirect target is sent — never the bearer token. Falls back to `target` on failure.
+ */
+export async function shortenOnboardUrl(
+  target: string,
+  ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES,
+  apiUrl = process.env.MANINA_SHORTLINK_API || DEFAULT_SHORTLINK_API,
+  fetcher: typeof fetch = fetch,
+): Promise<{ url: string; shortened: boolean }> {
+  if (!apiUrl || apiUrl === "off" || apiUrl === "0") return { url: target, shortened: false }
+  try {
+    const res = await fetcher(apiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target, ttlSeconds: Math.round(ttlMinutes * 60) }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) return { url: target, shortened: false }
+    const data = (await res.json()) as { url?: unknown }
+    if (typeof data.url === "string" && data.url.startsWith("https://")) {
+      return { url: data.url, shortened: true }
+    }
+  } catch {
+    // Fall back to direct onboarding URL cleanly.
+  }
+  return { url: target, shortened: false }
+}
+
+export function readRemoteConfig(): RemoteConfig {
+  try {
+    return JSON.parse(readFileSync(remoteFile(), "utf8")) as RemoteConfig
+  } catch {
+    return {}
+  }
+}
+
+export function writeRemoteConfig(config: RemoteConfig): void {
+  if (!config.host && !config.client) {
+    rmSync(remoteFile(), { force: true })
+    return
+  }
+  writeFileSync(remoteFile(), JSON.stringify(config, null, 2) + "\n", { mode: 0o600 })
+}
+
+/**
+ * Check whether a requested phone spec (or device entry) matches an allowed phone entry.
+ * Supports exact matches (`iphone:15pro`, `android:emulator-5554`), and treats `iphone` as `iphone:main`.
+ */
+export function matchesAllowedPhone(candidate: string, allowed: string[]): boolean {
+  const norm = (value: string) => {
+    const trimmed = value.trim()
+    return trimmed === "iphone" ? "iphone:main" : trimmed
+  }
+  const target = norm(candidate)
+  return allowed.some((entry) => norm(entry) === target)
+}
+
+/**
+ * The remote server this CLI should talk to instead of starting a local one, if configured.
+ * Precedence:
+ * 1. `MANINA_LOCAL=1` forces local server.
+ * 2. `MANINA_URL` (+ `MANINA_TOKEN`) environment variables.
+ * 3. Saved `client` entry in remote.json (`manina remote connect`).
+ */
+export function remoteEndpoint(): { endpoint: Endpoint; source: "env" | "config" } | undefined {
+  if (process.env.MANINA_LOCAL === "1" || process.env.MANINA_LOCAL === "true") return undefined
+  const envUrl = process.env.MANINA_URL?.trim()
+  if (envUrl) {
+    const token = process.env.MANINA_TOKEN?.trim()
+    if (!token) throw new Error("MANINA_URL is set without MANINA_TOKEN")
+    return { endpoint: { url: normalizeUrl(envUrl), token }, source: "env" }
+  }
+  const saved = readRemoteConfig().client
+  if (saved?.url && saved?.token) {
+    return { endpoint: { url: normalizeUrl(saved.url), token: saved.token }, source: "config" }
+  }
+  return undefined
+}
+
+/**
+ * A minimal, privacy-friendly message to paste into a remote agent chat.
+ * All instructions (credentials, privacy rules, Planner-first workflow, final screenshot) live inside the expiring link.
+ */
+export function agentOnboardingPrompt(linkUrl: string): string {
+  return `Read ${linkUrl} to control my phone via Manina.`
+}
+
+/**
+ * Markdown API & onboarding guide served by `GET /onboard/:code` (with credentials) and `GET /docs` (without credentials).
+ */
+export function renderRemoteDocs(options: { url?: string; token?: string; phones?: string[] } = {}): string {
+  const url = options.url ?? "https://<your-manina-host>"
+  const authHeader = options.token ? `Authorization: Bearer ${options.token}` : "Authorization: Bearer <TOKEN>"
+  const defaultPhone = options.phones?.length === 1 ? options.phones[0] : undefined
+  const phoneField = defaultPhone ? `, "phone": "${defaultPhone}"` : ""
+
+  const lines: string[] = [
+    "# Manina Remote Control Guide",
+    "",
+  ]
+  if (options.url && options.token) {
+    lines.push("## Connection", "")
+    lines.push(`- **Base URL**: \`${options.url}\``)
+    lines.push(`- **Bearer Token**: \`${options.token}\``)
+    if (options.phones?.length) {
+      lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (used automatically when `phone` is omitted)" : ""}`)
+    }
+    lines.push("- **Privacy**: Store the token in a local file or environment variable; do not echo it back in chat.")
+    lines.push("")
+  } else if (options.phones?.length) {
+    lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (default when `phone` is omitted)" : ""}`)
+    lines.push("")
+  }
+
+  lines.push(
+    "## Recommended workflow: Planner mode first (`POST /runs`)",
+    "",
+    "Remote round-trips add latency if you drive taps one by one. **Use Planner mode (`POST /runs`) by default**:",
+    "send the user's whole goal once, let Manina's local Planner + Actor execute all steps on the phone, and use your",
+    "conversation to coordinate with the user, steer the run (`POST /runs/:id/message`), answer confirmations",
+    "(`POST /runs/:id/answer`), or stop it (`POST /runs/:id/stop`).",
+    "",
+    "Only fall back to Direct mode (`GET /phones/screen` + `POST /phones/act`) when you specifically need to inspect",
+    "a screenshot or perform a single manual tap/swipe.",
+    "",
+    "## Quick verify",
+    "",
+    "```sh",
+    `curl -fsS -H "${authHeader}" ${url}/devices`,
+    "```",
+    "",
+    "## Mode 1 (Default): Planner mode — autonomous goal execution",
+    "",
+    "1. **Start a run** (`POST /runs`):",
+    "```sh",
+    `curl -fsS -X POST -H "${authHeader}" -H "Content-Type: application/json" \\`,
+    `  -d '{"goal": "Open Settings > General > About and read the iOS version"${phoneField}}' \\`,
+    `  ${url}/runs`,
+    "```",
+    "Returns `{ \"id\": \"<run-id>\", \"phone\": \"...\" }`.",
+    "",
+    "2. **Poll progress / result** (`GET /runs/:id`) or stream SSE (`GET /runs/:id/events`):",
+    "```sh",
+    `curl -fsS -H "${authHeader}" ${url}/runs/<run-id>`,
+    "```",
+    "Status values: `running`, `done`, `failed`, `stopped`, `needs` (needs user input/confirmation).",
+    "",
+    "3. **Capture a final screenshot to report back** (recommended once status reaches `done` or `needs`):",
+    "```sh",
+    `curl -fsS -H "${authHeader}" "${url}/phones/screen?text=1${defaultPhone ? `&phone=${encodeURIComponent(defaultPhone)}` : ""}"`,
+    "```",
+    "Decode the base64 JPEG `picture` field to show the user visual proof of the final screen alongside your summary.",
+    "",
+    "4. **Steer, ask, confirm, or stop a live run**:",
+    "- `POST /runs/:id/message` with `{\"text\": \"...\"}` — update instructions for the next step",
+    "- `POST /runs/:id/answer` with `{\"id\": <question-id>, \"yes\": true|false}` — answer a confirmation prompt",
+    "- `POST /runs/:id/ask` with `{\"question\": \"...\"}` — ask about current progress without pausing",
+    "- `POST /runs/:id/stop` — stop the run immediately",
+    "- `GET /runs` — list currently running tasks",
+    "- `GET /history` — list recent completed runs",
+    "",
+    "## Mode 2 (Optional): Direct screen & action control",
+    "",
+    "- `GET /devices` — list reachable phones and their readiness (`state`, `iphone.pointerSeen`, etc.)",
+    `- \`GET /phones/screen?text=1${defaultPhone ? `&phone=${encodeURIComponent(defaultPhone)}` : ""}\` — JSON with base64 JPEG \`picture\`, \`width\`, \`height\`, and OCR \`text\` boxes`,
+    "- `POST /phones/act` — perform one low-level action (`Content-Type: application/json`):",
+    "  - `{\"op\": \"tap\", \"x\": 100, \"y\": 200}` or `{\"op\": \"tap\", \"text\": \"General\"}`",
+    "  - `{\"op\": \"swipe\", \"direction\": \"up\"|\"down\"|\"left\"|\"right\"}`",
+    "  - `{\"op\": \"type\", \"text\": \"hello\"}`, `{\"op\": \"home\"}`, `{\"op\": \"back\"}`, `{\"op\": \"press\", \"x\": 100, \"y\": 200, \"ms\": 800}`",
+    "- `POST /find` with `{\"what\": \"Search button\", \"tap\": true}` — locate (and optionally tap) an element",
+    "- `GET /docs` — fetch this API reference anytime",
+    "",
+    "## Using the `manina` CLI (if installed)",
+    "",
+    "```sh",
+    options.url && options.token
+      ? `manina remote connect ${options.url} ${options.token}`
+      : `manina remote connect ${url} <TOKEN>`,
+    'manina run "Open Settings > General > About and read the iOS version"',
+    "```",
+    "",
+  )
+  return lines.join("\n")
+}

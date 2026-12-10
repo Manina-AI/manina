@@ -11,6 +11,7 @@ import { android } from "./android.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
+import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
 import { update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
@@ -94,6 +95,12 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
+  remote setup [--phone P]         expose this computer's phones to remote agents via Tailscale Serve and print a short-lived
+                                   onboarding link (--https-port PORT, --ttl MIN, --host HOST --url URL for manual proxy)
+  remote link [--ttl MINUTES]      mint a fresh temporary onboarding link without rotating the bearer token
+  remote status | rotate | off     inspect remote access, rotate its bearer token, or turn it off
+  remote connect URL TOKEN         point this computer's CLI at a remote Manina server (or set MANINA_URL + MANINA_TOKEN)
+  remote disconnect                return this computer's CLI to its local server
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
                                    and made the one in use; --check only says which is the newest
   version
@@ -115,7 +122,7 @@ const WAY_IN = new Map<string, Way>([
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -236,6 +243,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         const a = parse(args, { phone: "value" }, "manina android [status | pair HOST:PORT CODE | connect HOST:PORT] [--phone android:SERIAL]")
         return await android(() => connectTo("phone"), out, a.rest, a.value("phone"))
       }
+      case "remote":
+        return await remoteCommand(out, args)
       case "update":
         return await update(out, args)
       case "telemetry": {

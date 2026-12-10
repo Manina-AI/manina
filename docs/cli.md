@@ -558,3 +558,33 @@ The choice is kept in `manina.json` in the config dir, where a provider of your 
 The last is then an actor like `typesafe`.
 
 </details>
+
+## Remote access over Tailscale
+
+By default, the Manina server listens on `127.0.0.1` only and rejects requests carrying any other `Host` header. To let
+a remote agent or another machine on your Tailscale network control the phones attached to this computer:
+
+```sh
+manina remote setup
+```
+
+`manina remote setup` starts the local server if needed, generates a persistent bearer token in `remote.json` (`0600`),
+exposes the server over HTTPS on your tailnet with `tailscale serve --bg`, and prints a short-lived onboarding link
+(`https://manina.ai/r/<code>`, which redirects to your own `/onboard/<code>` and expires in 10 minutes by default; pass
+`--direct` to skip the redirect) so you never have to paste a raw bearer token into chat.
+The onboarding page (and `GET /docs`) documents the HTTP API and guides remote agents to prefer **Planner mode**
+(`POST /runs`) by default to avoid per-step network latency and to send a final screenshot when done.
+
+| Command | |
+|---|---|
+| `manina remote setup [--phone P] [--ttl MIN]` | expose this computer's Manina server over Tailscale Serve and print a temporary onboarding link (`--https-port PORT`; `--host HOST --url URL` for a custom reverse proxy; `--phone` restricts remote access to specific phone(s)) |
+| `manina remote link [--ttl MIN]` | mint a fresh temporary `/onboard/<code>` link without rotating the bearer token |
+| `manina remote status` | show host-side remote access status and client-side remote connection |
+| `manina remote rotate [--ttl MIN]` | rotate the persistent remote bearer token and mint a fresh onboarding link (effective immediately without restarting the server) |
+| `manina remote off` | turn off remote access and remove the `tailscale serve` mapping |
+| `manina remote connect URL TOKEN` | verify and save a remote Manina server for all CLI commands on this machine |
+| `manina remote disconnect` | clear the saved remote server and return to the local `127.0.0.1` server |
+
+On a remote machine or agent container, you can either save the connection with `manina remote connect URL TOKEN` or
+pass `MANINA_URL` and `MANINA_TOKEN` per command (`MANINA_LOCAL=1` forces the local server). Every request still
+requires the bearer token, and requests with an unconfigured `Host` header are refused with `403`.
