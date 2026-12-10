@@ -44,7 +44,7 @@ function connectRows(connect: Connecting, width: number, tick: number, pad: stri
   }
   // A phone that was turned away is let in again with Enter.
   if (connect.steps.some((step) => step.key === "pair" && step.mark === "fail")) rows.push(...wrap(`AssistiveTouch on now? Press ${bold(inverse(" enter "))} to let the phone in again.`, width, `${pad}${signal("turn")("▌")} `, `${pad}  `))
-  if (connect.stuck) rows.push(...wrap(connect.stuck, width, `${pad}${signal("turn")("▌")} `, `${pad}  `))
+  if (connect.stuck) rows.push(...wrap(`${connect.stuck} ${dim("Still stuck:")} ${bold("/diagnose")}${dim(" has Manina's model look into it.")}`, width, `${pad}${signal("turn")("▌")} `, `${pad}  `))
   return rows
 }
 
@@ -246,10 +246,12 @@ function openHere(url: string): boolean {
 
 /** Run the interface until the person leaves it. Tasks started in it go on in the server. `open`: what opens a page. */
 export async function tui(api: Connection, open: (url: string) => boolean | void = openHere): Promise<number> {
+  const { askDoctor } = await import("../ask-doctor.ts")
   const session = new Session(api, {
     version: VERSION,
     os: systemWords(),
     open,
+    diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),
     // A provider's sign-in asks its own questions, in the terminal as the command does.
     login: (args) => auth(api, new Output(false), ["login", ...args]),
   })

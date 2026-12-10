@@ -14,6 +14,10 @@
 - The step to mirror says at once that the iPhone is to be on the same Wi-Fi as the computer, not after half a minute.
 - Over ssh, or on a Linux with no display, the sign-in says to open its page on this computer instead of waiting for
   a browser that never opened.
+- `manina doctor --ask ["what is wrong"]`, and `/diagnose` in the interface: Manina's model finds out why the phone
+  does not connect. It names a check, Manina runs it on this computer and tells it what was found, and it answers
+  with what is wrong and the steps to fix it. The checks are fixed (those of `manina doctor`, the phones, the
+  network, the system, opening the window to pair): it runs no command of its own. Each turn is billed like a plan.
 - The installers end by naming the one command to run next, `manina`.
 - From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
   nothing is downloaded, started or opened, and no phone is touched.

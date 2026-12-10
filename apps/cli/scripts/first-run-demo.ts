@@ -63,7 +63,15 @@ const api = {
     if (path.startsWith("/models")) return { models: [] }
     throw new ServerError("the demo has no answer for " + path, 404)
   },
-  async post(path: string, body?: { goal?: string }) {
+  async post(path: string, body?: { goal?: string; turns?: unknown[] }) {
+    // The account's model, played back: it asks for one check, then answers from it.
+    if (path === "/diagnose") {
+      await sleep(1500)
+      if (!body?.turns?.length) return { tool: "phones" }
+      return devices().devices.some((d) => d.state === "device")
+        ? { answer: "Nothing is in the way: the iPhone has paired, listens to the keyboard and pointer, and mirrors. Type a goal. (demo: this answer is played back)" }
+        : { answer: "The iPhone has not finished connecting.\n1. On the iPhone: Settings → Bluetooth → Manina → Pair.\n2. Settings → Accessibility → Touch → AssistiveTouch on.\n3. Control Centre → Screen Mirroring → Manina, on the same Wi-Fi as this Mac.\n(demo: this answer is played back)" }
+    }
     if (path === "/auth/manina/login") {
       signInAt = Date.now()
       return { state: "waiting", attempt: 1, url: "https://manina.ai/cli/login?port=49213&state=demo&kinds=firebase,manina" }
@@ -121,7 +129,8 @@ say()
 say(bold("Now in the interface below:"))
 say("  1. Press Enter to sign in. (Or type a goal first, as a hasty user would: it leads to the sign-in too.)")
 say("  2. The sign-in “happens” by itself after 5 seconds; the phone pairs and mirrors by itself in about 17 more.")
-say("  3. Type a goal, such as: Open Settings and go to Wi-Fi. Esc twice stops it. Ctrl+D leaves.")
+say("  3. While the phone connects, type /diagnose: Manina's model runs a check here and says what to do.")
+say("  4. Type a goal, such as: Open Settings and go to Wi-Fi. Esc twice stops it. Ctrl+D leaves.")
 say()
 say(dim("$ manina"))
 
@@ -135,9 +144,10 @@ pitfall("On the page, signing in is not all: “allow this computer” is the cl
 say(dim("  Connect an iPhone"))
 pitfall("The Mac asks for Bluetooth and Accessibility for the terminal: System Settings opens there. Allowed and it still asks? `manina serve --stop`, then open manina again.")
 pitfall("In Settings → Bluetooth the entry may carry the Mac's name, not “Manina”.")
-pitfall("The window to pair is three minutes: when it is over, /connect opens it again.")
-pitfall("AssistiveTouch goes on before Screen Mirroring: a phone whose pointer never shows is turned away, and /connect lets it in again.")
+pitfall("The window to pair is three minutes: it now opens again by itself while the steps are shown.")
+pitfall("AssistiveTouch goes on before Screen Mirroring: a phone whose pointer never shows is turned away, and Enter lets it in again.")
 pitfall("“Manina” is not listed under Screen Mirroring: the iPhone and the computer are not on the same Wi-Fi.")
+pitfall("Still stuck after the steps: /diagnose (or `manina doctor --ask`) has Manina's model run the checks and say what to do.")
 pitfall("After the phone was locked or the server started again, Screen Mirroring is chosen again on the phone; the pairing is kept.")
 say(dim("  Use it"))
 pitfall("Chinese is typed through the Simplified Pinyin keyboard: it has to be among the iPhone's keyboards.")

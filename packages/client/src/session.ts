@@ -138,6 +138,11 @@ export interface SessionOptions {
   os?: string
   /** Open an address in the person's browser (/feedback); without it, or when it says false, the address is said. */
   open?: (url: string) => boolean | void
+  /**
+   * Ask the account's model why the phone does not connect (`manina doctor --ask`): it gives the answer, and
+   * tells `note` each check as it runs it on this computer. `phone`: the one being connected (--phone value).
+   */
+  diagnose?: (problem: string | undefined, note: (text: string) => void, phone?: string) => Promise<string>
   /** How often a sign-in that is waited on is asked about, in ms. */
   signInMs?: number
 }
@@ -152,6 +157,7 @@ const HELP: [string, string, "terminal"?][] = [
   ["Esc twice, /stop", "stops it"],
   ["/phone [android[:SERIAL]|iphone[:NAME]|auto]", "the phones, or which one the next task uses"],
   ["/connect [NAME]", "connect an iPhone to this computer, step by step (Esc hides the steps)"],
+  ["/diagnose [WHAT IS WRONG]", "ask Manina's model why the phone does not connect: it runs the checks and says what to do", "terminal"],
   ["/mode [ask|auto|always]", "how much a task does without asking"],
   ["/model [actor|planner MODEL]", "which model looks at the screen, and which plans"],
   ["/model list [PROVIDER]", "the models"],
@@ -728,6 +734,17 @@ export class Session {
         )
         lines.push(...found.problems.map((p) => `(${p})`))
         return this.say("info", lines.join("\n") || (found.mac ? "No phones. /connect connects an iPhone, step by step; an Android phone needs USB debugging on." : "No phones. Plug in an Android phone with USB debugging on."))
+      }
+      case "diagnose": {
+        const diagnose = this.options.diagnose
+        if (!diagnose) return this.say("problem", "run `manina doctor --ask` in a terminal")
+        // It is waited on beside the commands, not in their line: it takes a model's time, several times over.
+        this.set({ answering: this.view.answering + 1 })
+        const told = (kind: Line["kind"]) => (text: string) => this.say(kind, text)
+        // The phone the steps are shown for, when it is one of several: its window to pair is the one opened.
+        return void diagnose(rest || undefined, told("note"), this.connectFor)
+          .then(told("answer"), (error: Error) => this.say("problem", error.message))
+          .finally(() => this.set({ answering: this.view.answering - 1 }))
       }
       case "connect":
         if (args.length > 1) return this.say("problem", "/connect [NAME]   (NAME: an iPhone to add beside the others)")

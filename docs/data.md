@@ -22,6 +22,12 @@ themselves are in [cli.md](cli.md).
   feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
   signed out as a GitHub issue in your browser that only you send, by submitting it there; `--github` always does
   that.
+- **`manina doctor --ask` and `/diagnose`** send Manina's service what you say is wrong and the result of each
+  check its model asks for, eight at most, and nothing before you run them: what `manina doctor` prints (which can
+  name the phone as it is listed), each phone's kind, state and an iPhone's links (not its name, serial or address),
+  this computer's network interfaces with their addresses and the iPhone's address while it mirrors, the OS,
+  Manina's version and the terminal. No picture of the screen, no run and no log goes. Each turn is billed like a
+  plan, the free credit first.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
   something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
   For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order

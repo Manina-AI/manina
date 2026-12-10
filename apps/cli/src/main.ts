@@ -68,6 +68,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (all take --phone; with several phones it has to be said)
   doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
                                    account), with the next step for each
+  doctor --ask ["WHAT IS WRONG"]   Manina's model runs those checks itself and says what is wrong and what to do
   skill install [claude] [codex]   let a coding agent use the phone with the commands above: puts the skill that tells it
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
   skill uninstall [claude] [codex]  take out what install wrote (--to DIR as well). A skill of that name Manina did not
@@ -221,10 +222,17 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         await feedback(out, args)
         return 0
       case "doctor": {
-        const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]"
-        const a = parse(args, { phone: "value" }, usage)
+        const usage = "manina doctor [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]\nmanina doctor --ask [\"WHAT IS WRONG\"] [--phone P]   Manina's model runs the checks and says what to do"
+        const a = parse(args, { phone: "value", ask: true }, usage)
         const chosen = a.value("phone")
-        if (a.rest.length || (chosen !== undefined && !/^(iphone(:.+)?|android(:.+)?|simulator(:.+)?)$/.test(chosen))) throw new UsageError(usage)
+        if ((a.rest.length && !a.flag("ask")) || a.rest.length > 1 || (chosen !== undefined && !/^(iphone(:.+)?|android(:.+)?|simulator(:.+)?)$/.test(chosen))) throw new UsageError(usage)
+        if (a.flag("ask")) {
+          const { askDoctor } = await import("./ask-doctor.ts")
+          const ran: string[] = []
+          const answer = await askDoctor(connectTo, { problem: a.rest[0], phone: chosen, note: (text) => (ran.push(text), out.say(`· ${text}`)) })
+          out.print({ answer, checks: ran }, answer)
+          return 0
+        }
         return await doctor(out, connectTo, chosen)
       }
       case "android": {
