@@ -240,10 +240,14 @@ runs on two phones go at once and two on one phone do not.
   that phone. The new server with a helper from before drives one iPhone as before; with a second, the helper is
   said to be out of date (rebuild it, restart the server) and no report goes through it.
 - **Names**: 1 to 20 letters, digits and `-`, beginning with a letter or a digit (never taken for an option, and
-  one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Four iPhones at most (`MAX_IPHONES`):
-  each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at 5 frames a
-  second each), and a Bluetooth link to the one helper. Four is a guess at what a Mac's Bluetooth controller holds
-  beside its own keyboard, mouse and headphones; only two were meant to be tried.
+  one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Up to four iPhones on one computer
+  is what is recommended (`RECOMMENDED_IPHONES`), not a limit: pairing a fifth or more goes on, and the pairing says
+  once that it is past the number recommended (`advice` in the answer to `POST /iphone/pair`). Nothing else in the code
+  counts phones: each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at
+  5 frames a second each), and a Bluetooth link to the one helper, which keeps a set of phones with no number in it.
+  Four is a guess at what a Mac's Bluetooth controller holds beside its own keyboard, mouse and headphones, and at
+  the decoding one computer does with ease; past it, links that drop or pictures that come late are what to expect,
+  from the hardware, not from Manina.
 - **Mirroring: a receiver for each.** The first phone's is `Manina` (`airplay.pem`, the identity it had), another
   phone's `Manina NAME` (`airplay-NAME.pem`, an identity of its own). Each admits its own phone's IPv4 address.
 - **Naming and renaming.** With no phone paired, `pair NAME` makes NAME the first phone (in an empty file it is

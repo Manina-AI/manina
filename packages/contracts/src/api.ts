@@ -158,6 +158,12 @@ export interface Progress {
  * the last picture of the screen the run took. It changes nothing in the run and does not touch the phone.
  */
 export const questionBody = z.object({ question: z.string().trim().min(1).max(2000) })
+/**
+ * POST /diagnose: one turn of asking the account's model why the phone does not connect. `turns`: the checks it
+ * asked for so far, each with what this computer found. It answers with the next check, or with the answer.
+ */
+export const diagnoseBody = z.object({ problem: z.string().trim().max(500).optional(), turns: z.array(z.object({ tool: z.string().max(40), result: z.string().max(6000) })).max(8) })
+export type Diagnosis = { tool: string } | { answer: string }
 export interface QuestionAnswered {
   answer: string
   /** "provider/model" that answered. */
@@ -277,9 +283,10 @@ export const phoneBody = z.object({ phone: z.string().optional() })
 /**
  * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
  * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
- * refusing its device. Mirroring is then chosen again on it.
+ * refusing its device. Mirroring is then chosen again on it. `advice`: said once when this pairing takes the
+ * computer's paired iPhones past the number recommended (4); the pairing goes on all the same.
  */
-export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean }
+export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean; advice?: string }
 
 /**
  * POST /iphone/rename: the iPhone `phone` names ("iphone:NAME"; with none, the only one) is called `name` from now on.

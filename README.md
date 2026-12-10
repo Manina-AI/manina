@@ -68,12 +68,37 @@ Windows then asks once for an administrator, to let the iPhone's screen in throu
 Or from npm, on any system with Node.js 18 or later: `npm i -g manina`. `manina update` brings it to the newest
 release later.
 
+## Start
+
+```sh
+manina
+```
+
+The first time, it leads you through three steps in one list, and each gives way to the next by itself: Enter opens
+the sign-in page, then the steps to connect your phone tick as you do them, then you type a goal.
+
+```
+Welcome to Manina   step 2 of 3
+
+    ✓ 1  Sign in               you@example.com
+    ⠋ 2  Connect your iPhone   each step ticks by itself
+         ✓ Mac: Bluetooth on, permission given
+         ⠋ iPhone: Settings → Bluetooth → Manina → Pair
+         · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
+         · iPhone: Control Centre → Screen Mirroring → Manina
+    · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
+```
+
+Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). A new
+account gets a $0.50 signup credit, spent before anything else, so you can try Manina before paying.
+`manina login` signs in outside the interface, and `manina auth` shows what is connected.
+
 ## Connect a phone
 
 ### iPhone
 
 An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
-the phone). Open `manina` on the computer: with no phone ready, it shows the steps to connect one, and each step
+the phone). In `manina` on the computer, once you are signed in and no phone is ready, the steps to connect one come, and each step
 ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
 
 ```
@@ -110,22 +135,9 @@ On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` 
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.
 
-## Sign in
-
-```sh
-manina login              # opens the sign-in page in your browser
-```
-
-Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). A new
-account gets a $0.50 signup credit, spent before anything else, so you can try Manina before paying. `manina auth` shows what is connected.
-
 ## Your first task
 
-```sh
-manina
-```
-
-opens the interface: type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
+In `manina`, type what to do, in a sentence, and watch the plan and each step come. While it runs, type to
 change it; Esc twice stops it; `/help` lists the rest. Or in one line:
 
 ```sh

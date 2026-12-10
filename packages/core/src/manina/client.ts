@@ -175,6 +175,23 @@ export class Client {
   }
 
   /**
+   * One turn of finding out why the phone does not connect: the account's model names the next check to run here
+   * (`turns` holds those run so far, with what they found), or gives the answer for the person.
+   */
+  async diagnose(problem: string | undefined, turns: { tool: string; result: string }[], signal?: AbortSignal): Promise<{ tool: string } | { answer: string }> {
+    try {
+      const out = JSON.parse(await this.call("POST", "/api/playground/diagnose", { ...(problem ? { problem } : {}), turns }, 45_000, signal))
+      return typeof out.answer === "string" ? { answer: out.answer } : { tool: String(out.tool) }
+    } catch (error) {
+      // The account's side has no such route yet.
+      if (error instanceof ApiError && error.kind === "soon") throw coded(new Error("Manina's model does not answer questions about the connection yet: `manina doctor` lists what it finds"), "account_not_open", "manina.api")
+      // It answered, and not in a form that can be read: not an outage.
+      if (error instanceof ApiError && error.status === 502) throw coded(new Error("the model gave no usable answer: ask again"), "model_refused", "manina.api")
+      throw error
+    }
+  }
+
+  /**
    * Ask the planner: numbered steps for plan/replan/check, the text to type, or the app to open. The account's
    * planner has no question of its own for a check: it is a replan, with the check as the last of the actions.
    */
