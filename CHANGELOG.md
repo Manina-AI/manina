@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The interface's top no longer says "no phone: /connect" while the steps connect it: it stayed there, above the
+  steps, after the phone was ready. It names the phone only when it is ready; the bar at the bottom says how it goes.
+  The bar no longer says "default → default" when no model was chosen, and the line under an ending says `/feedback`
+  alone, the task that just ended, without its id.
 - The installer for macOS and Linux puts `~/.local/bin` on your PATH itself, in `~/.zshrc` (`~/.bash_profile` or
   `~/.bashrc` for bash, a file in fish's `conf.d` for fish), as the one for Windows does: in a new terminal window
   `manina` is found, with no line to copy and run first. `MANINA_NO_MODIFY_PATH=1` leaves the file alone and says

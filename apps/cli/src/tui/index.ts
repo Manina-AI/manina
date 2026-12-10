@@ -183,7 +183,9 @@ export class Footer implements Component {
       const ready = run ? true : Boolean(setup?.phoneReady)
       const tint = ready ? signal("good") : phone.startsWith("no phone") ? hue(gray.soft) : signal("turn")
       const doing = run ? (asking ? `   held at step ${String(run.steps + 1).padStart(2, "0")} · ${clock(seconds)}` : `   step ${String(run.steps).padStart(2, "0")}`) : ""
-      const models = (short: boolean) => (setup ? (setup.connected ? `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}` : "   not signed in: /login") : "")
+      // Models are named only when one was chosen: "default → default" says nothing.
+      const chosen = setup?.planner !== "default" || setup?.actor !== "default"
+      const models = (short: boolean) => (setup ? (setup.connected ? (!chosen ? "" : `   ${short ? shortModel(setup.planner) : setup.planner} → ${short ? shortModel(setup.actor) : setup.actor}`) : "   not signed in: /login") : "")
       const line = (name: string, more: string) => ` ${head}  ${tint("●")} ${run ? dim(name) : tint(name)}${dim(`${doing}${more}`)}`
       tries = [line(phone, models(false)), line(shortPhone(phone), models(false)), line(shortPhone(phone), models(true)), line(shortPhone(phone), "")]
     }

@@ -138,7 +138,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "answer: which one\n[2Jone step in\n(mine/seer answered from the steps alone)",
     "you: yes",
     'problem: no question is waiting: "4821" was not sent',
-    "done: done · 1 step · 12s · run run-1\nWrong result? Tell the developers: /feedback run-1",
+    "done: done · 1 step · 12s · run run-1\nWrong result? Tell the developers: /feedback",
   ])
   // with no task: a stray answer is not a goal, and a question has nothing to be about
   await session.submit("y")
