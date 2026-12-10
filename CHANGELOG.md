@@ -18,6 +18,14 @@
   does not connect. It names a check, Manina runs it on this computer and tells it what was found, and it answers
   with what is wrong and the steps to fix it. The checks are fixed (those of `manina doctor`, the phones, the
   network, the system, opening the window to pair): it runs no command of its own. Each turn is billed like a plan.
+- The step to sign in is no longer skipped because a key of another provider (a `GEMINI_API_KEY`, say) is in the
+  environment: it is shown until the Manina account, or an actor set with `manina model`, can run a task. Before,
+  the first goal ended in "run `manina login`, then `manina model`".
+- Esc while the sign-in waits for the browser stops the wait and keeps the steps; the header no longer says "Not
+  signed in yet" after you signed in; the line after signing in names the account and its balance once the free
+  credit is spent.
+- `/diagnose` and `manina doctor --ask` with two phones say which one the question is about: the model took the
+  other phone's state for it.
 - The installers end by naming the one command to run next, `manina`.
 - From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
   nothing is downloaded, started or opened, and no phone is touched.

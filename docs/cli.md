@@ -38,9 +38,10 @@ would replace that server and end its task.
 
 ## Pairing an iPhone
 
-On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`. While nobody is signed in it shows the
-step to sign in first (Enter opens the page in your browser; Esc hides it, `/login` brings it back), and a goal typed
-then leads there too. Signed in, with no phone ready, it shows the steps
+On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`. While nothing can run a task (no Manina
+sign-in and no actor set with `manina model`; a key of another provider in the environment does not count) it shows
+the step to sign in first (Enter opens the page in your browser; Esc stops waiting for it, a second Esc hides it,
+`/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` prints them). Each step says where (Mac, PC or iPhone) and the exact menu path, ticks by itself
 when it is done, and when one has waited half a minute the most common cause is said under it. When no iPhone has
