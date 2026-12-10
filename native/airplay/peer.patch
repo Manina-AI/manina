@@ -82,3 +82,37 @@
                                                             htons(port),
                                                             dnssd->TXTRecordGetLength(&dnssd->airplay_record),
                                                             dnssd->TXTRecordGetBytesPtr(&dnssd->airplay_record),
+--- a/lib/mdnsd/dnssd_mdnsd.c
++++ b/lib/mdnsd/dnssd_mdnsd.c
+@@ -89,7 +89,11 @@
+         return -1;
+     }
+ 
+-    dnssd_make_host_name(dnssd->host_name, sizeof(dnssd->host_name));
++    /* Not the computer's own name: Windows answers for that itself, with its IPv6 addresses too, and the receiver
++       listens on IPv4 only. A name of the receiver's own has only the A record this responder gives. */
++    if (snprintf(dnssd->host_name, sizeof(dnssd->host_name), "manina-%s.local", hwaddr) >= (int) sizeof(dnssd->host_name)) {
++        return -1;
++    }
+     return 0;
+ }
+ 
+--- a/lib/mdnsd/mdnsd.c
++++ b/lib/mdnsd/mdnsd.c
+@@ -249,14 +249,9 @@
+         if (mdnsd->ipv4_addr) {
+             (*answers)++;
+         }
+-    } else {
+-        if (mdns_add_aaaa(packet, mdnsd->host_name, mdnsd->ipv6_addr, ttl)) {
+-            return -1;
+-        }
+-        if (mdns_has_ipv6_addr(mdnsd->ipv6_addr)) {
+-            (*answers)++;
+-        }
+     }
++    /* No AAAA: the receiver listens on IPv4 only, and Windows drops a connection to a port nobody listens on
++       without a reset, so a phone that tried IPv6 would wait and fail instead of trying IPv4. */
+ 
+     return 0;
+ }
