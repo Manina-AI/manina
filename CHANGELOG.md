@@ -26,9 +26,21 @@
   credit is spent.
 - `/diagnose` and `manina doctor --ask` with two phones say which one the question is about: the model took the
   other phone's state for it.
+- An iPhone that comes back from another address (the computer and the phone moved to another Wi-Fi, or the phone
+  got a new address) mirrors again when Screen Mirroring > Manina is chosen on it. Before, nothing happened on the
+  phone and `manina doctor` only said to choose it again; `manina iphone pair` was needed, and nothing said so.
 - The installers end by naming the one command to run next, `manina`.
 - From source, `bun run demo` plays a new user's first run in the real interface, with a scripted server behind it:
   nothing is downloaded, started or opened, and no phone is touched.
+- A run does the same on every phone. An Android phone now gets what an iPhone had: before a run ends as `done` the
+  planner checks the screen against the goal; an app just opened is looked at before the plan goes on in it; a goal
+  that begins by opening an app starts from the Home Screen; a plan of keys (a sum on a calculator) is done in
+  order; and a run that repeats itself (the same tap, two pages back and forth, one step eight times) plans again
+  or hands back instead of going on to the step limit.
+- A swipe the planner wrote as a step with the screen in front of it is made even when the actor is unsure of it:
+  such a run ended as `needs`, stuck, without one swipe made.
+- On an Android phone the planner is no longer told how an iPhone's time wheel is set (tap the middle row, type the
+  digits): there it tapped the wheel in vain.
 
 ## 0.2.5 · 2026-12-10
 

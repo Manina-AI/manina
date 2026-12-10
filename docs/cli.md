@@ -145,8 +145,10 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   candidate taken.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
-- **The network:** the phone is let in by its address on the network. When that changes, run `manina iphone pair`
-  again and start mirroring.
+- **The network:** the phone is let in by its address on the network. When that changes (another Wi-Fi, or a new
+  address on the same one), a phone that was used once is known again by the id it mirrors with: choose Screen
+  Mirroring > Manina on it as ever. A phone that is not known that way is not let in, and `manina iphone status`
+  says so: run `manina iphone pair` again and start mirroring.
 - **macOS updates:** pairing uses a class of CoreBluetooth that is not public, so a macOS update may need a change
   here.
 
@@ -322,7 +324,7 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
+| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. A run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc twice or `/stop` in `manina`, Stop or Esc twice on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps (said as `step limit`) |
@@ -339,7 +341,7 @@ ask again is a new actor call, charged like any other. A 503 from Manina's API i
 lost on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges
 for one step.
 
-On an iPhone (an Android run does none of what follows):
+On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
   With a planner that sees the screen, it asks the planner to check completion up to three times per run,
@@ -385,6 +387,9 @@ On an iPhone (an Android run does none of what follows):
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
+  screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
+  when it checks counts only for the plan it writes then.)
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
@@ -505,7 +510,7 @@ With nothing chosen:
 `manina model planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 
 The actor receives screenshots and task context. A chat planner receives the goal and, when replanning, the plan
-and recent actions. On an iPhone, a chat planner that is the actor's own model and takes pictures also receives the
+and recent actions. A chat planner that is the actor's own model and takes pictures also receives the
 screenshot when it checks whether the goal is done; no other chat planner is sent the screen.
 
 `manina login openai-codex` signs in with a ChatGPT account, the way the Codex CLI does, and its models run on
