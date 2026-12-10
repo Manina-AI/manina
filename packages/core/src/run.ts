@@ -531,10 +531,16 @@ class Loop {
   /** The plan whose last step the actor chose, and the actions done by then: done after it, the plan is through. */
   private finished?: { plan: string; acted: number }
   /**
-   * An iPhone run: the checks, the Home Screen first, the handling of repeats and of going back and forth, and
-   * messages taken up after the first plan and before done. An Android run goes on as it did before them.
+   * An iPhone run: the Home Screen first, opening the app the goal names, keys on the keyboard, and messages taken
+   * up after the first plan and before done.
    */
   private ios: boolean
+  /**
+   * An iPhone or Android run: the checks against the goal, the look into an app just opened, and the handling of
+   * repeats and of going back and forth (on a real Android phone, without them, an alarm's wheel was swiped 30
+   * steps and saved at wrong times, and a search box's clear button tapped in a cycle until max_steps).
+   */
+  private guarded: boolean
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -612,6 +618,7 @@ class Loop {
       },
     })
     this.ios = device.source === "iphone"
+    this.guarded = this.ios || device.source === "adb"
     const own = Boolean(o.steps?.trim())
     this.own = own
     if (own) this.ownSteps = planLines(o.steps!)
@@ -940,7 +947,7 @@ class Loop {
     // Each screen another page than the last but about the same as the one before it: going back and forth. About:
     // on the real phone, a page come back to was up to 0.7% off the first time (a row's highlight fading, an
     // animation ending) where the two pages were 27% apart, and a digit typed on a calculator moves 0.3-1.2%.
-    if (this.ios) {
+    if (this.guarded) {
       const before = this.seen.length === 2 ? this.seen[0] : undefined
       const back = before && this.last && screenMoved(this.last, shot) >= OTHER_PAGE && screenMoved(before, shot) <= SAME_PAGE
       this.bounces = back ? this.bounces + 1 : 0
@@ -1007,7 +1014,7 @@ class Loop {
     // Settings inside General > About: the plan's "swipe up, tap Battery" was followed there, 15 steps to no end).
     const opening = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i
     const after = ordered ? this.due.at : planLines(shown.plan).findIndex((line) => !opening.test(line))
-    if (this.ios && this.auto && !this.lookedIn && this.previous === "open" && after > 0) {
+    if (this.guarded && this.auto && !this.lookedIn && this.previous === "open" && after > 0) {
       this.lookedIn = true
       this.note("the app is open: checking what it holds from before")
       const rest = formatPlan(planLines(shown.plan).slice(after))
@@ -1091,7 +1098,7 @@ class Loop {
     if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
     // Guessing again on a screen that stayed the same, or about to tap a third time where two taps changed nothing.
-    const unsureWait = this.ios && answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
+    const unsureWait = this.guarded && answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
     // Not an app to open: that goes through the phone's search whatever the confidence (on the real phone, "open
     // Notes" on the calculator's screen at 0.002, twice: taken for guessing on a screen that stays the same, and
     // the run handed back with the sum done and the note not begun).
@@ -1101,19 +1108,19 @@ class Loop {
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
     this.blind = guess && answer.op.startsWith("SWIPE_") ? this.blind + 1 : 0 // unsure of them, they are still made
     // Swipes of a plan done in order are counted, not guesses; with no check left, the swipe is made.
-    const lost = this.ios && !ordered && this.blind > BLIND && this.checks < MAX_CHECKS
+    const lost = this.guarded && !ordered && this.blind > BLIND && this.checks < MAX_CHECKS
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
     if (there?.action === "tap") step.at = { x: there.x, y: there.y }
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
-    const repeating = !this.ios ? "" : bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : ""
+    const repeating = !this.guarded ? "" : bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : ""
     // The same place tapped for the same step, PRESSED times in a row, and about to be tapped once more: a button
     // that opens and closes what it opens changes the screen each time, so nothing above sees it (on the real phone,
     // a web page's menu button, 55 times until max_steps).
     const samePlace = there?.action === "tap" && this.pressedAt && near(this.pressedAt, there) && answer.step === this.planStep
     this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
     this.pressedAt = there?.action === "tap" ? there : undefined
-    const pressing = this.ios && this.pressed > PRESSED
+    const pressing = this.guarded && this.pressed > PRESSED
     this.kind = decision.kind === "key" ? "type" : decision.kind // counted with typing
     this.confidence = answer.confidence ?? undefined
     this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
@@ -1121,7 +1128,7 @@ class Loop {
     this.planStep = answer.step
     // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
     // (on the real phone, a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps).
-    const dwelling = this.ios && this.streak > SAME_STEP && (decision.kind === "tap" || decision.kind === "swipe" || decision.kind === "back")
+    const dwelling = this.guarded && this.streak > SAME_STEP && (decision.kind === "tap" || decision.kind === "swipe" || decision.kind === "back")
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(shown.plan)
@@ -1137,15 +1144,15 @@ class Loop {
       if (no < this.chosen) this.backward++
       this.chosen = no
     }
-    const round = this.ios && this.backward >= BACKWARD && decision.kind !== "done" && decision.kind !== "handback"
+    const round = this.guarded && this.backward >= BACKWARD && decision.kind !== "done" && decision.kind !== "handback"
     // The plan's last step done, the actor goes back to an earlier one: the plan is through, and the goal may be
     // done (on the real phone, a stopwatch started and stopped, then started and stopped again until max_steps).
-    const through = Boolean(this.ios && this.finished && this.finished.plan === shown.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
-    if (this.ios && lines.length > 1 && no >= lines.length) this.finished = { plan: shown.plan, acted: this.acted }
+    const through = Boolean(this.guarded && this.finished && this.finished.plan === shown.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
+    if (this.guarded && lines.length > 1 && no >= lines.length) this.finished = { plan: shown.plan, acted: this.acted }
     else if (through) this.finished = undefined
     let more = false
     try {
-      if (this.ios && decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
+      if (this.guarded && decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else if (lost) {
         this.blind = 0
@@ -1265,14 +1272,14 @@ class Loop {
   }
 
   /**
-   * Before a run ends as done, on an iPhone: what the person sent meanwhile is taken up, and the planner checks
+   * Before a run ends as done, on an iPhone or Android phone: what the person sent meanwhile is taken up, and the planner checks
    * the screen against the goal. "done" only when it says so, or when the run has no planner that sees the screen
-   * and never had (the actor's word stands, as on Android); "go": the run goes on; "disputed": the planner found
+   * and never had (the actor's word stands); "go": the run goes on; "disputed": the planner found
    * it not done and the actor says done again with nothing done since; "spent": no check is left (each found it
    * not done); "failed": the check had no answer (an error, a timeout).
    */
   private async verdict(shot: Shot): Promise<"done" | "go" | "disputed" | "spent" | "failed"> {
-    if (!this.ios) return "done"
+    if (!this.guarded) return "done"
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) {
       await this.take(fresh, shot)
@@ -1291,10 +1298,10 @@ class Loop {
    * The planner checks the screen against the goal, at most MAX_CHECKS times a run: "done", or "go" when its plan
    * for what is left is followed, or the person's own steps go on (or a message sent meanwhile was taken up);
    * "failed" when it gave no answer or became unavailable; "spent" when no check is left; "off" for runs configured
-   * without a visual check (Android, no planner, or one that does not see the screen).
+   * without a visual check (a simulator, no planner, or one that does not see the screen).
    */
   private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | "failed" | "spent" | "off"> {
-    if (!this.ios || !this.brain.planner?.sees) return "off"
+    if (!this.guarded || !this.brain.planner?.sees) return "off"
     if (this.out) return "failed"
     if (why !== "next") {
       if (this.checks >= MAX_CHECKS) return "spent"

@@ -315,7 +315,7 @@ A run ends as one of:
 | Ends as | Means |
 |---|---|
 | `done` | the task is finished; the only one that exits 0 |
-| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
+| `needs` | the actor needs help, the phone can't do a step, or five consecutive steps do nothing on an unchanged screen. An iPhone or Android run can also hand back repeated actions or a task whose completion it couldn't confirm (see below). In `ask` mode, the run asks for help when someone can answer. |
 | `error` | something failed |
 | `stopped` | it was stopped: `manina stop`, Ctrl-C in the terminal of `manina run`, Esc twice or `/stop` in `manina`, Stop or Esc twice on the page of `manina web`, or `manina serve --stop` (every run) |
 | `max_steps` | it was not done within `--max-steps` steps (said as `step limit`) |

@@ -73,7 +73,7 @@ test("a plan is followed to done: open by name, tap in device pixels, type the q
     plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "type" ? "hello" : '1. 打开设置\n2. Tap WLAN\n3. Type "hello"'),
   }
   const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
+  const { device, did } = phone(true, "simulator")
   const events: RunEvent[] = []
   const result = await run({ actor, planner }, device, { goal: "g", onEvent: (e) => events.push(e) })
   expect(result.status).toBe("done")
@@ -545,7 +545,7 @@ test("a busy model's step asks again about its own screenshot, and is one step: 
     const events: RunEvent[] = []
     const asked: string[] = []
     const live: string[] = []
-    const { device, did, screen } = screens()
+    const { device, did, screen } = screens("simulator")
     let stats: RunStats | undefined
     try {
       const result = await run({ actor: brain, planner: brain }, device, {

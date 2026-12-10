@@ -162,7 +162,7 @@ test("two hosted runs at once each keep their own ids and readings", async () =>
   reply = { plan: { plan: ["Tap OK"] }, act: byRun }
   const [a, b] = await Promise.all(["run-a", "run-b"].map((runId) => {
     const brain = maninaBrain(client())
-    return run({ actor: brain, planner: brain }, phone(), { id: runId, goal: "g" })
+    return run({ actor: brain, planner: brain }, phone("simulator"), { id: runId, goal: "g" })
   }))
   expect(a!.calls).toEqual({ ...none, act: 1, plan: 1, act_ids: [id(0xa)], balance_micro_usd: { first: 100, last: 100 }, free_credit_micro_usd: { first: 10, last: 10 } })
   expect(b!.calls).toEqual({ ...none, act: 1, plan: 1, act_ids: [id(0xb)], balance_micro_usd: { first: 110, last: 110 }, free_credit_micro_usd: { first: 11, last: 11 } })

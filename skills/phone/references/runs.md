@@ -1,6 +1,6 @@
 # Before a run: what to hand over
 
-In a run, Manina's model plans the taps and plans again when the screen surprises it; on an iPhone with a planner
+In a run, Manina's model plans the taps and plans again when the screen surprises it; on an iPhone or Android phone with a planner
 that sees the screen, it also checks the screen before the run ends `done` (otherwise the actor's `done` stands).
 It is fast and sees the phone, but knows only the goal you give it. The rest of the planning is yours.
 
