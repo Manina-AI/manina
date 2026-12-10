@@ -142,3 +142,20 @@ test("`iphone pair NAME` with no iPhone yet pairs it under that name, as the fir
   expect(keeping(new Phones(() => { throw new Error("no brain") })).pair()).toMatchObject({ name: "main", receiver: "Manina" })
   expect(Object.keys(json())).toEqual(["identity"])
 })
+
+test("a fifth iPhone and more pair too: past four, the pairing says once that four is what is recommended", () => {
+  writeFileSync(iphoneFile(), JSON.stringify({ phones: ["main", "a", "b", "c"].map((name, i) => ({ name, identity: `02:00:00:00:00:0${i + 1}`, owner: `O${i}` })) }))
+  const phones = keeping(new Phones(() => { throw new Error("no brain") }))
+  // One of the four paired again: nothing said.
+  expect(phones.pair("a").advice).toBeUndefined()
+  const fifth = phones.pair("e")
+  expect(fifth).toMatchObject({ name: "e", receiver: "Manina e" })
+  expect(fifth.advice).toContain("iPhone number 5")
+  expect(fifth.advice).toContain("up to 4 on one computer is what is recommended")
+  // The stand-in does not pair: the fifth is written as paired, as a real one would be, and a sixth pairs as well.
+  const file = json()
+  file.phones.find((p: { name: string }) => p.name === "e").owner = "O4"
+  writeFileSync(iphoneFile(), JSON.stringify(file))
+  expect(phones.pair("f").advice).toContain("iPhone number 6")
+  expect(iphoneNames()).toEqual(["main", "a", "b", "c", "e", "f"])
+})
