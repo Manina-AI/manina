@@ -42,6 +42,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   iphone shot FILE                 the mirrored screen now
   android [status] [--phone P]     an Android phone over adb: whether it takes input from here, video stream or screenshots
   android pair HOST:PORT CODE      Wi-Fi (Android 11+): pair with the code from Wireless debugging; then android connect HOST:PORT
+  android connect | disconnect     connect HOST:PORT over Wi-Fi, or disconnect [HOST:PORT]
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one per line (- reads stdin)
       --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the Android phone, else the
@@ -240,7 +241,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return await doctor(out, connectTo, chosen)
       }
       case "android": {
-        const a = parse(args, { phone: "value" }, "manina android [status | pair HOST:PORT CODE | connect HOST:PORT] [--phone android:SERIAL]")
+        const a = parse(args, { phone: "value" }, "manina android [status | pair HOST:PORT CODE | connect HOST:PORT | disconnect [HOST:PORT]] [--phone android:SERIAL]")
         return await android(() => connectTo("phone"), out, a.rest, a.value("phone"))
       }
       case "remote":

@@ -183,3 +183,15 @@ test("uninstall takes out only what install wrote, and with nothing there says n
   expect(manina(h, ["uninstall", "--to"]).code).toBe(1)
 })
 
+test("install and uninstall cover extra ~/.claude-* profile folders when CLAUDE_CONFIG_DIR is unset", () => {
+  const h = home()
+  mkdirSync(join(h, ".claude-us"), { recursive: true })
+  const installed = manina(h, ["install", "claude"])
+  expect(installed.code).toBe(0)
+  expect(existsSync(join(h, ".claude", "skills", SKILL, "SKILL.md"))).toBe(true)
+  expect(existsSync(join(h, ".claude-us", "skills", SKILL, "SKILL.md"))).toBe(true)
+  expect(manina(h, ["uninstall", "claude"]).code).toBe(0)
+  expect(existsSync(join(h, ".claude", "skills", SKILL))).toBe(false)
+  expect(existsSync(join(h, ".claude-us", "skills", SKILL))).toBe(false)
+})
+

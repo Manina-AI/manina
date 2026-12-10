@@ -41,8 +41,24 @@ interface Mark {
  * Where each coding agent reads a person's own skills, following the agent's own setting of its directory
  * (their documentation, December 2026; Codex 0.173's skill installer writes to $CODEX_HOME/skills).
  */
-export const AGENTS: Record<string, { name: string; skills: () => string }> = {
-  claude: { name: "Claude Code", skills: () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills") },
+export const AGENTS: Record<string, { name: string; skills: () => string; allSkills?: () => string[] }> = {
+  claude: {
+    name: "Claude Code",
+    skills: () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills"),
+    allSkills: () => {
+      if (process.env.CLAUDE_CONFIG_DIR) return [join(process.env.CLAUDE_CONFIG_DIR, "skills")]
+      const home = homedir()
+      let extra: string[] = []
+      try {
+        extra = readdirSync(home, { withFileTypes: true })
+          .filter((e) => e.isDirectory() && /^\.claude-[A-Za-z0-9._-]+$/.test(e.name))
+          .map((e) => e.name)
+          .sort()
+          .map((name) => join(home, name, "skills"))
+      } catch {}
+      return [join(home, ".claude", "skills"), ...extra]
+    },
+  },
   codex: { name: "Codex", skills: () => (process.env.CODEX_HOME ? join(process.env.CODEX_HOME, "skills") : join(homedir(), ".agents", "skills")) },
 }
 
@@ -278,7 +294,11 @@ export function skillCommand(out: Output, args: string[]): void {
   const asked =
     to !== undefined
       ? [{ agent: "", name: "", dir: resolve(to, SKILL) }]
-      : [...new Set(a.rest.length ? a.rest : Object.keys(AGENTS))].map((agent) => ({ agent, name: AGENTS[agent]!.name, dir: join(AGENTS[agent]!.skills(), SKILL) }))
+      : [...new Set(a.rest.length ? a.rest : Object.keys(AGENTS))].flatMap((agent) => {
+          const entry = AGENTS[agent]!
+          const roots = entry.allSkills ? entry.allSkills() : [entry.skills()]
+          return roots.map((root) => ({ agent, name: entry.name, dir: join(root, SKILL) }))
+        })
   // Agents told to keep their skills in the same folder share one place: it is installed and taken out once.
   const places: { agents: { agent: string; name: string }[]; dir: string }[] = []
   const seen = new Map<string, (typeof places)[number]>()
