@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.10 · 2026-12-11
+
+- `manina find` returns picture coordinates matching `manina screen` and `manina tap` on screens whose longer side is
+  over 1560 pixels (`--tap` still taps device pixels).
+- `manina doctor` and `manina iphone pair` no longer treat a shell, task-scheduler or `bun run` wrapper that started
+  `manina serve` as another running Manina.
+- On newer macOS releases, Bluetooth pairing confirmation clicks `Connect` / `Pair` on `BluetoothUIServer` reliably
+  without a System Events type-specifier error, and opening a new pairing window resets the Bluetooth helper's retry
+  counter. On Windows, forgetting an iPhone also disposes its `BluetoothLEDevice` handle.
+- `manina skill install` and `uninstall` include existing `~/.claude-*` configuration folders alongside `~/.claude`
+  when `CLAUDE_CONFIG_DIR` is unset, and CLI flag parsing accepts an unsplit `"--flag value"` argument token passed
+  from a shell variable.
+- `manina history` prints the final answer text of a `done` run, `manina android disconnect [HOST:PORT]` disconnects
+  wireless ADB, `manina doctor` skips suggesting `manina doctor --ask` while signed out, and the iPhone pairing and
+  phone-skill guides cover `AssistiveTouch → Devices → Bluetooth Devices` and read-answer run goals.
+
 ## 0.2.9 · 2026-12-11
 
 - iPhone pointer travel is measured on a Home Screen full of icons too. Over an icon the pointer is no disc, so on
