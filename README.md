@@ -4,9 +4,9 @@
 
 <h1>manina</h1>
 
-**Use a real phone from your terminal.**
+**AI phone use that just works.**
 
-Coding agents (Claude Code, Codex) can use it too: `manina skill install` teaches them the commands.
+Control one real phone or many with Manina's own phone-use model — sign in and use it yourself, or hand it to coding and personal agents (`manina skill install`).
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -23,9 +23,9 @@ Coding agents (Claude Code, Codex) can use it too: `manina skill install` teache
 </div>
 
 <p align="center">
-  <img src="assets/terminal.gif" width="100%" alt="A real run, sped up three times: the terminal interface opens on its rainbow Manina title with the version and the phone, the goal “Work out 12 × 34 on the calculator” is typed in the input box at the bottom, the plan appears, each tap comes as a card, and the run ends DONE after 7 steps, while the iPhone's mirrored screen beside it shows 12×34 = 408">
+  <img src="assets/promo-demo.gif" width="100%" alt="Real runs on an iPhone 15 with Manina-4B-Lite: comparing AirTag 4-pack prices across Amazon, Walmart, Target and Best Buy, picking Walmart for next-day delivery, and adding it to the cart">
 </p>
-<p align="center"><sub>A real run on an iPhone 15 Pro Max, sped up three times.</sub></p>
+<p align="center"><sub>Real runs on an iPhone 15 driven by Manina-4B-Lite (sped up): comparing prices across four stores and adding the fastest-delivery pick to cart.</sub></p>
 
 ## Why Manina
 

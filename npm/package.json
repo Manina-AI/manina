@@ -1,7 +1,7 @@
 {
   "name": "manina",
   "version": "0.2.6",
-  "description": "Use a real phone (iPhone or Android) from your terminal; coding agents can use it too.",
+  "description": "AI phone use that just works. Control real iPhones and Android phones with Manina's own phone-use model (Manina-4B-Lite) — one phone or many, for you or your AI agents.",
   "license": "BUSL-1.1",
   "homepage": "https://manina.ai",
   "bin": {
