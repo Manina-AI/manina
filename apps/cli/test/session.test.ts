@@ -223,3 +223,25 @@ test("opened with nobody signed in, Enter signs in through the browser and the s
   expect(session.view.connect).toBeDefined()
   expect(posts).toEqual(["/auth/manina/login", "/iphone/pair"])
 })
+
+test("manina doctor --ask runs the checks the model names on this computer and ends with its answer", async () => {
+  const { askDoctor } = await import("../src/ask-doctor.ts")
+  const sent: { turns: { tool: string; result: string }[] }[] = []
+  const api = {
+    async get(path: string) {
+      if (path === "/devices") return { devices: [{ id: "iphone", platform: "iphone", name: "Ada's iPhone", state: "connecting", iphone: { name: "main", receiver: "Manina", bluetooth: "powered on", paired: true, keyboard: true, mirroring: false, stage: "", model: "iPhone 15", phoneIp: null, pairingSeconds: 0 } }], problems: [], mac: { app: "Terminal" } }
+      throw new ServerError("no such thing: " + path, 404)
+    },
+    async post(_path: string, body: (typeof sent)[number]) {
+      sent.push(structuredClone(body))
+      return ["phones", "shell"][body.turns.length] ? { tool: ["phones", "shell"][body.turns.length]! } : { answer: "Choose Screen Mirroring → Manina on the iPhone." }
+    },
+  } as unknown as Connection
+  const notes: string[] = []
+  expect(await askDoctor(async () => api, { problem: "it never mirrors", note: (text) => notes.push(text) })).toBe("Choose Screen Mirroring → Manina on the iPhone.")
+  // What the phone is called stays here; a check this version does not have is said so, and run by nothing.
+  expect(sent[1]!.turns[0]!.result).toContain('"mirroring": false')
+  expect(sent[1]!.turns[0]!.result).not.toContain("Ada")
+  expect(sent[2]!.turns[1]).toEqual({ tool: "shell", result: "this version of Manina cannot run that check" })
+  expect(notes[0]).toBe("reading the phones")
+})

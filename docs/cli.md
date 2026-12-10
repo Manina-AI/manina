@@ -97,6 +97,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 |---|---|
 | `manina devices` | the phones this computer reaches |
 | `manina doctor` | checks the server, Bluetooth, mirroring, text reading and the account, and says when the phone was turned away because its pointer could not be seen, with the next step for each failure |
+| `manina doctor --ask ["WHAT IS WRONG"]` | Manina's model finds out why the phone does not connect: it asks for checks (those of `manina doctor`, the phones, the network, the system; it may open the window to pair), Manina runs them here and tells it what they found, and it answers with what is wrong and the steps to fix it. Signed in to the Manina account; `/diagnose` in `manina` is the same. What it sends is in [data.md](data.md) |
 | `manina iphone status [NAME]` | says what is missing, for each iPhone |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again |
@@ -192,7 +193,7 @@ Esc clears what is typed; with nothing typed, Esc twice stops the task (the line
 first). `/` at the start of the box lists the commands, and after a command's name, what it takes (`/mode `,
 `/phone `, `/model `, `/login `): Enter on such a command opens its choices, Tab or Enter puts a choice in, and Enter
 runs it. They are `/phone`,
-`/connect`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
+`/connect`, `/diagnose`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
 goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under

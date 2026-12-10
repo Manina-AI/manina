@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, WAYS, writeConfig, type DirectDevice, iphoneId,
@@ -284,6 +284,11 @@ export function createApp(options: AppOptions) {
     const going = attempt(c)
     going?.stop.abort()
     return c.json({ ok: true })
+  })
+  // One turn of asking the account's model why the phone does not connect: the client runs the checks it names.
+  app.post("/diagnose", async (c) => {
+    const body = diagnoseBody.parse(await jsonBody(c))
+    return c.json(await new Client(Session.load()).diagnose(body.problem, body.turns, c.req.raw.signal))
   })
   app.get("/account", async (c) => {
     const session = Session.load()
