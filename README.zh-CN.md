@@ -145,6 +145,18 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 </details>
 
+## 从远程 Agent 控制（Tailscale）
+
+让跑在另一台机器（VPS、Mac mini 或同一 tailnet 里的个人 bot）上的 Agent 直接操控连在这台电脑上的真机：
+
+```sh
+manina remote setup --phone iphone:15pro   # 通过 Tailscale Serve 暴露本机服务并生成短期接入链接
+```
+
+把输出的一句话链接（`Read https://<你的机器>.ts.net/onboard/<code> to control my phone via Manina.`）粘给远程 Agent 即可。链接默认 10 分钟后过期，聊天记录里不暴露明文 Token，可按 `--phone` 隔离仅授权指定手机，并默认引导 Agent 走 **Planner 模式（`POST /runs`）**。
+
+**隐私与数据声明**：`manina remote` **不会**通过 Manina AI 的服务器中转你的任何远程流量、截图或 Token。所有通信均在你自己的 Tailscale 内网中点对点直连（[详见](docs/cli.md#remote-access-over-tailscale)）。
+
 ## 更多
 
 以下文档为英文：

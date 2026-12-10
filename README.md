@@ -154,6 +154,18 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 
 </details>
 
+## Use it from a remote agent (Tailscale)
+
+Let an agent on another machine (a VPS, Mac mini, or personal bot on your tailnet) control a phone attached to this computer:
+
+```sh
+manina remote setup --phone iphone:15pro   # exposes this server over Tailscale Serve and prints a short-lived link
+```
+
+Paste the one-line link (`Read https://<your-machine>.ts.net/onboard/<code> to control my phone via Manina.`) into your remote agent. The link expires after 10 minutes, keeps raw bearer tokens out of chat history, restricts access to the phone(s) you chose, and guides the agent to use **Planner mode (`POST /runs`)** by default.
+
+**Your data stays on your own tailnet**: `manina remote` does **not** relay traffic, screenshots, or tokens through Manina AI's servers. All requests go directly between your remote agent and your computer over your own Tailscale network ([details](docs/cli.md#remote-access-over-tailscale)).
+
 ## More
 
 - [Using Manina](docs/cli.md): installing and updating, pairing in detail, the two ways an agent uses the phone,
