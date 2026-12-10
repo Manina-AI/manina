@@ -31,6 +31,7 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
         live.push({ id: "run-1", goal: (body as any).goal, phone: "Pixel", at: "", steps: 0 })
         return { id: "run-1", phone: "Pixel" }
       }
+      if (path === "/feedback") return (body as any).send ? { sent: { id: "fb-1", via: "feedback" } } : { draft: { words: (body as any).words, run: { id: "run-1", goal: "g", status: "done", steps: 1, notes: 0 }, logLines: 3, screenshot: false, about: "Manina 1.2.3" } }
       if (path.endsWith("/ask")) return { answer: "\u001b[2Jone step in", model: "mine/seer", sawScreen: false }
       if (path.endsWith("/message") && (body as any).text === "refuse me") throw new ServerError("this run has ended", 409)
       return { ok: true }
@@ -126,7 +127,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
     "info: manina 1.2.3 · type a goal, or /help",
     "goal: Open Settings and go to Wi-Fi",
     "plan: plan:\n   1. Open Settings\n   2. Tap Wi-Fi",
-    'step:  1 opened Settings  for: Open Settings',
+    'step:  1 Open Settings',
     // what the model wrote is shown without the escape that would clear the screen
     "answer: how far\n[2Jone step in\n(mine/seer answered from the steps alone)",
     expect.stringContaining("answer: run-1 · Pixel · g"),
@@ -193,6 +194,20 @@ test("an answer counts only when it was typed after the question was there, and 
   await say({ type: "end", result: result() })
 })
 
+test("/feedback shows what goes and Enter alone sends it; a goal typed instead lets it go", async () => {
+  const { session, posts } = server()
+  await session.open()
+  await session.submit("/feedback it tapped the wrong row")
+  expect(session.view.feedback).toBe(true)
+  await session.submit("")
+  expect(posts().filter(([, path]) => path === "/feedback").map(([, , body]) => (body as any).send ?? false)).toEqual([false, true])
+  expect(session.view.feedback).toBeUndefined()
+  await session.submit("/feedback")
+  await session.submit("Open Wi-Fi")
+  await session.submit("")
+  expect(posts().filter(([, path]) => path === "/feedback")).toHaveLength(3)
+})
+
 test("opened with nobody signed in, Enter signs in through the browser and the steps to connect a phone follow", async () => {
   let signedIn = false
   const opened: string[] = []
@@ -218,7 +233,7 @@ test("opened with nobody signed in, Enter signs in through the browser and the s
   expect(posts).toEqual([])
   await session.submit("")
   expect(opened).toEqual(["https://manina.ai/cli/login"])
-  expect(session.view.lines.at(-1)!.text).toBe("Signed in as a@b.c · free credit $2.00")
+  expect(session.view.guide).toEqual({ email: "a@b.c", money: "free credit $2.00" })
   expect(session.view.signIn).toBeUndefined()
   expect(session.view.connect).toBeDefined()
   expect(posts).toEqual(["/auth/manina/login", "/iphone/pair"])
