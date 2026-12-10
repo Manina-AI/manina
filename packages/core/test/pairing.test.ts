@@ -56,7 +56,7 @@ function phone(name: string, { listening, moves = false, mirroring = true }: { l
     checkNote: "",
     pairingUntil: 0,
     radio,
-    air: { admit: (ip: string) => log.admitted.push(ip), close: () => log.admitted.push("closed") },
+    air: { admit: (ip: string) => log.admitted.push(ip), close: () => log.admitted.push("closed"), stop: async () => void log.admitted.push("stopped") },
     input: async (line: string) => void log.input.push(line),
     point: async () => {},
     frame: async () => new Uint8Array(),
@@ -76,6 +76,8 @@ test("one phone is written as the file it was before there could be several, so 
   main.fake.setPointer([-64, 493, 1066])
   expect(raw()).toEqual({ ...MAIN, pointer: [-64, 493, 1066] })
   main.fake.forget()
+  // Its receiver stops: nothing stays listed under Screen Mirroring for a forgotten phone.
+  expect(main.log.admitted.slice(-2)).toEqual(["closed", "stopped"])
   // Forgotten: its device is remembered as main's, beside the fields an older Manina reads.
   expect(raw()).toEqual({ identity: MAIN.identity, pointer: [-64, 493, 1066], former: { A: "main" } })
 })

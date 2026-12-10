@@ -102,3 +102,6 @@ export class AirPlay {
     if (gone === undefined) this.child.kill()
   }
 }
+
+/** No receiver running: what a phone has while it is not paired and no window is open. */
+export const AIR_OFF: Pick<AirPlay, "admit" | "close" | "stop"> = { admit() {}, close() {}, async stop() {} }

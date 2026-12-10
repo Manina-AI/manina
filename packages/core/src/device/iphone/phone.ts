@@ -8,7 +8,9 @@ import { ocr, type Token } from "../view.ts"
 import { IOS_APPS } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
-import { AirPlay, type AirPlayEvent } from "./airplay.ts"
+import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
+import { endStaleReceivers } from "./others.ts"
+import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
@@ -370,7 +372,7 @@ export class IPhone implements Device {
   private keyName = "airplay.pem"
   private helper: string
   private radio: RadioView
-  private air: AirPlay
+  private air: Pick<AirPlay, "admit" | "close" | "stop">
   private video: Video
   private pointer: Pointer
   private mirroring = false
@@ -388,6 +390,10 @@ export class IPhone implements Device {
   private foreign?: string
   private checking?: Promise<boolean>
   private checkNote = ""
+  /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
+  private seen: Seen = { alike: [] }
+  private seenAt = 0
+  private lanAddress?: string
   /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
   private arriving?: string
   /** Gives the receiver back when the sender that `arriving` names begins no session (`LOOK_MS`). */
@@ -453,7 +459,7 @@ export class IPhone implements Device {
       paired: (id) => this.offered(id),
     })
     this.pointer = new Pointer((report, data) => this.radio.report(report, data))
-    this.air = new AirPlay({
+    this.airOptions = {
       program: receiver,
       name: this.receiver,
       identity: this.saved.identity,
@@ -461,9 +467,32 @@ export class IPhone implements Device {
       width,
       height,
       fps,
-      lanAddress: host.lanAddress(),
+      lanAddress: (this.lanAddress = host.lanAddress()),
       onEvent: (event) => this.heard(event),
-    })
+    }
+    // A phone that is not paired has no receiver until its window opens: nothing to choose it under Screen Mirroring.
+    this.air = this.saved.owner || this.saved.pending ? this.startAir() : AIR_OFF
+  }
+
+  /** What the receiver is started with. */
+  private airOptions?: AirPlayOptions
+
+  /**
+   * Start this phone's receiver. A receiver of this identity left running (by a server before this one) is ended
+   * first: two of them would make Bonjour rename this one "Manina (2)", which the phone then has to find.
+   */
+  private startAir(): AirPlay {
+    endStaleReceivers(this.saved.identity)
+    return new AirPlay({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity })
+  }
+
+  /** The receiver stopped: none is announced until the phone pairs again. */
+  private stopAir() {
+    if (this.air === AIR_OFF) return
+    const air = this.air
+    this.air = AIR_OFF
+    this.mirroring = false
+    void air.stop()
   }
 
   get name(): string {
@@ -542,11 +571,35 @@ export class IPhone implements Device {
     this.measureNote = ""
   }
 
+  /**
+   * Asks the network what it lists for this receiver, at most every ten seconds while the phone does not mirror:
+   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first).
+   */
+  private lookAround(now = false) {
+    // Not under `bun test`: a test's receiver is no receiver on the network.
+    if (process.env.NODE_ENV === "test") return
+    if (!now && (this.mirroring || Date.now() - this.seenAt < 10_000)) return
+    this.seenAt = Date.now()
+    void browseAirPlay(1500, this.lanAddress).then((receivers) => {
+      const seen = seenAs(receivers, this.saved.identity, this.receiver)
+      // Not found (the answer was lost): the name it had stays, with what else was seen.
+      this.seen = { ...seen, name: seen.name ?? this.seen?.name }
+    })
+  }
+
+  /** The name this receiver is listed under on the network, as far as is known. */
+  private get listed(): string {
+    return this.seen?.name ?? this.receiver
+  }
+
   status(): IPhoneStatus {
     const radio = this.radio.status
+    this.lookAround()
     return {
       name: this.saved.name,
-      receiver: this.receiver,
+      receiver: this.listed,
+      ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
+      ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
       bluetooth: radio.radio,
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
@@ -579,7 +632,9 @@ export class IPhone implements Device {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
+    if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     this.radio.accept(true)
+    this.lookAround(true)
     if (!(this.saved.phoneIp && this.mirroring && !this.foreign)) this.air.admit("any")
     this.checkNote = ""
     // A phone on this Mac's Apple Account bonds with it by itself and may listen to the keyboard while another
@@ -666,6 +721,8 @@ export class IPhone implements Device {
     }
     this.radio.accept(false)
     this.air.close()
+    // Its receiver is no longer announced: it would stay listed under Screen Mirroring for no phone.
+    this.stopAir()
     if (others) this.gone?.()
   }
 
@@ -697,6 +754,8 @@ export class IPhone implements Device {
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
     if (event.type === "ready") {
+      // Bonjour may rename it a moment after it is announced, when another computer has the name.
+      setTimeout(() => this.lookAround(true), 2000).unref?.()
       if (this.pairingUntil) this.air.admit("any")
       else if (this.saved.phoneIp || this.saved.mirrors?.length) this.admitKnown()
     } else if (event.type === "owner") {
@@ -705,7 +764,7 @@ export class IPhone implements Device {
       const byId = !this.pairingUntil && this.saved.mirrors?.length
       const other = !byId && loadAll().find((p) => p.name !== this.saved.name && p.phoneIp === event.ip)
       if (other) {
-        this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.receiver}`
+        this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.listed}`
         this.air.admit("any")
       } else if (this.pairingUntil) {
         this.took = { ip: event.ip, before: this.took?.before ?? this.saved.phoneIp }
@@ -752,7 +811,7 @@ export class IPhone implements Device {
     // Another of this computer's phones (its address had changed) took this receiver in the window: the address it
     // came from is not this phone's. The one before comes back, and the next sender is waited for.
     if (this.foreign && this.took && this.pairingUntil) {
-      this.checkNote = `${this.took.ip} is the iPhone "${this.foreign}": on the iPhone being paired, choose Screen Mirroring > ${this.receiver}`
+      this.checkNote = `${this.took.ip} is the iPhone "${this.foreign}": on the iPhone being paired, choose Screen Mirroring > ${this.listed}`
       this.save({ phoneIp: this.took.before })
       this.took = undefined
       this.air.admit("any")
@@ -768,7 +827,7 @@ export class IPhone implements Device {
         this.checkNote = ""
       } else {
         // Said in the status: another of this computer's phones is told its own receiver, anyone else how to pair.
-        this.checkNote = this.foreign ? this.wrongPicture() : `an iPhone at ${arriving} chose "${this.receiver}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.receiver} again`
+        this.checkNote = this.foreign ? this.wrongPicture() : `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again`
         this.air.close()
         this.air.admit("any")
       }
@@ -778,13 +837,13 @@ export class IPhone implements Device {
   /** What is said when another of this computer's phones mirrors to this one's receiver. */
   private wrongPicture(): string {
     const other = iphoneReceiver(this.foreign!)
-    return `the picture on "${this.receiver}" is the iPhone "${this.foreign}": on that iPhone, choose Screen Mirroring > ${other}; on this one ("${this.saved.name}"), ${this.receiver}`
+    return `the picture on "${this.listed}" is the iPhone "${this.foreign}": on that iPhone, choose Screen Mirroring > ${other}; on this one ("${this.saved.name}"), ${this.listed}`
   }
 
   async frame(): Promise<Uint8Array> {
     if (this.foreign) throw coded(new Error(this.wrongPicture()), "mirroring_lost", "iphone.frame")
     const picture = await this.video.frame()
-    if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.receiver)), "mirroring_lost", "iphone.frame")
+    if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
     return picture
   }
 
@@ -1081,7 +1140,7 @@ export class IPhone implements Device {
     if (this.radio.status.phone === device && !this.surelyMine(sender)) {
       // With several phones, the picture may be another one's (chosen under the wrong name, or an address reused):
       // the keyboard is not turned away for it, and the person is told.
-      this.checkNote = `the pointer of iphone:${this.saved.name} did not show on the picture on "${this.receiver}": if that is another iPhone's screen, choose ${this.receiver} on this one and the right name on the other; else turn on AssistiveTouch (Settings > Accessibility > Touch) so the pointer shows`
+      this.checkNote = `the pointer of iphone:${this.saved.name} did not show on the picture on "${this.listed}": if that is another iPhone's screen, choose ${this.listed} on this one and the right name on the other; else turn on AssistiveTouch (Settings > Accessibility > Touch) so the pointer shows`
       throw coded(new InputError(this.checkNote), "other_device", "phones.ready")
     }
     if (this.radio.status.phone === device && device !== this.saved.pending) {

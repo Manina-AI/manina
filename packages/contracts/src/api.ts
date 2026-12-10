@@ -247,8 +247,12 @@ export interface MacState {
   accessibility?: boolean
   /** That app, as the person finds it in System Settings: "Terminal", "iTerm", … */
   app: string
+  /** Where that app is, when known: what is turned on (or dragged in) under Accessibility. */
+  appPath?: string
   /** This computer is a Windows PC, not a Mac: the name an iPhone lists it under in Settings > Bluetooth (the PC's own). */
   windows?: { name: string }
+  /** The name an iPhone lists this Mac under in Settings > Bluetooth: its computer name (System Settings > General > Sharing). */
+  bluetoothName?: string
 }
 
 /** POST /mac/settings: open a pane of this Mac's System Settings, for the person to allow or turn on something there. */

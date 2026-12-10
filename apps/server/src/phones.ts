@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, simulators, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -310,7 +310,19 @@ export class Phones {
    * `pair`, after letting an iPhone that was turned away for its pointer in again: it is forgotten, and the
    * Bluetooth helper starts again without refusing its device (it was told to, and only a new helper forgets that).
    */
+  /**
+   * Another Manina running on this computer. A receiver of one of this computer's own phones left alone (its server
+   * gone) is not counted: it is ended when that phone's receiver starts.
+   */
+  othersRunning(): OtherManina[] {
+    const ours = new Set(iphoneNames().map((n) => loadIphone(n).identity.toLowerCase()))
+    return runningManinas().filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
+  }
+
   async openPairing(name: string): Promise<Pairing> {
+    // Another Manina's radio holds the Bluetooth name: pairing would wait three minutes for nothing.
+    const others = this.othersRunning()
+    if (others.length) throw new NotReadyError("busy", describeOthers(others, THIS_COMPUTER))
     const before = this.held.get(name)?.phone.status()
     if (!before || !turnedAway(before)) return this.pair(name)
     this.forget(name)
@@ -394,19 +406,26 @@ export class Phones {
     }
   }
 
+  /** This Mac's computer name, read once. */
+  private computerName?: string
+
   /**
-   * What this Mac has for its iPhones: whether the pairing prompt can be clicked, looked at only while an iPhone
-   * could pair (none has, or a window is open), and at most every few seconds.
+   * What this Mac has for its iPhones: its name under Bluetooth, and whether the pairing prompt can be clicked,
+   * looked at only while an iPhone could pair (none has, or a window is open), and at most every few seconds.
    */
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
     if (process.platform === "win32") return { app, windows: { name: BLUETOOTH_NAME } }
+    // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
+    this.computerName ??= Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"], { stderr: "ignore" }).stdout.toString().trim()
+    const named = this.computerName ? { app, bluetoothName: this.computerName } : { app }
     const host = iphoneHost()
-    if (!host?.mayClick || !(statuses.length === 0 || statuses.some((s) => !s.paired || s.pairingSeconds > 0))) return { app }
+    if (!host?.mayClick || !(statuses.length === 0 || statuses.some((s) => !s.paired || s.pairingSeconds > 0))) return named
     const now = Date.now()
     if (!this.click || now - this.click.at > CLICK_MS) this.click = { at: now, may: host.mayClick() }
     const accessibility = await this.click.may
-    return accessibility === undefined ? { app } : { app, accessibility }
+    const appPath = accessibility === false ? host.appPath?.() : undefined
+    return accessibility === undefined ? named : { ...named, accessibility, ...(appPath ? { appPath } : {}) }
   }
 
   /** Open a pane of this Mac's System Settings. */

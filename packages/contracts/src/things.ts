@@ -50,8 +50,15 @@ export interface IPhoneStatus {
    * renamed under another name.
    */
   name: string
-  /** What the phone chooses under Screen Mirroring for it: "Manina", or "Manina NAME" for another phone. */
+  /**
+   * What the phone chooses under Screen Mirroring for it: "Manina", or "Manina NAME" for another phone; as the
+   * network lists it, so "Manina (2)" when another computer there announced "Manina" first.
+   */
   receiver: string
+  /** Other receivers on the network listed under the same name or a renamed copy of it: not this computer's. */
+  receiversAlike?: string[]
+  /** This computer's own AirPlay Receiver (a Mac's, under its name), listed beside Manina's: not the one to choose. */
+  computerReceiver?: string
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean

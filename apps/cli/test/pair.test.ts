@@ -1,0 +1,152 @@
+import { expect, test } from "bun:test"
+import type { IPhoneStatus, MacState } from "@manina/contracts"
+import { blockedScreen, hintFor, mirrorHint, noteOf, render, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
+import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
+
+const plain = styleFor(false)
+const mac: MacState = { app: "Terminal", accessibility: true, bluetoothName: "Test Mac" }
+const phone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
+  name: "demo", receiver: "Manina demo", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "the iPhone subscribed to report 3",
+  mirroring: false, model: "", phoneIp: null, pairingSeconds: 150, ...change,
+})
+const view = (s: IPhoneStatus, more = {}) => ({ status: s, mac, retry: "manina iphone pair demo", ...more })
+
+test("the pair screen names what the iPhone shows under Bluetooth and Screen Mirroring, and what not to choose", () => {
+  const text = render(view(phone({ paired: false, keyboard: false, receiversAlike: ["Manina demo (2)"], computerReceiver: "Test Mac" }), { otherPhones: [{ receiver: "Manina", name: "main" }] }), plain).join("\n")
+  expect(text).toContain("Settings → Bluetooth → tap “Test Mac” → Pair")
+  expect(text).toContain("Screen Mirroring → “Manina demo”")
+  expect(text).toContain("“Manina” (iphone:main's)")
+  expect(text).toContain("“Test Mac” (this Mac's own AirPlay)")
+  expect(text).toContain("“Manina demo (2)” (another computer running Manina)")
+  expect(text).toContain("Same Wi-Fi as this Mac")
+  // The radio's own stages are not repeated as status lines.
+  expect(text).not.toContain("subscribed to report")
+})
+
+test("a Windows PC is named by its own name under Bluetooth", () => {
+  const text = render(view(phone({ paired: false, keyboard: false }), { mac: { app: "Windows Terminal", windows: { name: "TEST-PC" } } }), plain).join("\n")
+  expect(text).toContain("tap “TEST-PC” → Pair")
+  expect(text).toContain("Same Wi-Fi as this PC")
+})
+
+test("connected over Bluetooth and not mirroring: one status line, and the next step names the receiver and the other computer", () => {
+  expect(statusLine(view(phone(), { clock: true }), plain)).toBe("◐ Bluetooth connected · waiting for Screen Mirroring → “Manina demo” (step 4)  ·  pairing open · 2:30 left")
+  expect(mirrorHint(view(phone({ receiver: "Manina (2)", receiversAlike: ["Manina"] })), plain)).toContain("Another computer on this network also runs Manina (“Manina”): this Mac is “Manina (2)”")
+  expect(statusLine(view(phone({ paired: false, keyboard: false, pairingSeconds: 0 })), plain)).toContain("The pairing window closed. Run `manina iphone pair demo` to open it again.")
+})
+
+test("the receiver's name is the one the network lists for its own device id, with others named alike", () => {
+  const seen = seenAs(
+    [
+      { name: "Manina", deviceId: "02:AA:AA:AA:AA:AA", host: "manina-02aaaaaaaaaa.local" },
+      { name: "Manina (2)", deviceId: "02:bb:bb:bb:bb:bb", host: "manina-02bbbbbbbbbb.local" },
+      { name: "Test Mac", deviceId: "E2:00:00:00:00:01", host: "Test-Mac.local" },
+    ],
+    "02:BB:BB:BB:BB:BB",
+    "Manina",
+    "Test-Mac.local",
+  )
+  expect(seen).toEqual({ name: "Manina (2)", alike: ["Manina"], own: "Test Mac" })
+})
+
+test("an mDNS answer is read: instance names, device ids and hosts", () => {
+  const name = (...labels: string[]) => [...labels.flatMap((l) => [Buffer.byteLength(l), ...Buffer.from(l)]), 0]
+  const record = (owner: number[], type: number, data: number[]) => [...owner, 0, type, 0, 1, 0, 0, 0, 10, data.length >> 8, data.length & 255, ...data]
+  const instance = name("Manina (2)", "_airplay", "_tcp", "local")
+  const txt = Buffer.from("deviceid=02:BB:BB:BB:BB:BB")
+  const packet = Uint8Array.from([
+    0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 2,
+    ...record(name("_airplay", "_tcp", "local"), 12, instance),
+    ...record(instance, 16, [txt.length, ...txt]),
+    ...record(instance, 33, [0, 0, 0, 0, 0x1b, 0x58, ...name("manina-02bbbbbbbbbb", "local")]),
+  ])
+  expect(parseReplies([packet, Uint8Array.from([1, 2, 3])])).toEqual([{ name: "Manina (2)", deviceId: "02:BB:BB:BB:BB:BB", host: "manina-02bbbbbbbbbb.local" }])
+})
+
+test("another Manina left running on this computer is found, and this server's own processes are not", () => {
+  const listing = [
+    "  500     1 /Users/x/.manina/versions/0.2.0/manina-darwin-arm64/manina serve --background",
+    "  501   500 /Users/x/.manina/versions/0.2.0/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper radio",
+    "  502   500 /Users/x/.manina/versions/0.2.0/manina-darwin-arm64/native/receiver Manina 02:aa:aa:aa:aa:aa /Users/x/.config/manina/airplay.pem 480 1040 5 192.168.1.2",
+    "  600     1 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/manina serve --background",
+    "  601   600 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper radio",
+    "  700   650 /Users/x/.manina/versions/0.2.7/manina-darwin-arm64/manina serve --stop",
+    "  800     1 /usr/bin/vim notes-about-manina serve",
+  ].join("\n")
+  expect(otherManinas(listing, 600).map((o) => [o.pid, o.what, o.version, o.identity])).toEqual([
+    [500, "server", "0.2.0", undefined],
+    [501, "radio", "0.2.0", undefined],
+    // A receiver says whose it is: one of this computer's own left running is ended before its phone's starts.
+    [502, "receiver", "0.2.0", "02:aa:aa:aa:aa:aa"],
+  ])
+})
+
+// Each state that keeps a phone from pairing: what is wrong, the one thing to do, and the step ticks once it is fixed.
+const screen = (v: PairView) => render({ ...v, notes: [hintFor(v, plain)].filter((n): n is string => Boolean(n)) }, plain).join("\n")
+const waiting = phone({ paired: false, keyboard: false, stage: "waiting for the iPhone to connect and pair" })
+
+test("state: no Accessibility permission, then given", () => {
+  const without = screen(view(waiting, { mac: { ...mac, accessibility: false, appPath: "/Applications/Utilities/Terminal.app" } }))
+  expect(without).toContain("! Mac: System Settings → Privacy & Security → Accessibility → turn on “Terminal”")
+  expect(without).toContain("click Connect on the Mac's Bluetooth prompt for you")
+  expect(without).toContain("drag in /Applications/Utilities/Terminal.app")
+  expect(screen(view(waiting))).toContain("✓ Mac: Terminal may click Connect for you")
+})
+
+test("state: Bluetooth off, then on", () => {
+  const off = screen(view(phone({ ...waiting, bluetooth: "powered off" })))
+  expect(off).toContain("Mac: Control Centre → Bluetooth → turn it on")
+  expect(screen(view(waiting))).not.toContain("turn it on")
+})
+
+test("state: another Manina running on this computer", () => {
+  const text = blockedScreen('another Manina is running on this Mac (another version or config): it holds the Bluetooth name.\n  pid 500  manina serve 0.2.0  /x/manina\nStop it, then pair again:  kill 500', "demo", plain).join("\n")
+  expect(text).toContain("✕ Another Manina is running on this Mac")
+  expect(text).toContain("pid 500  manina serve 0.2.0")
+  expect(text).toContain("◐ Stop it:  kill 500")
+})
+
+test("state: a receiver of the same name elsewhere on the network", () => {
+  const text = screen(view(phone({ receiver: "Manina (2)", receiversAlike: ["Manina"] })))
+  expect(text).toContain("Screen Mirroring → “Manina (2)”")
+  expect(text).toContain("not “Manina” (another computer running Manina)")
+  expect(text).toContain("Another computer on this network also runs Manina")
+})
+
+test("state: a phone paired before holds the radio while a new name waits", () => {
+  const text = screen(view(waiting, { otherPhones: [{ receiver: "Manina", name: "main", keyboard: true }] }))
+  expect(text).toContain("An iPhone is connected as iphone:main, paired with this computer before")
+  expect(text).toContain("`manina iphone forget main`")
+})
+
+test("state: nothing pairs (the wrong entry tapped)", () => {
+  const text = screen(view(waiting))
+  expect(text).toContain("Nothing has paired over Bluetooth yet")
+  expect(text).toContain("tap “Test Mac” and then Pair, not “Mac”")
+})
+
+test("state: not mirroring (another Wi-Fi, or this Mac's own AirPlay chosen), then mirroring", () => {
+  const text = screen(view(phone({ computerReceiver: "Test Mac" })))
+  expect(text).toContain("Put the iPhone on the same Wi-Fi as this Mac")
+  expect(text).toContain("Mirroring to “Test Mac” is this Mac's own AirPlay: stop it and choose “Manina demo”")
+  expect(screen(view(phone({ mirroring: true, pointerSeen: true })))).toContain("✓ iphone:demo is paired and mirroring")
+})
+
+test("state: another of this computer's phones mirrors to this receiver", () => {
+  const stage = 'the picture on "Manina demo" is the iPhone "main": on that iPhone, choose Screen Mirroring > Manina; on this one ("demo"), Manina demo'
+  const text = render(view(phone({ stage }), { notes: [noteOf(phone({ stage }))!] }), plain).join("\n")
+  expect(text).toContain('! The picture on "Manina demo" is the iPhone "main"')
+})
+
+test("state: the pairing window closed", () => {
+  expect(screen(view(phone({ ...waiting, pairingSeconds: 0 })))).toContain("✕ The pairing window closed. Run `manina iphone pair demo` to open it again.")
+})
+
+test("on a terminal the colour codes reach it whole: every [..m follows an ESC, and a name's own control characters are taken out", () => {
+  const lines = render(view(phone({ receiver: "Manina\u0007 demo" })), styleFor(true)).map(shown)
+  const text = lines.join("\n")
+  expect(text).toContain("\x1b[1m")
+  expect(text.replace(/\x1b\[[0-9;]*m/g, "")).not.toMatch(/\[[0-9;]+m/)
+  expect(text).not.toContain("\u0007")
+})
