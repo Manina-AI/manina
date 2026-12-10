@@ -192,23 +192,38 @@ main() {
     ln -s "$home/bin/manina" "$link"
   fi
 
-  say "Installed manina $version in $home."
+  say "Installed manina $version."
+  # ~/.local/bin is put on the PATH in the shell's startup file, as Windows' installer does with its own folder: a
+  # new terminal then finds manina. MANINA_NO_MODIFY_PATH=1, or a shell or file this cannot write, says how instead.
+  fresh=
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *)
-      shell=${SHELL-}
-      how="To add it, run this, then open a new terminal:"
-      case "${shell##*/}" in
-        zsh) add="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> \$HOME/.zshrc" ;;
-        bash) add="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> \$HOME/.bashrc" ;;
-        fish) add="fish_add_path \$HOME/.local/bin" ;;
-        *)
-          how="To add it, put this line in your shell's startup file, then open a new terminal:"
-          add="export PATH=\"\$HOME/.local/bin:\$PATH\""
+      line='export PATH="$HOME/.local/bin:$PATH"'
+      case "${SHELL-}" in
+        */zsh) rc=${ZDOTDIR:-$HOME}/.zshrc ;;
+        */bash)
+          # A login shell, as Terminal opens on macOS, reads the first of these that is there, and only that one.
+          rc=$HOME/.bashrc
+          if [ "$(uname -s)" = Darwin ]; then
+            rc=$HOME/.bash_profile
+            for f in .bash_profile .bash_login .profile; do [ -f "$HOME/$f" ] && { rc=$HOME/$f; break; }; done
+          fi
           ;;
+        */fish) rc=$HOME/.config/fish/conf.d/manina.fish line='fish_add_path $HOME/.local/bin' ;;
+        *) rc= ;;
       esac
-      say "$HOME/.local/bin is not on your PATH. $how"
-      say "  $add"
+      if [ -n "$rc" ] && [ -z "${MANINA_NO_MODIFY_PATH:-}" ] && grep -qxF "$line" "$rc" 2>/dev/null; then
+        fresh=1
+      elif [ -n "$rc" ] && [ -z "${MANINA_NO_MODIFY_PATH:-}" ] &&
+        { mkdir -p "${rc%/*}" && printf '\n# Added by the Manina installer\n%s\n' "$line" >>"$rc"; } 2>/dev/null; then
+        case "$rc" in "$HOME"/*) rc="~/${rc#"$HOME"/}" ;; esac
+        say "Added ~/.local/bin to your PATH in $rc."
+        fresh=1
+      else
+        say "$HOME/.local/bin is not on your PATH. Put this line in your shell's startup file, then open a new terminal:"
+        say "  $line"
+      fi
       ;;
   esac
   # Another manina found first on the PATH would run instead of this one.
@@ -220,9 +235,8 @@ main() {
       say "Remove that one, or take its folder off your PATH."
       ;;
   esac
-  say "Update it later with: manina update"
   say ""
-  say "Next:"
+  if [ -n "$fresh" ]; then say "Next, in a new terminal window:"; else say "Next:"; fi
   say "  $command                 open it: it leads you to sign in, connect your phone and give it a goal"
   say "  $command skill install   let Claude Code and Codex use the phone"
 }

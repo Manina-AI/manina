@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The installer for macOS and Linux puts `~/.local/bin` on your PATH itself, in `~/.zshrc` (`~/.bash_profile` or
+  `~/.bashrc` for bash, a file in fish's `conf.d` for fish), as the one for Windows does: in a new terminal window
+  `manina` is found, with no line to copy and run first. `MANINA_NO_MODIFY_PATH=1` leaves the file alone and says
+  the line instead. Its last lines are shorter: no folder, no `manina update` (manina says when there is a newer one).
+
 ## 0.2.6 · 2026-12-10
 
 - Opening `manina` for the first time now leads you through it: the step to sign in comes first (Enter opens the page

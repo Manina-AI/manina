@@ -13,7 +13,9 @@ curl -fsSL https://manina.ai/install.sh | sh
 ```
 
 It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
-release vX instead). Later, `manina update` brings it to the newest release. The website is
+release vX instead). When `~/.local/bin` is not on your PATH, it adds it in your shell's startup file (`~/.zshrc`,
+`~/.bash_profile` or `~/.bashrc`, or fish's `conf.d`), so `manina` is found in a new terminal window;
+`MANINA_NO_MODIFY_PATH=1` leaves the file alone and prints the line to add. Later, `manina update` brings it to the newest release. The website is
 [manina.ai](https://manina.ai).
 
 On Windows 10 or 11 (x64), the same in PowerShell:
