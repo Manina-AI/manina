@@ -557,9 +557,10 @@ manina remote setup
 
 `manina remote setup` starts the local server if needed, generates a persistent bearer token in `remote.json` (`0600`),
 exposes the server over HTTPS on your tailnet with `tailscale serve --bg`, and prints a short-lived onboarding link
-(`/onboard/<code>`, expires in 10 minutes by default) so you never have to paste a raw bearer token into chat.
+(`https://manina.ai/r/<code>`, which redirects to your own `/onboard/<code>` and expires in 10 minutes by default; pass
+`--direct` to skip the redirect) so you never have to paste a raw bearer token into chat.
 The onboarding page (and `GET /docs`) documents the HTTP API and guides remote agents to prefer **Planner mode**
-(`POST /runs`) by default to avoid per-step network latency.
+(`POST /runs`) by default to avoid per-step network latency and to send a final screenshot when done.
 
 | Command | |
 |---|---|
