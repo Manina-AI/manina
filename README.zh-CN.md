@@ -35,7 +35,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 |---|---|---|
 | **Android 画面** | **H.264 视频流**（[scrcpy](https://github.com/Genymobile/scrcpy) 的服务端）：**每帧约 40 ms** | `adb screencap`：每张截图 400 到 1400 ms |
 | **Android 点击** | **自带一块触摸屏**（UHID）：点击像手指一样到达，没有注入事件 | 注入的 `input tap` 事件 |
-| **iPhone 画面** | **AirPlay 实时镜像**，直接投到你的 Mac | 由签名的调试辅助程序（WebDriverAgent）截图 |
+| **iPhone 画面** | **AirPlay 实时镜像**，直接投到你的 Mac 或 Windows 电脑 | 由签名的调试辅助程序（WebDriverAgent）截图 |
 | **iPhone 准备** | 蓝牙**配对一次**，从控制中心镜像 | Xcode、开发者模式、签名的辅助 App |
 | **模型** | **Manina 自己的手机模型**，专为在手机屏幕上定位和操作训练 | 通用视觉模型 |
 | **Coding agent** | `manina skill install`，支持 Claude Code 和 Codex | 不一定 |
@@ -87,7 +87,7 @@ Welcome to Manina   step 2 of 3
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
-任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。在界面之外用 `manina login` 登录，`manina auth` 显示已连接的内容。
+任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。新账号有 $0.50 注册额度，最先扣用，付费前就能先试。在界面之外用 `manina login` 登录，`manina auth` 显示已连接的内容。
 
 ## 连接手机
 
@@ -109,7 +109,7 @@ Mac 上需要打开或允许的东西（蓝牙，或者给终端开辅助功能�
 
 ### Android
 
-可以从 Mac 使用（已测试，屏幕以视频流传回），也可以从 Windows 或 Linux 使用（截图方式，尚未测试）。
+可以从 Mac 或 Windows 电脑使用（屏幕以视频流传回），也可以从 Linux 使用（截图方式，尚未测试）。
 安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。或者通过 Wi-Fi（Android 11
 及以上），用 **无线调试** 里的配对码：
 
@@ -126,7 +126,7 @@ manina android connect HOST:PORT
 
 ## 第一个任务
 
-在 `manina` 里用一句话输入要做的事，计划和每一步会一条条出现。任务执行中，输入的内容会修改它；Esc 停止；`/help` 列出其余命令。也可以一行完成：
+在 `manina` 里用一句话输入要做的事，计划和每一步会一条条出现。任务执行中，输入的内容会修改它；连按两次 Esc 停止；`/help` 列出其余命令。也可以一行完成：
 
 ```sh
 manina run "打开设置，进入 WLAN"
@@ -163,7 +163,7 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 - [Your data](docs/data.md)：Manina 保存和发送什么、匿名使用统计、本地服务进程如何工作
 - [CONTRIBUTING.md](CONTRIBUTING.md)：从源码运行、构建、测试、发布；其余见 [docs/](docs/README.md)
 - [CHANGELOG.md](CHANGELOG.md)：每个版本的改动
-- 有问题或缺什么？[提一个 issue](https://github.com/Manina-AI/manina/issues)，附上 `manina version`、`manina doctor` 中失败的那项检查、你预期的结果和实际发生的情况。发布前请删掉账号和设备信息。
+- 有问题或缺什么？`manina feedback ["哪里出了问题"]` 把它连同最近一次运行（另一次用 `manina feedback RUN_ID`）、Manina 版本和你的系统发给开发者，你先看到要发什么、按 Enter 才发；不需要账号（`--github` 改为打开一个 GitHub issue）。也可以自己[提一个 issue](https://github.com/Manina-AI/manina/issues)，附上 `manina version`、`manina doctor` 中失败的那项检查、你预期的结果和实际发生的情况。发布前请删掉账号和设备信息。
 
 ## Manina 全家
 

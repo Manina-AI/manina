@@ -486,7 +486,7 @@ export function updateNotice(args: string[], json: boolean, o: { env?: Env; tty?
 }
 
 function askInBackground(): void {
-  spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true }).unref()
+  spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true, windowsHide: true }).unref()
 }
 
 /** The hidden command: ask GitHub for the newest release, and note it; with none, no release is announced. */

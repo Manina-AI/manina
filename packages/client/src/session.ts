@@ -401,7 +401,8 @@ export class Session {
     // The window opens for a phone that has not paired; one turned away is let in again by it (the server sees to that).
     if (!status || (!status.paired && !status.pairingSeconds)) {
       const pairing = await this.api.post<Pairing>("/iphone/pair", { phone: spec ?? device?.id })
-      if (pairing.again) note = `Letting ${device ? iphoneLabel(device) : "the iPhone"} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${pairing.receiver} on it again.`
+      const again = pairing.again ? `Letting ${device ? iphoneLabel(device) : "the iPhone"} in again (its pointer did not show). Once it has paired, choose Screen Mirroring → ${pairing.receiver} on it again.` : undefined
+      note = [pairing.advice, again].filter(Boolean).join(" ") || undefined
     }
     this.connectFor = spec ?? device?.id
     this.hidden = false
