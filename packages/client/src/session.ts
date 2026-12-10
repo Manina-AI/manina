@@ -334,6 +334,15 @@ export class Session {
     this.polling = true
     try {
       this.phones(await this.api.get<DeviceList>("/devices"))
+      // Signed in elsewhere meanwhile (`manina login`, the page): the step goes, and what comes next follows.
+      // A sign-in waited on here says so itself.
+      const idle = () => this.view.signIn && !this.view.signIn.url
+      if (idle() && (await this.api.get<AuthState>("/auth")).providers.some((p) => p.connected) && idle()) {
+        this.set({ signIn: undefined })
+        await this.refresh()
+        this.say("info", "Signed in")
+        await this.lead()
+      }
     } catch {
       // The server is away for a moment: what was read last stays until it answers.
     } finally {
@@ -734,7 +743,8 @@ export class Session {
       }
       case "login": {
         // The Manina account asks nothing: it is signed in to from here, in a terminal and in a browser alike.
-        if (!args.length || args.join(" ") === "manina") return this.signIn()
+        // It is waited on beside the commands, not in their line: what is typed meanwhile is still answered.
+        if (!args.length || args.join(" ") === "manina") return void this.signIn()
         const login = this.options.login
         if (!login || !this.suspend) return this.say("problem", "run `manina login` in a terminal")
         if (this.view.run?.asking) return this.say("problem", "answer the task's question first")
