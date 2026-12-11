@@ -106,7 +106,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   }
   const done = await api.post<Acted>("/phones/act", body)
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
-  out.print(done, `ok  ${done.phone}`)
+  out.print(done, `ok  ${done.phone}${done.note ? `  ${done.note}` : ""}`)
 }
 
 /**

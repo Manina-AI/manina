@@ -665,7 +665,10 @@ export function createApp(options: AppOptions) {
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()
-    else await device.type(body.text)
+    else {
+      const note = await device.type(body.text)
+      if (note) return c.json({ ok: true, phone, note })
+    }
     return c.json({ ok: true, phone })
   })
 
