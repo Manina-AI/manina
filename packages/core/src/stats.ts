@@ -73,6 +73,9 @@ export const FAILURES = [
   "spotlight_failed", "app_not_found", "no_effect", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen",
   // a direct tap on a label read off the screen, refused before anything is clicked
   "text_not_found", "text_ambiguous", "text_moving",
+  // Android, through adb: adb missing, the computer not allowed, the phone offline, a screenshot or the phone's
+  // list of what is on its screen not given, input refused, an adb command that failed otherwise
+  "adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
   // the phone, when nothing above says more
   "unsupported", "phone_error",
   // the models
@@ -95,6 +98,7 @@ export const STAGES = [
   "none", "run.start", "run.screen", "run.model", "run.phone", "run.decide", "run.plan",
   "brain.resolve", "phones.pick", "phones.ready",
   "iphone.host", "iphone.frame", "iphone.video", "iphone.ocr", "iphone.radio", "iphone.input", "iphone.open", "iphone.keyboard", "iphone.type",
+  "android.adb",
   "provider.http", "provider.chat", "provider.answer", "manina.api", "manina.session",
   "cli", "server", "other",
 ] as const

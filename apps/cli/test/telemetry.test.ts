@@ -24,6 +24,8 @@ function stats(options: { key?: string; env?: Record<string, string | undefined>
   return { ...s, bodies, sent, recalled: () => recalled }
 }
 const command = { command: "run", subcommand: "", ok: true, agent: "none" } as const
+/** A direct command that failed on an Android phone, with its code. */
+const failed = { command: "tap", subcommand: "", ok: false, agent: "none", failure_code: "unauthorized", failure_stage: "android.adb", error_class: "Error" } as const
 /** A batch as the sender posts it: without the epoch it was noted in, which is for the sender alone. */
 const posted = (body: string) => {
   const { epoch, ...rest } = JSON.parse(body)
@@ -48,6 +50,7 @@ test("turned off by the environment or by `manina telemetry off`, nothing is not
     const said: string[] = []
     s.notice((text) => said.push(text))
     s.track("cli_command", command)
+    s.track("cli_command", failed)
     s.flush()
     expect(s.offBecause()).toBeDefined()
     expect(said).toEqual([])
@@ -57,6 +60,7 @@ test("turned off by the environment or by `manina telemetry off`, nothing is not
   s.notice(() => {})
   s.setOff(true)
   s.track("cli_command", command)
+  s.track("cli_command", failed)
   s.flush()
   expect(s.offBecause()).toContain("telemetry off")
   expect(s.bodies).toEqual([])

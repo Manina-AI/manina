@@ -11,6 +11,11 @@
   the installers end as before.
 - Windows: looking for Android phones no longer flashes a terminal window every few seconds. `adb` (and `tailscale`)
   now run without a console window of their own, like the other helpers since 0.2.5.
+- Android: what fails in adb or on the phone carries a code (`adb_not_found`, `unauthorized`, `offline`,
+  `screencap_failed`, `ui_dump_failed`, `inject_refused`, `adb_failed`, and `no_phone`, `several_phones`,
+  `app_not_found`, `helper_missing` where they fit), in `--json` errors and the usage stats, where it was
+  `other` or `phone_error` before. A phone that cannot be opened (adb missing, the computer not allowed, offline)
+  is still refused with 409; its code is the one that says why, where it was `no_phone`.
 
 ## 0.2.11 · 2026-12-11
 

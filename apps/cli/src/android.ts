@@ -1,5 +1,6 @@
 import type { Connection } from "@manina/client"
 import type { AndroidStatus } from "@manina/contracts"
+import { ADB_NOT_FOUND, adbSaid, coded } from "@manina/core"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -23,7 +24,7 @@ async function adbHere(args: string[]): Promise<{ ok: boolean; said: string }> {
   try {
     child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
   } catch {
-    throw new Error("adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)")
+    throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   }
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
   const said = (out + err).trim()
@@ -47,7 +48,7 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
       const authHint = sub === "connect" && /failed to authenticate|unauthorized/i.test(done.said)
         ? ` — unlock the phone, allow USB debugging on its prompt, and run \`manina android connect ${address}\` again`
         : ""
-      throw new Error(`adb ${sub} ${address}: ${done.said}${authHint}`)
+      throw coded(new Error(`adb ${sub} ${address}: ${done.said}${authHint}`), adbSaid(done.said) ?? "adb_failed", "android.adb")
     }
     const next = sub === "pair" ? "Paired. Now `manina android connect IP:PORT` with the address and port shown on the Wireless debugging page (not the pairing port)." : `Connected: use it with --phone android:${address}.`
     out.print({ ok: true, said: done.said }, next)
@@ -57,7 +58,7 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
     const [address] = rest
     if (rest.length > 1 || (address !== undefined && !/^[^:\s]+:\d+$/.test(address))) throw new UsageError(USAGE)
     const done = await adbHere(address ? ["disconnect", address] : ["disconnect"])
-    if (!done.ok) throw new Error(`adb disconnect${address ? " " + address : ""}: ${done.said}`)
+    if (!done.ok) throw coded(new Error(`adb disconnect${address ? " " + address : ""}: ${done.said}`), "adb_failed", "android.adb")
     out.print({ ok: true, said: done.said }, done.said || (address ? `Disconnected ${address}.` : "Disconnected."))
     return 0
   }

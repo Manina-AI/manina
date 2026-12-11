@@ -1,8 +1,9 @@
 import { expect, spyOn, test } from "bun:test"
-import { adb, androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { adb, adbSaid, androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
+import { codeOf, invalid } from "../src/stats.ts"
 
 function fake(devices: string, replies: Record<string, string> = {}) {
   const calls: string[] = []
@@ -106,5 +107,27 @@ test("adb runs without a console window of its own on Windows (it is polled ever
     expect(spawn.mock.calls[0]![1]).toMatchObject({ windowsHide: true })
   } finally {
     spawn.mockRestore()
+  }
+})
+
+test("what fails on the phone or in adb says why for the usage stats, as a code", async () => {
+  const codeIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error) && `${codeOf(error)!.code}@${codeOf(error)!.stage}`)
+  const failing = (said: string): Adb => async (args) => (args[0] === "devices" ? Buffer.from(one) : Promise.reject(new Error(`adb ${args.join(" ")}: exit 1 ${said}`)))
+  expect(await codeIn(openAndroid("zzz", fake(one + "zzz  unauthorized usb:2\n").run))).toBe("unauthorized@android.adb")
+  expect(await codeIn(openAndroid("zzz", fake(one + "zzz  offline usb:2\n").run))).toBe("offline@android.adb")
+  expect(await codeIn(openAndroid("", fake("List of devices attached\n").run))).toBe("no_phone@android.adb")
+  expect(await codeIn(openAndroid("", fake(one + "def456  device usb:2\n").run))).toBe("several_phones@android.adb")
+  // What adb said when it failed; when it said nothing known, the code of what was asked of it.
+  expect(["error: device offline", "adb: device 'R5CT' not found", "error: device unauthorized.", "error: closed"].map(adbSaid)).toEqual(["offline", "offline", "unauthorized", undefined])
+  const plain = await openAndroid("", failing("error: closed"))
+  expect(await codeIn(plain.frame())).toBe("screencap_failed@android.adb")
+  expect(await codeIn(plain.tap(1, 2))).toBe("adb_failed@android.adb")
+  expect(await codeIn((await openAndroid("", fake(one).run)).frame())).toBe("screencap_failed@android.adb")
+  expect(await codeIn((await openAndroid("", fake(one).run)).texts!())).toBe("ui_dump_failed@android.adb")
+  const refusing = await openAndroid("", fake(one, { "input tap": "java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission" }).run)
+  expect(await codeIn(refusing.tap(1, 2))).toBe("inject_refused@android.adb")
+  // Every code is a declared word: a command that failed so can be counted.
+  for (const code of ["adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
+    expect(invalid("cli_command", { command: "tap", ok: false, failure_code: code, failure_stage: "android.adb" })).toBeUndefined()
   }
 })
