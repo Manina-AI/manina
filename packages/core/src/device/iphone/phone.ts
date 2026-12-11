@@ -1069,6 +1069,12 @@ export class IPhone implements Device {
         return went[i]! > 20 && k > 0.4 && k < 2.5 && Math.abs(k - 1) > 0.15 ? k : 1
       }) as [number, number]
     }
+    // On a Mac, three corrections, each scaled by how far the last one went: on our test 13 Pro the same move landed
+    // up to 17 thousandths apart (its pointer speeds up with the speed of the move), a short correction went less far
+    // than the travel says, and two left it off the place.
+    const last = this.pc ? 2 : 3
+    let sent: [number, number] | undefined
+    let was: [number, number] | undefined
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
       signal?.throwIfAborted()
@@ -1118,26 +1124,35 @@ export class IPhone implements Device {
       }
       // Not settled (a late picture, the pointer still on its way): looked at again in the next round, nothing
       // corrected from these.
-      if (!settled && round < 2) continue
-      if (!seen && (!anywhere || round === 2)) {
-        if (round < 2) this.aim.notFound++
+      if (!settled && round < last) continue
+      if (!seen && (!anywhere || round === last)) {
+        if (round < last) this.aim.notFound++
         missed(home!, frame, round)
         return undefined
       }
       if (round === 0 && this.pc) learn(seen ?? anywhere!)
+      const now = seen ?? anywhere!
+      if (!this.pc && sent && was) {
+        const went = [0, 1].map((i) => off(was!)[i]! - off(now)[i]!)
+        gain = [0, 1].map((i) => {
+          const k = sent![i]! / went[i]!
+          return Math.abs(sent![i]!) >= 4 && Math.abs(went[i]!) >= 3 && k > 0.4 && k < 2.5 ? k : gain[i]!
+        }) as [number, number]
+      }
       const [dx, dy] = off(seen ?? anywhere!).map((units, i) => Math.round(units * gain[i]!))
       // Stopped inside `inside` (thousandths): on the place as well, though not on (x, y).
       const within = seen && inside && inside.left <= seen[0] && seen[0] <= inside.right && inside.top <= seen[1] && seen[1] <= inside.bottom
       if (arrived(seen) || within) return { frame, at: seen! }
-      if (round === 2) {
+      if (round === last) {
         missed(home!, frame, round)
         return undefined
       }
       signal?.throwIfAborted()
       await this.input(`move ${dx} ${dy} 10`)
+      ;[sent, was] = [[dx!, dy!], now]
       this.aim.corrections++
-      // The second and last correction: the first left the pointer off, and no more are made after this one.
-      if (round === 1) {
+      // The last correction: those before left the pointer off, and no more are made after this one.
+      if (round === last - 1) {
         this.aim.gaveUp++
         if (!confirm) return undefined
       }

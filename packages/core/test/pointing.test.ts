@@ -125,11 +125,11 @@ async function aimed(
 /** A 480 x 1040 PNG: the size `tapConfirmed` turns its pixels into thousandths with. */
 const blank = png(480, 1040)
 
-test("the pointer's aim is corrected twice at most, from one look each, and the stats count only what those looks saw", async () => {
-  // Off twice: two corrections, and given up; no third look (it would fail here), so what follows is done as before.
-  const off = await aimed([[275, 555], [262, 545]])
-  expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
-  expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(3)
+test("the pointer's aim is corrected three times at most on a Mac, from one look each, and the stats count only what those looks saw", async () => {
+  // Off three times: three corrections, and given up; no fourth look (it would fail here), so what follows is done as before.
+  const off = await aimed([[275, 555], [262, 545], [250, 530]])
+  expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1 })
+  expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(4)
   expect(off.sent.at(-1)).toBe("click")
   // Right after one correction: no more looks, not given up.
   expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
@@ -164,12 +164,12 @@ test("a tap that must land on its place clicks only once a look sees the pointer
   expect(frozen.error?.message).toContain("nothing was tapped")
   expect(frozen.error?.message).toContain("manina tap X Y")
   expect(frozen.sent).not.toContain("click")
-  // Still off after both corrections: a look is added for this, and it is off too.
-  const off = await aimed([[275, 555], [262, 545], [262, 545], [262, 545]], true)
+  // Still off after all three corrections: a look is added for this, and it is off too.
+  const off = await aimed([[275, 555], [262, 545], [262, 545], [262, 545], [262, 545]], true)
   expect([off.error?.message, off.sent.includes("click")]).toEqual([expect.stringContaining("nothing was tapped"), false])
-  expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
-  // The second correction landed: the added look sees it, and it clicks.
-  const landed = await aimed([[275, 555], [262, 545], [240, 520]], true)
+  expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1 })
+  // The last correction landed: the added look sees it, and it clicks.
+  const landed = await aimed([[275, 555], [262, 545], [250, 530], [240, 520]], true)
   expect([landed.error, landed.sent.at(-1)]).toEqual([undefined, "click"])
   // Right at once.
   expect((await aimed([[240, 520]], true)).sent.at(-1)).toBe("click")
