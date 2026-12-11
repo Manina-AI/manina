@@ -8,6 +8,9 @@
   provenance attestation (`gh attestation verify manina-<target>.tar.gz -R Manina-AI/manina`).
 - A Hermes Agent plugin in `integrations/hermes`: the `manina` MCP server and the `phone` skill
   (`hermes plugins install Manina-AI/manina/integrations/hermes --enable`).
+- `manina doctor`: when an iPhone is not mirroring, the next step says the iPhone must be on the same Wi-Fi as this
+  computer, with this computer's address on its local network to compare in the iPhone's Settings → Wi-Fi. When the
+  server runs here and this computer is on no Wi-Fi or local network at all, that is said as the reason.
 - `manina iphone pair`: when the iPhone is connected over Bluetooth and no picture has come for 10 seconds, the
   pair screen checks this computer and lists what it found, the first thing that is wrong first: its address on
   the Wi-Fi, whether the receiver is announced on the network (Bonjour, UDP 5353), and on Windows whether Windows

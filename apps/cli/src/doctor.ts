@@ -2,7 +2,8 @@ import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Way } from "@manina/core"
 import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER, VERSION } from "@manina/core"
-import { compiled } from "@manina/server"
+import { compiled, remoteEndpoint } from "@manina/server"
+import { networkInterfaces } from "node:os"
 import { join } from "node:path"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
@@ -157,11 +158,13 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   }
   const ready = devices.filter((d) => d.state === "device")
   const iphones = devices.filter((d) => d.platform === "iphone")
+  // The network of the computer the server runs on, when that is this one: a remote server's is not known here.
+  const lan = iphones.length && !remoteEndpoint() ? localAddresses() : undefined
   for (const iphone of iphones) {
     // With several, each check says which iPhone it is about.
     const which = (check: Check) => (iphones.length > 1 ? { ...check, saw: `${spec(iphone)}: ${check.saw}` } : check)
     try {
-      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) }))).map(which))
+      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) })), lan).map(which))
     } catch (error) {
       checks.push(which({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" }))
     }
@@ -272,8 +275,31 @@ export function androidChecks(s: AndroidStatus): Check[] {
   ]
 }
 
-/** The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. */
-export function iphoneChecks(s: IPhoneStatus): Check[] {
+/** Interfaces that are not a Wi-Fi or a wired network the iPhone can be on: VPNs, virtual machines, containers, AirDrop. */
+const VIRTUAL = /^(utun|ipsec|ppp|bridge|vboxnet|vmnet|docker|awdl|llw|anpi|ap\d|vEthernet|VirtualBox|VMware|Tailscale|ZeroTier)/i
+
+/**
+ * This computer's IPv4 addresses on a local network (Wi-Fi or Ethernet, private addresses only): the iPhone mirrors
+ * only from the same network, so none at all is a reason for no picture.
+ */
+export function localAddresses(nets: ReturnType<typeof networkInterfaces> = networkInterfaces()): string[] {
+  const found: string[] = []
+  for (const [name, list] of Object.entries(nets)) {
+    if (VIRTUAL.test(name)) continue
+    for (const a of list ?? []) {
+      if (a.family !== "IPv4" || a.internal) continue
+      const [x, y] = a.address.split(".").map(Number) as [number, number]
+      if (x === 10 || (x === 172 && y >= 16 && y < 32) || (x === 192 && y === 168)) found.push(a.address)
+    }
+  }
+  return found
+}
+
+/**
+ * The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. `lan`:
+ * this computer's addresses on a local network, when the server runs here (undefined when not known).
+ */
+export function iphoneChecks(s: IPhoneStatus, lan?: string[]): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
@@ -291,7 +317,9 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
       : s.otherPicture
         ? // Nothing was turned away for it: the right name is to be chosen on each phone.
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `on the iPhone "${s.otherPicture}": Control Centre → Screen Mirroring → ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)}; on this one: Control Centre → Screen Mirroring → ${s.receiver}` }
-        : { name: "mirroring", ok: false, saw: mirroringOff(s), next: mirrorAgain(s) },
+        : lan && !lan.length
+          ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}, and ${THIS_COMPUTER} is on no Wi-Fi or local network`, next: `connect ${THIS_COMPUTER} to the Wi-Fi the iPhone is on, then ${mirrorAgain(s)}` }
+          : { name: "mirroring", ok: false, saw: mirroringOff(s), next: `${mirrorAgain(s)}. The iPhone must be on the same Wi-Fi as ${THIS_COMPUTER}${lan ? ` (${THIS_COMPUTER} is at ${lan.join(", ")})` : ""}: on the iPhone, Settings → Wi-Fi` },
   )
   // Paired, the travel still another iPhone's: taps may land off (each is corrected on the picture), so a note, not a FAIL.
   if (s.paired && s.pointer?.from === "default") {

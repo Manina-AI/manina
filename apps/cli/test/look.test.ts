@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { Connection } from "@manina/client"
 import { HELPER_OUTDATED, VERSION } from "@manina/core"
 import type { DeviceInfo, IPhoneStatus } from "@manina/contracts"
-import { iphoneChecks } from "../src/doctor.ts"
+import { iphoneChecks, localAddresses } from "../src/doctor.ts"
 import { Output } from "../src/output.ts"
 import { lookUp, wait } from "../src/phone.ts"
 
@@ -193,6 +193,17 @@ test("each way the iPhone can be not ready has its own next step", () => {
     saw: 'the picture on "Manina twelve" is the iPhone "main"',
     next: 'on the iPhone "main": Control Centre → Screen Mirroring → Manina; on this one: Control Centre → Screen Mirroring → Manina twelve',
   })
+  // Mirroring off: the same Wi-Fi is asked for, with this computer's address; no address at all is said as the cause.
+  const off = { ...base, mirroring: false }
+  expect(iphoneChecks(off, ["192.168.1.20"]).find((c) => c.name === "mirroring")?.next).toContain("same Wi-Fi")
+  expect(iphoneChecks(off, ["192.168.1.20"]).find((c) => c.name === "mirroring")?.next).toContain("192.168.1.20")
+  expect(iphoneChecks(off, []).find((c) => c.name === "mirroring")?.saw).toContain("on no Wi-Fi or local network")
+  expect(localAddresses({
+    lo0: [{ address: "127.0.0.1", netmask: "255.0.0.0", family: "IPv4", mac: "", internal: true, cidr: null }],
+    en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", mac: "", internal: false, cidr: null }],
+    utun3: [{ address: "10.8.0.2", netmask: "255.255.255.0", family: "IPv4", mac: "", internal: false, cidr: null }],
+    en5: [{ address: "100.101.1.2", netmask: "255.192.0.0", family: "IPv4", mac: "", internal: false, cidr: null }],
+  })).toEqual(["192.168.1.20"])
   expect(failing({ bluetooth: HELPER_OUTDATED, keyboard: false })[0]).toEqual(["bluetooth", "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"])
   // The pointer travel still another iPhone's: a note (not a FAIL), with the command that measures it.
   expect(failing({ pointer: { travel: [-71, 543, 1177], from: "default" } })).toEqual([["pointer", "on the iPhone, go to the Home Screen, then run `manina iphone pointer main measure`"]])
