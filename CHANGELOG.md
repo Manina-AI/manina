@@ -35,6 +35,11 @@
   "reaching the iPhone" forever. After it drops the Bluetooth link three times without listening, `manina iphone
   status` says to forget the PC on the iPhone if it is still listed, then run `manina iphone pair` and tap the PC.
 
+- `manina run`, in every mode (also `--mode always`): an order or pay button (下单, 支付, Pay, Place order, Buy ...)
+  is tapped at most once a run, and a send or submit button not again on a screen that did not change since it was
+  tapped. A step that asks for it once more ends the run as `needs`. On our test phone, an order button had been
+  tapped a second time right after the first.
+
 ## 0.2.11 · 2026-12-11
 
 - `manina mcp`: the phone commands as an MCP server on stdin and stdout, for Claude Code (`claude mcp add manina --
