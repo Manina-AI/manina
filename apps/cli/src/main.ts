@@ -1,7 +1,7 @@
 import { MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
-import { BACKGROUND, connect, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
+import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError } from "./args.ts"
 import { auth } from "./auth.ts"
 import { model } from "./model.ts"
@@ -124,6 +124,18 @@ const WAY_IN = new Map<string, Way>([
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
+/**
+ * On Linux, what works here, said first by `manina`, `help` and `doctor`: an iPhone pairs only with a Mac or a
+ * Windows PC. Not said once this computer uses a remote server, which is how an iPhone is reached from Linux.
+ */
+export function linuxNote(platform: string = process.platform): string {
+  if (platform !== "linux") return ""
+  try {
+    if (remoteEndpoint()) return ""
+  } catch {}
+  return "On Linux: Android phones over USB or wireless ADB. For an iPhone, use a Mac or Windows PC running `manina serve` (`manina remote setup` there, `manina remote connect URL TOKEN` here).\n\n"
+}
+
 /** Every command's name, for a guess at one mistyped. */
 const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
@@ -160,14 +172,15 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         // In a terminal, with nothing asked for: the interface to stay in.
         if (!out.json && process.stdin.isTTY && process.stdout.isTTY) {
           ran.interface = true
+          process.stdout.write(linuxNote())
           return await (await import("./tui/index.ts")).tui(await connectTo("tui"))
         }
-        process.stdout.write(USAGE)
+        process.stdout.write(linuxNote() + USAGE)
         return 0
       case "help":
       case "-h":
       case "--help":
-        process.stdout.write(USAGE)
+        process.stdout.write(linuxNote() + USAGE)
         return 0
       case "version":
       case "--version":
@@ -245,6 +258,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           out.print({ answer, checks: ran }, answer)
           return 0
         }
+        if (!out.json) process.stderr.write(linuxNote())
         return await doctor(out, connectTo, chosen)
       }
       case "android": {
