@@ -7,6 +7,7 @@ import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { Video } from "./iphone/video.ts"
 import type { AndroidStatus } from "@manina/contracts"
 import { swipePath, UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
+import { coded, type FailureCode } from "../stats.ts"
 import type { Token } from "./view.ts"
 
 /** ADBKeyBoard (open source, github.com/senzhk/ADBKeyBoard) types any text sent by broadcast; `input text` is ASCII only. */
@@ -22,18 +23,37 @@ const REFUSED = /INJECT_EVENTS|SecurityException: Injecting/
 export const REFUSED_HELP =
   "the phone refuses taps from this computer: on a Xiaomi, Redmi or POCO phone turn on Settings > Additional settings > Developer options > USB debugging (Security settings); on other phones check that nothing restricts USB debugging"
 
+/** The phone refused input from this computer. */
+const refusedError = () => coded(new Error(REFUSED_HELP), "inject_refused", "android.adb")
+
 /** Runs adb with these arguments and returns its output; throws with what adb said when it fails. */
 export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
+
+export const ADB_NOT_FOUND = "adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)"
+
+/**
+ * The usage stats' code for what adb said when it failed: the phone not allowing this computer, or gone offline
+ * (or no longer there); undefined for anything else.
+ */
+export function adbSaid(said: string): FailureCode | undefined {
+  if (/unauthorized|failed to authenticate/i.test(said)) return "unauthorized"
+  if (/offline|device '[^']*' not found|no devices\/emulators found/i.test(said)) return "offline"
+  return undefined
+}
 
 export const adb: Adb = async (args, signal) => {
   let child
   try {
     child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
   } catch {
-    throw new Error("adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)")
+    throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   }
   const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
-  if (code !== 0) throw new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
+  if (code !== 0) {
+    const error = new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
+    const said = adbSaid(err)
+    throw said ? coded(error, said, "android.adb") : error
+  }
   return out
 }
 
@@ -72,12 +92,15 @@ const held = new Map<string, Android>()
 export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect): Promise<Device> {
   const phones = await androidDevices(run, signal)
   if (phones.some((p) => p.id === serial && p.state === "unauthorized")) {
-    throw new Error("this computer isn't allowed yet: unlock the phone and tap Allow on the USB debugging prompt")
+    throw coded(new Error("this computer isn't allowed yet: unlock the phone and tap Allow on the USB debugging prompt"), "unauthorized", "android.adb")
   }
   const ready = phones.filter((p) => p.state === "device" && (!serial || p.id === serial))
-  if (ready.length === 0 && serial) throw new Error(`no Android phone ${serial}`)
-  if (ready.length === 0) throw new Error("no Android phone: plug it in with USB debugging on (Settings > Developer options)")
-  if (ready.length > 1) throw new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)")
+  if (phones.some((p) => p.id === serial && p.state === "offline")) {
+    throw coded(new Error(`Android phone ${serial} is offline: plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb")
+  }
+  if (ready.length === 0 && serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb")
+  if (ready.length === 0) throw coded(new Error("no Android phone: plug it in with USB debugging on (Settings > Developer options)"), "no_phone", "android.adb")
+  if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)"), "several_phones", "android.adb")
   const { id, name = "" } = ready[0]!
   if (run !== adb || connect) return new Android(id, name, run, connect)
   let phone = held.get(id)
@@ -156,13 +179,16 @@ class Android implements Device {
     return ("Android " + this.model).trim()
   }
 
-  private adb(args: string[], signal?: AbortSignal) {
-    return this.run(["-s", this.serial, ...args], signal)
+  /** adb for this phone; what fails is `code` for the usage stats, unless adb said more (`adbSaid`, in `adb`). */
+  private adb(args: string[], signal?: AbortSignal, code: FailureCode = "adb_failed") {
+    return this.run(["-s", this.serial, ...args], signal).catch((error: unknown) => {
+      throw coded(error, code, "android.adb")
+    })
   }
   /** `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. */
-  private async shell(args: string[], signal?: AbortSignal) {
-    const out = new TextDecoder().decode(await this.adb(["shell", ...args], signal))
-    if (REFUSED.test(out)) throw new Error(REFUSED_HELP)
+  private async shell(args: string[], signal?: AbortSignal, code?: FailureCode) {
+    const out = new TextDecoder().decode(await this.adb(["shell", ...args], signal, code))
+    if (REFUSED.test(out)) throw refusedError()
     return out
   }
 
@@ -255,7 +281,7 @@ class Android implements Device {
 
   /** Throws when the server said the phone refused what was injected just now. */
   private async refused(link: Link) {
-    if (await link.nextLine((line) => REFUSED.test(line) || line.includes("Could not inject"), 60)) throw new Error(REFUSED_HELP)
+    if (await link.nextLine((line) => REFUSED.test(line) || line.includes("Could not inject"), 60)) throw refusedError()
   }
 
   async frame(signal?: AbortSignal) {
@@ -267,9 +293,9 @@ class Android implements Device {
   }
 
   private async screenshot(signal?: AbortSignal) {
-    const out = Buffer.from(await this.adb(["exec-out", "screencap", "-p"], signal))
+    const out = Buffer.from(await this.adb(["exec-out", "screencap", "-p"], signal, "screencap_failed"))
     const at = out.indexOf(PNG)
-    if (at < 0) throw new Error("screencap did not return a PNG (is the screen secure, or the phone locked?)")
+    if (at < 0) throw coded(new Error("screencap did not return a PNG (is the screen secure, or the phone locked?)"), "screencap_failed", "android.adb")
     return out.subarray(at)
   }
 
@@ -364,7 +390,9 @@ class Android implements Device {
       `case "$b" in ""|null|${ADB_KEYBOARD}) ;; *) sleep 0.3; ime set "$b" >/dev/null ;; esac`,
     ].join("; ")
     const said = await this.shell([script], signal)
-    if (/unknown input method|not found|error/i.test(said)) throw new Error("typing non-ASCII text on Android 6 and earlier needs ADBKeyBoard on the phone (github.com/senzhk/ADBKeyBoard)")
+    if (/unknown input method|not found|error/i.test(said)) {
+      throw coded(new Error("typing non-ASCII text on Android 6 and earlier needs ADBKeyBoard on the phone (github.com/senzhk/ADBKeyBoard)"), "helper_missing", "android.adb")
+    }
   }
 
   /**
@@ -391,7 +419,7 @@ class Android implements Device {
     for (const pkg of packages) {
       try {
         const out = await this.shell(["monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], signal)
-        if (/No activities found|monkey aborted/i.test(out)) throw new Error(`${pkg} is not on the phone`)
+        if (/No activities found|monkey aborted/i.test(out)) throw coded(new Error(`${pkg} is not on the phone`), "app_not_found", "android.adb")
         return
       } catch (error) {
         last = error
@@ -403,8 +431,8 @@ class Android implements Device {
   /** The text on the screen, from the phone's accessibility tree (texts.ts). */
   async texts(signal?: AbortSignal): Promise<Token[]> {
     const path = "/sdcard/manina-ui.xml"
-    const out = await this.shell([`uiautomator dump ${path} >/dev/null 2>&1; cat ${path}; rm -f ${path}`], signal)
-    if (!out.includes("<hierarchy")) throw new Error("the phone did not say what is on its screen (uiautomator dump): look at the picture instead")
+    const out = await this.shell([`uiautomator dump ${path} >/dev/null 2>&1; cat ${path}; rm -f ${path}`], signal, "ui_dump_failed")
+    if (!out.includes("<hierarchy")) throw coded(new Error("the phone did not say what is on its screen (uiautomator dump): look at the picture instead"), "ui_dump_failed", "android.adb")
     return parseDump(out)
   }
 

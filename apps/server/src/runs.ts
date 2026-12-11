@@ -400,6 +400,8 @@ export const REFUSALS: readonly FailureCode[] = [
   // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
   // phone could be meant
   "mirroring_lost", "bluetooth_lost", "several_phones",
+  // Android: adb is missing, the phone has not allowed this computer, or it is offline
+  "adb_not_found", "unauthorized", "offline",
 ]
 
 /** The server's own error classes, as the usage stats name them. */
