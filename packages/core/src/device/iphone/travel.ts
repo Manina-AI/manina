@@ -8,6 +8,8 @@
 /** x0, width, height in `move` units: x0 is where the left edge is from home, the others the screen's full travel. */
 export type Travel = [x0: number, width: number, height: number]
 
+export const MIN_TRAVEL_WIDTH = 100
+
 /** One look: the units moved from home, and where the pointer showed, in thousandths. */
 export interface Sample {
   units: [number, number]
@@ -107,7 +109,7 @@ export function landed(off: number[]): boolean {
  * left wide.
  */
 export function plausible([x0, width, height]: Travel): boolean {
-  return width >= 150 && width <= 2500 && height / width >= 1.6 && height / width <= 2.4 && x0 < 0 && -x0 < width * 0.3
+  return width >= MIN_TRAVEL_WIDTH && width <= 2500 && height / width >= 1.6 && height / width <= 2.4 && x0 < 0 && -x0 < width * 0.3
 }
 
 /** The units from home that bring the pointer to (x, y) thousandths with `travel`, as `point` sends them. */

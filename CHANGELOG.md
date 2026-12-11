@@ -27,6 +27,7 @@
   measured (a word, nothing else).
 - An iPhone's pointer check looks for the pointer once more, a second later, before it refuses a command with
   `pointer_unseen`: the first pictures right after mirroring starts may not show it yet.
+- iPhone: automatic pointer calibration can measure short travel at fast tracking speeds, including on an iPhone 14 Pro.
 - On Linux, `manina`, `manina help` and `manina doctor` start with one line on what works there: Android phones over
   USB or wireless ADB, and an iPhone through a Mac or Windows PC running Manina (`manina remote connect`). It is not
   shown once a remote server is connected, nor in `--json`.
