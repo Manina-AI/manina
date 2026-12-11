@@ -71,3 +71,19 @@ test("Google or Apple sign-in still hands over a Firebase refresh token", async 
     globalThis.fetch = realFetch
   }
 })
+
+test("each command's Session takes the access token the last one got: one refresh until it nears its end, a new one after sign-out", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
+  const credential = { type: "oauth" as const, refresh: "good", access: "", expires: 0, env: { ...env, api: "http://kept.test" }, firebaseApiKey: "", tokenKind: "manina" as const }
+  const before = refreshes.length
+  // As resolveBrain makes them: a new Session for each command.
+  for (let i = 0; i < 3; i++) expect(await new Session(credential).token()).toBe("access-1")
+  expect(refreshes.length - before).toBe(1)
+  // Another sign-in (a different session token) is never handed this one's token.
+  await expect(new Session({ ...credential, refresh: "revoked" }).token()).rejects.toBeInstanceOf(SignedOutError)
+  expect(refreshes.length - before).toBe(2)
+  // A session for tests (persist off) neither takes nor keeps one.
+  expect(await new Session({ ...credential, env: { ...env, api: "http://apart.test" } }, false).token()).toBe("access-1")
+  expect(await new Session({ ...credential, env: { ...env, api: "http://apart.test" } }, false).token()).toBe("access-1")
+  expect(refreshes.length - before).toBe(4)
+})
