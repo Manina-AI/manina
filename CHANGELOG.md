@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.13 · 2026-12-12
+
+- iPhone taps from a Mac: a pointer that lands far from the place is looked for anywhere on the picture and
+  corrected from there, as on Windows. A move had gone about two thirds as far as the travel measured minutes before
+  said, the pointer was taken for not seen, and `tap --text` tapped nothing (0 of 10 on our test phone; 8 of 10 now).
+- `manina home` and the HOME step try the Home key first. A flick up from the bottom edge, kept for a phone where the
+  key once did nothing, opened the App Switcher when made on the Home Screen, and counted as home. `manina iphone
+  pointer NAME measure`, which goes home first, then measured on moving app cards and failed every time.
+- Measuring an iPhone's pointer travel: two places seen are enough when every look lies on one line, and when the
+  last aims still miss, that line is kept as an approximate travel (said so in `manina iphone pointer`) that each tap
+  corrects on the picture, instead of staying on another model's travel.
+- iPhone `type`: Space takes the first candidate (Right then Return put in the letters keyed in Spotlight's field:
+  "zhangwei" for 张伟); the panel of all candidates is read one strip at a time, where a rare character such as 玥 is
+  found; the keyboard change presses once more from where it is (from pinyin, one Ctrl+Space went to the emoji
+  keyboard, and English was never reached).
+- Windows: measuring and aiming tolerate the PC's picture (hover highlights, a later picture), and the pinyin
+  keyboard is confirmed without reading its key labels, which Windows' text recognition often misses.
+- iPhone taps from a Mac: a third correction where two left the pointer off, each scaled by how far the one before
+  went. On our test 13 Pro the pointer speeds up with the speed of a move: the same move landed up to 17 thousandths
+  apart, and a short correction went less far than the travel says.
+- Several iPhones on one computer: a phone that chooses its own receiver ("Manina NAME") is let in even when its
+  AirPlay id is filed under another phone. Two of our test phones came with the same id, and the second one's picture
+  was closed as the first one's; now the pointer check says whose picture it is, and the id moves to that phone.
+- iPhone Bluetooth: a short drop of the link (a phone left idle or locked) is no longer a disconnect, and a command
+  that comes during one waits up to 8 s for it to come back. The phone skill makes `manina find "WHAT" --tap` the
+  first way to tap, and `find` keeps the Manina access token for the process instead of asking for it again each
+  time.
+- Known: after the server restarts, the iPhone still has to choose Screen Mirroring > Manina again by hand.
+
 ## 0.2.12 · 2026-12-11
 
 - npm: the launcher checks the program it downloads against the `SHA256SUMS` inside the npm package, which the
