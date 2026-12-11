@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
-import { openSync } from "node:fs"
+import { openSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, keptPids, maninasNow, VERSION, type Way } from "@manina/core"
+import { coded, configDir, keptPids, maninasNow, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
@@ -107,6 +107,8 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
   const task = service ? undefined : serverTask()
   if (!service && !task && sshWithoutTerminal()) throw new Error("no Manina server is running, and one started from this ssh session would run outside the PC's desktop session: start `manina serve` on the PC, or set MANINA_START_SERVER=1 to start it from here anyway")
   if (old) await stopServer(keep)
+  const log = join(configDir(), "server.log")
+  const before = statSync(log, { throwIfNoEntry: false })?.size ?? 0
   if (service) installService(serveCommand(true))
   else if (task) {
     // Looked at again once an old server is gone: it may have been the task's, whose shell ends a moment after it.
@@ -114,8 +116,8 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
     for (let i = 0; old && now.running && i < 10; i++) await Bun.sleep(500), (now = serverTask() ?? now)
     if (!now.running) runTask(now)
   } else {
-    const log = openSync(join(configDir(), "server.log"), "a", 0o600)
-    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true, windowsHide: true }).unref()
+    const out = openSync(log, "a", 0o600)
+    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", out, out], detached: true, windowsHide: true }).unref()
   }
   // A task's server can take longer: the task starts a shell that starts it.
   let info: ServerInfo | undefined
@@ -123,7 +125,18 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
     await Bun.sleep(100)
     if ((info = await current())) return info
   }
-  throw new Error(task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log` : `the manina server did not start: see ${join(configDir(), "server.log")}`)
+  const last = task ? "" : lastLines(log, before, 5)
+  const message = task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log` : `the manina server did not start in 10 seconds: see ${log}${last ? `, which ends:\n${last}` : ""}`
+  throw coded(new Error(message), "server_not_started", "server.start")
+}
+
+/** The last `count` lines that are not empty written to a file past `from`, or "": what a person reads first. */
+function lastLines(file: string, from: number, count: number): string {
+  try {
+    return readFileSync(file).subarray(from).toString("utf8").split("\n").filter((line) => line.trim()).slice(-count).map((line) => "  " + line).join("\n")
+  } catch {
+    return ""
+  }
 }
 
 /**

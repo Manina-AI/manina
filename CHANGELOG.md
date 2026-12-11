@@ -9,6 +9,10 @@
 - Runs: a plan's keys are pressed one at a time in order when the planner writes several on one line ("Tap 1, 2, 3,
   ×, 4, 5, then =") or writes them bare ("Tap 1"), not only quoted. On our test phone the actor, free to pick among
   such lines, pressed "2" then "1" and the calculator showed 21 for 123 × 45.
+- When the Manina server does not start within 10 seconds, the error now shows the last lines it wrote to
+  `server.log`, not just the file's path. The usage stats tell a command that failed this way, or because the
+  config folder could not be made or written, the disk was full, or another system error, apart from other failures
+  (codes only, never a path or a message).
 
 ## 0.2.18 · 2026-12-14
 

@@ -3,6 +3,9 @@ import { ServerError } from "@manina/client"
 import { BACKGROUND, serveCommand } from "@manina/server"
 import { UsageError } from "../src/args.ts"
 import { commandStat } from "../src/command-stats.ts"
+import { coded } from "@manina/core"
+import { homedir } from "node:os"
+import { join } from "node:path"
 
 test("a server a program started is not counted as a command; the one that started or stopped it is, once", () => {
   // What a command that needed the server, and the login service, start.
@@ -62,4 +65,17 @@ test("a command with more than one form says which, from its options alone, with
   expect(form(["wait", "--gone", "--", "Loading"])).toMatchObject({ form: "wait_gone" })
   expect(form(["doctor", "--ask"])).toMatchObject({ form: "doctor_ask" })
   expect(form(["devices"])).not.toHaveProperty("form")
+})
+
+test("a first run that failed on this computer says what failed: the config dir, the disk, the server", () => {
+  const errno = (code: string, path: string) => Object.assign(new Error(`${code}: x, mkdir '${path}'`), { code, syscall: "mkdir", path })
+  const home = process.env.MANINA_CONFIG_DIR ? join(process.env.MANINA_CONFIG_DIR, "..") : join(homedir(), ".config")
+  expect(commandStat([], { code: 1, failed: errno("EACCES", home), interfaceRan: true })).toMatchObject({ command: "tui", failure_code: "config_unwritable", failure_stage: "cli", error_class: "Error" })
+  expect(commandStat([], { code: 1, failed: errno("EACCES", "/elsewhere/file"), interfaceRan: true })).toMatchObject({ failure_code: "permission_denied" })
+  expect(commandStat([], { code: 1, failed: errno("ENOSPC", home), interfaceRan: true })).toMatchObject({ failure_code: "disk_full" })
+  expect(commandStat([], { code: 1, failed: errno("EIO", "/dev/tty"), interfaceRan: true })).toMatchObject({ failure_code: "os_error" })
+  const late = coded(new Error("the manina server did not start"), "server_not_started", "server.start")
+  expect(commandStat([], { code: 1, failed: late, interfaceRan: true })).toMatchObject({ failure_code: "server_not_started", failure_stage: "server.start" })
+  // An error of our own that only carries a `code` word is not taken for the system's.
+  expect(commandStat([], { code: 1, failed: Object.assign(new Error("x"), { code: "EACCES" }) })).toMatchObject({ failure_code: "other" })
 })
