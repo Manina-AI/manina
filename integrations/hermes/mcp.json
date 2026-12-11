@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "manina": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "manina@0.2.11", "mcp"],
+      "env": { "MANINA_TELEMETRY": "0", "MANINA_NO_UPDATE_CHECK": "1" }
+    }
+  }
+}

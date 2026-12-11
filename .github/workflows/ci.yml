@@ -22,3 +22,5 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
+      - name: Hermes plugin's phone skill matches skills/phone
+        run: sh integrations/hermes/check-skill-sync.sh

@@ -79,8 +79,9 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 ## Releasing
 
 1. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
-2. Set the version in every `package.json`, in `skills/.claude-plugin/plugin.json` and in `server.json` (both of its
-   `version` fields; a test checks they all match), and merge.
+2. Set the version in every `package.json`, in `skills/.claude-plugin/plugin.json`, in `server.json` (both of its
+   `version` fields) and in `integrations/hermes/` (`plugin.json`, and `manina@` in `mcp.json` and both READMEs; a test
+   checks they all match), and merge.
 3. Push the tag `vX.Y.Z`. The Mac archives' `native/SOURCE.receiver` names `native/airplay/` at that tag as the
    receiver's source.
 
@@ -92,8 +93,9 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 - publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source
   (`manina-receiver-source-X.Y.Z.tar.gz`: `native/airplay/` at the tag and the UxPlay archive it builds) and, on the release's
   page, where that source is and which libplist and OpenSSL each Mac archive links;
-- publishes the npm package: a launcher that fetches its version's archive from the release and checks it against
-  `SHA256SUMS`.
+- attests the archives' build provenance (`actions/attest-build-provenance`);
+- publishes the npm package with that `SHA256SUMS` inside: a launcher that fetches its version's archive from the
+  release and checks it against the `SHA256SUMS` it carries, so an archive replaced on the release is refused.
 
 [`install.sh`](install.sh) is read from `main` by everyone who installs with it (https://manina.ai/install.sh serves
 that file), and fetches the newest release (or

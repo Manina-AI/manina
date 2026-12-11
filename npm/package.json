@@ -10,6 +10,7 @@
   },
   "files": [
     "bin/",
+    "SHA256SUMS",
     "README.md",
     "LICENSE",
     "LICENSES/"

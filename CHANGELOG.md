@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- npm: the launcher checks the program it downloads against the `SHA256SUMS` inside the npm package, which the
+  release workflow writes from the archives it uploads before it publishes the package, instead of the release's
+  own `SHA256SUMS`: an archive replaced on the release later is refused. The release archives also get a build
+  provenance attestation (`gh attestation verify manina-<target>.tar.gz -R Manina-AI/manina`).
+- A Hermes Agent plugin in `integrations/hermes`: the `manina` MCP server and the `phone` skill
+  (`hermes plugins install Manina-AI/manina/integrations/hermes --enable`).
 - `manina iphone pair`: when the iPhone is connected over Bluetooth and no picture has come for 10 seconds, the
   pair screen checks this computer and lists what it found, the first thing that is wrong first: its address on
   the Wi-Fi, whether the receiver is announced on the network (Bonjour, UDP 5353), and on Windows whether Windows

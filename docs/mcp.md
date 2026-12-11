@@ -38,6 +38,13 @@ args = ["mcp"]
 tool_timeout_sec = 600   # a run can take minutes; Codex stops waiting after 60 s by default
 ```
 
+Hermes Agent, as a plugin with the MCP server and the [skill](agents.md) together
+([integrations/hermes](../integrations/hermes/README.md)):
+
+```sh
+hermes plugins install Manina-AI/manina/integrations/hermes --enable
+```
+
 Cursor, in `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project), and any client that takes the same JSON:
 
 ```json
