@@ -1745,13 +1745,15 @@ export class IPhone implements Device {
       const before = await this.read()
       const read = keyboardLanguage(before)
       if (want !== "pinyin" || !(read === "english" || (read === "pinyin" && !pinyinKeys(before)))) return read
-      const there = candidates(before).some((t) => t.text.includes("你"))
+      // 你 over the keys already (the page's words, or the bar's guess after the last text) counts only if the bar changed.
+      const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
+      const there = bar(before)
       await this.input("type ni")
       await Bun.sleep(700)
       const tokens = await this.read()
       // 你 is among pinyin's words for "ni"; a Japanese keyboard offers に, 二, 似 for the same letters.
       const kana = tokens.some((t) => t.top > 0.5 && /[\u3040-\u30ff]/.test(t.text))
-      const pinyin = !kana && !there && candidates(tokens).some((t) => t.text.includes("你"))
+      const pinyin = !kana && candidates(tokens).some((t) => t.text.includes("你")) && !(there.includes("你") && bar(tokens) === there)
       await this.input("key backspace")
       await this.input("key backspace")
       await Bun.sleep(200)
