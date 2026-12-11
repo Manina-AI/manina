@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The manina command from npm: it fetches the program for this computer from the release of its own version,
-// once, checks it against the release's SHA256SUMS, and runs it.
+// once, checks it against the SHA256SUMS inside this npm package, and runs it. The release workflow writes that
+// file from the bytes it uploads, before it publishes the package, and npm never changes a published version: an
+// archive replaced on the release later does not match. A launcher without it (a checkout, CI) reads the release's.
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -23,10 +25,11 @@ async function get(file) {
 
 async function install() {
   console.error(`manina: fetching ${archive} for ${version}…`);
-  const [sums, bytes] = await Promise.all([get('SHA256SUMS'), get(archive)]);
+  const bundled = path.join(__dirname, '..', 'SHA256SUMS');
+  const [sums, bytes] = await Promise.all([fs.existsSync(bundled) ? fs.readFileSync(bundled) : get('SHA256SUMS'), get(archive)]);
   const wanted = sums.toString().split('\n').map((line) => line.trim().split(/\s+/)).find(([, file]) => file === archive)?.[0];
   const got = createHash('sha256').update(bytes).digest('hex');
-  if (!wanted || wanted !== got) throw new Error(`${archive} does not match the release's SHA256SUMS`);
+  if (!wanted || wanted !== got) throw new Error(`${archive} does not match SHA256SUMS`);
   fs.mkdirSync(home, { recursive: true });
   const file = path.join(home, archive);
   fs.writeFileSync(file, bytes);
