@@ -277,6 +277,14 @@ jobs:
           echo "manina mcp lists: $tools"
           [[ "$tools" == *screen*tap* ]]
 
+      # The launcher and the installer pick the archive by the computer's architecture: for another architecture's
+      # build they run as that computer's would, under Rosetta (Node.js for x64).
+      - if: matrix.arch
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          architecture: x64
+
       # The launcher fetches the archive from a release: here, from this directory.
       - name: Try the npm launcher
         env:
@@ -285,6 +293,7 @@ jobs:
         run: |
           (cd "dist/${{ needs.preflight.outputs.version }}" && exec python3 -m http.server 8765 --bind 127.0.0.1) &
           for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/SHA256SUMS && break; sleep 1; done
+          node -p '`node ${process.version} ${process.arch}`'
           node npm/bin/manina.js version
           kill %1 || true
 
@@ -300,7 +309,7 @@ jobs:
           for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8766/SHA256SUMS && break; sleep 1; done
           export HOME="$RUNNER_TEMP/installer-home"
           mkdir -p "$HOME"
-          sh install.sh
+          ${{ matrix.arch && format('arch -{0}', matrix.arch) || '' }} sh install.sh
           "$HOME/.local/bin/manina" version
           kill %1 || true
       - name: Try the installer
