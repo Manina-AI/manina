@@ -13,6 +13,9 @@ test("the buttons that place an order, pay or send are told apart from pages tha
   expect(irreversibleTap('点"购买记录"')).toBeUndefined()
   expect(irreversibleTap('Tap "Payment methods"')).toBeUndefined()
   expect(irreversibleTap('点"寄快递"')).toBeUndefined()
+  expect(irreversibleTap("点击购买记录")).toBeUndefined()
+  expect(irreversibleTap("点击立即购买按钮")).toMatchObject({ money: true })
+  expect(irreversibleTap("Tap the Pay now button")).toMatchObject({ money: true })
 })
 
 /** A phone whose screen changes only when `moves` says so for the tap number given. */

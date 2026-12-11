@@ -33,5 +33,7 @@ export function irreversibleTap(step: string): IrreversibleTap | undefined {
   // A quoted label is a button only when it is the words for it and at most an amount ("确认支付", "Pay ¥12.00"),
   // not a page or a list that names them ("购买记录", "Payment methods").
   if (label && !/^[\s\d.,:：¥￥$€£元()（）]*$/.test(label.replace(found[0], ""))) return undefined
+  // Unquoted, Chinese words that go on into a page's name are not the button either (点击购买记录, not 点击购买按钮).
+  if (!label && /^(?![按键])\p{Script=Han}/u.test(where.slice(found.index + found[0].length))) return undefined
   return { key: found[0].toLowerCase(), money: Boolean(money) }
 }
