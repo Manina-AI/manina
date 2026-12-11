@@ -351,7 +351,8 @@ export const actBody = z.discriminatedUnion("op", [
   // is read once more on the picture that shows the pointer on it. Refused, with nothing tapped: 422 with code
   // `text_not_found` (none, or gone before the tap), `text_ambiguous` (more than one), `text_moving` (still moving,
   // moved before the tap, or the screen turned, also while the pointer moved) or `pointer_unseen` (iPhone: the
-  // pointer not seen inside the label's box on the picture the click would be made on); 409 with
+  // pointer not seen inside the label's box on the picture the click would be made on), and on an iPhone whose
+  // pointer travel is not measured yet `uncalibrated` (measured on the Home Screen just now) or `calibration_failed`; 409 with
   // `busy` while a run or another command has the phone.
   z
     .object({ op: z.literal("tap"), x: z.number().int().optional(), y: z.number().int().optional(), text: z.string().trim().min(1).max(200).optional(), phone: z.string().optional() })

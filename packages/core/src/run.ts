@@ -683,7 +683,8 @@ class Loop {
       const started = Date.now()
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       await this.fromHome()
-      for (let n = 1; ; n++) {
+      const ready = await this.calibrated()
+      for (let n = 1; ready; n++) {
         if (max > 0 && n - this.free > max) {
           this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
           break
@@ -761,6 +762,25 @@ class Loop {
    * on a page of its own, an old search) is not taken for this run's work, by the planner or the actor. Not with
    * the person's own steps, which may start where the phone is.
    */
+  /**
+   * An iPhone's pointer travel measured before the first step when it is still the default (`Device.calibrate`):
+   * false, with the run ended, when it could not be.
+   */
+  private async calibrated(): Promise<boolean> {
+    if (!this.device.calibrate || this.stopped) return true
+    try {
+      await this.device.calibrate(this.o.signal)
+      return true
+    } catch (error) {
+      if (this.stopped) this.end("stopped", "stopped")
+      else {
+        this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
+        this.o.onError?.(error)
+      }
+      return false
+    }
+  }
+
   private async fromHome(): Promise<void> {
     const app = this.result.planner === "own" ? "" : appFromGoal(this.o.goal)
     if (!app || this.stopped) return

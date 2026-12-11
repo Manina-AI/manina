@@ -63,12 +63,14 @@ function failureOf(c: Check): FailureCode {
   if (c.name === "phone") return c.saw.startsWith("several") ? "several_phones" : c.saw.startsWith("could not list") ? "server_refused" : "no_phone"
   if (c.name === "iphone") return c.saw.startsWith("not paired") ? "not_paired" : c.saw.startsWith("paired, not connected") ? "bluetooth_not_connected" : "phone_error"
   if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : "bluetooth_not_connected"
+  if (c.name === "pointer" && c.saw.includes(UNMEASURED)) return "uncalibrated"
   if (c.name === "mirroring") return c.saw.startsWith("the picture on") ? "other_device" : "not_mirroring"
   if (c.name === "account") return c.saw.startsWith("not signed in") || c.saw.startsWith("signed out") ? "signed_out" : c.saw.endsWith("no task can run") ? "out_of_credit" : "account_unavailable"
   const by: Partial<Record<Check["name"], FailureCode>> = { server: "server_unreachable", pointer: "pointer_unseen", input: "phone_error", screen: "screenshot_failed" }
   return by[c.name] ?? "other"
 }
 const HELPER_OUTDATED_SAW = "the Bluetooth helper is older than this Manina"
+const UNMEASURED = "pointer travel not measured on this iPhone"
 
 /**
  * Whether this manina is the newest release, GitHub asked now (briefly: its answer from the last day otherwise). A
@@ -282,6 +284,10 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `on the iPhone "${s.otherPicture}": Control Centre → Screen Mirroring → ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)}; on this one: Control Centre → Screen Mirroring → ${s.receiver}` }
         : { name: "mirroring", ok: false, saw: mirroringOff(s), next: mirrorAgain(s) },
   )
+  // Paired, the travel still another iPhone's: taps would land off, so they are refused until it is measured.
+  if (s.paired && s.pointer?.from === "default") {
+    checks.push({ name: "pointer", ok: false, saw: `${UNMEASURED}${s.pointer.note ? `: ${s.pointer.note}` : ""}`, next: `on the iPhone, go to the Home Screen, then run \`manina iphone pointer ${s.name} measure\`` })
+  }
   return checks
 }
 

@@ -15,7 +15,9 @@ involved. This document is about the second way, which two things make up:
   from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). A plain `tap`
   and `manina run` click as before. A cancelled request clicks nothing. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
-  `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
+  `text_moving` or `pointer_unseen`, and on an iPhone whose pointer travel is not measured yet `uncalibrated`
+  (measured just now on the Home Screen: open the screen again) or `calibration_failed` (not measured: run
+  `manina iphone pointer NAME measure`); 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. Each iPhone of
 several is held on its own (`Device.id` is `iphone` for the first, `iphone:NAME` for another), so a command or a
 run on one does not wait for one on another. `iphone:any` is refused here (`oneMeant` in `apps/server/src/phones.ts`):

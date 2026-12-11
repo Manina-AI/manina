@@ -194,4 +194,7 @@ test("each way the iPhone can be not ready has its own next step", () => {
     next: 'on the iPhone "main": Control Centre → Screen Mirroring → Manina; on this one: Control Centre → Screen Mirroring → Manina twelve',
   })
   expect(failing({ bluetooth: HELPER_OUTDATED, keyboard: false })[0]).toEqual(["bluetooth", "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"])
+  // The pointer travel still another iPhone's: a FAIL, with the command that measures it.
+  expect(failing({ pointer: { travel: [-71, 543, 1177], from: "default" } })).toEqual([["pointer", "on the iPhone, go to the Home Screen, then run `manina iphone pointer main measure`"]])
+  expect(failing({ pointer: { travel: [-50, 481, 1034], from: "measured" } })).toEqual([])
 })

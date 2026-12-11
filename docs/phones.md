@@ -343,8 +343,13 @@ runs on two phones go at once and two on one phone do not.
   Pro Max as "not on a line"; the single move from home is how the travel was measured by hand on both phones.)
   Nothing is saved from a screen that moves by itself (two looks before must agree, and no look may change more
   than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
-  still off; the command goes on with what it had, and the next command tries again, three times at most while the
-  server runs (the note is in `manina iphone pointer`). `manina iphone pointer
+  still off. Nothing aims with the default travel (`calibratedToAim`, `calibrate` before a task's first step): a
+  tap or a task on a phone whose travel is still the default measures it first, on the screen as it is and then on
+  the Home Screen (`home`), three tries in all (`CALIBRATE_TRIES`). Measured there, a tap is not made
+  (`uncalibrated`: the screen it was meant for is gone) and a task starts from the Home Screen; not measured at
+  all, both are refused (`calibration_failed`) with `manina iphone pointer NAME measure`, which goes to the Home
+  Screen first. A move that is not corrected (a swipe, `home`'s own) still goes on with what it had and tries
+  again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`). `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
   or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
