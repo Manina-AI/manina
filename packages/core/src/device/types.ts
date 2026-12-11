@@ -39,7 +39,7 @@ export interface Device {
   verify?(): Promise<boolean>
   /**
    * iPhone: before a task's first step, the pointer's travel measured when it is still the default (another
-   * iPhone's), so no tap aims with it; an InputError when it could not be measured.
+   * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
    */
   calibrate?(signal?: AbortSignal): Promise<void>
   /**

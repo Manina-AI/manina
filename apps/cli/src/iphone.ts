@@ -37,9 +37,9 @@ function travelLine(p: NonNullable<IPhoneStatus["pointer"]>): string {
   return `${p.travel.join(" ")}  (${FROM[p.from] ?? p.from}${note})`
 }
 
-/** What to do about a phone whose pointer travel is not measured yet: nothing aims with another iPhone's. */
+/** What to do about a phone whose pointer travel is not measured yet: its taps aim with another iPhone's. */
 const measureFirst = (name: string) =>
-  `NOT CALIBRATED: taps are refused until it is measured. On the iPhone, go to the Home Screen, then run \`manina iphone pointer ${name} measure\` (a task or a tap also measures it first, by itself)`
+  `not measured yet: taps aim with another iPhone's travel and may land off. On the iPhone, go to the Home Screen, then run \`manina iphone pointer ${name} measure\` (a task or a tap also tries to measure it first, by itself)`
 
 function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.

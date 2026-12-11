@@ -284,9 +284,9 @@ export function iphoneChecks(s: IPhoneStatus): Check[] {
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `on the iPhone "${s.otherPicture}": Control Centre → Screen Mirroring → ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)}; on this one: Control Centre → Screen Mirroring → ${s.receiver}` }
         : { name: "mirroring", ok: false, saw: mirroringOff(s), next: mirrorAgain(s) },
   )
-  // Paired, the travel still another iPhone's: taps would land off, so they are refused until it is measured.
+  // Paired, the travel still another iPhone's: taps may land off (each is corrected on the picture), so a note, not a FAIL.
   if (s.paired && s.pointer?.from === "default") {
-    checks.push({ name: "pointer", ok: false, saw: `${UNMEASURED}${s.pointer.note ? `: ${s.pointer.note}` : ""}`, next: `on the iPhone, go to the Home Screen, then run \`manina iphone pointer ${s.name} measure\`` })
+    checks.push({ name: "pointer", ok: false, optional: true, saw: `${UNMEASURED}${s.pointer.note ? `: ${s.pointer.note}` : ""}`, next: `on the iPhone, go to the Home Screen, then run \`manina iphone pointer ${s.name} measure\`` })
   }
   return checks
 }

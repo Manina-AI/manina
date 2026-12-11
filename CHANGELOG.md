@@ -17,14 +17,13 @@
   by its number of characters), each aim of an iPhone's pointer (the place, the travel in use and what the
   corrections came to) and each measurement of the travel, each line after the time. The server's first line says
   its version and OS. The file is turned over past 5 MB: `server.log.1` to `.3` keep the lines before.
-- No tap or task on an iPhone aims with another iPhone's pointer travel any more (the default one, which can land far
-  off on another model). Before its first tap or task, an iPhone not measured yet is measured: on the screen as it is,
-  then on the Home Screen, three tries in all. Measured only on the Home Screen, a tap is not made (`uncalibrated`:
-  the screen it was meant for is gone) and a task starts from there; not measured at all, both are refused
-  (`calibration_failed`) with the command to run, `manina iphone pointer NAME measure`, which now goes to the Home
-  Screen first and tries three times. A measurement that fails no longer says to wait for the server to restart.
-  `manina iphone status` flags an iPhone that is not measured, with the next step, and `manina doctor` lists it as
-  FAIL. Usage stats: a task's end says whether the iPhone's travel was measured, set by hand, failed or never
+- An iPhone not measured yet (its pointer travel still the default one, another model's) is measured before a task's
+  first step too, not only before its first tap, on the screen as it is. A measurement Manina makes by itself gives up
+  after about 30 s and is not tried again for 10 minutes: the command goes on with the default travel, as before (a
+  first tap that could not see the pointer took minutes).
+  `manina iphone pointer NAME measure` now goes to the Home Screen first and tries three times, and a measurement
+  that fails says that command instead of waiting for the server to restart. `manina iphone status` and
+  `manina doctor` (as a note, not a FAIL) say when an iPhone is not measured, with that command. Usage stats: a task's end says whether the iPhone's travel was measured, set by hand, failed or never
   measured (a word, nothing else).
 - On Linux, `manina`, `manina help` and `manina doctor` start with one line on what works there: Android phones over
   USB or wireless ADB, and an iPhone through a Mac or Windows PC running Manina (`manina remote connect`). It is not
