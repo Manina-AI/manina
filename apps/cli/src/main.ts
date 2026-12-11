@@ -76,6 +76,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
   skill uninstall [claude] [codex]  take out what install wrote (--to DIR as well). A skill of that name Manina did not
                                    write, or one changed since, is left as it is, unless --force
+  mcp                              the same commands as an MCP server on stdin and stdout, for agents that take one
+                                   (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents run NAME|ID [--phone P]  run one now
@@ -123,7 +125,7 @@ const WAY_IN = new Map<string, Way>([
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -145,9 +147,8 @@ const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", 
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
  * the way in (a test gives its own, so that no server is started).
  */
-export async function main(argv: string[], connectTo: (way?: Way) => Promise<Connection> = connect): Promise<number> {
+export async function main(argv: string[], connectTo: (way?: Way) => Promise<Connection> = connect, out: Output = new Output(json(argv))): Promise<number> {
   const [command, ...args] = commandArgs(argv)
-  const out = new Output(json(argv))
   try {
     // `manina COMMAND --help`: that command's lines of the usage, before anything is reached or started.
     if (command && !["help", "-h", "--help"].includes(command) && optionsOf(args).includes("--help")) {
@@ -223,6 +224,12 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "skill":
         skillCommand(out, args)
         return 0
+      case "mcp": {
+        if (args.length) throw new UsageError("manina mcp   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)")
+        // Each tool call is one of the commands here, run as this function runs it.
+        await (await import("./mcp.ts")).mcp((line, kept) => main(line, connectTo, kept))
+        return 0
+      }
       case "feedback":
         await feedback(out, args, connectTo)
         return 0

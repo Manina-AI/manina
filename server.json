@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Manina-AI/manina",
+  "title": "Manina",
+  "description": "Use a real iPhone or Android phone: see the screen, tap, type, swipe, or hand Manina a whole task.",
+  "websiteUrl": "https://manina.ai",
+  "repository": {
+    "url": "https://github.com/Manina-AI/manina",
+    "source": "github"
+  },
+  "version": "0.2.10",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "manina",
+      "version": "0.2.10",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

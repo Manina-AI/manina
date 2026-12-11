@@ -1,0 +1,94 @@
+import { expect, test } from "bun:test"
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { VERSION } from "@manina/core"
+import { TOOLS } from "../src/mcp.ts"
+
+// `manina mcp` against a stand-in server: the tools it lists, and each call as the command line it is.
+
+test("manina mcp lists its tools and runs each call as the command it is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-cli-mcp-"))
+  let action: unknown
+  let phones = true
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
+    if (!phones) return Response.json({ error: "no phone available: see `manina devices` and connect a phone", code: "no_phone" }, { status: 409 })
+    if (url.pathname === "/phones/screen") return Response.json({ phone: "iphone", width: 100, height: 200, picture: "/9j/4A==", text: [{ text: "Settings", x: 10, y: 20 }] })
+    action = await request.json()
+    return Response.json({ ok: true, phone: "iphone" })
+  } })
+  writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
+  const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), "mcp"], {
+    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdin: "pipe", stdout: "pipe", stderr: "pipe",
+  })
+  const reader = proc.stdout.pipeThrough(new TextDecoderStream()).getReader()
+  let buffered = ""
+  let next = 0
+  const call = async (method: string, params?: object) => {
+    const id = ++next
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n")
+    for (;;) {
+      const end = buffered.indexOf("\n")
+      if (end >= 0) {
+        const message = JSON.parse(buffered.slice(0, end))
+        buffered = buffered.slice(end + 1)
+        if (message.id === id) return message
+        continue
+      }
+      const { value, done } = await reader.read()
+      if (done) throw new Error("manina mcp ended")
+      buffered += value
+    }
+  }
+  const tool = (name: string, args: object = {}) => call("tools/call", { name, arguments: args }).then((m) => m.result)
+  try {
+    const init = await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } })
+    expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "manina", version: VERSION } })
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n")
+    const { tools } = (await call("tools/list")).result
+    expect(tools.map((t: { name: string }) => t.name)).toEqual(TOOLS.map((t) => t.name))
+    expect(tools.every((t: { inputSchema: { type: string } }) => t.inputSchema.type === "object")).toBe(true)
+
+    const shot = await tool("screen", { text: true })
+    expect(shot.isError).toBeUndefined()
+    expect(shot.content[0].text.split("\n")[0]).toBe("100 x 200  iphone")
+    expect(shot.content[0].text).toContain("Settings")
+    expect(shot.content[1]).toEqual({ type: "image", data: "/9j/4A==", mimeType: "image/jpeg" })
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`manina-mcp-${proc.pid}-`))).toEqual([])
+
+    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toBe("ok  iphone")
+    expect(action).toEqual({ op: "tap", x: 5, y: 7, phone: "iphone" })
+    await tool("type", { text: "--json" })
+    expect(action).toEqual({ op: "type", text: "--json" })
+    await tool("swipe", { direction: "left" })
+    expect(action).toEqual({ op: "swipe", direction: "left" })
+
+    // Arguments the tool does not take are refused before anything reaches the phone.
+    action = undefined
+    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["type", {}]] as const) {
+      expect(await tool(name, args)).toMatchObject({ isError: true })
+    }
+    expect(action).toBeUndefined()
+    expect((await call("tools/call", { name: "nope", arguments: {} })).error.code).toBe(-32602)
+    expect((await call("nope/nope")).error.code).toBe(-32601)
+
+    // With no phone, a call says so, as the command does.
+    phones = false
+    const none = await tool("screen")
+    expect(none.isError).toBe(true)
+    expect(none.content[0].text).toContain("no phone available")
+  } finally {
+    proc.stdin.end()
+    expect(await proc.exited).toBe(0)
+    await server.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("run's arguments become the command line of manina run", () => {
+  const run = TOOLS.find((t) => t.name === "run")!
+  expect(run.argv({ goal: "--open Maps", mode: "auto", max_steps: 0, phone: "android" })).toEqual(["run", "--mode=auto", "--max-steps=0", "--phone=android", "--", "--open Maps"])
+  expect(() => run.argv({})).toThrow("goal is required")
+})

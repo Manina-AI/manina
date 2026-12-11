@@ -2,7 +2,8 @@
 
 This plugin lets Claude use a real iPhone or Android phone through the [manina](https://github.com/Manina-AI/manina)
 command line: look at the screen, tap, type, swipe and open apps, or hand a whole goal to Manina's own phone model.
-It adds one skill, `phone`, and nothing else: no MCP server, hooks or commands.
+It adds one skill, `phone`, and nothing else: no MCP server, hooks or commands. (The command line also has an MCP
+server, `manina mcp`, for agents that take one: [docs/mcp.md](https://github.com/Manina-AI/manina/blob/main/docs/mcp.md).)
 
 ## Before you use it
 
