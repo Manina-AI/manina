@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, keyboardUp, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { codeOf } from "../src/stats.ts"
 
@@ -313,6 +313,34 @@ test("a character taken by itself that does not show in the text stops the typin
     expect(String(error)).toContain('chose "我"')
     expect(run.state.field).toBe("wo")
   }))
+
+test("ASCII is typed only with a keyboard up, and read back after", () =>
+  quick(async () => {
+    // No keyboard: no field has the focus, and no key goes out.
+    const { phone, sent } = fakeIPhone()
+    Object.assign(phone, { read: async () => [token("Notes", 0.1, 0.1)] })
+    const error = await phone.type("hello").catch((e: unknown) => e)
+    expect(codeOf(error)?.code).toBe("no_focus")
+    expect(sent).toEqual([])
+    // One letter of ten lands: not ok.
+    const lost = typist({ cycle: ["english", "pinyin"], ocr: (text) => text.slice(0, 1) })
+    expect(codeOf(await lost.phone.type("goodmorning").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
+    const typed = typist({ cycle: ["english", "pinyin"] })
+    await typed.phone.type("see you at 10")
+    expect(typed.state.field).toBe("see you at 10")
+  }))
+
+test("a keyboard is up with letters or digits on it; ASCII read back allows for case, wrapping and a password's dots", () => {
+  const pad = [..."123456789"].map((digit, i) => token(digit, 0.1 + 0.3 * (i % 3), 0.7 + 0.07 * Math.floor(i / 3)))
+  expect(keyboardUp(pad)).toBe(true)
+  expect(keyboardUp(KEYS)).toBe(true)
+  expect(keyboardUp([token("1", 0.1, 0.2), token("Notes", 0.1, 0.1)])).toBe(false)
+  expect(asciiSeen([token("Hello World", 0.1, 0.2)], "hello world")).toBe(true)
+  expect(asciiSeen([token("w", 0.1, 0.2)], "goodmorning")).toBe(false)
+  expect(asciiSeen([token("••••••••", 0.1, 0.2)], "secret123")).toBe(true)
+  expect(asciiSeen([token("name@examp", 0.1, 0.2), token("le.com", 0.1, 0.23)], "name@example.com")).toBe(true)
+  expect(asciiSeen([], "ok")).toBe(true)
+})
 
 test("an iOS permission alert is told by its question and its Don't Allow button", () => {
   const line = (text: string, top: number) => ({ text, left: 0.2, right: 0.8, top, bottom: top + 0.02 })
