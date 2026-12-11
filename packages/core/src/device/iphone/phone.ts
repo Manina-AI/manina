@@ -406,6 +406,8 @@ export class IPhone implements Device {
   private air: Pick<AirPlay, "admit" | "close" | "stop">
   private video: Video
   private pointer: Pointer
+  /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
+  lastInput?: number
   private mirroring = false
   private model = ""
   private pairingUntil = 0
@@ -495,7 +497,7 @@ export class IPhone implements Device {
       has: (id) => id === this.saved.owner || id === this.saved.pending,
       paired: (id) => this.offered(id),
     })
-    this.pointer = new Pointer((report, data) => this.radio.report(report, data))
+    this.pointer = new Pointer((report, data) => ((this.lastInput = Date.now()), this.radio.report(report, data)))
     this.airOptions = {
       program: receiver,
       name: this.receiver,

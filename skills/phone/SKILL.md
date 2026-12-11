@@ -27,19 +27,21 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
   person just wants done. You plan what it gets: read [references/runs.md](references/runs.md) before a first
   run. Check the end on screen yourself. To stop a run you started (it goes the wrong way, or the person asks):
   `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
-- **Step by step**, with the commands below: no account needed. Better when you must read things off the screen,
-  judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
+- **Step by step**, with the commands below. Better when you must read things off the screen, judge what you
+  see, or be careful (anything near [When to stop](#when-to-stop)). Taps go through `find --tap` (see below),
+  which uses the Manina account; the other commands need none.
 
 ## Step by step
 
 1. **Look.** `manina screen /tmp/phone.jpg --text` writes the picture and prints one line per piece of text,
    `x y text`. Open the picture for a new screen, an icon without a label, a switch's state, or when two pieces
    could be your target. OCR misreads small text: trust the picture.
-2. **Do one thing.**
+2. **Do one thing.** To tap something, use `find --tap` first (see [Tapping](#tapping)).
 
    | Command | |
    |---|---|
-   | `manina tap X Y` | a tap at a place on the picture |
+   | `manina find "WHAT" --tap` | **the way to tap.** Manina-4B-Lite finds the one thing WHAT describes on the screen now and taps it |
+   | `manina tap X Y` | a tap at a place on the picture, when `find` cannot be used |
    | `manina tap --text "Label"` | a tap on the one piece of text reading Label. It refuses, tapping nothing, if there are none or several, or it moves (even as the pointer arrives) or the pointer misses it |
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
@@ -50,6 +52,28 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 
 3. **Look again**, or `wait` for what should appear. Never assume it worked. A place is only good for the
    picture it came from.
+
+### Tapping
+
+Describe what to tap and let `find` tap it:
+
+```sh
+manina find "the search field at the top" --tap
+manina find "the blue Continue button" --tap
+```
+
+Do this before you estimate coordinates from a screenshot. A place read off a picture is often a little off
+(the picture is scaled, the target is small, or the screen moved), and then the tap needs another look and
+another try. `find` is built for this: Manina-4B-Lite looks at the screen as it is now and finds the target, and
+no screenshot goes into your context. Say which one when there are several ("the second result", "Send next to
+the message field"). It prints where it found the target and whether it tapped. When it says the target is not
+on screen, look with `manina screen` and swipe or go back. When the tap misses, describe the target more
+exactly before you use another way.
+
+`find` needs a signed-in Manina account (the free credits or a balance). When it says nothing is connected
+or the account is signed out, ask the person to sign up or sign in with `manina login`, then try again; when it
+says the credit is used up, tell them. Until then, or when `find` keeps
+failing on a target, use `manina tap --text "Label"` for text, or `manina screen` and `manina tap X Y`.
 
 Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
 A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.

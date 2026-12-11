@@ -31,7 +31,7 @@ function standIns(phones: Phones, unlike: Record<string, Partial<IPhoneStatus>> 
       if (!made.has(name)) made.set(name, Object.assign(Object.create(IPhone.prototype), { id: iphoneId(name), status: () => status(name) }))
       // Held, as Phones holds a real one: whatever the computer, it is one of this server's iPhones.
       const held = (phones as unknown as { held: Map<string, unknown> }).held
-      if (!held.has(name)) held.set(name, { phone: made.get(name), watch: { drop() {}, paired() {}, forgotten() {} } })
+      if (!held.has(name)) held.set(name, { phone: made.get(name), watch: { drop() {}, paired() {}, forgotten() {}, mayComeBack: () => false } })
       return made.get(name)!
     },
   })
