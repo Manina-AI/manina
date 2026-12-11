@@ -16,6 +16,9 @@
   `app_not_found`, `helper_missing` where they fit), in `--json` errors and the usage stats, where it was
   `other` or `phone_error` before. A phone that cannot be opened (adb missing, the computer not allowed, offline)
   is still refused with 409; its code is the one that says why, where it was `no_phone`.
+- Windows: an iPhone that no longer has the PC as a paired device (it shows under Other Devices) is no longer
+  "reaching the iPhone" forever. After it drops the Bluetooth link three times without listening, `manina iphone
+  status` says to forget the PC on the iPhone if it is still listed, then run `manina iphone pair` and tap the PC.
 
 ## 0.2.11 · 2026-12-11
 
