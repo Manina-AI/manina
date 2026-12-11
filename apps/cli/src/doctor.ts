@@ -209,7 +209,16 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
       }
       // A phone paired before: its pointer was hidden (a sheet, a moving screen), and its pairing is kept.
       if (d.platform === "iphone" && error instanceof ServerError && error.code === "pointer_unseen" && said.startsWith("the pointer of iphone:")) {
-        checks.push({ name: "pointer", ok: false, saw: `${phone}: ${said}`, next: "close what is over the iPhone's screen (or go to the Home Screen) and run `manina doctor` again; still so: on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on" })
+        // Nothing changed on the picture while the pointer moved: no AssistiveTouch button, so that comes first.
+        const off = said.includes("Turn AssistiveTouch on first")
+        checks.push({
+          name: "pointer",
+          ok: false,
+          saw: `${phone}: ${said}`,
+          next: off
+            ? "on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on, then run `manina doctor` again; it is on: close what is over the iPhone's screen (or go to the Home Screen)"
+            : "close what is over the iPhone's screen (or go to the Home Screen) and run `manina doctor` again; still so: on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on",
+        })
         continue
       }
       // A task (or a quick command) holds the phone: nothing is broken, and a person who thinks the task is stuck

@@ -168,6 +168,8 @@ test("a phone paired before this server started is never turned away by a check:
   expect(refused).toBeInstanceOf(Error)
   expect([codeOf(refused), (refused as Error).message]).toEqual([{ code: "pointer_unseen", stage: "phones.ready" }, expect.stringContaining("Nothing was done, and the pairing is kept")])
   expect((refused as Error).message).toContain("the picture did not change where the pointer went")
+  // Nothing changed anywhere, so no AssistiveTouch button lit up: turning it on is said first.
+  expect((refused as Error).message).toContain("Turn AssistiveTouch on first")
   expect([twelve.log.denied, readFileSync(join(process.env.MANINA_CONFIG_DIR!, "iphone.json"), "utf8")]).toEqual([[], file])
   expect(twelve.fake.status()).toMatchObject({ paired: true, stage: expect.stringContaining("the pointer of iphone:twelve did not show") })
   // The same with one phone, the screen moving meanwhile: said so, and nothing turned away either.
@@ -179,7 +181,19 @@ test("a phone paired before this server started is never turned away by a check:
   const moving = await main.fake.verify().catch((error: Error) => error)
   expect([main.log.denied, raw().owner]).toEqual([[], "A"])
   expect(String(moving)).toContain("the screen changed by itself meanwhile")
-}, 20_000)
+  expect(String(moving)).not.toContain("Turn AssistiveTouch on first")
+  // The AssistiveTouch button lights up while the pointer is away (about 1% of the picture), the pointer itself unseen:
+  // AssistiveTouch is on, so it is not what is said first.
+  looks = 0
+  ;(main.fake as any).gray = async () => {
+    const data = new Uint8Array(100 * 200)
+    if (looks++ % 3 === 1) for (let y = 150; y < 170; y++) data.fill(200, y * 100 + 85, y * 100 + 95)
+    return { width: 100, height: 200, data }
+  }
+  const lit = await main.fake.verify().catch((error: Error) => error)
+  expect(String(lit)).toContain("the picture did not change where the pointer went")
+  expect(String(lit)).not.toContain("Turn AssistiveTouch on first")
+}, 30_000)
 
 test("a paired phone that comes back from a new address mirrors again, and another sender is turned away", () => {
   write({ ...MAIN, mirrors: ["AA:AA:AA:AA:AA:AA"] })
