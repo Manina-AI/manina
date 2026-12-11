@@ -20,6 +20,11 @@ release vX instead). When `~/.local/bin` is not on your PATH, it adds it in your
 not ask. Later, `manina update` brings it to the newest release. The website is
 [manina.ai](https://manina.ai).
 
+On Linux, Manina drives Android phones (over USB or wireless ADB). An iPhone pairs only with a Mac or a Windows PC: run
+Manina there and reach it from Linux ([Remote access over Tailscale](#remote-access-over-tailscale): `manina remote setup`
+there, `manina remote connect URL TOKEN` here). `manina`, `manina help` and `manina doctor` say so on their first line
+on Linux, until a remote server is connected.
+
 On Windows 10 or 11 (x64), the same in PowerShell:
 
 ```powershell
