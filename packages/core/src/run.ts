@@ -13,6 +13,7 @@ import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure } from "./failure.ts"
+import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import type { ActionKind, ErrorClass, FailureCode, Stage } from "./stats.ts"
@@ -496,6 +497,12 @@ class Loop {
   private acted = 0
   /** This step's screen differs from the last one's. */
   private changed = false
+  /**
+   * The irreversible buttons tapped in this run (see irreversibleTap), each with the screen it was tapped on. Whatever
+   * the plan or the mode says, a money button is tapped once a run, and any other not again on a screen that did not
+   * change (on the test phone, with --mode always, an order button was tapped a second time right after the first).
+   */
+  private finals = new Map<string, Shot>()
   /** The app the last Open opened. */
   private lastOpen = ""
   /** `acted` when it was opened, and whether the planner was told that it is open. */
@@ -1608,6 +1615,13 @@ class Loop {
 
     try {
       if (d.kind === "tap") {
+        const final = irreversibleTap(text || line)
+        const tapped = final && this.finals.get(final.key)
+        if (final && tapped && (final.money || !screenChanged(tapped, shot))) {
+          const why = final.money ? "it places an order or pays, and is tapped once a run" : "the screen has not changed since that tap"
+          this.end("needs", `"${final.key}" was tapped once already in this run, and is not tapped again: ${why}. Check on the phone whether it went through.`, { code: "final_step", stage: "run.decide" })
+          return false
+        }
         const before = this.device.aim?.corrections ?? 0
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
         const moved = (this.device.aim?.corrections ?? 0) - before
@@ -1615,6 +1629,7 @@ class Loop {
           this.counts.taps_corrected++
           this.counts.pointer_corrections += moved
         }
+        if (final) this.finals.set(final.key, shot)
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
         await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
