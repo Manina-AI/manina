@@ -84,16 +84,19 @@ export function changedShare(before: Gray, after: Gray): number {
 
 /**
  * Pixels that differ near (x, y), in thousandths of the screen, within the reach `pointerAt` searches: the
- * pointer arriving there, or leaving, shows as about a disc's worth.
+ * pointer arriving there, or leaving, shows as about a disc's worth. With `but`, the pointer seen there (in
+ * thousandths) is left out: the disc and a little more around it.
  */
-export function changedNear(before: Gray, after: Gray, x: number, y: number): number {
+export function changedNear(before: Gray, after: Gray, x: number, y: number, but?: [number, number]): number {
   if (before.width !== after.width || before.height !== after.height) return 0
-  const w = before.width
+  const { width: w, height: h } = before
   const { left, top, right, bottom } = near(before, x, y)
+  const reach = w * AWAY_REACH
+  const [bx, by] = but ? [(but[0] * w) / 1000, (but[1] * h) / 1000] : [-Infinity, -Infinity]
   let changed = 0
   for (let py = top; py < bottom; py++)
     for (let px = left; px < right; px++)
-      if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) > 14) changed++
+      if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) > 14 && (Math.abs(px - bx) > reach || Math.abs(py - by) > reach)) changed++
   return changed
 }
 

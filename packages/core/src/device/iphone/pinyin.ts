@@ -55,11 +55,14 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   // real phone, WeChat's field, "the keyboard could not be brought to Simplified Pinyin").
   // Its search field is the top of it, higher than a keyboard's keys start.
   if (tokens.some((t) => t.top > 0.45 && /emoji|表情符号/i.test(t.text))) return "other"
+  // On a PC, no letter keys read: the emoji keyboard (its "Search Emoji" not read, only the 拼音 or ABC key back to
+  // the last keyboard, which was then taken for pinyin), or no keyboard at all.
+  if (pc && letterKeys(tokens) < 5) return pinyinKeys(tokens) || words.has("abc") ? "other" : undefined
   if (pinyinKeys(tokens)) return "pinyin"
   if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
   // language's marks are English.
-  if ([..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5) return undefined
+  if (!pc && [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5) return undefined
   // Letter keys under a bar of Chinese words: pinyin, where no key says so (on the real phone, an app whose Return
   // key is its own send arrow, and the small grey 拼 of the space bar not read: the keyboard was taken for English,
   // changed seven times and given up on).
@@ -75,8 +78,52 @@ export function pinyinKeys(tokens: Token[]): boolean {
   return ["空格", "拼", "换行", "拼音"].some((word) => words.has(word))
 }
 
+/**
+ * The screen is read by a Windows PC's text recognition (`readByPc`): it misreads the keys' letters (o as 0, l as 丨,
+ * several keys with marks between as one box), so the keyboard is found from all three rows of keys.
+ */
+let pc = false
+export function readByPc(on: boolean): void {
+  pc = on
+}
+
+const ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+
+/**
+ * The letters a box of text holds as keys of the keyboard: a PC's text recognition reads o as 0, l as 丨 or |, and
+ * the gaps between keys as marks ("q《W《e"), so those are read as the keys they stand for, and marks left out.
+ * Empty when the box holds anything else (words with a space between, Chinese).
+ */
+function keyLetters(text: string): string {
+  const plain = text.trim().toLowerCase().replace(/[丨|]/g, "l").replace(/0/g, "o")
+  if (/\s/.test(plain) || han.test(plain)) return ""
+  return plain.replace(/[^a-z]/g, "")
+}
+
+/** Each row of letter keys: the top of the line where most of its keys are read, and how many different ones. */
+function letterRows(tokens: Token[]): { top: number; keys: number }[] {
+  return ROWS.map((row) => {
+    const boxes = tokens
+      .filter((t) => t.top > 0.4)
+      .map((t) => ({ top: t.top, keys: keyLetters(t.text) }))
+      .filter((b) => b.keys && [...b.keys].every((k) => row.includes(k)))
+    let best = { top: 0, keys: 0 }
+    for (const b of boxes) {
+      const keys = new Set(boxes.filter((o) => Math.abs(o.top - b.top) < 0.012).flatMap((o) => [...o.keys])).size
+      if (keys > best.keys) best = { top: b.top, keys }
+    }
+    return best
+  })
+}
+
+/** How many different letter keys the screen shows, read on their rows: 5 or more is a keyboard with letters. */
+export function letterKeys(tokens: Token[]): number {
+  return letterRows(tokens).reduce((n, row) => n + row.keys, 0)
+}
+
 /** The top of the keyboard's top row of letters; undefined when no such row is read. */
 export function keysTop(tokens: Token[]): number | undefined {
+  if (pc) return pcKeysTop(tokens)
   // The keys of the top row, read one by one or several as one word ("yuiop", "we"): the line with the most of them.
   const row = tokens.filter((t) => /^[qwertyuiop]+$/i.test(t.text) && t.top > 0.4)
   let keys = 0
@@ -86,6 +133,18 @@ export function keysTop(tokens: Token[]): number | undefined {
     if (letters > most) [most, keys] = [letters, t.top]
   }
   return most < 4 ? undefined : keys
+}
+
+/**
+ * `keysTop` on a PC: where the top row is misread too much, it is a row above the row of a s d f, as far up as the
+ * row of z x c is down from that.
+ */
+function pcKeysTop(tokens: Token[]): number | undefined {
+  const [top, middle, bottom] = letterRows(tokens) as [{ top: number; keys: number }, { top: number; keys: number }, { top: number; keys: number }]
+  if (top.keys >= 4) return top.top
+  if (middle.keys < 4) return undefined
+  const pitch = bottom.keys >= 3 && bottom.top - middle.top > 0.04 && bottom.top - middle.top < 0.09 ? bottom.top - middle.top : 0.062
+  return middle.top - pitch
 }
 
 /** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */

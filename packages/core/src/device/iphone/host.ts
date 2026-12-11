@@ -22,6 +22,11 @@ export interface Host {
    * that soon after the pointer moved may still show it on its way. A Mac's comes within 100 ms.
    */
   pictureLag: number
+  /**
+   * A Windows PC: its text recognition misreads the keyboard's keys, and its pointer moves are less even. The ways
+   * made for that (`readByPc`, and in phone.ts where `pc` is asked) are taken on it alone.
+   */
+  pc?: boolean
   /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
   lanAddress(): string | undefined
   /**
