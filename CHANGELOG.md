@@ -25,6 +25,8 @@
   that fails says that command instead of waiting for the server to restart. `manina iphone status` and
   `manina doctor` (as a note, not a FAIL) say when an iPhone is not measured, with that command. Usage stats: a task's end says whether the iPhone's travel was measured, set by hand, failed or never
   measured (a word, nothing else).
+- An iPhone's pointer check looks for the pointer once more, a second later, before it refuses a command with
+  `pointer_unseen`: the first pictures right after mirroring starts may not show it yet.
 - On Linux, `manina`, `manina help` and `manina doctor` start with one line on what works there: Android phones over
   USB or wireless ADB, and an iPhone through a Mac or Windows PC running Manina (`manina remote connect`). It is not
   shown once a remote server is connected, nor in `--json`.
