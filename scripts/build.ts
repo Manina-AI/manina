@@ -9,7 +9,9 @@
 // of this version only with MANINA_RELEASE=true, which the release workflow sets when it publishes that tag; otherwise
 // it names the commit Git says, or an unknown one without Git. Only the archive with native/ asks Git, or needs OpenSSL
 // 3.0 or later linked into the receiver (scripts/receiver.ts).
-// The release workflow runs this once per platform, on that platform.
+// A Mac builds the helpers for the other Mac too when MANINA_CROSS_DEPS names a prefix with OpenSSL and libplist built
+// for that Mac's architecture (native/deps.sh): the release workflow builds darwin-x64 that way on Apple Silicon.
+// The release workflow runs this once per platform, on that platform (darwin-x64 on an Apple Silicon Mac).
 
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -26,18 +28,27 @@ const out = join(root, "dist", version)
 // On Windows a shell may put GNU tar (Git's) first on the PATH: the system's own is the one that knows zip.
 const TAR = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar"
 
-function run(command: string[], cwd = root) {
-  const done = Bun.spawnSync(command, { cwd, stdout: "inherit", stderr: "inherit" })
+function run(command: string[], cwd = root, env: Record<string, string> = {}) {
+  const done = Bun.spawnSync(command, { cwd, env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit" })
   if (done.exitCode !== 0) throw new Error(`${command.join(" ")} failed (${done.exitCode})`)
 }
 
 for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`unknown target ${target}: ${TARGETS.join(", ")}`)
 // The helpers are built for the computer the build runs on, Mac or Windows (in an MSYS2 UCRT64 shell there).
 const system: System | undefined = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : undefined
-const withHelpers = system !== undefined && targets.includes(host)
-if (withHelpers) run(system === "windows" ? ["bash", "native/build.sh"] : [join(root, "native", "build.sh")])
-// The libraries linked into the receiver, for what the archive says about it.
-const receiverLibraries = withHelpers ? linked(readFileSync(join(root, ".build", "native", "receiver.libraries"), "utf8")) : {}
+const MAC_ARCH: Record<string, string> = { "darwin-arm64": "arm64", "darwin-x64": "x86_64" }
+const crossDeps = system === "macos" ? process.env.MANINA_CROSS_DEPS : undefined
+// Where each target's helpers are built (native/build.sh), and the libraries linked into its receiver, for what the
+// archive says about it.
+const helpers = new Map<string, { dir: string; libraries: Record<string, string> }>()
+for (const target of targets) {
+  const cross = target !== host
+  if (!system || (cross && !(crossDeps && target in MAC_ARCH))) continue
+  const env: Record<string, string> = cross ? { ARCH: MAC_ARCH[target]!, DEPS: crossDeps! } : {}
+  run(system === "windows" ? ["bash", "native/build.sh"] : [join(root, "native", "build.sh")], root, env)
+  const dir = join(root, ".build", cross ? `native-${MAC_ARCH[target]}` : "native")
+  helpers.set(target, { dir, libraries: linked(readFileSync(join(dir, "receiver.libraries"), "utf8")) })
+}
 
 // The page for a browser is the same on every platform: built once, and each program carries its text.
 run(["bun", join(root, "apps", "web", "build.ts")])
@@ -56,20 +67,20 @@ for (const target of targets) {
   run(["bun", "build", "--compile", "--minify", ...stats, `--target=bun-${target}`, `--metafile=${metafile}`, "apps/cli/src/index.ts", "--outfile", join(dir, windows ? "manina.exe" : "manina")])
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"))
   cpSync(join(root, "LICENSES"), join(dir, "LICENSES"), { recursive: true })
-  const helpers = withHelpers && target === host
-  const dotnet = helpers && system === "windows"
+  const built = helpers.get(target)
+  const dotnet = built && system === "windows"
     ? "\nnative/manina-helper.exe includes the .NET runtime (MIT): its licence is native/dotnet.LICENSE.txt and the notices of what it includes native/dotnet.THIRD-PARTY-NOTICES.txt.\n"
     : ""
-  const receiver = helpers ? `\n${receiverNotices(receiverLibraries, system)}${dotnet}` : ""
+  const receiver = built ? `\n${receiverNotices(built.libraries, system)}${dotnet}` : ""
   writeFileSync(join(dir, "THIRD_PARTY_LICENSES.txt"), (await notices([metafile, pageMeta])) + receiver)
   rmSync(metafile)
-  if (helpers) {
+  if (built) {
     const files = system === "windows"
       ? ["receiver.exe", "manina-helper.exe", "dotnet.LICENSE.txt", "dotnet.THIRD-PARTY-NOTICES.txt"]
       : ["receiver", "Manina.app"]
-    for (const file of files) cpSync(join(root, ".build", "native", file), join(dir, "native", file), { recursive: true })
+    for (const file of files) cpSync(join(built.dir, file), join(dir, "native", file), { recursive: true })
     cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
-    writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, receiverLibraries, findOrigin(process.env.MANINA_RELEASE === "true"), undefined, system))
+    writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, built.libraries, findOrigin(process.env.MANINA_RELEASE === "true"), undefined, system))
     for (const file of SOURCE_FILES) cpSync(join(root, "native", "airplay", file), join(dir, "native", "receiver-source", file))
   }
   const archive = name + (windows ? ".zip" : ".tar.gz")

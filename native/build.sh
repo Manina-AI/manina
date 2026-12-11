@@ -5,7 +5,9 @@
 #   Manina.app/Contents/MacOS/manina-helper    on a Mac: Bluetooth keyboard and pointer, video decoding, OCR
 #   manina-helper.exe                          on Windows: the same
 # On a Mac: Xcode Command Line Tools, cmake and pkg-config, and OpenSSL and libplist from Homebrew. SIGN names the
-# signing identity (default "-": signed for this computer only).
+# signing identity (default "-": signed for this computer only). ARCH (arm64 or x86_64) builds them for that
+# architecture instead of this Mac's, into .build/native-ARCH; DEPS names a prefix with OpenSSL and libplist built for
+# it (native/deps.sh), which another architecture needs: Homebrew's are this Mac's.
 # On Windows: run it in an MSYS2 UCRT64 shell with the .NET 8 SDK on PATH, after
 #   pacman -S make mingw-w64-ucrt-x86_64-{gcc,cmake,pkgconf,openssl,libplist}
 set -eu
@@ -22,14 +24,32 @@ for tool in $tools; do
     command -v "$tool" >/dev/null || { echo "Missing $tool: $install"; exit 1; }
 done
 out=.build/native
-mkdir -p "$out"
 # A changed patch needs a fresh source tree.
 revision=$({ command -v shasum >/dev/null && shasum -a 256 || sha256sum; } < native/airplay/peer.patch | cut -c1-12)
 tree=".build/airplay-$revision"
+# Another architecture than this Mac's: its own output and tree, and the compilers told which.
+cmake_args=() cc_args=() swift_args=()
+if [ "$system" = macos ] && [ "${ARCH:-$(uname -m)}" != "$(uname -m)" ]; then
+    [ -n "${DEPS:-}" ] || { echo "ARCH=$ARCH needs DEPS: OpenSSL and libplist built for $ARCH (native/deps.sh)"; exit 1; }
+    minos="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}"
+    out=".build/native-$ARCH" tree="$tree-$ARCH"
+    cmake_args=(-DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET="$minos")
+    cc_args=(-arch "$ARCH" -mmacosx-version-min="$minos")
+    swift_args=(-target "$ARCH-apple-macos$minos")
+fi
+mkdir -p "$out"
+if [ "$system" = macos ] && [ -n "${DEPS:-}" ]; then
+    deps=$(cd "$DEPS" && pwd)
+    # pkg-config (the headers and versions) sees only DEPS: UxPlay's lib/CMakeLists.txt sets PKG_CONFIG_PATH to
+    # Homebrew's directories itself.
+    printf '#!/bin/sh\nPKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="%s/lib/pkgconfig" exec "%s" "$@"\n' "$deps" "$(command -v pkg-config)" > "$tree.pkg-config"
+    chmod +x "$tree.pkg-config"
+    cmake_args+=(-DPKG_CONFIG_EXECUTABLE="$PWD/$tree.pkg-config" -DLIBPLIST="$deps/lib/libplist-2.0.a" -DLIBCRYPTO="$deps/lib/libcrypto.a")
+fi
 # Makefiles whatever CMAKE_GENERATOR says: the check below reads the link command from their link.txt, which Ninja does
 # not write. A tree made with another generator is made again.
 grep -qx "CMAKE_GENERATOR:INTERNAL=$generator" "$tree/CMakeCache.txt" 2>/dev/null || rm -rf "$tree"
-cmake -S native/airplay -B "$tree" -G "$generator" -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake -S native/airplay -B "$tree" -G "$generator" -DCMAKE_BUILD_TYPE=Release ${cmake_args[@]+"${cmake_args[@]}"} >/dev/null
 cmake --build "$tree" -j 4 >/dev/null
 cp "$tree/receiver$exe" "$out/receiver.new"
 mv -f "$out/receiver.new" "$out/receiver$exe"
@@ -56,10 +76,11 @@ for library in "libplist LIBPLIST PLIST libplist_version()" "OpenSSL $crypto OPE
     printf '#include <stdio.h>\nconst char *libplist_version(void);\nconst char *OpenSSL_version(int);\nint main(void) { puts(%s); return 0; }\n' \
         "$call" > "$tree/version.c"
     # shellcheck disable=SC2086 # the system libraries a static OpenSSL needs on Windows, one word each
-    if ! cc "$tree/version.c" -o "$tree/version" "$file" $extra 2>/dev/null; then
+    if ! cc ${cc_args[@]+"${cc_args[@]}"} "$tree/version.c" -o "$tree/version" "$file" $extra 2>/dev/null; then
         echo "warning: no $name version could be read from $file" >&2
         continue
     fi
+    # (another architecture's runs under Rosetta)
     linked=$("$tree/version" | sed -e 's/^OpenSSL //' -e 's/ .*//')
     [ "$linked" = "$headers" ] || echo "warning: $file is $name $linked, but the receiver was compiled with the headers of $headers" >&2
     echo "$name $linked $headers" >> "$out/receiver.libraries"
@@ -76,7 +97,7 @@ app="$out/Manina.app"
 mkdir -p "$app/Contents/MacOS"
 cp native/macos/Info.plist "$app/Contents/Info.plist"
 # The plist is also inside the binary: Bluetooth permission is asked for by what it says.
-swiftc -O native/macos/*.swift -o "$app/Contents/MacOS/manina-helper" \
+swiftc -O ${swift_args[@]+"${swift_args[@]}"} native/macos/*.swift -o "$app/Contents/MacOS/manina-helper" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/macos/Info.plist
 codesign --force --sign "${SIGN:--}" "$app"
 echo "built $app"
