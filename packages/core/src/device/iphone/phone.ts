@@ -14,7 +14,7 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letters, lineOf, pinyinKeys, runs } from "./pinyin.ts"
+import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -138,7 +138,7 @@ const MEASURE_TRIES = 3
 const MEASURE_BUDGET = 30_000
 /** After a measurement made by itself failed, the next is not tried before this long, in ms (a later command). */
 const MEASURE_AGAIN = 10 * 60_000
-/** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time. */
+/** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time (on a PC, Settings). */
 const CALIBRATE_TRIES = 3
 /** How far (units) the looks may lie from their line for it to be kept as an approximate travel (`measureOnce`). */
 const APPROXIMATE_UNITS = 3 * FIT_UNITS
@@ -465,6 +465,8 @@ export class IPhone implements Device {
   private settleMs?: number
   /** How much later than the phone the mirrored picture shows a change, at most, in ms (the host's `pictureLag`). */
   private pictureLag = 100
+  /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
+  private pc = false
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -476,6 +478,8 @@ export class IPhone implements Device {
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
     this.pictureLag = host.pictureLag
+    this.pc = Boolean(host.pc)
+    readByPc(this.pc)
     const receiver = nativePath(host.receiver)
     this.saved = loadIphone(name)
     this.first = firstIphone() === name
@@ -1048,11 +1052,34 @@ export class IPhone implements Device {
     // is not taken for the pointer being elsewhere. Far from it with a late picture, and with a travel that no longer
     // fits: on our test phone over a Mac, a move went about two thirds as far as the travel measured minutes before
     // said, every aim was taken for no pointer at all, and nothing was corrected or tapped.
+    // On a PC, the pointer's own disc, when it stopped at the edge of the square searched near the place, is left out
+    // of that change: half in the square, it is too small to be found there, and it was not looked for anywhere (on
+    // our test phone over a PC, the pointer stood half a row above the label, plainly on the picture, and nothing was
+    // tapped).
     const lagging = this.pictureLag > 100
     const find = (after: Gray) => {
       const seen = pointerAt(before, after, x, y, from)
-      if (seen || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
-      return { seen, anywhere: pointerAnywhere(before, after).at }
+      if (!this.pc) {
+        if (seen || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
+        return { seen, anywhere: pointerAnywhere(before, after).at }
+      }
+      if (seen) return { seen }
+      const anywhere = pointerAnywhere(before, after).at
+      if (!anywhere || changedNear(before, after, x, y, anywhere) >= (after.width * 0.02) ** 2) return { seen }
+      return { seen, anywhere }
+    }
+    // On a PC, how much farther (or less far) than the travel says the pointer went on its first move from home, across
+    // and down: with a travel that is not this phone's (the default, on a phone whose pointer is twice as slow), a
+    // correction by the travel alone went half the way, and two of them left it off. Within 15% it is taken as 1.
+    let gain: [number, number] = [1, 1]
+    const learn = (at: [number, number]) => {
+      if (from) return
+      const units = [x0 + Math.floor((x * width) / 1000), Math.floor((y * height) / 1000)]
+      const went = [x0 + (at[0] * width) / 1000, (at[1] * height) / 1000]
+      gain = [0, 1].map((i) => {
+        const k = units[i]! / went[i]!
+        return went[i]! > 20 && k > 0.4 && k < 2.5 && Math.abs(k - 1) > 0.15 ? k : 1
+      }) as [number, number]
     }
     for (let round = 0; ; round++) {
       await Bun.sleep(300)
@@ -1109,7 +1136,8 @@ export class IPhone implements Device {
         missed(home!, frame, round)
         return undefined
       }
-      const [dx, dy] = off(seen ?? anywhere!)
+      if (round === 0 && this.pc) learn(seen ?? anywhere!)
+      const [dx, dy] = off(seen ?? anywhere!).map((units, i) => Math.round(units * gain[i]!))
       // Stopped inside `inside` (thousandths): on the place as well, though not on (x, y).
       const within = seen && inside && inside.left <= seen[0] && seen[0] <= inside.right && inside.top <= seen[1] && seen[1] <= inside.bottom
       if (arrived(seen) || within) return { frame, at: seen! }
@@ -1254,6 +1282,8 @@ export class IPhone implements Device {
     const { from } = this.travelNow()
     this.measureTries ??= 0
     if (this.measureTries >= MEASURE_TRIES || !(from === "default" || (from === "measured" && this.drifted))) return
+    // On a PC, not on the Home Screen, where it fails (`toSettings`) and holds the tap up for nothing: at a later command.
+    if (this.pc && (await this.onHomeScreen())) return
     this.measureTries++
     this.drifted = false
     this.farAims = 0
@@ -1276,30 +1306,60 @@ export class IPhone implements Device {
   async calibrate(signal?: AbortSignal): Promise<void> {
     if (this.travelNow().from !== "default" || !this.measurable() || this.measureFailed || Date.now() < this.measureAgainAt) return
     try {
-      await this.calibrated({ home: false, tries: 1, budget: MEASURE_BUDGET, signal })
+      // On a PC, on the Home Screen: in Settings, and back (`toSettings`); the task starts where it was.
+      await this.calibrated({ still: this.pc && (await this.onHomeScreen()), tries: 1, budget: MEASURE_BUDGET, signal })
     } catch (error) {
       if (!signal?.aborted) this.measureAgainAt = Date.now() + MEASURE_AGAIN
       throw error
     }
   }
 
+  /** Whether the screen now is the Home Screen (its Search button read); false when it cannot be read. */
+  private async onHomeScreen(): Promise<boolean> {
+    try {
+      return homeScreen(await this.read())
+    } catch {
+      return false
+    }
+  }
+
   /**
-   * The travel measured, `tries` times at most (CALIBRATE_TRIES): the Home Screen first with `home`, else after the
-   * first try. What came of it (`home`: the Home Screen was gone to), or an InputError (`calibration_failed`) that gives
-   * the command to measure it again.
+   * On a PC, Settings opened to measure in: its lists do not light up under the pointer. The Home Screen's icons and
+   * widgets do, and the pointer over one showed as no disc, or the screen was taken for moving (on our test phone over
+   * a PC, at three places of twelve at best). False when it did not open.
    */
-  private async calibrated({ home, tries = CALIBRATE_TRIES, budget, signal }: { home: boolean; tries?: number; budget?: number; signal?: AbortSignal }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+  private async toSettings(signal?: AbortSignal): Promise<boolean> {
+    try {
+      await this.open("Settings", signal)
+      await Bun.sleep(1500)
+      return true
+    } catch (error) {
+      if (signal?.aborted) throw error
+      return false
+    }
+  }
+
+  /**
+   * The travel measured, `tries` times at most (CALIBRATE_TRIES): the Home Screen first with `still`, else after the
+   * first try; on a PC, Settings in its place (`toSettings`), and the Home Screen after. What came of it (`home`: the
+   * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again.
+   */
+  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
     this.calibrating = true
     let homed = false
+    let opened = false
     const why: string[] = []
     try {
       for (let attempt = 0; attempt < tries; attempt++) {
         signal?.throwIfAborted()
-        if (home || attempt > 0) {
-          // The Home Screen is the stillest screen there is; not reached (it may be there already), it is measured anyway.
-          await this.home(signal).catch((error) => {
-            if (signal?.aborted) throw error
-          })
+        if (still || attempt > 0) {
+          if (this.pc) opened = (await this.toSettings(signal)) || opened
+          // The Home Screen is the stillest screen there is (but on a PC, where Settings did not open); not reached (it
+          // may be there already), it is measured anyway.
+          if (!opened)
+            await this.home(signal).catch((error) => {
+              if (signal?.aborted) throw error
+            })
           homed = true
         }
         try {
@@ -1311,12 +1371,13 @@ export class IPhone implements Device {
       }
     } finally {
       this.calibrating = false
+      if (opened) await this.home(signal).catch(() => {})
     }
     this.measureFailed = true
     this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
     throw coded(
       new InputError(
-        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? ", on the Home Screen too" : ""} (${why.at(-1)}). ` +
+        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
           `On the iPhone, close what is over the Home Screen and check that AssistiveTouch is on (Settings > Accessibility > Touch), then run \`${this.measureCommand}\`; ` +
           `or set it by hand: \`manina iphone pointer ${this.saved.name} X0 WIDTH HEIGHT\``,
       ),
@@ -1327,12 +1388,12 @@ export class IPhone implements Device {
 
   /**
    * Measure the pointer's travel now, on request (`manina iphone pointer NAME measure`): the keyboard is checked
-   * first, then it is measured on the Home Screen (CALIBRATE_TRIES times at most) and saved. What it came to (with
+   * first, then it is measured on the Home Screen (on a PC, in Settings) CALIBRATE_TRIES times at most, and saved. What it came to (with
    * how far off the first round aimed with the travel that was in use), or an InputError saying why nothing was saved.
    */
   async remeasure(): Promise<{ travel: Travel; seconds: number; before: { travel: Travel; off: number[] }; off: number[] }> {
     if (!(await this.confirmed())) throw coded(new InputError(OTHER_DEVICE), "other_device", "phones.ready")
-    const { home: _, ...measured } = await this.calibrated({ home: true })
+    const { home: _, ...measured } = await this.calibrated({ still: true })
     return measured
   }
 
@@ -1387,6 +1448,10 @@ export class IPhone implements Device {
     let places = AIM.map((_, i) => i)
     // How far off each of the four places was aimed (-1: not seen, or not aimed at).
     const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
+    // On a PC the pointer lands less evenly: on our test phone the same 440 units down went 811 or 826 thousandths by
+    // the way across it took, repeatably, so no one line fits within FIT_UNITS. Its aims and line count within twice the
+    // units; a tap corrects what is left.
+    const slack = this.pc ? 2 : 1
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       // Made by itself, it does not hold the command up for long (MEASURE_BUDGET).
       if (Date.now() - started > budget) {
@@ -1415,12 +1480,12 @@ export class IPhone implements Device {
       // with an aim 6 units off, while the line through every look agreed). A tap corrects what is left.
       const agreeing = (() => {
         const seen = off.filter(Number.isFinite)
-        if (seen.length < 2 || !seen.every((units) => units <= AIM_UNITS * 1.5)) return false
+        if (seen.length < 2 || !seen.every((units) => units <= AIM_UNITS * 1.5 * slack)) return false
         const all = [...samples, ...aimed.samples.filter((s): s is Sample => Boolean(s))]
         const fit = all.length >= 5 ? fitTravel(all) : undefined
-        return Boolean(fit && fit.off <= FIT_UNITS && plausible(fit.travel))
+        return Boolean(fit && fit.off <= FIT_UNITS * slack && plausible(fit.travel))
       })()
-      if (round > 0 && (landed(off) || agreeing)) {
+      if (round > 0 && (landed(off, AIM_UNITS * slack) || agreeing)) {
         const seconds = Math.round((Date.now() - started) / 100) / 10
         this.save({ measured: travel })
         this.farAims = 0
@@ -1448,7 +1513,7 @@ export class IPhone implements Device {
       // are left: the next aims with the line so far, and its looks, closer to where they were sent, say which was off.
       if (round === MEASURE_ROUNDS - 1) {
         if (best) return approximate(best, `the last aims landed up to ${Math.round(Math.max(...off.filter(Number.isFinite), 0))} units off`)
-        if (fit.off > FIT_UNITS) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
+        if (fit.off > FIT_UNITS * slack) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
         const worst = Math.max(...off)
         throw fail(Number.isFinite(worst) ? `aimed with ${travel.join(" ")}, the pointer landed up to ${Math.round(worst)} units off` : `aimed with ${travel.join(" ")}, the pointer was not seen at enough places`)
       }
@@ -1871,6 +1936,47 @@ export class IPhone implements Device {
   }
 
   /**
+   * The keyboard's language on a PC, whose text recognition misses most key labels: a keyboard with letter keys is
+   * asked whichever is wanted, two letters keyed and 你 new over the keys being pinyin's, then taken out again. Not
+   * asked: one whose space bar says which it is (space, 空格), or one with no letter keys (the emoji one).
+   */
+  private async pcLook(): Promise<"pinyin" | "english" | "other" | undefined> {
+    const shown = await this.frame()
+    const before = await this.textOn(shown)
+    const read = keyboardLanguage(before)
+    const said = read === "pinyin" ? pinyinKeys(before) : read === "english" && before.some((t) => t.top > 0.6 && /^space$/i.test(t.text.trim()))
+    if (read === undefined || said || (read === "other" && letterKeys(before) < 5)) return read
+    // 你 first in the bar over the keys, a bar that changed (the bar's guesses after the last text may hold 你 too); with
+    // no bar read, 你 more often over the keys than before.
+    const ni = (tokens: Token[]) => tokens.filter((t) => t.top > 0.3 && t.text.includes("你")).length
+    const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
+    await this.input("type ni")
+    await Bun.sleep(700)
+    const tokens = await this.read()
+    const kana = tokens.some((t) => t.top > 0.5 && /[\u3040-\u30ff]/.test(t.text))
+    const first = candidates(tokens)[0]
+    const pinyin = !kana && (first ? first.text.startsWith("你") && bar(tokens) !== bar(before) : ni(tokens) > ni(before))
+    await this.input("key backspace")
+    await this.input("key backspace")
+    await Bun.sleep(300)
+    if (!kana && !pinyin) {
+      // Typed as letters into a search field, "ni" brings the field's guess after it (Spotlight: "ni — Nike"): the first
+      // backspace takes the guess away, and the n stayed in front of every text typed after (on our test phone, in
+      // Spotlight; and the n left brought a guess of its own, which ate the next one). With a guess seen after the
+      // letters (a dash after them, on the line just over the keys): one more while a letter's width still changed
+      // there from the picture before, three at most. The text recognition does not read one n.
+      const keys = keysTop(before) ?? 0.69
+      const guess = tokens.some((t) => t.top > keys - 0.12 && t.top < keys - 0.01 && (/[—–]/.test(t.text) || (/^n/i.test(t.text) && /-/.test(t.text))))
+      const was = guess ? await this.gray(shown) : undefined
+      for (let more = 0; was && more < 3 && wider(was, await this.gray(await this.frame()), keys - 0.1, keys - 0.015); more++) {
+        await this.input("key backspace")
+        await Bun.sleep(300)
+      }
+    }
+    return kana ? "other" : pinyin ? "pinyin" : "english"
+  }
+
+  /**
    * Bring the on-screen keyboard to English or pinyin with Ctrl+Space; false when it cannot be had.
    *
    * On a pinyin keyboard the letters of an English sentence are taken for syllables and every space picks a
@@ -1898,7 +2004,10 @@ export class IPhone implements Device {
     // bar over the keys is pinyin's. They are taken out again either way.
     // Read as pinyin only for Chinese words over the keys, it is asked too: those may be the page's own (a form's
     // labels just above the English keyboard), and pinyin would be typed as letters.
+    // On a PC, whose text recognition misses most key labels, a keyboard with letter keys is asked whichever is wanted
+    // (`pcLook`): ASCII went into a pinyin keyboard read as English, and its candidates took the letters.
     const look = async () => {
+      if (this.pc) return this.pcLook()
       const before = await this.read()
       const read = keyboardLanguage(before)
       if (want !== "pinyin" || !(read === "english" || (read === "pinyin" && !pinyinKeys(before)))) return read
@@ -2199,6 +2308,25 @@ export class IPhone implements Device {
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
+
+/**
+ * Whether something a letter wide or wider changed between two pictures in the band from `top` to `bottom` (fractions
+ * of the screen): columns in a row, each with a pixel that changed by much. A text cursor that blinks or moves is
+ * narrower.
+ */
+function wider(a: Gray, b: Gray, top: number, bottom: number): boolean {
+  if (a.width !== b.width || a.height !== b.height) return false
+  const { width: w, height: h } = a
+  const [y0, y1] = [Math.max(0, Math.floor(top * h)), Math.min(h, Math.ceil(bottom * h))]
+  let [run, most] = [0, 0]
+  for (let x = 0; x < w; x++) {
+    let changed = false
+    for (let y = y0; y < y1 && !changed; y++) changed = Math.abs(a.data[y * w + x]! - b.data[y * w + x]!) > 40
+    run = changed ? run + 1 : 0
+    most = Math.max(most, run)
+  }
+  return most >= w * 0.011
+}
 
 /** A keyboard on the screen: one with letters (any language), or the pad of digits a number field brings up. */
 export function keyboardUp(tokens: Token[]): boolean {
