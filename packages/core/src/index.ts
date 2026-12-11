@@ -24,6 +24,7 @@ export { firstIphone, IPhone, IPHONE_CHOICES, iphoneId, iphoneName, iphoneNames,
 export { HELPER_OUTDATED } from "./device/iphone/radio.ts"
 export { BLUETOOTH_NAME, iphoneHost, THIS_COMPUTER } from "./device/iphone/host.ts"
 export { InputError } from "./device/iphone/hid.ts"
+export { browseAirPlay } from "./device/iphone/bonjour.ts"
 export { describeOthers, runningManinas, stopCommand, type OtherManina } from "./device/iphone/others.ts"
 export * from "./stats.ts"
 export { describeFailure, errorClass } from "./failure.ts"

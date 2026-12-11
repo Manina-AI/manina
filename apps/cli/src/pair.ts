@@ -7,6 +7,8 @@ import { BLUETOOTH_NAME } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
+import { MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
+import { remoteEndpoint } from "@manina/server"
 
 /** How long one step may be waited on before the one next step is said under the block, in ms. */
 export const HINT_MS = 20_000
@@ -134,6 +136,10 @@ export function statusLine(v: PairView, st: Style): string {
   return st.turn("◐ ") + doing + window
 }
 
+/** The notes under the block: a note of several lines (the mirroring checks) goes on under its first. */
+const noteLines = (notes: string[] = [], st: Style) =>
+  notes.flatMap((note) => note.split("\n").map((line, i) => (i ? line : st.turn("! ") + line.charAt(0).toUpperCase() + line.slice(1))))
+
 /** The whole block. */
 export function render(v: PairView, st: Style): string[] {
   const s = v.status
@@ -177,7 +183,7 @@ export function render(v: PairView, st: Style): string[] {
     ...(not.length && !s.mirroring ? [st.dim(`      not ${not.join(" · ")}`)] : []),
     "",
     statusLine(v, st),
-    ...(v.notes ?? []).map((note) => st.turn("! ") + note.charAt(0).toUpperCase() + note.slice(1)),
+    ...noteLines(v.notes, st),
   )
   return lines
 }
@@ -274,6 +280,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   const connectedBefore = new Set(otherPhones.filter((p) => p.keyboard).map((p) => p.name))
   const opened = new Set<string>()
   let waiting: { key: string; since: number; told?: boolean } | undefined
+  // Connected over Bluetooth with no picture for a while: what keeps it away is looked for on this computer, once.
+  let checked: "no" | "checking" | "done" = remoteEndpoint() ? "done" : "no"
   for (;;) {
     if (status.receiver !== listedFirst) note(`${here(mac) === "this PC" ? "This PC" : "This Mac"} is now listed as ${st.name(status.receiver)} under Screen Mirroring: choose that.`)
     note(noteOf(status))
@@ -285,6 +293,14 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
       waiting.told = true
       note(hintFor({ status, mac, otherPhones, connectedBefore: [...connectedBefore], retry }, st))
     }
+    if (now?.key === "mirroring" && waiting && checked === "no" && Date.now() - waiting.since > MIRROR_CHECK_MS) {
+      checked = "checking"
+      const since = waiting.since
+      void mirrorFacts(status.receiver, Boolean(mac?.windows)).then((facts) => {
+        checked = "done"
+        if (!status.mirroring) note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))
+      })
+    }
     const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
     if (pane && !opened.has(pane)) {
       opened.add(pane)
@@ -294,7 +310,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     const done = allDone(steps)
     const over = now?.mark === "fail" || status.pairingSeconds === 0
     // Piped, the last line goes to stdout below: it is not said twice.
-    screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - notes.length))
+    screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
     if (done) return out.print(status, doneLine(view, tty, Boolean(process.stdout.isTTY))), 0
     if (over) break
     await Bun.sleep(1000)
