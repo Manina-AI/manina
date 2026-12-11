@@ -38,6 +38,11 @@ export interface Device {
   /** When input and screen use separate connections, check that they reach the same phone. */
   verify?(): Promise<boolean>
   /**
+   * iPhone: before a task's first step, the pointer's travel measured when it is still the default (another
+   * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
+   */
+  calibrate?(signal?: AbortSignal): Promise<void>
+  /**
    * iPhone, since the phone was started: how many times the pointer was moved again to correct its aim, was not
    * found on the screen to be corrected, and was still off when correcting gave up.
    */

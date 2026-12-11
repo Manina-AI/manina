@@ -683,7 +683,8 @@ class Loop {
       const started = Date.now()
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       await this.fromHome()
-      for (let n = 1; ; n++) {
+      const ready = await this.calibrated()
+      for (let n = 1; ready; n++) {
         if (max > 0 && n - this.free > max) {
           this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
           break
@@ -757,10 +758,30 @@ class Loop {
   }
 
   /**
+   * An iPhone's pointer travel measured before the first step when it is still the default (`Device.calibrate`).
+   * Not measured, the run says so and goes on with the default travel, corrected on the picture as before: false
+   * only when the run was stopped meanwhile.
+   */
+  private async calibrated(): Promise<boolean> {
+    if (!this.device.calibrate || this.stopped) return true
+    try {
+      await this.device.calibrate(this.o.signal)
+    } catch (error) {
+      if (this.stopped) {
+        this.end("stopped", "stopped")
+        return false
+      }
+      this.note(`going on with the default pointer travel, so taps may land off: ${(error as Error).message}`)
+    }
+    return true
+  }
+
+  /**
    * A goal that begins by opening an app starts from the Home Screen: what the last run left on the screen (the app
    * on a page of its own, an old search) is not taken for this run's work, by the planner or the actor. Not with
    * the person's own steps, which may start where the phone is.
    */
+
   private async fromHome(): Promise<void> {
     const app = this.result.planner === "own" ? "" : appFromGoal(this.o.goal)
     if (!app || this.stopped) return

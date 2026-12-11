@@ -120,16 +120,19 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again |
 | `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
-| `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` measures it again |
+| `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` goes to the Home Screen and measures it again (three tries) |
 
 ### How the iPhone is driven
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
   A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
-  How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before the
-  first command there that moves the pointer (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
-  iPhone; where the screen moves or something hides the pointer it keeps what it had and tries again at a later
-  command. `manina iphone pointer` shows each iPhone's numbers and where they come from; `manina iphone pointer
+  How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before its
+  first task or tap there (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
+  iPhone. Nothing aims with another iPhone's numbers: where the screen moves or something hides the pointer, it
+  goes to the Home Screen and measures there, three tries in all; a task then starts from the Home Screen, and a
+  tap is not made (the screen it was meant for is gone: open it again). When no try works, the task or tap is
+  refused with the command to measure it (`manina iphone pointer NAME measure`). `manina iphone status` and
+  `manina doctor` say when an iPhone is not measured yet. `manina iphone pointer` shows each iPhone's numbers and where they come from; `manina iphone pointer
   NAME measure` measures again (after the tracking speed was changed, say), `manina iphone pointer NAME X0 WIDTH
   HEIGHT` sets them by hand (they come before what is measured), and `default` goes back to measuring.
   `MANINA_POINTER="x0 width height"`, or for one of several iPhones `MANINA_POINTER_NAME` (`MANINA_POINTER_WORK`

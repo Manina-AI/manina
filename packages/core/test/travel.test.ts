@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { aimOff, fitAmong, fitTravel, landed, plausible, unitsTo, type Travel } from "../src/device/iphone/travel.ts"
 import type { Gray } from "../src/pixels.ts"
+import { codeOf } from "../src/stats.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -33,6 +34,7 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
   const sent: string[] = []
   let units: [number, number] = [0, 0]
   let looks = 0
+  const state = { screen, homes: 0 }
   const at = (): [number, number] => [
     Math.min(1000, Math.max(0, ((units[0] - real[0]) * 1000) / real[1])),
     Math.min(1000, Math.max(0, (units[1] * 1000) / real[2])),
@@ -40,9 +42,9 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
   const picture = (): Gray => {
     const data = new Uint8Array(w * h)
     // A still screen with some rows of icons on it, or one that changes from look to look.
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = screen === "moving" ? (x * 7 + y * 3 + looks * 37) % 256 : (Math.floor(y / 40) % 2) * 60 + 40
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = state.screen === "moving" ? (x * 7 + y * 3 + looks * 37) % 256 : (Math.floor(y / 40) % 2) * 60 + 40
     looks++
-    if (screen !== "sheet" && !hidden?.(at())) {
+    if (state.screen !== "sheet" && !hidden?.(at())) {
       const [cx, cy] = [(at()[0] * w) / 1000, (at()[1] * h) / 1000]
       const r = (w * 0.045) / 2
       for (let y = Math.floor(cy - r); y <= cy + r; y++) {
@@ -81,8 +83,13 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
     },
     frame: async () => new Uint8Array(),
     gray: async () => picture(),
+    // The Home Screen: still, unless the test says what it shows.
+    home: async () => {
+      state.homes++
+      if (state.screen === "moving") state.screen = "still"
+    },
   })
-  return { fake, sent }
+  return { fake, sent, state }
 }
 
 const close = (travel: number[], to: Travel, within: number) => travel.every((n, i) => Math.abs(n - to[i]!) <= within)
@@ -153,3 +160,61 @@ test("the first aim far off three taps in a row measures the travel again at the
   expect(await moves(fake)).toBe(true)
   expect(close(raw().measured, [-50, 420, 905], 3)).toBe(true)
 }, 10_000)
+
+/** A tap's aim: corrected on the picture, the way `tap` and `tap --text` aim. */
+const aim = (fake: IPhone) => (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point(500, 500)
+
+test("a tap on a phone whose travel is the default measures it first on the screen as it is, and taps when that works", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, state } = phone(X)
+  expect(await fake.verify()).toBe(true)
+  expect(fake.calibration()).toBe("default")
+  await aim(fake)
+  expect(close(raw().measured, X, 3)).toBe(true)
+  expect(state.homes).toBe(0)
+  expect(fake.calibration()).toBe("auto")
+})
+
+test("a tap whose travel cannot be measured goes on with the default travel, and says how to measure it", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, state, sent } = phone(X, "sheet")
+  expect(await fake.verify()).toBe(true)
+  await aim(fake)
+  expect(state.homes).toBe(0)
+  // The next aim is not held up by another measurement (MEASURE_AGAIN): one move, no sweep.
+  const before = sent.length
+  await aim(fake)
+  expect(sent.length - before).toBeLessThan(6)
+  expect(raw().measured).toBeUndefined()
+  expect(fake.calibration()).toBe("failed")
+  expect(fake.status().pointer).toEqual({ travel: [-71, 543, 1177], from: "default", note: expect.stringContaining("manina iphone pointer main measure") })
+}, 20_000)
+
+test("before a task, the default travel is measured once where the screen is, and not again right after a failure; a travel set by hand is not", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  // A moving screen: one try where it is, no Home Screen, and the run goes on (it notes the error).
+  const kept = phone(X, "moving")
+  expect(await kept.fake.verify()).toBe(true)
+  expect(codeOf(await kept.fake.calibrate().catch((e: unknown) => e))?.code).toBe("calibration_failed")
+  expect(kept.state.homes).toBe(0)
+  // The next task does not measure again (MEASURE_AGAIN).
+  await kept.fake.calibrate()
+  const { fake } = phone(X)
+  expect(await fake.verify()).toBe(true)
+  await fake.calibrate()
+  expect(close(raw().measured, X, 3)).toBe(true)
+  writeFileSync(file(), JSON.stringify({ ...MAIN, pointer: X }))
+  const byHand = phone(X, "sheet")
+  expect(await byHand.fake.verify()).toBe(true)
+  await byHand.fake.calibrate()
+  expect(byHand.state.homes).toBe(0)
+  expect(byHand.fake.calibration()).toBe("manual")
+})
+
+test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, state } = phone(X)
+  const measured = await fake.remeasure()
+  expect(state.homes).toBe(1)
+  expect(close(measured.travel, X, 3)).toBe(true)
+})

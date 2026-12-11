@@ -70,6 +70,8 @@ export const FAILURES = [
   "screenshot_failed", "mirroring_lost", "video_helper_stopped", "ocr_failed",
   // the phone: Bluetooth, the pointer and the keyboard
   "bluetooth_lost", "bluetooth_ack_timeout", "bluetooth_report_refused", "input_invalid", "pointer_unseen",
+  // an iPhone's pointer travel still the default: measuring it failed, or it was measured on the Home Screen just now
+  "calibration_failed", "uncalibrated",
   "spotlight_failed", "app_not_found", "no_effect", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen", "no_focus",
   // a direct tap on a label read off the screen, refused before anything is clicked
   "text_not_found", "text_ambiguous", "text_moving",
@@ -263,6 +265,9 @@ export const EVENTS = {
      */
     pointer_not_found: number,
     pointer_gave_up: number,
+    /** iPhone: whether the pointer's travel was this phone's (measured, or set by hand), and where it came from. */
+    calibrated: boolean,
+    calibration: word(["auto", "manual", "failed", "default"]),
     /** Plans written again, by the run or for a message. */
     replans: number,
     /** Times the planner checked the screen against the goal (before done, or when the task went back and forth or past its plan); and of them, times it was not done. */

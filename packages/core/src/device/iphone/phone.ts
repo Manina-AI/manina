@@ -131,6 +131,15 @@ const POINTER = [-71, 543, 1177] as const
 export type TravelFrom = "env" | "saved" | "measured" | "default"
 /** How many times a phone's travel is measured by itself while the server runs, at most. */
 const MEASURE_TRIES = 3
+/**
+ * A measurement Manina makes by itself (before a tap or a task) gives up after this long, in ms, and the command goes
+ * on with the travel it had: on the real phone, one that could not see the pointer took 85 s, three in one tap 259 s.
+ */
+const MEASURE_BUDGET = 30_000
+/** After a measurement made by itself failed, the next is not tried before this long, in ms (a later command). */
+const MEASURE_AGAIN = 10 * 60_000
+/** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time. */
+const CALIBRATE_TRIES = 3
 /** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
 const MEASURE_ROUNDS = 4
 /** Units the first aim may land off before a tap counts as far off; this many far off in a row measure it again. */
@@ -429,6 +438,12 @@ export class IPhone implements Device {
   private drifted = false
   /** What the last measurement of the travel came to, for `manina iphone pointer`. */
   private measureNote = ""
+  /** The last measurement failed (the usage stats tell a phone whose measuring failed from one never measured). */
+  private measureFailed = false
+  /** Before this time (ms), a measurement Manina would make by itself is not tried again (MEASURE_AGAIN). */
+  private measureAgainAt = 0
+  /** A measurement is being made (`calibrated`): what it does to reach the Home Screen measures nothing. */
+  private calibrating = false
   /** The check (`check`) is moving the pointer: nothing is measured meanwhile. */
   private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
@@ -559,6 +574,17 @@ export class IPhone implements Device {
     return this.travelNow().travel
   }
 
+  /**
+   * Where this phone's pointer travel comes from, for the usage stats: measured by Manina (`auto`), set by hand or
+   * in the environment (`manual`), still the default after a measurement failed (`failed`), or never measured (`default`).
+   */
+  calibration(): "auto" | "manual" | "failed" | "default" {
+    const { from } = this.travelNow()
+    if (from === "measured") return "auto"
+    if (from === "env" || from === "saved") return "manual"
+    return this.measureFailed ? "failed" : "default"
+  }
+
   /** A swipe of (dx, dy) in POINTER's units, as long on this phone's screen as it is on that one's. */
   private scaled(dx: number, dy: number): [number, number] {
     const [, width, height] = this.travel()
@@ -574,8 +600,10 @@ export class IPhone implements Device {
     if (travel) return this.save({ pointer: travel })
     this.save({ pointer: undefined, measured: undefined })
     this.measureTries = this.farAims = 0
+    this.measureAgainAt = 0
     this.drifted = false
     this.measureNote = ""
+    this.measureFailed = false
   }
 
   /**
@@ -923,7 +951,7 @@ export class IPhone implements Device {
    * since (`back` sends it home after its swipe).
    */
   async homeFrame(signal?: AbortSignal): Promise<Uint8Array> {
-    if (!this.inCheck) await this.measureIfDue()
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
     signal?.throwIfAborted()
     const last = this.lastAt && this.lastAt.moves === this.moves && Date.now() - this.lastAt.time < 60_000 ? this.lastAt.at : undefined
     if (!last) await this.bringHome()
@@ -963,7 +991,8 @@ export class IPhone implements Device {
     }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; inside?: Box } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
-    if (!this.inCheck) await this.measureIfDue()
+    // Not measured, the aim is made with the default travel and corrected on the picture, as it always was.
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
     const [x0, width, height] = this.travel()
     const look = async (frame: Uint8Array) => {
       const gray = await this.gray(frame)
@@ -1180,38 +1209,107 @@ export class IPhone implements Device {
     return false
   }
 
+  /** The keyboard was seen to reach the phone that mirrors, in this session: only then is the travel measured. */
+  private measurable(): boolean {
+    const device = this.radio?.status.phone
+    return Boolean(device && this.checked === `${device}|${this.session}` && this.mirroring && !this.foreign)
+  }
+
+  /** What to run to measure this phone's travel again, by hand. */
+  private get measureCommand(): string {
+    return `manina iphone pointer ${this.saved.name} measure`
+  }
+
   /**
    * Measure the pointer's travel when it is due: nothing set or measured for this phone (nor an environment key), or
    * the measured or default one landing far off tap after tap (`drifted`). MEASURE_TRIES at most while the server
-   * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on as it would have.
+   * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on with the travel it had.
    */
   private async measureIfDue(): Promise<void> {
-    // Only on the device seen to be the phone that mirrors, in this session.
-    const device = this.radio?.status.phone
-    if (!device || this.checked !== `${device}|${this.session}`) return
+    if (!this.measurable() || Date.now() < this.measureAgainAt) return
     const { from } = this.travelNow()
     this.measureTries ??= 0
     if (this.measureTries >= MEASURE_TRIES || !(from === "default" || (from === "measured" && this.drifted))) return
-    if (!this.mirroring || this.foreign) return
     this.measureTries++
     this.drifted = false
     this.farAims = 0
     try {
-      await this.measure()
+      await this.measure(MEASURE_BUDGET)
     } catch (error) {
       const left = MEASURE_TRIES - this.measureTries
-      this.measureNote = `${(error as Error).message} (${left ? `tried again at a later command, ${left} more time${left === 1 ? "" : "s"}` : "not tried again until the server restarts"})`
+      this.measureFailed = true
+      this.measureAgainAt = Date.now() + MEASURE_AGAIN
+      this.measureNote = `${(error as Error).message} (${left ? `tried again in ${MEASURE_AGAIN / 60_000} min at a later command, ${left} more time${left === 1 ? "" : "s"}, or now with \`${this.measureCommand}\`` : `measure it again with \`${this.measureCommand}\``})`
     }
   }
 
   /**
+   * Before a task's first step (`Device.calibrate`): a phone whose travel is still the default has it measured once,
+   * on the screen as it is, for MEASURE_BUDGET at most. Once a measurement failed while the server runs, it is not
+   * tried before each task again (`measureIfDue` still tries at a later tap, MEASURE_AGAIN after). An InputError (`calibration_failed`) when no measurement worked: the run says so and goes on with
+   * the default travel, which it corrects on the picture as before.
+   */
+  async calibrate(signal?: AbortSignal): Promise<void> {
+    if (this.travelNow().from !== "default" || !this.measurable() || this.measureFailed || Date.now() < this.measureAgainAt) return
+    try {
+      await this.calibrated({ home: false, tries: 1, budget: MEASURE_BUDGET, signal })
+    } catch (error) {
+      if (!signal?.aborted) this.measureAgainAt = Date.now() + MEASURE_AGAIN
+      throw error
+    }
+  }
+
+  /**
+   * The travel measured, `tries` times at most (CALIBRATE_TRIES): the Home Screen first with `home`, else after the
+   * first try. What came of it (`home`: the Home Screen was gone to), or an InputError (`calibration_failed`) that gives
+   * the command to measure it again.
+   */
+  private async calibrated({ home, tries = CALIBRATE_TRIES, budget, signal }: { home: boolean; tries?: number; budget?: number; signal?: AbortSignal }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+    this.calibrating = true
+    let homed = false
+    const why: string[] = []
+    try {
+      for (let attempt = 0; attempt < tries; attempt++) {
+        signal?.throwIfAborted()
+        if (home || attempt > 0) {
+          // The Home Screen is the stillest screen there is; not reached (it may be there already), it is measured anyway.
+          await this.home(signal).catch((error) => {
+            if (signal?.aborted) throw error
+          })
+          homed = true
+        }
+        try {
+          return { ...(await this.measure(budget)), home: homed }
+        } catch (error) {
+          if (!(error instanceof InputError)) throw error
+          why.push((error as Error).message.replace(/^the pointer travel was not measured: /, ""))
+        }
+      }
+    } finally {
+      this.calibrating = false
+    }
+    this.measureFailed = true
+    this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
+    throw coded(
+      new InputError(
+        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? ", on the Home Screen too" : ""} (${why.at(-1)}). ` +
+          `On the iPhone, close what is over the Home Screen and check that AssistiveTouch is on (Settings > Accessibility > Touch), then run \`${this.measureCommand}\`; ` +
+          `or set it by hand: \`manina iphone pointer ${this.saved.name} X0 WIDTH HEIGHT\``,
+      ),
+      "calibration_failed",
+      "iphone.input",
+    )
+  }
+
+  /**
    * Measure the pointer's travel now, on request (`manina iphone pointer NAME measure`): the keyboard is checked
-   * first, then it is measured and saved. What it came to (with how far off the first round aimed with the travel
-   * that was in use), or an InputError saying why nothing was saved.
+   * first, then it is measured on the Home Screen (CALIBRATE_TRIES times at most) and saved. What it came to (with
+   * how far off the first round aimed with the travel that was in use), or an InputError saying why nothing was saved.
    */
   async remeasure(): Promise<{ travel: Travel; seconds: number; before: { travel: Travel; off: number[] }; off: number[] }> {
     if (!(await this.confirmed())) throw coded(new InputError(OTHER_DEVICE), "other_device", "phones.ready")
-    return this.measure()
+    const { home: _, ...measured } = await this.calibrated({ home: true })
+    return measured
   }
 
   /**
@@ -1225,9 +1323,9 @@ export class IPhone implements Device {
    * a screen that moves by itself, looks off the line, a travel no iPhone has, or an aim still off; an InputError
    * says which.
    */
-  private async measure(): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+  private async measure(budget?: number): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     try {
-      const measured = await this.measureOnce()
+      const measured = await this.measureOnce(budget)
       const { travel, seconds, off, before } = measured
       logLine(`pointer travel measured: ${travel.join(" ")} in ${seconds} s, aims off ${off.join(" ")}${before ? ` (first round with ${before.travel.join(" ")}, off ${before.off.join(" ")})` : ""}`)
       return measured
@@ -1238,7 +1336,7 @@ export class IPhone implements Device {
   }
 
   /** `measure`, without its line in the log. */
-  private async measureOnce(): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+  private async measureOnce(budget = Infinity): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     let before: { travel: Travel; off: number[] } | undefined
     const fail = (why: string) => coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input")
@@ -1253,6 +1351,8 @@ export class IPhone implements Device {
     const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
     let halved = false
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
+      // Made by itself, it does not hold the command up for long (MEASURE_BUDGET).
+      if (Date.now() - started > budget) throw fail(`it took over ${Math.round(budget / 1000)} s`)
       let aimed = await this.sweep(places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
       if (aimed.moving) throw fail(aimed.moving)
       // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
@@ -1283,6 +1383,7 @@ export class IPhone implements Device {
         this.save({ measured: travel })
         this.farAims = 0
         this.drifted = false
+        this.measureFailed = false
         this.measureNote = `measured on this iPhone in ${seconds} s`
         return { travel, seconds, off: offs(byPlace), before: before! }
       }

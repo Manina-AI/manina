@@ -28,7 +28,7 @@ const FROM: Record<string, string> = {
   env: "from the environment",
   saved: "set by hand with manina iphone pointer",
   measured: "measured on this iPhone",
-  default: "an iPhone 15 Pro Max's: not measured on this iPhone yet",
+  default: "an iPhone 15 Pro Max's: not measured on this iPhone",
 }
 
 /** Where a phone's pointer travel comes from, and what its last measurement came to when it says more. */
@@ -36,6 +36,10 @@ function travelLine(p: NonNullable<IPhoneStatus["pointer"]>): string {
   const note = p.note && !(p.from === "measured" && p.note.startsWith("measured")) ? `; ${p.note}` : ""
   return `${p.travel.join(" ")}  (${FROM[p.from] ?? p.from}${note})`
 }
+
+/** What to do about a phone whose pointer travel is not measured yet: its taps aim with another iPhone's. */
+const measureFirst = (name: string) =>
+  `not measured yet: taps aim with another iPhone's travel and may land off. On the iPhone, go to the Home Screen, then run \`manina iphone pointer ${name} measure\` (a task or a tap also tries to measure it first, by itself)`
 
 function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.
@@ -49,7 +53,7 @@ function describe(s: IPhoneStatus): string {
     ...(s.receiver && s.receiver !== `Manina ${s.name}` && !(s.receiver === "Manina" && s.name === "main") ? [`Receiver    ${s.receiver} (choose it under Screen Mirroring)`] : []),
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
-    ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`] : []),
+    ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
 }
