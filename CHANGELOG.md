@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 · 2026-12-11
 
 - npm: the launcher checks the program it downloads against the `SHA256SUMS` inside the npm package, which the
   release workflow writes from the archives it uploads before it publishes the package, instead of the release's
@@ -26,8 +26,14 @@
   first tap that could not see the pointer took minutes).
   `manina iphone pointer NAME measure` now goes to the Home Screen first and tries three times, and a measurement
   that fails says that command instead of waiting for the server to restart. `manina iphone status` and
-  `manina doctor` (as a note, not a FAIL) say when an iPhone is not measured, with that command. Usage stats: a task's end says whether the iPhone's travel was measured, set by hand, failed or never
-  measured (a word, nothing else).
+  `manina doctor` (as a note, not a FAIL) say when an iPhone is not measured, with that command. Usage stats: a
+  task's end says whether the iPhone's travel was measured, set by hand, failed or never measured (a word, nothing
+  else).
+- iPhone `type`: a rare character not on the candidate bar (玥) is looked for in the bar's words and in the panel of
+  all candidates, and each character taken by itself is checked in the text before going on. The pinyin keyboard is
+  confirmed by its own keys or by keying "ni", and letters that went in as letters are deleted and keyed again once.
+  ASCII is read back after it is typed: `no_focus` when no keyboard was seen and nothing showed, `typed_not_seen`
+  when keys were lost. A failed text says not to paste instead.
 - An iPhone's pointer check looks for the pointer once more, a second later, before it refuses a command with
   `pointer_unseen`: the first pictures right after mirroring starts may not show it yet.
 - iPhone: automatic pointer calibration can measure short travel at fast tracking speeds, including on an iPhone 14 Pro.
@@ -59,7 +65,6 @@
 - Windows: an iPhone that no longer has the PC as a paired device (it shows under Other Devices) is no longer
   "reaching the iPhone" forever. After it drops the Bluetooth link three times without listening, `manina iphone
   status` says to forget the PC on the iPhone if it is still listed, then run `manina iphone pair` and tap the PC.
-
 - `manina run`, in every mode (also `--mode always`): an order or pay button (下单, 支付, Pay, Place order, Buy ...)
   is tapped at most once a run, and a send or submit button not again on a screen that did not change since it was
   tapped. A step that asks for it once more ends the run as `needs`. On our test phone, an order button had been
