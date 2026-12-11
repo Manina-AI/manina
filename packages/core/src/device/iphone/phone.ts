@@ -14,7 +14,7 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, keyboardLanguage, letters, lineOf, runs } from "./pinyin.ts"
+import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letters, lineOf, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -1878,6 +1878,7 @@ export class IPhone implements Device {
       let wanted = piece
       let mended = false
       let alone = false // the first character of what is wanted was keyed by itself
+      let taken: string | undefined // a character just taken by itself, to be seen in the text on the next look
       while (wanted) {
         await Bun.sleep(600)
         const tokens = await this.read()
@@ -1894,22 +1895,22 @@ export class IPhone implements Device {
             continue
           }
         }
-        const bar = candidates(tokens)
-        let found = choose(bar, wanted)
-        if (!found && alone) {
-          // Candidates of one character stand close and are read as one word ("折者这着遮"): the character wanted is
-          // taken at its place in that word.
-          const one = [...wanted][0]!
-          for (const [index, token] of bar.entries()) {
-            const chars = [...token.text]
-            const at = chars.indexOf(one)
-            if (at < 0) continue
-            const width = (token.right - token.left) / chars.length
-            found = { index: index + at, token: { ...token, text: one, left: token.left + at * width, right: token.left + (at + 1) * width } }
-            break
+        if (taken !== undefined) {
+          // A character taken by itself is checked in the text before going on: taken wrong, the letters of the
+          // characters after it were composed into the wrong place.
+          const top = keysTop(tokens) ?? 0.6
+          if (!tokens.some((t) => t.bottom < top - 0.09 && t.text.includes(taken!))) {
+            await this.input("key esc")
+            throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
           }
+          taken = undefined
         }
-        if (!found && !alone && [...wanted].length > 1) {
+        const bar = candidates(tokens)
+        // One character composing by itself: the first of a run that no candidate began, or the last of a run whose
+        // start was taken (玥 was not looked for in a bar read as "玥悦约月", as it was when keyed alone).
+        const single = alone || [...wanted].length === 1
+        let found = choose(bar, wanted) ?? (single ? chooseChar(bar, [...wanted][0]!) : undefined)
+        if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
           // had 这得真漂亮 and 者得真漂亮): that character is keyed by itself, taken, and the rest keyed after it.
           alone = true
@@ -1917,20 +1918,25 @@ export class IPhone implements Device {
           await this.input("type " + letters([...wanted][0]!))
           continue
         }
+        // A rare character is not on the bar's first page: the panel of all candidates (the arrow at the bar's
+        // right end) is opened and looked through.
+        const panel = !found
+        if (!found) found = await this.fromPanel(tokens, [...wanted][0]!)
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts`), "candidate_not_found", "iphone.type")
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts. ${UNPASTED}`), "candidate_not_found", "iphone.type")
         }
         // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
         // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
         // read: then it is tapped, not keyed.
-        if (found.index === 0 && found.token.left < 0.08) {
+        if (found.index === 0 && found.token.left < 0.08 && !panel) {
           await this.input("key right")
           await this.input("key enter")
         } else {
           await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
         }
         wanted = wanted.slice(found.token.text.length)
+        if (single) taken = found.token.text
         if (alone) {
           alone = false
           if (wanted) await this.input("type " + letters(wanted))
@@ -1941,9 +1947,33 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const shown = (await this.read()).map((token) => token.text).join("")
     const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
-    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
+    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+  }
+
+  /**
+   * One character from the panel of all the candidates, opened with the arrow at the right end of the bar: a rare
+   * one is not on the bar itself (玥 for "yue"). Undefined, the panel closed again, when it is not there either.
+   */
+  private async fromPanel(tokens: Token[], char: string): Promise<{ index: number; token: Token } | undefined> {
+    const keys = keysTop(tokens)
+    if (keys === undefined) return undefined
+    const bar = candidates(tokens)
+    const row = bar.length ? (bar[0]!.top + bar[0]!.bottom) / 2 : keys - 0.045
+    const arrow = tokens.find((t) => t.left > 0.85 && Math.abs((t.top + t.bottom) / 2 - row) < 0.025 && /^[vV∨⌄˅﹀]$/.test(t.text.trim()))
+    const at: [number, number] = arrow ? [Math.round(500 * (arrow.left + arrow.right)), Math.round(500 * (arrow.top + arrow.bottom))] : [950, Math.round(1000 * row)]
+    await this.tapAt(...at)
+    await Bun.sleep(800)
+    const shown = (await this.read()).filter((t) => t.top > row - 0.02).sort((a, b) => a.top - b.top || a.left - b.left)
+    const found = chooseChar(shown, char)
+    if (found) return found
+    await this.tapAt(...at)
+    await Bun.sleep(500)
+    return undefined
   }
 }
+
+/** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
+const UNPASTED = "The clipboard's content is unknown: do not paste instead"
 
 /**
  * What `type` says of characters no key here makes. Option-key accents on a US layout were not taken up: they
