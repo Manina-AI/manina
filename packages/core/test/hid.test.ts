@@ -314,14 +314,17 @@ test("a character taken by itself that does not show in the text stops the typin
     expect(run.state.field).toBe("wo")
   }))
 
-test("ASCII is typed only with a keyboard up, and read back after", () =>
+test("ASCII is read back after it is typed; with no keyboard seen and nothing shown, no field had the focus", () =>
   quick(async () => {
-    // No keyboard: no field has the focus, and no key goes out.
-    const { phone, sent } = fakeIPhone()
+    // No keyboard read and the text not shown: no field had the focus.
+    const { phone } = fakeIPhone()
     Object.assign(phone, { read: async () => [token("Notes", 0.1, 0.1)] })
     const error = await phone.type("hello").catch((e: unknown) => e)
     expect(codeOf(error)?.code).toBe("no_focus")
-    expect(sent).toEqual([])
+    // A keyboard OCR does not read: the keys go in as before, and the text shown is enough.
+    const unread = fakeIPhone()
+    Object.assign(unread.phone, { read: async () => [token("hello", 0.1, 0.1)] })
+    await unread.phone.type("hello")
     // One letter of ten lands: not ok.
     const lost = typist({ cycle: ["english", "pinyin"], ocr: (text) => text.slice(0, 1) })
     expect(codeOf(await lost.phone.type("goodmorning").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
