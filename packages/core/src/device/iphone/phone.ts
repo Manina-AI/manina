@@ -1945,17 +1945,20 @@ export class IPhone implements Device {
     await this.input("key backspace")
     await Bun.sleep(300)
     if (!kana && !pinyin) {
-      // Typed as letters into a search field, "ni" brings the field's guess after it (Spotlight: "ni — Nike"): the first
-      // backspace takes the guess away, and the n stayed in front of every text typed after (on our test phone, in
-      // Spotlight; and the n left brought a guess of its own, which ate the next one). With a guess seen after the
-      // letters (a dash after them, on the line just over the keys): one more while a letter's width still changed
-      // there from the picture before, three at most. The text recognition does not read one n.
+      // Typed as letters into a search field, "ni" brings the field's guess after it (Spotlight: "ni — Nike"), and a
+      // guess that came again after a backspace took the next one: an n stayed in front of every text typed after (on
+      // our test phone, in Spotlight). So the line just over the keys is read at twice its size (one n is not read
+      // otherwise), and while an n or ni stands at its left that was not there before, one more, three at most.
       const keys = keysTop(before) ?? 0.69
-      const guess = tokens.some((t) => t.top > keys - 0.12 && t.top < keys - 0.01 && (/[—–]/.test(t.text) || (/^n/i.test(t.text) && /-/.test(t.text))))
-      const was = guess ? await this.gray(shown) : undefined
-      for (let more = 0; was && more < 3 && wider(was, await this.gray(await this.frame()), keys - 0.1, keys - 0.015); more++) {
+      const left = async (frame: Uint8Array) => {
+        const gray = await this.gray(frame)
+        const strip = await this.readStrip(gray, (keys - 0.11) * gray.height, (keys - 0.025) * gray.height)
+        return strip.some((t) => t.left < 0.3 && /^ni?(\s|[—–-]|$)/i.test(t.text.trim()))
+      }
+      const was = await left(shown)
+      for (let more = 0; !was && more < 3 && (await left(await this.frame())); more++) {
         await this.input("key backspace")
-        await Bun.sleep(300)
+        await Bun.sleep(400)
       }
     }
     return kana ? "other" : pinyin ? "pinyin" : "english"
@@ -2197,7 +2200,8 @@ export class IPhone implements Device {
           // A character taken by itself is checked in the text before going on: taken wrong, the letters of the
           // characters after it were composed into the wrong place.
           const top = keysTop(tokens) ?? 0.6
-          if (!tokens.some((t) => t.bottom < top - 0.09 && t.text.includes(taken!))) {
+          const inText = (list: Token[]) => list.some((t) => t.bottom < top - 0.09 && t.text.includes(taken!))
+          if (!inText(tokens) && !(this.pc && inText(await this.readSharp()))) {
             await this.input("key esc")
             throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
           }
@@ -2208,6 +2212,11 @@ export class IPhone implements Device {
         // start was taken (玥 was not looked for in a bar read as "玥悦约月", as it was when keyed alone).
         const single = alone || [...wanted].length === 1
         let found = choose(bar, wanted) ?? (single ? chooseChar(bar, [...wanted][0]!) : undefined)
+        if (!found && this.pc) {
+          // A PC's text recognition misreads small characters of the bar (王 as 亡): it is read again at twice its size.
+          const again = await this.barAgain(tokens)
+          found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
+        }
         if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
           // had 这得真漂亮 and 者得真漂亮): that character is keyed by itself, taken, and the rest keyed after it.
@@ -2244,8 +2253,13 @@ export class IPhone implements Device {
     }
     // Read back: every run of Chinese, and every Latin word of some length, should now be on the screen.
     await Bun.sleep(600)
-    const shown = (await this.read()).map((token) => token.text).join("")
-    const missing = pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
+    const lost = (tokens: Token[]) => {
+      const shown = tokens.map((token) => token.text).join("")
+      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
+    }
+    let missing = lost(await this.read())
+    // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size.
+    if (missing.length && this.pc) missing = lost(await this.readSharp())
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
   }
 
@@ -2264,13 +2278,44 @@ export class IPhone implements Device {
     const tall = 0.08 * gray.width
     const step = tall / 2
     for (let top = row * gray.height - tall / 2; top + step < gray.height; top += step) {
-      const strip = await this.textOn(pngOfRows(gray, top, top + tall))
+      const strip = await this.readStrip(gray, top, top + tall)
       const inMiddle = strip.filter((t) => Math.abs((t.top + t.bottom) / 2 - 0.5) <= 0.25 + 1e-9)
       const placed = inMiddle.map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
       const found = chooseChar(placed, char)
       if (found) return found
     }
     return undefined
+  }
+
+  /**
+   * The text on rows `top` to `bottom` (pixels) of a picture alone; on a PC at twice their size, where its text
+   * recognition misread small characters (王 as 亡, on our test phone).
+   */
+  private async readStrip(gray: Gray, top: number, bottom: number): Promise<Token[]> {
+    const png = pngOfRows(gray, top, bottom)
+    if (!this.pc) return this.textOn(png)
+    const rows = Math.max(1, Math.min(gray.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top)))
+    return this.textOn(await new Bun.Image(png).resize(gray.width * 2, rows * 2, { fit: "fill" }).png().bytes())
+  }
+
+  /** The whole screen read at twice its size on a PC (`readStrip`), in fractions of the screen as `read` gives them. */
+  private async readSharp(): Promise<Token[]> {
+    const gray = await this.gray(await this.frame())
+    return this.readStrip(gray, 0, gray.height)
+  }
+
+  /** On a PC, the bar of candidates over the keys read again by itself, at twice its size (`readStrip`). */
+  private async barAgain(tokens: Token[]): Promise<Token[]> {
+    const keys = keysTop(tokens)
+    if (keys === undefined) return []
+    const gray = await this.gray(await this.frame())
+    const [top, bottom] = [(keys - 0.075) * gray.height, (keys - 0.005) * gray.height]
+    const strip = await this.readStrip(gray, top, bottom)
+    const tall = bottom - top
+    return strip
+      .map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
+      .filter((t) => /[㐀-䶿一-鿿]/.test(t.text))
+      .sort((a, b) => a.left - b.left)
   }
 
   private async fromPanel(tokens: Token[], char: string): Promise<{ index: number; token: Token } | undefined> {
@@ -2293,25 +2338,6 @@ export class IPhone implements Device {
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
-
-/**
- * Whether something a letter wide or wider changed between two pictures in the band from `top` to `bottom` (fractions
- * of the screen): columns in a row, each with a pixel that changed by much. A text cursor that blinks or moves is
- * narrower.
- */
-function wider(a: Gray, b: Gray, top: number, bottom: number): boolean {
-  if (a.width !== b.width || a.height !== b.height) return false
-  const { width: w, height: h } = a
-  const [y0, y1] = [Math.max(0, Math.floor(top * h)), Math.min(h, Math.ceil(bottom * h))]
-  let [run, most] = [0, 0]
-  for (let x = 0; x < w; x++) {
-    let changed = false
-    for (let y = y0; y < y1 && !changed; y++) changed = Math.abs(a.data[y * w + x]! - b.data[y * w + x]!) > 40
-    run = changed ? run + 1 : 0
-    most = Math.max(most, run)
-  }
-  return most >= w * 0.011
-}
 
 /** A keyboard on the screen: one with letters (any language), or the pad of digits a number field brings up. */
 export function keyboardUp(tokens: Token[]): boolean {
