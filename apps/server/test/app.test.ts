@@ -318,7 +318,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
         const line = rest ? `${command} ${rest}` : command
         sent.push(line)
         if (line === "home") pointer = [62, 20]
-        else if (/^(move|aim) /.test(line)) pointer = [...landing]
+        else if (line.startsWith("move ")) pointer = [...landing]
         onInput?.(line)
       },
     },
@@ -358,7 +358,7 @@ test("on an iPhone the click is made only with the measured pointer inside the l
   const edge: Seen = { text: "Open", x: 290, y: 525, left: 240, top: 504, right: 340, bottom: 546 }
   const missed = readable([[open], [open], [edge]], undefined, undefined, off.device)
   expect(await refusal(await missed.tap("Open"))).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
-  expect([missed.reads(), off.sent.some((line) => /^(move|aim) /.test(line)), off.sent.includes("click")]).toEqual([3, true, false])
+  expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([3, true, false])
   // The same with the pointer measured at (240.5, 524.5), on the label: clicked.
   const on = pointingIphone(undefined, { landing: [240, 524] })
   const hit = readable([[open], [open], [edge]], undefined, undefined, on.device)
@@ -422,7 +422,7 @@ test("on an iPhone a pointer that stopped inside the label, a little off its mid
   const iphone = pointingIphone(undefined, { landing: [240, 528] })
   const phone = readable([[{ ...piece("Open", 240, 520), left: 190, top: 500, right: 290, bottom: 540 }]], undefined, undefined, iphone.device)
   expect((await phone.tap("Open")).status).toBe(200)
-  expect(iphone.sent.filter((line) => /^(move|aim) /.test(line)).length).toBe(1)
+  expect(iphone.sent.filter((line) => line.startsWith("move ")).length).toBe(1)
   expect(iphone.sent.at(-1)).toBe("click")
 })
 

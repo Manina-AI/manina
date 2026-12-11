@@ -76,7 +76,7 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
       sent.push(line)
       const [command, dx, dy] = line.split(" ")
       if (command === "home") units = [0, 0]
-      else if (command === "move" || command === "aim") units = [units[0] + Number(dx), units[1] + Number(dy)]
+      else if (command === "move") units = [units[0] + Number(dx), units[1] + Number(dy)]
       // At an edge the pointer stops: units sent past it are lost, as on the phone.
       const [x, y] = at()
       units = [real[0] + (x * real[1]) / 1000, (y * real[2]) / 1000]
@@ -151,7 +151,7 @@ test("a phone whose travel is not the default's is measured before the first com
   expect(close(measured, X, 3)).toBe(true)
   expect(fake.status().pointer).toEqual({ travel: measured, from: "measured", note: expect.stringMatching(/^measured on this iPhone in [\d.]+ s$/) })
   // Nothing pressed, clicked or keyed.
-  expect(sent.every((line) => /^(home|(move|aim) -?\d+ -?\d+ 10)$/.test(line))).toBe(true)
+  expect(sent.every((line) => /^(home|move -?\d+ -?\d+ 10)$/.test(line))).toBe(true)
   // Measured once: the next command moves the pointer (home, one move), and measures nothing.
   const before = sent.length
   expect(await moves(fake)).toBe(true)

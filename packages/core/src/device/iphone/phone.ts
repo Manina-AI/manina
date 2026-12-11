@@ -79,12 +79,6 @@ export type BackWay = "edge" | "arrow" | "keys"
 const HOME_WAYS: readonly HomeWay[] = ["key", "flick"]
 /** The consumer key Menu (usage 0x40) in the report map's consumer keys. */
 const MENU_KEY = 0x40
-/**
- * How the pointer is sent to a place, the travel measured and each correction made: on a Mac across then down
- * (`aim`), where that lands on a straight line of the units and a slanted move does not; on Windows in one slanted
- * move, as before (one axis at a time did not land the same twice there).
- */
-const AIM_MOVE = process.platform === "win32" ? "move" : "aim"
 /** The commands of `Pointer.run` that leave the pointer where it is. */
 const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "type", "consumer"])
 /** How long a way is given to change the screen before it is taken to have done nothing, in ms. */
@@ -1041,8 +1035,8 @@ export class IPhone implements Device {
     const home = correct ? (homed ?? (await this.frame())) : undefined
     const before = !home ? undefined : homed ? readyGray : await look(home)
     signal?.throwIfAborted()
-    if (from) await this.input(`${AIM_MOVE} ${off(from).join(" ")} 10`)
-    else await this.input(`${AIM_MOVE} ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+    if (from) await this.input(`move ${off(from).join(" ")} 10`)
+    else await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
     if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
@@ -1122,7 +1116,7 @@ export class IPhone implements Device {
         return undefined
       }
       signal?.throwIfAborted()
-      await this.input(`${AIM_MOVE} ${dx} ${dy} 10`)
+      await this.input(`move ${dx} ${dy} 10`)
       this.aim.corrections++
       // The second and last correction: the first left the pointer off, and no more are made after this one.
       if (round === 1) {
@@ -1483,7 +1477,7 @@ export class IPhone implements Device {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
       if (i) await this.input("home")
       await Bun.sleep(this.homeRest())
-      await this.input(`${AIM_MOVE} ${units[0]} ${units[1]} 10`)
+      await this.input(`move ${units[0]} ${units[1]} 10`)
       // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
       await Bun.sleep((settle * 7) / 6)
       const found = await settled()
