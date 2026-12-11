@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+- On Linux, `manina`, `manina help` and `manina doctor` start with one line on what works there: Android phones over
+  USB or wireless ADB, and an iPhone through a Mac or Windows PC running Manina (`manina remote connect`). It is not
+  shown once a remote server is connected, nor in `--json`.
 - `install.sh` and `install.ps1` ask `Start manina now? [Y/n]` at the end and start it in the same terminal, instead
   of saying to open a new one. The question is asked only at a terminal (`install.sh` reads the answer from
   `/dev/tty`, so `curl | sh` works); with no terminal (CI, agents), stdin from `/dev/null`, or `MANINA_NO_START=1`,
   the installers end as before.
+- Windows: looking for Android phones no longer flashes a terminal window every few seconds. `adb` (and `tailscale`)
+  now run without a console window of their own, like the other helpers since 0.2.5.
 
 ## 0.2.11 · 2026-12-11
 
