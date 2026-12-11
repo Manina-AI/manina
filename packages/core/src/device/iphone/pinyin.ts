@@ -66,8 +66,8 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   return candidates(tokens).length >= 2 ? "pinyin" : "english"
 }
 
-/** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
-export function candidates(tokens: Token[]): Token[] {
+/** The top of the keyboard's top row of letters; undefined when no such row is read. */
+export function keysTop(tokens: Token[]): number | undefined {
   // The keys of the top row, read one by one or several as one word ("yuiop", "we"): the line with the most of them.
   const row = tokens.filter((t) => /^[qwertyuiop]+$/i.test(t.text) && t.top > 0.4)
   let keys = 0
@@ -76,7 +76,13 @@ export function candidates(tokens: Token[]): Token[] {
     const letters = row.filter((o) => Math.abs(o.top - t.top) < 0.012).reduce((n, o) => n + o.text.length, 0)
     if (letters > most) [most, keys] = [letters, t.top]
   }
-  if (most < 4) return []
+  return most < 4 ? undefined : keys
+}
+
+/** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
+export function candidates(tokens: Token[]): Token[] {
+  const keys = keysTop(tokens)
+  if (keys === undefined) return []
   return tokens
     .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085 && han.test(t.text))
     .sort((a, b) => a.left - b.left)
@@ -89,6 +95,21 @@ export function choose(bar: Token[], wanted: string): { index: number; token: To
     if (wanted.startsWith(token.text) && (!best || token.text.length > best.token.text.length)) best = { index, token }
   }
   return best
+}
+
+/**
+ * One character, wanted by itself, in a bar of candidates of one character each: OCR reads those standing close as
+ * one word ("玥悦约月"), so the character is looked for in every word, and taken at its own place in it.
+ */
+export function chooseChar(bar: Token[], char: string): { index: number; token: Token } | undefined {
+  for (const [index, token] of bar.entries()) {
+    const chars = [...token.text]
+    const at = chars.indexOf(char)
+    if (at < 0) continue
+    const width = (token.right - token.left) / chars.length
+    return { index: index + at, token: { ...token, text: char, left: token.left + at * width, right: token.left + (at + 1) * width } }
+  }
+  return undefined
 }
 
 /**

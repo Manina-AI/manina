@@ -4,6 +4,7 @@ import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
+import { codeOf } from "../src/stats.ts"
 
 function recorder() {
   const calls: [number, number[]][] = []
@@ -135,6 +136,10 @@ interface Sim {
   ocr?: (text: string) => string
   /** Return takes the first candidate but only this much of the pinyin, once. */
   short?: [word: string, keys: string]
+  /** The candidates the arrow at the bar's right end shows, for what is composing. */
+  panels?: Record<string, string[]>
+  /** Return puts in the letters composing, not a candidate. */
+  rawEnter?: boolean
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
    * Ctrl+Space sent at once, on the keyboard it went to. */
   lag?: boolean
@@ -149,20 +154,31 @@ function typist(o: Sim = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone
   const { calls, pointer } = recorder()
   const sent: string[] = []
-  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0 }
+  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0, y: 0, panel: false }
   const now = () => state.cycle[state.at % state.cycle.length]!
-  const bar = (): Token[] => {
+  /** The candidates where they stand, and the boxes OCR reads them as: "玥|悦" is two candidates read as one box. */
+  const shelf = (): { each: Token[]; read: Token[] } => {
     const given = o.bars?.[state.composing]
-    if (given?.length && typeof given[0] !== "string") return given as Token[]
+    if (given?.length && typeof given[0] !== "string") return { each: given as Token[], read: given as Token[] }
     const list = (given as string[] | undefined) ?? WORDS.filter((w) => state.composing.startsWith(letters(w))).sort((a, b) => letters(b).length - letters(a).length)
+    const each: Token[] = []
+    const read: Token[] = []
     let left = 0.02
-    return list.map((word) => {
-      const right = left + 0.05 * [...word].length
-      const t = box(word, left, right)
-      left = right + 0.04
-      return t
-    })
+    for (const group of list) {
+      const start = left
+      for (const word of group.split("|")) {
+        const right = left + 0.05 * [...word].length
+        each.push(box(word, left, right))
+        left = right + 0.04
+      }
+      read.push(box(group.replaceAll("|", ""), start, left - 0.04))
+    }
+    return { each, read }
   }
+  const bar = () => shelf().each
+  /** The panel: candidates in rows of four over where the keys were. */
+  const panel = (): Token[] => (o.panels?.[state.composing] ?? []).map((word, i) => box(word, 0.05 + 0.22 * (i % 4), 0.1 + 0.22 * (i % 4), 0.7 + 0.06 * Math.floor(i / 4)))
+  const ARROW = box("v", 0.93, 0.97)
   const take = (word: string | undefined, keys = word ? letters(word) : "") => {
     if (word === undefined) return
     state.field += word
@@ -183,8 +199,7 @@ function typist(o: Sim = {}) {
     return [
       ...(o.title ? [token(o.title, 0.1, 0.1)] : []),
       ...(shown ? [{ text: shown, left: 0.1, top: 0.2, right: 0.1 + 0.03 * shown.length, bottom: 0.23 }] : []),
-      ...(state.composing ? bar() : []),
-      ...LOOKS[now()],
+      ...(state.panel ? panel() : [...(state.composing ? [...shelf().read, ARROW] : []), ...LOOKS[now()]]),
     ]
   }
   const input = async (line: string) => {
@@ -205,10 +220,17 @@ function typist(o: Sim = {}) {
     else if (line === "key right") state.lit++
     else if (line === "key enter" || line === "key space") {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
+      else if (o.rawEnter && line === "key enter") (state.field += state.composing), (state.composing = "")
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
       else take(bar()[Math.max(state.lit, 0)]?.text)
-    } else if (line === "click") take(bar().find((t) => t.left <= state.x && state.x <= t.right)?.text)
-    else if (line === "key esc") (state.composing = ""), (state.lit = -1)
+    } else if (line === "click") {
+      const on = (t: Token) => t.left <= state.x && state.x <= t.right && t.top <= state.y && state.y <= t.bottom
+      if (state.panel) {
+        state.panel = false
+        take(panel().find(on)?.text)
+      } else if (state.composing && on(ARROW)) state.panel = true
+      else take(bar().find(on)?.text)
+    } else if (line === "key esc") (state.composing = ""), (state.lit = -1), (state.panel = false)
     else if (line === "key backspace") state.composing ? (state.composing = state.composing.slice(0, -1)) : (state.field = [...state.field].slice(0, -1).join(""))
   }
   Object.assign(phone, {
@@ -221,7 +243,7 @@ function typist(o: Sim = {}) {
     },
     // A picture: its shade changes with every key that lands.
     gray: async () => ({ width: 200, height: 200, data: new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40) }),
-    point: async (x: number) => void (state.x = x / 1000),
+    point: async (x: number, y: number) => void ((state.x = x / 1000), (state.y = y / 1000)),
   })
   return { phone, sent, state, reports: () => calls.length }
 }
@@ -256,6 +278,40 @@ test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes i
     const run = typist({ lag: true })
     await run.phone.type("一下walk一下walk一下")
     expect(run.state.field).toBe("一下walk一下walk一下")
+  }))
+
+test("a character wanted by itself is found in a word OCR made of several candidates, after the run before it was taken", () =>
+  quick(async () => {
+    // 我们 is taken from the whole run; 玥 is then the bar's first candidate, read with three others as one word.
+    const run = typist({ bars: { womenyue: ["我们", "我"], yue: ["玥|悦|约|月", "越|曰"] } })
+    await run.phone.type("我们玥")
+    expect(run.state.field).toBe("我们玥")
+    // Not the first: 佳 at its own place in "假价佳".
+    const third = typist({ bars: { jia: ["架|加", "家", "假|价|佳"] } })
+    await third.phone.type("佳")
+    expect(third.state.field).toBe("佳")
+  }))
+
+test("a rare character not on the bar is taken from the panel the arrow opens; not there either, the error says not to paste", () =>
+  quick(async () => {
+    const run = typist({ bars: { yue: ["月|越|约"] }, panels: { yue: ["月", "越", "约", "悦", "乐", "阅", "跃", "玥"] } })
+    await run.phone.type("玥")
+    expect(run.state.field).toBe("玥")
+    const none = typist({ bars: { yue: ["月|越|约"] }, panels: { yue: ["月", "越"] } })
+    const error = await none.phone.type("玥").catch((e: unknown) => e)
+    expect(codeOf(error)?.code).toBe("candidate_not_found")
+    expect(String(error)).toContain("do not paste")
+    expect(none.state).toMatchObject({ field: "", composing: "", panel: false })
+  }))
+
+test("a character taken by itself that does not show in the text stops the typing there", () =>
+  quick(async () => {
+    // Return puts the letters in: "wo" would stand where 我 should, and the rest be composed after it.
+    const run = typist({ rawEnter: true, bars: { woaiyue: ["卧|窝"], wo: ["我|窝"], aiyue: ["爱玥"] } })
+    const error = await run.phone.type("我爱玥").catch((e: unknown) => e)
+    expect(codeOf(error)?.code).toBe("typed_not_seen")
+    expect(String(error)).toContain('chose "我"')
+    expect(run.state.field).toBe("wo")
   }))
 
 test("an iOS permission alert is told by its question and its Don't Allow button", () => {
