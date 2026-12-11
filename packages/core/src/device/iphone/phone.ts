@@ -2351,16 +2351,16 @@ export class IPhone implements Device {
 
 /**
  * The keyboard a PC's text recognition cannot name, from the small mark in the space bar's right corner: A on the
- * English keyboard, 拼 on pinyin's, which has more than twice the ink (on our test phone, 2.3% of the box against 5.3%).
+ * English keyboard, 拼 on pinyin's, which has more than twice the ink (on our test phone, 4.5% of the box against 11%).
  * Undefined when the box shows neither clearly (another phone's layout, another keyboard): then it is asked by typing.
  */
 function spaceMark(g: Gray): "english" | "pinyin" | undefined {
-  const [x0, x1, y0, y1] = [Math.floor(0.67 * g.width), Math.floor(0.75 * g.width), Math.floor(0.885 * g.height), Math.floor(0.92 * g.height)]
+  const [x0, x1, y0, y1] = [Math.floor(0.68 * g.width), Math.floor(0.73 * g.width), Math.floor(0.888 * g.height), Math.floor(0.915 * g.height)]
   const box: number[] = []
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) box.push(g.data[y * g.width + x]!)
   const bg = [...box].sort((a, b) => a - b)[box.length >> 1]!
   const ink = box.filter((v) => Math.abs(v - bg) > 35).length / box.length
-  return ink > 0.012 && ink < 0.03 ? "english" : ink > 0.043 && ink < 0.08 ? "pinyin" : undefined
+  return ink > 0.025 && ink < 0.07 ? "english" : ink > 0.08 && ink < 0.16 ? "pinyin" : undefined
 }
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
