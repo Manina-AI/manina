@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { codeOf, IPhone, iphoneId, setStatsSink, type IPhoneStatus } from "@manina/core"
+import { GONE_MS, IPhoneWatch, Phones } from "../src/phones.ts"
+
+let sent: [string, Record<string, unknown>][] = []
+const before = process.env.MANINA_CONFIG_DIR
+beforeEach(() => {
+  sent = []
+  setStatsSink((event, props) => void sent.push([event, props]))
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-watch-"))
+})
+afterEach(() => {
+  setStatsSink(undefined)
+  if (before === undefined) delete process.env.MANINA_CONFIG_DIR
+  else process.env.MANINA_CONFIG_DIR = before
+})
+
+const status = (o: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
+  name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "",
+  mirroring: true, model: "", phoneIp: null, pairingSeconds: 0, ...o,
+})
+const links = () => sent.filter(([event]) => event.startsWith("iphone_")).map(([event, p]) => [event, p.link, p.ended, p.reason, p.idle, p.drops])
+
+test("Bluetooth that drops and comes back within GONE_MS is the same connection: no disconnect, only a drop counted", () => {
+  let now = 0
+  let s = status()
+  const watch = new IPhoneWatch(() => s, () => now, () => 0)
+  watch.check()
+  // The phone idles, Bluetooth sleeps, the helper links it again: three times, each well under GONE_MS.
+  for (let i = 0; i < 3; i++) {
+    now += 30_000
+    s = status({ keyboard: false })
+    watch.check()
+    expect(watch.mayComeBack("bluetooth")).toBe(true)
+    now += GONE_MS - 1000
+    watch.check()
+    s = status()
+    now += 1000
+    watch.check()
+  }
+  expect(links()).toEqual([
+    ["iphone_connected", "mirroring", undefined, undefined, undefined, undefined],
+    ["iphone_connected", "bluetooth", undefined, undefined, undefined, undefined],
+  ])
+  watch.stop()
+  expect(links().slice(2)).toEqual([
+    ["iphone_disconnected", "mirroring", "server_stopped", undefined, undefined, 0],
+    ["iphone_disconnected", "bluetooth", "server_stopped", undefined, undefined, 3],
+  ])
+})
+
+test("a link down GONE_MS is lost when it dropped, with what was missing and whether the phone was idle", () => {
+  let now = 0
+  let input: number | undefined = 0
+  let s = status()
+  const watch = new IPhoneWatch(() => s, () => now, () => input)
+  watch.check()
+  now = 120_000
+  input = 110_000 // used ten seconds before: not idle
+  s = status({ keyboard: false, stage: "turned away by the phone" })
+  watch.check()
+  now += GONE_MS - 1
+  watch.check()
+  expect(links().length).toBe(2)
+  now += 1
+  watch.check()
+  expect(watch.mayComeBack("bluetooth")).toBe(false)
+  const lost = sent.at(-1)!
+  expect(lost).toEqual(["iphone_disconnected", { link: "bluetooth", lasted: "1_5m", drops: 0, ended: "lost", reason: "other_device", idle: false }])
+  // It comes back later: a new connection.
+  s = status()
+  watch.check()
+  expect(sent.at(-1)).toEqual(["iphone_connected", { link: "bluetooth", first_since_start: false, while_pairing: false }])
+  // Mirroring stops with nothing sent for a minute: idle.
+  now += 600_000
+  s = status({ mirroring: false })
+  watch.check()
+  now += GONE_MS
+  watch.check()
+  expect(sent.at(-1)![1]).toMatchObject({ link: "mirroring", ended: "lost", reason: "not_mirroring", idle: true })
+})
+
+const failure = (going: Promise<unknown>) => going.then(() => "none", (error) => codeOf(error)?.code)
+
+/** Phones whose one iPhone is a stand-in with the status `s()`, followed by a real watch. */
+function oneStandIn(s: () => IPhoneStatus, watch: IPhoneWatch) {
+  const phones = new Phones(() => { throw new Error("no brain") })
+  const phone = Object.assign(Object.create(IPhone.prototype), { id: iphoneId("main"), status: s, unaided: () => phone })
+  Object.assign(phones, { named: () => "main", hold: () => phone })
+  ;(phones as unknown as { held: Map<string, unknown> }).held.set("main", { phone, watch })
+  return phones
+}
+
+test("a command during a short Bluetooth drop waits for it to come back; one long gone fails at once", async () => {
+  let s = status()
+  const watch = new IPhoneWatch(() => s, () => Date.now())
+  watch.check()
+  const phones = oneStandIn(() => s, watch)
+  phones.linkBackMs = 2000
+  s = status({ keyboard: false })
+  setTimeout(() => (s = status()), 300)
+  const started = Date.now()
+  expect((await phones.one("iphone")).phone).toBe("iphone")
+  expect(Date.now() - started).toBeGreaterThanOrEqual(250)
+
+  // Still down when the wait ends: it fails as before, with bluetooth_not_connected.
+  s = status({ keyboard: false })
+  expect(await failure(phones.pick("iphone"))).toBe("bluetooth_not_connected")
+
+  // Down longer than GONE_MS: nothing is waited for.
+  const gone = new IPhoneWatch(() => s, () => 0)
+  const never = oneStandIn(() => status({ keyboard: false }), gone)
+  never.linkBackMs = 5000
+  const at = Date.now()
+  expect(await failure(never.pick("iphone"))).toBe("bluetooth_not_connected")
+  expect(Date.now() - at).toBeLessThan(1000)
+})

@@ -126,3 +126,36 @@ done
   expect(b.status.stage).toBe("reaching the iPhone")
   await Promise.all([a.stop(), b.stop()])
 })
+
+test("a report while the phone stopped listening a moment ago (it slept) waits for it to listen again; one that never listened fails at once", async () => {
+  // The first report puts the phone to sleep: it stops listening. Opening a window wakes it: it listens again.
+  writeFileSync(join(dir, "sleepy-helper"), `#!/bin/sh
+echo '{"event":"hid","ready":["A"]}'
+while IFS= read -r line; do
+  echo "$line" >> "${dir}/sleepy-sent"
+  case "$line" in
+    *'"op":"hid"'*) echo "{\\"event\\":\\"ack\\",\\"ticket\\":$(echo "$line" | sed 's/.*"ticket":\\([0-9]*\\).*/\\1/'),\\"ok\\":true}"; echo '{"event":"hid","ready":[]}' ;;
+    *'"op":"accept","on":true'*) echo '{"event":"hid","ready":["A"]}' ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "sleepy-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "sleepy-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A", "B"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  const b = radio.view({ owner: () => "B", paired: () => {} })
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+  await a.report(2, new Uint8Array(5))
+  for (let i = 0; i < 500 && a.status.ready; i++) await Bun.sleep(10)
+  expect(a.status.ready).toBe(false)
+  const waiting = a.report(2, new Uint8Array(5))
+  await Bun.sleep(300)
+  a.accept(true)
+  await waiting
+  const at = Date.now()
+  await expect(b.report(2, new Uint8Array(5))).rejects.toThrow("not connected as a keyboard and pointer")
+  expect(Date.now() - at).toBeLessThan(500)
+  await Promise.all([a.stop(), b.stop()])
+  const sent = readFileSync(join(dir, "sleepy-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+  expect(sent.filter((m) => m.op === "hid").map((m) => m.to)).toEqual(["A", "A"])
+})

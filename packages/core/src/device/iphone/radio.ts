@@ -3,6 +3,11 @@ import { nativePath, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
 import { coded } from "../../stats.ts"
 
+/** How long a report waits for a phone that stopped listening a moment ago to listen again, in ms. */
+export const LINK_BACK_MS = 8_000
+/** A phone that stopped listening longer ago than this is not waited for: it is gone, not pausing (ms). */
+const LEFT_MS = 45_000
+
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 /** Said when the helper is one from before there could be several phones and this computer has more than one. */
 export const HELPER_OUTDATED =
@@ -62,6 +67,8 @@ export class Radio {
   private offered: string[] = []
   /** The phones listening now, by their Bluetooth identities. */
   private listening: string[] = []
+  /** When each phone stopped listening, while it does not: a phone that slept a moment is waited for (`back`). */
+  private left = new Map<string, number>()
   /**
    * The helper is one from before there could be several phones: it says whether its one phone listens, and sends
    * every report to that one. It is used as it was while this computer has one phone, and for none beside others.
@@ -148,8 +155,13 @@ export class Radio {
           // A helper built before there could be several phones says `ready` as true or false, with the one device
           // its reports go to.
           this.single = typeof m.ready === "boolean"
+          const was = this.listening
           this.listening = Array.isArray(m.ready) ? m.ready : m.ready === true && typeof m.id === "string" ? [m.id] : []
-          for (const id of this.listening) this.stages.delete(id)
+          for (const id of was) if (!this.listening.includes(id)) this.left.set(id, Date.now())
+          for (const id of this.listening) {
+            this.stages.delete(id)
+            this.left.delete(id)
+          }
           this.offerAgain()
         }
         else if (m.event === "paired") this.paired(m.id)
@@ -235,6 +247,17 @@ export class Radio {
     this.send({ op: "deny", id })
   }
 
+  /**
+   * The device `owner` once it listens again, when it stopped a moment ago (LEFT_MS): an idle or locked phone lets
+   * Bluetooth sleep, and the helper links it again within seconds. Waits `ms` at most; undefined when it does not.
+   */
+  async back(owner: string | undefined, ms = LINK_BACK_MS): Promise<string | undefined> {
+    const left = owner === undefined ? undefined : this.left.get(owner)
+    if (this.outdated || left === undefined || Date.now() - left > LEFT_MS) return undefined
+    for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(200)) if (this.statusOf(owner).phone) return owner
+    return this.statusOf(owner).phone
+  }
+
   /** Send one input report to the device `to`; an InputError when the phone does not take it. */
   async report(to: string | undefined, report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
     if (this.outdated) throw coded(new InputError(HELPER_OUTDATED), "helper_missing", "iphone.radio")
@@ -297,9 +320,12 @@ export class RadioView {
   }
 
   /** Send one input report to this phone; an InputError when it does not take it. */
-  report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
-    return this.radio.report(this.status.phone, report, data)
+  async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
+    return this.radio.report(this.status.phone ?? (await this.radio.back(this.phone.owner(), this.backMs)), report, data)
   }
+
+  /** How long a report waits for this phone when it stopped listening a moment ago: LINK_BACK_MS, shorter in tests. */
+  backMs = LINK_BACK_MS
 
   stop(): Promise<void> {
     return this.radio.drop(this)
