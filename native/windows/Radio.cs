@@ -63,6 +63,8 @@ sealed class Radio
     readonly Dictionary<string, int> lost = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listened = new(StringComparer.OrdinalIgnoreCase);
     const int LostLinks = 3;
+    /// Phones whose classic Bluetooth pairing with this PC was looked for, once each while the helper runs.
+    readonly HashSet<string> classicChecked = new(StringComparer.OrdinalIgnoreCase);
     string? lastReady;
     /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
     Windows.Devices.Radios.Radio? radio;
@@ -145,6 +147,7 @@ sealed class Radio
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var key = string.Join("\n", now);
         foreach (var id in now) { listened.Add(id); lost.Remove(id); }
+        foreach (var id in now) if (classicChecked.Add(id)) _ = DropClassic(id);
         Explain(now);
         if (!always && lastReady == key) return;
         lastReady = key;
@@ -241,6 +244,29 @@ sealed class Radio
     static readonly string Unbonded =
         $"the iPhone takes the Bluetooth link and drops it without listening: most likely it no longer has {Environment.MachineName} as a paired device. " +
         $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device. Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
+
+    const string Container = "System.Devices.ContainerId";
+
+    /// Windows also pairs the phone over classic Bluetooth (as a speaker and hands-free device) beside Manina's
+    /// keyboard and pointer, and the iPhone then lists this PC twice under My Devices, both under the PC's name. The
+    /// classic pairing is the same phone (the same container) and is no use to Manina: it is removed, and the iPhone
+    /// drops its entry with it.
+    static async Task DropClassic(string id)
+    {
+        try
+        {
+            var le = await DeviceInformation.CreateFromIdAsync(id, [Container]);
+            if (le.Properties.GetValueOrDefault(Container) is not Guid phone) return;
+            var classic = await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true), [Container]);
+            foreach (var d in classic)
+            {
+                if (d.Properties.GetValueOrDefault(Container) is not Guid other || other != phone) continue;
+                var result = await d.Pairing.UnpairAsync();
+                Program.Log($"classic pairing of {(id.Length > 17 ? id[^17..] : id)} removed: {result.Status}");
+            }
+        }
+        catch (Exception e) { Program.Log($"classic pairing: {e.Message}"); }
+    }
 
     /// A phone does not come back by itself to a keyboard that advertises: keep the link to each owner.
     void ReachPhones()
