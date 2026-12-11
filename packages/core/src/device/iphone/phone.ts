@@ -187,8 +187,16 @@ const NO_FOCUS =
  * Said when the pointer of a phone paired before this pairing attempt did not show: nothing is turned away for it,
  * and what was seen is said. `moving`: the screen changed by itself while the pointer was away.
  */
-function pointerHidden(name: string, moving: boolean): string {
+function pointerHidden(name: string, moving: boolean, still = false): string {
   const phone = `--phone iphone:${name}`
+  // Nothing at all changed while the pointer moved: with AssistiveTouch on, its button lights up when the pointer
+  // moves, so its being off is what to check first.
+  if (still)
+    return (
+      `the pointer of iphone:${name} did not show on the mirrored picture, and the picture did not change where the pointer went, nor anywhere else: ` +
+      `no AssistiveTouch button lit up. Turn AssistiveTouch on first: on the iPhone, Settings > Accessibility > Touch > AssistiveTouch. ` +
+      `Nothing was done, and the pairing is kept. If it is on: look with \`manina iphone shot FILE ${phone}\`, close what is in the way, then try again`
+    )
   return (
     `the pointer of iphone:${name} did not show on the mirrored picture: ` +
     (moving ? "the screen changed by itself meanwhile (a video, an animation, a list still searching). " : "the picture did not change where the pointer went. ") +
@@ -197,6 +205,11 @@ function pointerHidden(name: string, moving: boolean): string {
     "If it stays so, check that AssistiveTouch is on (Settings > Accessibility > Touch)"
   )
 }
+/**
+ * The share of the picture (below its top) that may change while the pointer moves and still count as no change:
+ * AssistiveTouch's button lighting up changes about 1% of it (pointing.ts), the pointer alone far less.
+ */
+const STILL = 0.003
 const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
 export const OTHER_DEVICE =
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
@@ -1157,6 +1170,8 @@ export class IPhone implements Device {
     }
     const sender = this.sender
     let moving = false
+    // Whether the picture stayed the same each time the pointer moved (no AssistiveTouch button lit up).
+    let still = true
     // Twice through both places, a second apart, outside a timed check (which looks again by itself): the first
     // pictures right after mirroring starts may not show the pointer yet.
     const places = [[500, 450], [300, 700]] as const
@@ -1176,6 +1191,7 @@ export class IPhone implements Device {
       // The pointer near the place, or (with a travel that is not this phone's yet) one pointer anywhere on the picture.
       const found = pointerAnywhere(away, there).at
       moving ||= movedShare(away, back) > 0.02
+      still &&= movedShare(away, there) < STILL && movedShare(there, back) < STILL
       if ((changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) || (found && changedNear(there, back, ...found) >= disc)) {
         this.checked = key
         this.checkNote = ""
@@ -1197,7 +1213,7 @@ export class IPhone implements Device {
     }
     if (this.radio.status.phone === device && device !== this.saved.pending) {
       // The device it has (paired before the server started, say): its pairing is kept.
-      this.checkNote = pointerHidden(this.saved.name, moving)
+      this.checkNote = pointerHidden(this.saved.name, moving, still && !moving)
       throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
     }
     if (this.radio.status.phone === device && timed && this.tried?.n === 1) {

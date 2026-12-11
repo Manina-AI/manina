@@ -32,6 +32,9 @@
   way in one step; from then on `manina update` keeps it up to date. `install.sh` replaces a `~/.local/bin/manina`
   link to another manina program (one unpacked by hand) instead of only printing the `ln -sf` line; a link to
   anything else is still left as it is.
+- iPhone: when the pointer of a phone paired before does not show and nothing on the mirrored picture changed while
+  it moved (no AssistiveTouch button lit up), the error and `manina doctor` say to turn AssistiveTouch on first
+  (Settings → Accessibility → Touch → AssistiveTouch), before closing what is over the screen.
 - On Linux, `manina`, `manina help` and `manina doctor` start with one line on what works there: Android phones over
   USB or wireless ADB, and an iPhone through a Mac or Windows PC running Manina (`manina remote connect`). It is not
   shown once a remote server is connected, nor in `--json`.
