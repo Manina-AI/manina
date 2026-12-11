@@ -172,6 +172,8 @@ const NOT_ENGLISH =
 const NOT_PINYIN =
   "the keyboard could not be brought to Simplified Pinyin: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
   "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
+const NO_FOCUS =
+  "no keyboard is on the screen and the text did not show, so no text field had the focus. Tap the field, check with `manina screen` that the keyboard came up, then type again"
 /**
  * Said when the pointer of a phone paired before this pairing attempt did not show: nothing is turned away for it,
  * and what was seen is said. `moving`: the screen changed by itself while the pointer was away.
@@ -1855,8 +1857,22 @@ export class IPhone implements Device {
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     if (/^[\x00-\x7f]*$/.test(text)) {
-      if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
-      return this.keys(text)
+      // The keyboard up is the field's focus; it is looked for twice, as it may be coming up. Some keyboards show
+      // nothing OCR reads: with none seen, the keys go in as they always did, and the read-back says if they landed.
+      let up = keyboardUp(await this.read())
+      if (!up) {
+        await Bun.sleep(600)
+        up = keyboardUp(await this.read())
+      }
+      if (up && !(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+      await this.keys(text)
+      // Read back as Chinese is, twice: keys lost on the way, or sent with no field to take them, would still say ok.
+      for (let look = 0; look < 2; look++) {
+        await Bun.sleep(600)
+        if (asciiSeen(await this.read(), text)) return
+      }
+      if (!up) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
+      throw coded(new InputError(`typed, but not seen on the screen afterwards: ${lastWord(text)}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
     }
     let field: { top: number; bottom: number } | undefined // the line the last part of Chinese composed on
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
@@ -1873,7 +1889,10 @@ export class IPhone implements Device {
         await keyed(i, piece)
         continue
       }
-      if (!(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
+      if (!(await this.setKeyboard("pinyin"))) {
+        if (!keyboardUp(await this.read())) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
+        throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
+      }
       await this.input("type " + letters(piece))
       let wanted = piece
       let mended = false
@@ -1974,6 +1993,29 @@ export class IPhone implements Device {
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
+
+/** A keyboard on the screen: one with letters (any language), or the pad of digits a number field brings up. */
+export function keyboardUp(tokens: Token[]): boolean {
+  if (keyboardLanguage(tokens) !== undefined) return true
+  return new Set(tokens.filter((t) => t.top > 0.55 && /^[0-9]$/.test(t.text.trim())).map((t) => t.text.trim())).size >= 6
+}
+
+/** The last word of ASCII text, the one read back: what came before it may have scrolled out of the field. */
+function lastWord(text: string): string {
+  return text.split(/\s+/).filter((word) => word.length > 2).at(-1) ?? ""
+}
+
+/**
+ * ASCII text read back on the screen: its last word of three characters or more (case, spaces, and letters OCR
+ * takes for one another aside), or a run of dots where a password field hides it. True when it has no such word.
+ */
+export function asciiSeen(tokens: Token[], text: string): boolean {
+  const word = lastWord(text)
+  if (!word) return true
+  if (tokens.some((t) => /[•●∙·*]{3,}/.test(t.text.replace(/\s/g, "")))) return true
+  const plain = (s: string) => s.toLowerCase().replace(/\s/g, "").replace(/0/g, "o").replace(/[1i|]/g, "l")
+  return plain(tokens.map((t) => t.text).join("")).includes(plain(word).slice(-12))
+}
 
 /**
  * What `type` says of characters no key here makes. Option-key accents on a US layout were not taken up: they
