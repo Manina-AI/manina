@@ -10,7 +10,7 @@ export type ExecFn = (command: string[]) => Promise<ExecResult>
 
 /** Default command runner using Bun.spawn. */
 export async function defaultExec(command: string[]): Promise<ExecResult> {
-  const proc = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" })
+  const proc = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", windowsHide: true })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
