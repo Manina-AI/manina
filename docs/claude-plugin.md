@@ -2,7 +2,8 @@
 
 `skills/` is a Claude Code plugin as well as the folder `manina skill install` copies from. The plugin holds the
 `phone` skill and nothing else (no MCP server, hooks or commands), so it does the same as `manina skill install
-claude`, but Claude Code installs and updates it.
+claude`, but Claude Code installs and updates it. The command line has an MCP server of its own, `manina mcp`, added
+with `claude mcp add` rather than through the plugin ([mcp.md](mcp.md)).
 
 ## Install
 

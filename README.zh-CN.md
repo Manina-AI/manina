@@ -38,7 +38,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 | **iPhone 画面** | **AirPlay 实时镜像**，直接投到你的 Mac 或 Windows 电脑 | 由签名的调试辅助程序（WebDriverAgent）截图 |
 | **iPhone 准备** | 蓝牙**配对一次**，从控制中心镜像 | Xcode、开发者模式、签名的辅助 App |
 | **模型** | **Manina 自己的手机模型**，专为在手机屏幕上定位和操作训练 | 通用视觉模型 |
-| **Coding agent** | `manina skill install`，支持 Claude Code 和 Codex | 不一定 |
+| **Coding agent** | `manina skill install`，支持 Claude Code 和 Codex；或 MCP server `manina mcp` | 不一定 |
 
 <sub>Android 帧耗时：同一任务在 Redmi Note 11 上跑四次，ABBA 交替（[测量方法](docs/phones.md)）。</sub>
 
@@ -156,6 +156,20 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 ```
 
 旧版 Claude Code：先 `/plugin marketplace add Manina-AI/manina`，再 `/plugin install manina@manina-ai`（[详见](docs/claude-plugin.md)，英文）。
+
+</details>
+
+<details>
+<summary>或者作为 MCP server 接入（Claude Code、Codex、Cursor 等）</summary>
+
+`manina mcp` 把同样的命令作为 MCP 工具提供：看屏幕、点击、输入、滑动、返回、回主屏、等待文字、列出手机，以及用 Manina 的模型 `run` 一整个目标。skill 和 MCP 二选一即可。
+
+```sh
+claude mcp add manina -- manina mcp      # Claude Code
+codex mcp add manina -- manina mcp       # Codex
+```
+
+Cursor 等其他客户端：`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`。先在终端里配对手机、登录。全部工具见 [docs/mcp.md](docs/mcp.md)（英文）。
 
 </details>
 

@@ -1,0 +1,10 @@
+# Smithery: `manina mcp` over stdio, from the npm package. It needs no settings or secrets; it lists its tools with no
+# phone connected, and each call says what is missing until a phone is paired (`manina iphone pair`) or on adb.
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+  commandFunction: |-
+    () => ({ command: 'npx', args: ['-y', 'manina', 'mcp'] })
+  exampleConfig: {}

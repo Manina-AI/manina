@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `manina mcp`: the phone commands as an MCP server on stdin and stdout, for Claude Code (`claude mcp add manina --
+  manina mcp`), Codex, Cursor and other MCP clients: `screen` (the picture itself), `tap`, `press`, `drag`, `swipe`,
+  `type`, `back`, `home`, `wait`, `find`, `devices`, `run`, `runs` and `stop`, each running the command of the same
+  name. `server.json`, `glama.json` and `smithery.yaml` describe it for MCP directories; the npm package names it
+  `io.github.Manina-AI/manina` (`mcpName`).
+
 ## 0.2.10 · 2026-12-11
 
 - `manina find` returns picture coordinates matching `manina screen` and `manina tap` on screens whose longer side is

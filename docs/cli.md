@@ -165,7 +165,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 
 ## Two ways to use the phone
 
-A coding agent gets both once `manina skill install` has put the skill where it reads skills. The skill tells the
+A coding agent gets both once `manina skill install` has put the skill where it reads skills, or through the MCP
+server `manina mcp` ([mcp.md](mcp.md)). The skill tells the
 agent to stop and ask you before it sends, posts, pays or deletes anything you did not ask for, and at a passcode.
 `manina skill show` prints the main instructions, and `manina skill uninstall` removes the skill.
 
@@ -475,6 +476,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 | `android [status] [--phone android:SERIAL]`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT` | an Android phone: whether it takes input, video or screenshots, how taps arrive; pairing and connecting over Wi-Fi (a wrapper over `adb pair` and `adb connect`) |
 | `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac or a Windows PC; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](../README.md#use-it-from-a-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
+| `mcp` | the commands above as an MCP server on stdin and stdout, for an agent that takes one (`claude mcp add manina -- manina mcp`): see [mcp.md](mcp.md) |
 | `telemetry [on\|off]` | [usage stats](data.md#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]`<br>`serve --idle [MINUTES\|default]` | the server (started when needed). One that a command started ends itself after 30 minutes in which no command, interface or page asked it anything and no task ran (2 hours while an iPhone still mirrors, since mirroring has to be chosen again on the phone after it); the next command starts it again. `serve --idle MINUTES` changes that for both, also for a server that is running, and `0` keeps it; `--idle default` goes back, `--idle` alone says what is set. `MANINA_IDLE=MINUTES` where the server starts comes before the setting. One you start yourself with `manina serve`, and the one that runs schedules, stay. `manina doctor` says how long it has been running and when it would end. `serve --ensure` prints its address and access token for a client |

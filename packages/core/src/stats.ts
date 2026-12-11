@@ -34,6 +34,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait",
   // a coding agent's skill for them, and what is in the way of using the phone
   "skill", "doctor",
+  // the same commands as an MCP server
+  "mcp",
   // the newest version, installed
   "update",
   "unknown",

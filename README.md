@@ -38,7 +38,7 @@ Manina looks at a live video of the phone's screen, not at screenshots, and acts
 | **iPhone screen** | **Live AirPlay mirroring** straight to your Mac or Windows PC | Screenshots from a signed debug helper (WebDriverAgent) |
 | **iPhone setup** | **Pair once** over Bluetooth, mirror from Control Centre | Xcode, Developer Mode, a signed helper app |
 | **Model** | **Manina's own phone model**, trained to locate and act on phone screens | A general-purpose vision model |
-| **Coding agents** | `manina skill install` for Claude Code and Codex | Varies |
+| **Coding agents** | `manina skill install` for Claude Code and Codex, or the MCP server `manina mcp` | Varies |
 
 <sub>Android frame times: the same task four times on a Redmi Note 11, ABBA ([how it is measured](docs/phones.md)).</sub>
 
@@ -170,6 +170,22 @@ Type this in Claude Code, not your shell, after installing Manina above. The plu
 ```
 
 On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai` ([more](docs/claude-plugin.md)).
+
+</details>
+
+<details>
+<summary>Or add it as an MCP server (Claude Code, Codex, Cursor and others)</summary>
+
+`manina mcp` gives the same commands as MCP tools: look at the screen, tap, type, swipe, back, home, wait, list the
+phones, and `run` a whole goal with Manina's model. Use it or the skill, not both.
+
+```sh
+claude mcp add manina -- manina mcp      # Claude Code
+codex mcp add manina -- manina mcp       # Codex
+```
+
+Cursor and other clients: `{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`. Pair the phone and
+sign in from a terminal first. More, with every tool: [docs/mcp.md](docs/mcp.md).
 
 </details>
 
