@@ -2027,6 +2027,9 @@ export class IPhone implements Device {
       const pinyin = !kana && candidates(tokens).some((t) => t.text.includes("你")) && !(there.includes("你") && bar(tokens) === there)
       await this.input("key backspace")
       await this.input("key backspace")
+      // Keyed as letters into a search field, "ni" brings the field's guess after it ("Manina ni — ..."), and the first
+      // backspace takes the guess: an n stayed in the text (on our test 13 Pro, in Spotlight, every time).
+      if (!kana && !pinyin && guessed(tokens) && !guessed(before)) await this.input("key backspace")
       await Bun.sleep(200)
       return kana ? "other" : pinyin ? "pinyin" : "english"
     }
@@ -2351,6 +2354,12 @@ export class IPhone implements Device {
     await Bun.sleep(500)
     return undefined
   }
+}
+
+/** A search field's guess after the letters "ni" keyed into it: "ni — Nike", read as one box or as "ni" and "—". */
+export function guessed(tokens: Token[]): boolean {
+  const ni = (t: Token) => /ni$/i.test(t.text.trim())
+  return tokens.some((t) => /ni\s*[—–]/i.test(t.text) || (/^[—–]/.test(t.text.trim()) && tokens.some((o) => ni(o) && Math.abs(o.top - t.top) < 0.01 && o.right <= t.left + 0.02)))
 }
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
