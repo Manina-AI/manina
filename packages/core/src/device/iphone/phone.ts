@@ -1157,7 +1157,11 @@ export class IPhone implements Device {
     }
     const sender = this.sender
     let moving = false
-    for (const [x, y] of [[500, 450], [300, 700]] as const) {
+    // Twice through both places, a second apart, outside a timed check (which looks again by itself): the first
+    // pictures right after mirroring starts may not show the pointer yet.
+    const places = [[500, 450], [300, 700]] as const
+    for (const [i, [x, y]] of (timed ? places : [...places, ...places]).entries()) {
+      if (i === places.length) await Bun.sleep(1000)
       await this.input("home")
       await Bun.sleep(500)
       const away = await this.gray(await this.frame())

@@ -212,3 +212,14 @@ test("a phone back on another phone's old address is let in by its id, and a sen
   expect(main.fake.status().stage).toContain("manina iphone pair main")
   clearTimeout((main.fake as any).looking)
 })
+
+test("a pointer not shown yet right after mirroring starts is looked for once more before the command is refused", async () => {
+  write(MAIN)
+  const main = phone("main")
+  // The first pass (three looks at each of two places) sees no change; the pointer shows from the second pass on.
+  let looks = 0
+  ;(main.fake as any).gray = async () => ({ width: 100, height: 200, data: new Uint8Array(100 * 200).fill(looks++ < 6 ? 0 : looks * 50) })
+  expect(await main.fake.verify()).toBe(true)
+  expect(looks).toBeGreaterThan(6)
+  expect(main.log.denied).toEqual([])
+}, 20_000)
