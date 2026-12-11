@@ -233,16 +233,14 @@ sealed class Radio
     {
         if (!owners.Contains(id) || listened.Remove(id)) { lost.Remove(id); return; }
         lost[id] = lost.GetValueOrDefault(id) + 1;
-        if (lost[id] >= LostLinks) Setup(Unbonded);
+        // Said for this phone alone: the PC's other phones may be fine.
+        if (lost[id] >= LostLinks) Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
     }
 
     /// What the person does when the iPhone dropped LostLinks links in a row without listening.
     static readonly string Unbonded =
         $"the iPhone takes the Bluetooth link and drops it without listening: most likely it no longer has {Environment.MachineName} as a paired device. " +
         $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device. Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
-
-    /// Whether an owner is known not to have this PC's bond any more: what to do is not covered by "reaching".
-    bool Forgotten() => owners.Any(id => lost.GetValueOrDefault(id) >= LostLinks);
 
     /// A phone does not come back by itself to a keyboard that advertises: keep the link to each owner.
     void ReachPhones()
@@ -273,7 +271,7 @@ sealed class Radio
                         s.MaintainConnection = true;
                         sessions[id] = s;
                     }
-                    lock (gate) if (!Forgotten()) Setup("reaching the iPhone");
+                    Setup("reaching the iPhone");
                 }
                 catch (Exception e)
                 {

@@ -67,6 +67,8 @@ export class Radio {
    * every report to that one. It is used as it was while this computer has one phone, and for none beside others.
    */
   private single = false
+  /** What happened to one phone alone (a stage the helper said with its id), until it listens. */
+  private stages = new Map<string, string>()
   readonly status = { radio: "starting", advertising: false, stage: "starting" }
 
   /** The radio this computer's phones share, started for the first one. */
@@ -107,6 +109,7 @@ export class Radio {
     if ((await Promise.race([old.exited, Bun.sleep(2000).then(() => undefined)])) === undefined) old.kill()
     radio.owners = [...owners]
     radio.offered = []
+    radio.stages.clear()
     radio.listening = []
     Object.assign(radio.status, { radio: "starting", advertising: false, stage: "starting" })
     radio.spawn(denied)
@@ -137,12 +140,16 @@ export class Radio {
         else if (m.event === "error") {
           this.status.radio = m.message
           this.status.advertising = false
-        } else if (m.event === "setup") this.status.stage = m.stage
+        } else if (m.event === "setup") {
+          if (typeof m.id === "string") this.stages.set(m.id, m.stage)
+          else this.status.stage = m.stage
+        }
         else if (m.event === "hid") {
           // A helper built before there could be several phones says `ready` as true or false, with the one device
           // its reports go to.
           this.single = typeof m.ready === "boolean"
           this.listening = Array.isArray(m.ready) ? m.ready : m.ready === true && typeof m.id === "string" ? [m.id] : []
+          for (const id of this.listening) this.stages.delete(id)
           this.offerAgain()
         }
         else if (m.event === "paired") this.paired(m.id)
@@ -200,7 +207,8 @@ export class Radio {
   statusOf(owner: string | undefined): RadioStatus {
     if (this.outdated) return { ...this.status, radio: HELPER_OUTDATED, advertising: false, ready: false }
     const ready = Boolean(owner && this.listening.includes(owner))
-    return { ...this.status, ready, phone: ready ? owner : undefined }
+    const stage = (owner && this.stages.get(owner)) || this.status.stage
+    return { ...this.status, stage, ready, phone: ready ? owner : undefined }
   }
 
   /** The devices that paired as this computer's phones, from now on. */

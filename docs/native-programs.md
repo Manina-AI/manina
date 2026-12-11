@@ -70,7 +70,7 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"radio","state":N}` | The Bluetooth adapter's state: 0 unknown, 1 resetting, 2 unsupported, 3 permission denied, 4 powered off, 5 powered on. |
 | `{"event":"advertising"}` | Visible to phones now. |
 | `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
-| `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. |
+| `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. With `"id":ID`, it is about that phone alone, and stays its stage until it listens (the Windows helper says so when a paired phone keeps dropping the link without listening). |
 | `{"event":"hid","ready":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. On every change, and after `state`. |
 | `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. |
 | `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |

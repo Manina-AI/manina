@@ -102,3 +102,27 @@ test("started again, the helper is told the phones and refusals there are now, a
   // The last init: the first helper may write its own after the file was emptied, if it reads it late.
   expect(sent.findLast((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
 })
+
+test("a stage said for one phone is that phone's alone: another phone keeps the radio's own, and it ends once the phone listens", async () => {
+  writeFileSync(join(dir, "stage-helper"), `#!/bin/sh
+echo '{"event":"setup","stage":"reaching the iPhone"}'
+echo '{"event":"setup","stage":"drops the link without listening","id":"B"}'
+echo '{"event":"hid","ready":["A"]}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"op":"accept","on":true'*) echo '{"event":"hid","ready":["A","B"]}' ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "stage-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "stage-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A", "B"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  const b = radio.view({ owner: () => "B", paired: () => {} })
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+  expect([a.status.stage, b.status.stage]).toEqual(["reaching the iPhone", "drops the link without listening"])
+  b.accept(true)
+  for (let i = 0; i < 100 && !b.status.ready; i++) await Bun.sleep(10)
+  expect(b.status.stage).toBe("reaching the iPhone")
+  await Promise.all([a.stop(), b.stop()])
+})
