@@ -1931,6 +1931,8 @@ export class IPhone implements Device {
     const read = keyboardLanguage(before)
     const said = read === "pinyin" ? pinyinKeys(before) : read === "english" && before.some((t) => t.top > 0.6 && /^space$/i.test(t.text.trim()))
     if (read === undefined || said || (read === "other" && letterKeys(before) < 5)) return read
+    const corner = spaceMark(await this.gray(shown))
+    if (corner) return corner
     // 你 first in the bar over the keys, a bar that changed (the bar's guesses after the last text may hold 你 too); with
     // no bar read, 你 more often over the keys than before.
     const ni = (tokens: Token[]) => tokens.filter((t) => t.top > 0.3 && t.text.includes("你")).length
@@ -2211,12 +2213,12 @@ export class IPhone implements Device {
           // A PC's text recognition misreads small characters of the bar (王 as 亡): it is read again at twice its size.
           const again = await this.barAgain(tokens)
           found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
-          // Still not read right (王玥 as 亡月, on our test phone at either size): a candidate as long as the whole run,
-          // of the same pinyin, is taken for it.
+          // Still not read right (王玥 as 亡月, on our test phone at either size): the one candidate as long as the whole
+          // run and of its pinyin is taken for it; the read-back says if it could not be confirmed.
           if (!found && !single) {
             const sounds = (list: Token[]) => {
-              const index = list.findIndex((t) => [...t.text].length === [...wanted].length && letters(t.text) === letters(wanted))
-              return index < 0 ? undefined : { index, token: { ...list[index]!, text: wanted } }
+              const like = list.flatMap((t, index) => ([...t.text].length === [...wanted].length && letters(t.text) === letters(wanted) ? [index] : []))
+              return like.length === 1 ? { index: like[0]!, token: { ...list[like[0]!]!, text: wanted } } : undefined
             }
             found = sounds(bar) ?? sounds(again)
           }
@@ -2259,13 +2261,18 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const lost = (tokens: Token[]) => {
       const shown = tokens.map((token) => token.text).join("")
-      // On a PC a run of Chinese read wrong is found by its pinyin (亡月 for 王玥).
-      const heard = this.pc ? letters(shown.replace(/[^㐀-䶿一-鿿]/g, "")) : ""
-      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece) && !(kind === "han" && heard && heard.includes(letters(piece)))).map(([, piece]) => piece)
+      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
     }
     let missing = lost(await this.read())
-    // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size.
-    if (missing.length && this.pc) missing = lost(await this.readSharp())
+    if (missing.length && this.pc) {
+      // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size. A
+      // run still read only as other characters of its pinyin (亡月 for 王玥) is typed, but not confirmed.
+      const sharp = await this.readSharp()
+      missing = lost(sharp)
+      const heard = letters(sharp.map((t) => t.text).join("").replace(/[^㐀-䶿一-鿿]/g, ""))
+      const unsure = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && heard.includes(letters(piece)))
+      if (unsure.length && unsure.length === missing.length) throw coded(new InputError(`typed, but not confirmed: the screen reads ${unsure.join(", ")} as other characters of the same pinyin. Look with \`manina screen FILE\` to check it. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+    }
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
   }
 
@@ -2340,6 +2347,20 @@ export class IPhone implements Device {
     await Bun.sleep(500)
     return undefined
   }
+}
+
+/**
+ * The keyboard a PC's text recognition cannot name, from the small mark in the space bar's right corner: A on the
+ * English keyboard, 拼 on pinyin's, which has more than twice the ink (on our test phone, 2.3% of the box against 5.3%).
+ * Undefined when the box shows neither clearly (another phone's layout, another keyboard): then it is asked by typing.
+ */
+function spaceMark(g: Gray): "english" | "pinyin" | undefined {
+  const [x0, x1, y0, y1] = [Math.floor(0.67 * g.width), Math.floor(0.75 * g.width), Math.floor(0.885 * g.height), Math.floor(0.92 * g.height)]
+  const box: number[] = []
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) box.push(g.data[y * g.width + x]!)
+  const bg = [...box].sort((a, b) => a - b)[box.length >> 1]!
+  const ink = box.filter((v) => Math.abs(v - bg) > 35).length / box.length
+  return ink > 0.012 && ink < 0.03 ? "english" : ink > 0.043 && ink < 0.08 ? "pinyin" : undefined
 }
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
