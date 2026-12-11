@@ -1,7 +1,8 @@
 // The command run, for the usage stats: its name and subcommand only, never anything else typed, and when it
 // failed, what failed as codes.
 
-import { codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, httpStatus, oneOf, STAGES, SUBCOMMANDS, WITH_SUBCOMMAND, type Props } from "@manina/core"
+import { resolve, sep } from "node:path"
+import { codingAgent, configDirPath, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, httpStatus, oneOf, STAGES, SUBCOMMANDS, WITH_SUBCOMMAND, type FailureCode, type Props } from "@manina/core"
 import { ServerError } from "@manina/client"
 import { UsageError } from "./args.ts"
 import { BACKGROUND } from "@manina/server"
@@ -43,8 +44,31 @@ export function commandFailure(error: unknown, run?: ReturnType<typeof runFailur
   }
   // fetch's own failure: nothing answered.
   if (error instanceof TypeError) return { failure_code: "server_unreachable", failure_stage: "cli", error_class: "TypeError" } as const
-  const { code, stage, errorClass, status } = describeFailure(error, { code: "other", stage: "cli" })
+  const described = describeFailure(error, { code: "other", stage: "cli" })
+  const { stage, errorClass, status } = described
+  const code: FailureCode = described.code === "other" ? systemFailure(error) ?? "other" : described.code
   return { failure_code: code, failure_stage: stage, error_class: oneOf(ERROR_CLASSES, errorClass, "other"), ...(status ? { http_status: status } : {}) }
+}
+
+/**
+ * What an error from the system says (its errno, on it or a cause), as a code, never its path: refused in the config
+ * dir or a folder it is in (a home that is not the person's, or read-only) is told from refused anywhere else.
+ */
+function systemFailure(error: unknown) {
+  for (let at = error, depth = 0; at && depth < 5; at = (at as { cause?: unknown }).cause, depth++) {
+    const { code: errno, syscall, path } = at as { code?: unknown; syscall?: unknown; path?: unknown }
+    if (typeof errno !== "string" || typeof syscall !== "string") continue
+    if (["EACCES", "EPERM", "EROFS"].includes(errno)) return typeof path === "string" && inConfig(path) ? ("config_unwritable" as const) : ("permission_denied" as const)
+    if (["ENOSPC", "EDQUOT"].includes(errno)) return "disk_full" as const
+    return "os_error" as const
+  }
+  return undefined
+}
+
+/** Whether `path` is the config dir, a folder it is in, or in it. */
+function inConfig(path: string): boolean {
+  const [dir, at] = [resolve(configDirPath()), resolve(path)]
+  return dir === at || dir.startsWith(at.endsWith(sep) ? at : at + sep) || at.startsWith(dir + sep)
 }
 
 /**

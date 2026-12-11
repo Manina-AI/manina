@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- When the Manina server does not start within 10 seconds, the error now shows the last lines it wrote to
+  `server.log`, not just the file's path. The usage stats tell a command that failed this way, or because the
+  config folder could not be made or written, the disk was full, or another system error, apart from other failures
+  (codes only, never a path or a message).
+
 ## 0.2.13 · 2026-12-12
 
 - iPhone taps from a Mac: a pointer that lands far from the place is looked for anywhere on the picture and

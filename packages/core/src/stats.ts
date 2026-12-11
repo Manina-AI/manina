@@ -91,6 +91,10 @@ export const FAILURES = [
   "not_done",
   // a command: typed wrong, or the server could not be reached or refused it
   "usage", "server_unreachable", "server_refused",
+  // ... or failed on this computer: the server did not start in time, the config dir (or a folder it is in) cannot
+  // be made or written (EACCES, EPERM, EROFS), something else cannot, the disk is full, or another error from the
+  // system (an errno)
+  "server_not_started", "config_unwritable", "permission_denied", "disk_full", "os_error",
   "other",
 ] as const
 export type FailureCode = (typeof FAILURES)[number]
@@ -102,7 +106,7 @@ export const STAGES = [
   "iphone.host", "iphone.frame", "iphone.video", "iphone.ocr", "iphone.radio", "iphone.input", "iphone.open", "iphone.keyboard", "iphone.type",
   "android.adb",
   "provider.http", "provider.chat", "provider.answer", "manina.api", "manina.session",
-  "cli", "server", "other",
+  "cli", "server", "server.start", "other",
 ] as const
 export type Stage = (typeof STAGES)[number]
 

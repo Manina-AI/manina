@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
-import { openSync } from "node:fs"
+import { openSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, VERSION, type Way } from "@manina/core"
+import { coded, configDir, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
@@ -92,16 +92,28 @@ async function start(): Promise<ServerInfo> {
   if (old && (await busy(old))) return old
   const service = old?.schedules && servicePid() === old.pid
   if (old) await stopServer()
+  const log = join(configDir(), "server.log")
+  const before = statSync(log, { throwIfNoEntry: false })?.size ?? 0
   if (service) installService(serveCommand(true))
   else {
-    const log = openSync(join(configDir(), "server.log"), "a", 0o600)
-    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true, windowsHide: true }).unref()
+    const out = openSync(log, "a", 0o600)
+    Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", out, out], detached: true, windowsHide: true }).unref()
   }
   for (let i = 0; i < 100; i++) {
     await Bun.sleep(100)
     if ((info = await current())) return info
   }
-  throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
+  const last = lastLines(log, before, 5)
+  throw coded(new Error(`the manina server did not start in 10 seconds: see ${log}${last ? `, which ends:\n${last}` : ""}`), "server_not_started", "server.start")
+}
+
+/** The last `count` lines that are not empty written to a file past `from`, or "": what a person reads first. */
+function lastLines(file: string, from: number, count: number): string {
+  try {
+    return readFileSync(file).subarray(from).toString("utf8").split("\n").filter((line) => line.trim()).slice(-count).map((line) => "  " + line).join("\n")
+  } catch {
+    return ""
+  }
 }
 
 /** The running server, if there is one. */

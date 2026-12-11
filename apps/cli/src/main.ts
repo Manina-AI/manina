@@ -1,4 +1,4 @@
-import { MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
+import { coded, MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
@@ -357,7 +357,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
 async function ensureServer(connectTo: (way?: Way) => Promise<Connection>): Promise<ServerInfo> {
   await connectTo()
   const info = await running()
-  if (!info) throw new Error("the manina server did not start")
+  if (!info) throw coded(new Error("the manina server did not start"), "server_not_started", "server.start")
   return info
 }
 
