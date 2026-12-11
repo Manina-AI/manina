@@ -57,6 +57,12 @@ sealed class Radio
     readonly Dictionary<string, (int count, DateTime last)> asked = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> sending = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> pairing = new(StringComparer.OrdinalIgnoreCase);
+    /// Links to each owner that ended before it listened, one after another; and the owners that listened on the
+    /// link that is up now. An iPhone that no longer has this PC's bond takes the link and drops it without ever
+    /// subscribing, and Windows makes a new one at once: without counting, it says "reaching the iPhone" forever.
+    readonly Dictionary<string, int> lost = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> listened = new(StringComparer.OrdinalIgnoreCase);
+    const int LostLinks = 3;
     string? lastReady;
     /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
     Windows.Devices.Radios.Radio? radio;
@@ -138,6 +144,7 @@ sealed class Radio
             ? (SinglePhone() is { } one ? [one] : new List<string>())
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var key = string.Join("\n", now);
+        foreach (var id in now) { listened.Add(id); lost.Remove(id); }
         Explain(now);
         if (!always && lastReady == key) return;
         lastReady = key;
@@ -209,13 +216,33 @@ sealed class Radio
             lock (gate)
             {
                 // A suspend said on a link that is gone is not carried to the next: iOS need not say it is back.
-                if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected) suspended.Remove(id);
+                if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
+                {
+                    suspended.Remove(id);
+                    LinkEnded(id);
+                }
                 Dropped();
                 ReachPhones();
             }
         };
         return d;
     }
+
+    /// A link to an owner ended: one that never listened on it counts toward the bond being gone on the phone.
+    void LinkEnded(string id)
+    {
+        if (!owners.Contains(id) || listened.Remove(id)) { lost.Remove(id); return; }
+        lost[id] = lost.GetValueOrDefault(id) + 1;
+        if (lost[id] >= LostLinks) Setup(Unbonded);
+    }
+
+    /// What the person does when the iPhone dropped LostLinks links in a row without listening.
+    static readonly string Unbonded =
+        $"the iPhone takes the Bluetooth link and drops it without listening: most likely it no longer has {Environment.MachineName} as a paired device. " +
+        $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device. Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
+
+    /// Whether an owner is known not to have this PC's bond any more: what to do is not covered by "reaching".
+    bool Forgotten() => owners.Any(id => lost.GetValueOrDefault(id) >= LostLinks);
 
     /// A phone does not come back by itself to a keyboard that advertises: keep the link to each owner.
     void ReachPhones()
@@ -246,7 +273,7 @@ sealed class Radio
                         s.MaintainConnection = true;
                         sessions[id] = s;
                     }
-                    Setup("reaching the iPhone");
+                    lock (gate) if (!Forgotten()) Setup("reaching the iPhone");
                 }
                 catch (Exception e)
                 {
