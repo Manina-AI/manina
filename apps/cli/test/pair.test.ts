@@ -202,3 +202,24 @@ test("piped stdout gets the last line when the phone mirrors, even with the bloc
   expect(doneLine(done, true, true)).toBe("")
   expect(doneLine(done, false, true)).toContain("is paired and mirroring")
 })
+
+test("connected with no picture: what is wrong on this computer comes first, with what to do about it", async () => {
+  const { mirrorDiagnosis } = await import("../src/mirrorcheck.ts")
+  const lines = mirrorDiagnosis(
+    {
+      windows: true,
+      receiver: "Manina",
+      listed: true,
+      addresses: [{ name: "WLAN", address: "10.0.0.5" }],
+      network: { name: "Home", category: "Public" },
+      receiverPath: "C:\\manina\\native\\receiver.exe",
+      firewall: "blocked",
+    },
+    12,
+  )
+  expect(lines[0]).toBe("No picture 12 s after Bluetooth connected. Checked on this PC:")
+  expect(lines[1]).toStartWith("  1. ✕ Windows Firewall blocks the receiver on this Public network")
+  expect(lines[1]).toContain("-Program 'C:\\manina\\native\\receiver.exe' -Action Allow")
+  expect(lines.join("\n")).toContain("this PC is at 10.0.0.5 (WLAN), on the network “Home”")
+  expect(lines.at(-1)).toContain("Control Centre → Screen Mirroring → “Manina”")
+})
