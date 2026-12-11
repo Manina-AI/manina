@@ -134,6 +134,15 @@ test("a place where the pointer does not show (over an icon) is left out, and th
   expect(close(raw().measured, X, 3)).toBe(true)
 })
 
+test("the first move measures and saves the short pointer travel of an iPhone 14 Pro", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const real: Travel = [-20, 139, 301]
+  const { fake } = phone(real, "still", { hidden: ([x, y]) => x > 750 || y > 850 })
+  expect(await moves(fake)).toBe(true)
+  expect(fake.status().pointer?.from).toBe("measured")
+  expect(close(raw().measured, real, 3)).toBe(true)
+})
+
 test("a phone whose travel is not the default's is measured before the first command that moves the pointer, and saved; only the pointer moves", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, sent } = phone(X)

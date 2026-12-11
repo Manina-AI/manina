@@ -331,10 +331,11 @@ runs on two phones go at once and two on one phone do not.
   the pointer moves. Each look sends the pointer from home to one of four places (`AIM`: a quarter in from each
   side) in one move, as a tap's first aim does, and finds it anywhere on the picture (`pointerAnywhere`, once two
   looks 150 ms apart agree: the picture comes up to 370 ms after the move ends). The first round aims with the
-  travel in use; a straight line through every look so far (x0, width, height; y through home; `fitAmong` leaves
-  out the look farthest off while more than four are left) gives the next travel, and the next round aims with it,
-  at three of the places seen (two across, one down: a place less to go to). A round with three places seen, all
-  within 6 units, is saved (`landed`: over an icon the pointer is no disc); three rounds at most. It takes about
+  travel in use. If too few places are seen or the fitted travel is implausible, it retries that round with half
+  the travel while the smaller width is at least 100 units. A straight line through the samples (x0, width,
+  height; y through home; `fitAmong` leaves out the look farthest off while more than four are left) gives the
+  next travel. The next round aims with it at three of the places seen (two across, one down). A round with at least
+  three places seen, all within 6 units, is saved (`landed`: over an icon the pointer is no disc). It takes about
   12 s (*tried*: 12.0–12.3 s on the 15 Pro Max and the iPhone X, seven places at ~1.7 s each: `home` ~0.33 s, the
   rest, a move of 0.3–0.9 s at the speed the travel holds for, and two looks once the picture caught up). It came
   to `-72 552 1189` / `-71 551 1189` on the 15 Pro Max (first aim 2–3 units off; with the default 4–10) and

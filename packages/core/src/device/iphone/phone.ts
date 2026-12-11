@@ -16,7 +16,7 @@ import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letters, lineOf, pinyinKeys, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
-import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
+import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
@@ -148,7 +148,7 @@ const FAR_IN_A_ROW = 3
 
 /** Whether three numbers can be a pointer's travel: x0 within the width, and the width and height a screen's. */
 export function travelOk(t: readonly number[]): t is [number, number, number] {
-  return t.length === 3 && t.every(Number.isInteger) && t[1]! >= 100 && t[1]! <= 4000 && t[2]! >= 100 && t[2]! <= 8000 && Math.abs(t[0]!) < t[1]!
+  return t.length === 3 && t.every(Number.isInteger) && t[1]! >= MIN_TRAVEL_WIDTH && t[1]! <= 4000 && t[2]! >= 100 && t[2]! <= 8000 && Math.abs(t[0]!) < t[1]!
 }
 
 /**
@@ -1353,7 +1353,6 @@ export class IPhone implements Device {
     let places = AIM.map((_, i) => i)
     // How far off each of the four places was aimed (-1: not seen, or not aimed at).
     const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
-    let halved = false
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       // Made by itself, it does not hold the command up for long (MEASURE_BUDGET).
       if (Date.now() - started > budget) throw fail(`it took over ${Math.round(budget / 1000)} s`)
@@ -1367,15 +1366,6 @@ export class IPhone implements Device {
         if (extra.moving) throw fail(extra.moving)
         places = [...places, ...more]
         aimed = { samples: [...aimed.samples, ...extra.samples] }
-      }
-      // A pointer much faster than the travel in use (a faster tracking speed) sends most places past the screen's
-      // edges, where nothing is seen: the first round is made again, once, with half the travel.
-      if (round === 0 && !halved && aimed.samples.filter(Boolean).length < 3) {
-        halved = true
-        travel = travel.map((v) => Math.round(v / 2)) as Travel
-        places = AIM.map((_, i) => i)
-        round--
-        continue
       }
       aimedAt += places.length
       const off = aimed.samples.map((s, k) => (s ? aimOff(travel, SPOTS[places[k]!]!, s.seen) : Infinity))
@@ -1394,6 +1384,15 @@ export class IPhone implements Device {
       before ??= { travel: first, off: offs(byPlace) }
       samples.push(...aimed.samples.filter((s): s is Sample => Boolean(s)))
       const fit = fitAmong(samples)
+      // A fast pointer can hit the edges even at half the starting travel. Take fresh looks closer to home.
+      if (round === 0 && travel[1] >= 2 * MIN_TRAVEL_WIDTH && (!fit || !plausible(fit.travel))) {
+        travel = travel.map((v) => Math.round(v / 2)) as Travel
+        places = AIM.map((_, i) => i)
+        samples.length = 0
+        aimedAt = 0
+        round--
+        continue
+      }
       if (!fit) throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
       if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`)
       // A look that is off the line (the pointer half melted into an icon) does not end the measurement while rounds
