@@ -35,9 +35,11 @@ a place on a picture is one phone's; only a run takes it. `wait` is the CLI
 
 One folder serves both agents. It keeps to what both read:
 
-- `SKILL.md` starts with frontmatter that has `name` and `description` and nothing else. `name` is the folder's
-  name. (Claude Code takes more fields; Codex's documentation names these two; the open format at agentskills.io
-  limits `name` to 64 lower-case letters, digits and hyphens and `description` to 1024 characters.)
+- `SKILL.md` starts with frontmatter that has `name`, `description` and `metadata` and nothing else. `name` is the
+  folder's name. (Claude Code takes more fields; Codex's documentation names the first two; the open format at
+  agentskills.io limits `name` to 64 lower-case letters, digits and hyphens and `description` to 1024 characters,
+  and allows `metadata`.) `metadata` is one line of JSON for OpenClaw and ClawHub: the skill needs the `manina`
+  program, which `npm i -g manina` installs. See [Skill directories](#skill-directories).
 - Other files are linked from `SKILL.md` with relative links, and read by the agent only when it follows one.
 
 Read on 2026-12-02: Claude Code's skills at code.claude.com/docs/en/skills, Codex's at
@@ -71,10 +73,24 @@ same `--to`) takes out only the plain files that note lists and the directories 
 one unless given `--force`, never takes out someone else's skill, a link or a file named `phone`, and says nothing
 when nothing is there.
 
+## Skill directories
+
+The same folder is what the public skill directories list. None of them needs a file of its own:
+
+| Directory | How the skill gets there |
+|---|---|
+| skills.sh | Lists a repository once someone installs from it with `npx skills add Manina-AI/manina` (the `skills` command finds `skills/phone/`); installs counted that way rank it. |
+| SkillsMP | Finds `SKILL.md` files in public GitHub repositories on its own, from two stars up. Nothing to submit. |
+| ClawHub | Published from the folder by the Manina account: `clawhub skill publish skills/phone --slug manina-phone --name "Manina phone use" --version <release> --categories automation,development`, again at each release. ClawHub releases what it hosts under MIT-0. It reads `metadata` for the program the skill needs. |
+| Claude Marketplaces | Lists skills from skills.sh and GitHub, and plugin marketplaces from `.claude-plugin/marketplace.json` (see [claude-plugin.md](claude-plugin.md)). |
+
+Each copies `skills/phone/` as it is, so a change to the skill reaches them as it reaches `manina skill install`:
+skills.sh and SkillsMP from `main`, ClawHub at the next publish.
+
 ## Keeping it true
 
-`apps/cli/test/skill.test.ts` fails when: the frontmatter has another field or `name` is not the folder's; a file
-of the skill is not in the program, or a link in it goes nowhere; a `manina` command the skill shows is not
+`apps/cli/test/skill.test.ts` fails when: the frontmatter has another field, `metadata` does not name `manina` as
+the program the skill needs, or `name` is not the folder's; a file of the skill is not in the program, or a link in it goes nowhere; a `manina` command the skill shows is not
 taken, as written, by this program's own argument parsing (each is run with a stand-in for the server, and has to
 reach it without a usage error); `install` writes over a skill that is not Manina's, or `uninstall` takes out more
 than it wrote (each run in a home of its own).

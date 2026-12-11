@@ -144,6 +144,8 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 然后新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
 
+其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
+
 <details>
 <summary>或者装成 Claude Code 插件</summary>
 
