@@ -471,6 +471,8 @@ export class IPhone implements Device {
   private pictureLag = 100
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
+  /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
+  private placed = new Set<string>()
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -2118,6 +2120,7 @@ export class IPhone implements Device {
     const { pieces, dropped } = runs(text)
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
+    this.placed = new Set()
     if (/^[\x00-\x7f]*$/.test(text)) {
       // The keyboard up is the field's focus; it is looked for twice, as it may be coming up. Some keyboards show
       // nothing OCR reads: with none seen, the keys go in as they always did, and the read-back says if they landed.
@@ -2198,7 +2201,7 @@ export class IPhone implements Device {
           // characters after it were composed into the wrong place.
           const top = keysTop(tokens) ?? 0.6
           const inText = (list: Token[]) => list.some((t) => t.bottom < top - 0.09 && t.text.includes(taken!))
-          if (!inText(tokens) && !(this.pc && inText(await this.readSharp()))) {
+          if (!this.placed.has(taken) && !inText(tokens) && !(this.pc && inText(await this.readSharp()))) {
             await this.input("key esc")
             throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
           }
@@ -2261,7 +2264,9 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const lost = (tokens: Token[]) => {
       const shown = tokens.map((token) => token.text).join("")
-      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
+      // A character the model placed is left out of the run looked for: the PC cannot read it.
+      const read = (piece: string) => shown.includes(piece) || (this.placed.size > 0 && [...piece].every((c) => this.placed.has(c) || shown.includes(c)))
+      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !read(piece)).map(([, piece]) => piece)
     }
     let missing = lost(await this.read())
     if (missing.length && this.pc) {
@@ -2341,8 +2346,17 @@ export class IPhone implements Device {
     await this.tapAt(...at)
     await Bun.sleep(800)
     const shown = (await this.read()).filter((t) => t.top > row - 0.02).sort((a, b) => a.top - b.top || a.left - b.left)
-    const found = chooseChar(shown, char) ?? (await this.panelStrips(await this.frame(), row, char))
+    const frame = await this.frame()
+    const found = chooseChar(shown, char) ?? (await this.panelStrips(frame, row, char))
     if (found) return found
+    // A PC's text recognition does not know some rare characters at all (玥, read as 明 on our test phone): the model
+    // that finds things on the screen is asked for its cell.
+    const spot = this.pc && this.locate ? await this.locate(frame, `the cell with exactly the Chinese character ${char} in the open panel of candidates over the keyboard`).catch(() => undefined) : undefined
+    if (spot && spot[1] / 1000 > row - 0.03) {
+      this.placed.add(char)
+      const [x, y] = [spot[0] / 1000, spot[1] / 1000]
+      return { index: -1, token: { text: char, left: x - 0.01, right: x + 0.01, top: y - 0.01, bottom: y + 0.01 } as Token }
+    }
     await this.tapAt(...at)
     await Bun.sleep(500)
     return undefined
