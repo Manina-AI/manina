@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test"
-import { androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { expect, spyOn, test } from "bun:test"
+import { adb, androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -97,4 +97,14 @@ test("control messages are framed as scrcpy 3.3.3 reads them", () => {
   expect([...message.startApp("?计算器")].slice(0, 2)).toEqual([16, 10])
   expect([...keyReport(2)]).toEqual([2, 2])
   expect([...touchReport(true, 1079, 0, 1080, 2400)].slice(0, 7)).toEqual([1, 3, 0, 0xff, 0x7f, 0, 0])
+})
+
+test("adb runs without a console window of its own on Windows (it is polled every few seconds)", async () => {
+  const spawn = spyOn(Bun, "spawn").mockImplementation((() => ({ stdout: new Response("").body, stderr: new Response("").body, exited: Promise.resolve(0) })) as never)
+  try {
+    await adb(["devices", "-l"])
+    expect(spawn.mock.calls[0]![1]).toMatchObject({ windowsHide: true })
+  } finally {
+    spawn.mockRestore()
+  }
 })

@@ -28,7 +28,7 @@ export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
 export const adb: Adb = async (args, signal) => {
   let child
   try {
-    child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", signal })
+    child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
   } catch {
     throw new Error("adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)")
   }

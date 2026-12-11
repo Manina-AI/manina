@@ -21,7 +21,7 @@ export function describeAndroid(s: AndroidStatus): string {
 async function adbHere(args: string[]): Promise<{ ok: boolean; said: string }> {
   let child
   try {
-    child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe" })
+    child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
   } catch {
     throw new Error("adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)")
   }

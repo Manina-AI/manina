@@ -147,7 +147,7 @@ function firstBytes(socket: Socket): Promise<Buffer | undefined> {
 }
 
 async function adbOut(serial: string, args: string[]): Promise<string> {
-  const child = Bun.spawn(["adb", "-s", serial, ...args], { stdout: "pipe", stderr: "pipe" })
+  const child = Bun.spawn(["adb", "-s", serial, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
   if (code !== 0) throw new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
   return out.trim()
@@ -185,7 +185,7 @@ export class Scrcpy {
     const scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, "0")
     const port = Number(await adbOut(serial, ["forward", "tcp:0", `localabstract:scrcpy_${scid}`]))
     const args = [`scid=${scid}`, "log_level=info", "audio=false", "tunnel_forward=true", "video_codec=h264", "max_fps=60", "cleanup=true", "clipboard_autosync=false"]
-    const server = Bun.spawn(["adb", "-s", serial, "shell", `CLASSPATH=${REMOTE} app_process / com.genymobile.scrcpy.Server ${VERSION} ${args.join(" ")}`], { stdout: "pipe", stderr: "pipe", stdin: "ignore" })
+    const server = Bun.spawn(["adb", "-s", serial, "shell", `CLASSPATH=${REMOTE} app_process / com.genymobile.scrcpy.Server ${VERSION} ${args.join(" ")}`], { stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
     const lines: string[] = []
     const pending: Packet[] = []
     let session: Scrcpy | undefined
