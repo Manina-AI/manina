@@ -8,7 +8,7 @@ import { ocr, type Token } from "../view.ts"
 import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { logLine } from "../../log.ts"
-import { grayFromPng, type Gray } from "../../pixels.ts"
+import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
@@ -16,7 +16,7 @@ import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts
 import { InputError, Pointer, shown } from "./hid.ts"
 import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letters, lineOf, pinyinKeys, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
-import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
+import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
@@ -1390,7 +1390,18 @@ export class IPhone implements Device {
       const byPlace: (number | undefined)[] = []
       places.forEach((i, k) => (byPlace[i] = Number.isFinite(off[k]!) ? Math.round(off[k]!) : -1))
       // The travel in use at first is not taken as measured: it may be another phone's that happens to land close.
-      if (round > 0 && landed(off)) {
+      // Two places seen are enough, each a little further off than AIM_UNITS too, when every look so far lies on one
+      // line: over the rows of a list the pointer melts into them and shows at few places, and a look half on a row
+      // is a few units off (on our test phone, measuring on a Settings page failed for want of a third place, or
+      // with an aim 6 units off, while the line through every look agreed). A tap corrects what is left.
+      const agreeing = (() => {
+        const seen = off.filter(Number.isFinite)
+        if (seen.length < 2 || !seen.every((units) => units <= AIM_UNITS * 1.5)) return false
+        const all = [...samples, ...aimed.samples.filter((s): s is Sample => Boolean(s))]
+        const fit = all.length >= 5 ? fitTravel(all) : undefined
+        return Boolean(fit && fit.off <= FIT_UNITS && plausible(fit.travel))
+      })()
+      if (round > 0 && (landed(off) || agreeing)) {
         const seconds = Math.round((Date.now() - started) / 100) / 10
         this.save({ measured: travel })
         this.farAims = 0
@@ -1891,16 +1902,21 @@ export class IPhone implements Device {
     // three sources or more (a Japanese keyboard, the emoji one) the two last used were gone between for good, and
     // pinyin was never reached (on the real phone, seven presses between Japanese and English). So each try
     // presses once more than the last, within the list, which moves on through it.
-    for (let presses = 1; presses <= 5; presses++) {
+    // Each count twice: from the emoji keyboard one press goes on to the next source, where two came back to pinyin
+    // (on our test phone with English, Emoji and pinyin: 1, 2, 3, 4 and 5 presses from pinyin never read English).
+    const counts = [1, 1, 2, 2, 3, 3]
+    for (let tried = 0; tried <= counts.length; tried++) {
+      const presses = counts[tried] ?? 0
       if (now === want) {
-        if (presses === 2) this.hops.set(`${start}>${want}`, 1)
+        if (tried === 1) this.hops.set(`${start}>${want}`, 1)
         this.keyboardNow = want
         return true
       }
       // No keyboard to read: ASCII goes in as it is, Chinese cannot. Only before a press: after one, a keyboard
       // with nothing to read on it is the emoji one of an app that shows it without its search field (on the real
       // phone, TikTok's comment field: the change stopped there, one press short of pinyin).
-      if (now === undefined && presses === 1) return want === "english"
+      if (now === undefined && tried === 0) return want === "english"
+      if (!presses) break
       for (let i = 0; i < presses; i++) {
         await this.input("key ctrl+space")
         await Bun.sleep(300)
@@ -2006,6 +2022,8 @@ export class IPhone implements Device {
       throw coded(new InputError(`typed, but not seen on the screen afterwards: ${lastWord(text)}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
     }
     let field: { top: number; bottom: number } | undefined // the line the last part of Chinese composed on
+    // A candidate was tapped in this text: from then on Space moves the highlight on instead of taking one.
+    let tapped = false
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
     const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
     for (const [i, [kind, piece]] of pieces.entries()) {
@@ -2091,14 +2109,15 @@ export class IPhone implements Device {
           await this.input("key esc") // nothing half-typed stays in the field
           throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts. ${UNPASTED}`), "candidate_not_found", "iphone.type")
         }
-        // Right then Return takes the first candidate. Space does too, but after a candidate was tapped it
-        // moved the highlight on instead. An emoji OCR does not read can sit before the first candidate
-        // read: then it is tapped, not keyed.
-        if (found.index === 0 && found.token.left < 0.08 && !panel) {
-          await this.input("key right")
-          await this.input("key enter")
+        // Space takes the first candidate. Right then Return did once, but in the Spotlight field of our test
+        // phone (iOS 26) Return put in the letters keyed instead ("zhangwei" for 张伟). After a candidate was
+        // tapped, Space moves the highlight on instead: from then on each is tapped. An emoji OCR does not
+        // read can sit before the first candidate read: then it is tapped, not keyed.
+        if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped) {
+          await this.input("key space")
         } else {
           await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
+          tapped = true
         }
         wanted = wanted.slice(found.token.text.length)
         if (single) taken = found.token.text
@@ -2119,6 +2138,26 @@ export class IPhone implements Device {
    * One character from the panel of all the candidates, opened with the arrow at the right end of the bar: a rare
    * one is not on the bar itself (玥 for "yue"). Undefined, the panel closed again, when it is not there either.
    */
+  /**
+   * `char` in the open panel of candidates, read one strip at a time: read whole, the panel's single characters, one
+   * to a cell, mostly come back as nothing (on our test phone, 玥 among them), and read on a strip of the picture
+   * by themselves, they do. Strips as tall as a character, overlapping by half, from the bar down; a piece of text
+   * counts on the strip whose middle it is nearest.
+   */
+  private async panelStrips(frame: Uint8Array, row: number, char: string): Promise<{ index: number; token: Token } | undefined> {
+    const gray = await this.gray(frame)
+    const tall = 0.08 * gray.width
+    const step = tall / 2
+    for (let top = row * gray.height - tall / 2; top + step < gray.height; top += step) {
+      const strip = await this.textOn(pngOfRows(gray, top, top + tall))
+      const inMiddle = strip.filter((t) => Math.abs((t.top + t.bottom) / 2 - 0.5) <= 0.25 + 1e-9)
+      const placed = inMiddle.map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
+      const found = chooseChar(placed, char)
+      if (found) return found
+    }
+    return undefined
+  }
+
   private async fromPanel(tokens: Token[], char: string): Promise<{ index: number; token: Token } | undefined> {
     const keys = keysTop(tokens)
     if (keys === undefined) return undefined
@@ -2129,7 +2168,7 @@ export class IPhone implements Device {
     await this.tapAt(...at)
     await Bun.sleep(800)
     const shown = (await this.read()).filter((t) => t.top > row - 0.02).sort((a, b) => a.top - b.top || a.left - b.left)
-    const found = chooseChar(shown, char)
+    const found = chooseChar(shown, char) ?? (await this.panelStrips(await this.frame(), row, char))
     if (found) return found
     await this.tapAt(...at)
     await Bun.sleep(500)

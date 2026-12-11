@@ -152,8 +152,9 @@ test("a late picture is looked at until two agree: the pointer seen on its way i
   // round, standing on the place by then: clicked.
   const unsettled = await aimed([[330, 640], [300, 600], [280, 580], [260, 560], [245, 525], [240, 520]], false, screen([HOME]), {}, 250)
   expect([unsettled.aim, unsettled.sent.at(-1)]).toEqual([{ corrections: 0, notFound: 0, gaveUp: 0 }, "click"])
-  // With a Mac's picture, a pointer far off is not looked for: not seen.
-  expect((await aimed([[330, 640]])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
+  // With a Mac's picture too, a pointer far off is looked for and corrected from (a travel that no longer fits).
+  const mac = await aimed([[330, 640], [240, 520]], true)
+  expect([mac.aim.corrections, mac.aim.notFound, mac.sent.at(-1)]).toEqual([1, 0, "click"])
 }, 10_000)
 
 test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {

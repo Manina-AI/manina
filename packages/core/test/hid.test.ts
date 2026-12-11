@@ -140,6 +140,7 @@ interface Sim {
   panels?: Record<string, string[]>
   /** Return puts in the letters composing, not a candidate. */
   rawEnter?: boolean
+  rawSpace?: boolean
   /** Text of the page itself, on every look. */
   page?: Token[]
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
@@ -223,7 +224,7 @@ function typist(o: Sim = {}) {
     else if (line === "key right") state.lit++
     else if (line === "key enter" || line === "key space") {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
-      else if (o.rawEnter && line === "key enter") (state.field += state.composing), (state.composing = "")
+      else if ((o.rawEnter && line === "key enter") || (o.rawSpace && line === "key space")) (state.field += state.composing), (state.composing = "")
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
       else take(bar()[Math.max(state.lit, 0)]?.text)
     } else if (line === "click") {
@@ -240,6 +241,7 @@ function typist(o: Sim = {}) {
     hops: new Map(),
     input,
     read: async () => look(),
+    textOn: async () => [],
     frame: async () => {
       flush()
       return new Uint8Array()
@@ -307,10 +309,17 @@ test("a rare character not on the bar is taken from the panel the arrow opens; n
     expect(none.state).toMatchObject({ field: "", composing: "", panel: false })
   }))
 
+test("the first candidate is taken with Space: Return puts in the letters keyed in some fields (Spotlight on iOS 26)", () =>
+  quick(async () => {
+    const run = typist({ rawEnter: true, bars: { zhangwei: ["张伟", "张维"] } })
+    await run.phone.type("张伟")
+    expect(run.state.field).toBe("张伟")
+  }))
+
 test("a character taken by itself that does not show in the text stops the typing there", () =>
   quick(async () => {
-    // Return puts the letters in: "wo" would stand where 我 should, and the rest be composed after it.
-    const run = typist({ rawEnter: true, bars: { woaiyue: ["卧|窝"], wo: ["我|窝"], aiyue: ["爱玥"] } })
+    // Space puts the letters in: "wo" would stand where 我 should, and the rest be composed after it.
+    const run = typist({ rawSpace: true, bars: { woaiyue: ["卧|窝"], wo: ["我|窝"], aiyue: ["爱玥"] } })
     const error = await run.phone.type("我爱玥").catch((e: unknown) => e)
     expect(codeOf(error)?.code).toBe("typed_not_seen")
     expect(String(error)).toContain('chose "我"')
