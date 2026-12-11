@@ -263,6 +263,14 @@ function writeFile({ phones, first, former }: Stored) {
   writePrivate(file(), JSON.stringify(body))
 }
 
+/** An AirPlay id seen to be `keep`'s phone is no other phone's any more. */
+function dropMirror(id: string, keep: string) {
+  const stored = readFile()
+  const others = stored.phones.filter((p) => p.name !== keep && p.mirrors?.includes(id))
+  for (const p of others) p.mirrors = p.mirrors!.filter((m) => m !== id)
+  if (others.length) writeFile(stored)
+}
+
 /** The phones in iphone.json, the first one first, then in the order they were added. */
 function loadAll(): Saved[] {
   return readFile().phones
@@ -417,8 +425,6 @@ export class IPhone implements Device {
   private checked?: string
   /** The AirPlay id of the phone mirroring to this receiver now, when the receiver said it. */
   private sender?: string
-  /** Another of this computer's phones mirrors to this receiver now, by its name: its picture is not this phone's. */
-  private foreign?: string
   private checking?: Promise<boolean>
   private checkNote = ""
   /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
@@ -429,8 +435,6 @@ export class IPhone implements Device {
   private arriving?: string
   /** Gives the receiver back when the sender that `arriving` names begins no session (`LOOK_MS`). */
   private looking?: ReturnType<typeof setTimeout>
-  /** The address taken as this phone's in the open window, and the one it had before. */
-  private took?: { ip: string; before?: string }
   /** How many timed checks (`verify`) looked at this device and session: two at most, the second can turn it away. */
   private tried?: { key: string; n: number }
   /**
@@ -658,13 +662,11 @@ export class IPhone implements Device {
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,
-      stage: (this.foreign && this.wrongPicture()) || this.checkNote || radio.stage,
-      // Another phone's picture on this receiver is no picture of this one.
-      mirroring: this.mirroring && !this.foreign,
+      stage: this.checkNote || radio.stage,
+      mirroring: this.mirroring,
       // A mirroring session began and ended in this server; else one before it started (its address is known).
       ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
-      ...(this.foreign ? { otherPicture: this.foreign, otherReceiver: iphoneReceiver(this.foreign) } : {}),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: Math.max(0, Math.ceil((this.pairingUntil - Date.now()) / 1000)),
@@ -690,7 +692,7 @@ export class IPhone implements Device {
     if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
     this.radio.accept(true)
     this.lookAround(true)
-    if (!(this.saved.phoneIp && this.mirroring && !this.foreign)) this.air.admit("any")
+    if (!(this.saved.phoneIp && this.mirroring)) this.air.admit("any")
     this.checkNote = ""
     // A phone on this Mac's Apple Account bonds with it by itself and may listen to the keyboard while another
     // phone mirrors: each new device that listens is checked against the picture, and turned away if it is not
@@ -711,7 +713,6 @@ export class IPhone implements Device {
   private closeWindow() {
     clearInterval(this.pairingCheck)
     this.pairingUntil = 0
-    this.took = undefined
     this.radio.accept(false)
     if (!this.saved.owner && !this.saved.pending && !this.first) {
       // A name nothing paired as (mistyped, say) is no phone of this computer's: it blocks nothing afterwards.
@@ -822,7 +823,6 @@ export class IPhone implements Device {
         this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.listed}`
         this.air.admit("any")
       } else if (this.pairingUntil) {
-        this.took = { ip: event.ip, before: this.took?.before ?? this.saved.phoneIp }
         this.save({ phoneIp: event.ip })
       } else {
         const ip = (this.arriving = event.ip)
@@ -842,7 +842,7 @@ export class IPhone implements Device {
       this.session++
       this.video.reset()
       if (!event.on) {
-        this.sender = this.foreign = undefined
+        this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
     } else if (event.type === "video") this.video.push(event.data)
@@ -859,44 +859,30 @@ export class IPhone implements Device {
     else if (this.saved.phoneIp) this.air.admit(this.saved.phoneIp)
   }
 
-  /** A mirroring session begins from the phone with this AirPlay id: this one's, another's, or not known. */
+  /**
+   * A mirroring session begins from the phone with this AirPlay id: this one's, another of this computer's, or not
+   * known. Two phones can come with one id (seen with two iPhones on one Apple Account), so an id filed under another
+   * phone turns nothing away: the pointer check (`checkNow`) says whose picture it is, and moves the id here.
+   */
   private senderIs(id: string) {
     this.sender = id
-    this.foreign = this.saved.mirrors?.includes(id) ? undefined : loadAll().find((p) => p.name !== this.saved.name && p.mirrors?.includes(id))?.name
-    // Another of this computer's phones (its address had changed) took this receiver in the window: the address it
-    // came from is not this phone's. The one before comes back, and the next sender is waited for.
-    if (this.foreign && this.took && this.pairingUntil) {
-      this.checkNote = `${this.took.ip} is the iPhone "${this.foreign}": on the iPhone being paired, choose Screen Mirroring > ${this.listed}`
-      this.save({ phoneIp: this.took.before })
-      this.took = undefined
-      this.air.admit("any")
-    }
-    // Outside the window, from a new address: this phone's id keeps the address; another sender is turned away
-    // (admitting nobody drops its connection), and the next is waited for.
+    // Outside the window, from a new address: a phone not known on this computer is turned away (admitting nobody
+    // drops its connection), and the next is waited for.
     const arriving = this.arriving
     this.arriving = undefined
     clearTimeout(this.looking)
-    if (arriving && !this.pairingUntil) {
-      if (this.saved.mirrors?.includes(id)) {
-        if (arriving !== this.saved.phoneIp) this.save({ phoneIp: arriving })
-        this.checkNote = ""
-      } else {
-        // Said in the status: another of this computer's phones is told its own receiver, anyone else how to pair.
-        this.checkNote = this.foreign ? this.wrongPicture() : `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again`
-        this.air.close()
-        this.air.admit("any")
-      }
+    if (!arriving || this.pairingUntil) return
+    if (this.saved.mirrors?.includes(id)) {
+      if (arriving !== this.saved.phoneIp) this.save({ phoneIp: arriving })
+      this.checkNote = ""
+    } else if (!loadAll().some((p) => p.mirrors?.includes(id))) {
+      this.checkNote = `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again`
+      this.air.close()
+      this.air.admit("any")
     }
   }
 
-  /** What is said when another of this computer's phones mirrors to this one's receiver. */
-  private wrongPicture(): string {
-    const other = iphoneReceiver(this.foreign!)
-    return `the picture on "${this.listed}" is the iPhone "${this.foreign}": on that iPhone, choose Screen Mirroring > ${other}; on this one ("${this.saved.name}"), ${this.listed}`
-  }
-
   async frame(): Promise<Uint8Array> {
-    if (this.foreign) throw coded(new Error(this.wrongPicture()), "mirroring_lost", "iphone.frame")
     const picture = await this.video.frame()
     if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
     return picture
@@ -904,7 +890,7 @@ export class IPhone implements Device {
 
   /** A preview belongs to the mirroring session it was requested from, even if the decoder answers later. */
   async mirroredFrame(): Promise<Uint8Array | undefined> {
-    if (!this.mirroring || this.foreign) return undefined
+    if (!this.mirroring) return undefined
     const session = this.session
     const picture = await this.video.frame()
     if (this.mirroring && this.session === session) return picture
@@ -1191,8 +1177,6 @@ export class IPhone implements Device {
   private async checkNow(timed: boolean): Promise<boolean> {
     const device = this.radio.status.phone
     if (!device || !this.radio.status.ready || !this.mirroring) return false
-    // Another phone's picture: nothing is concluded about this phone's keyboard from it.
-    if (this.foreign) throw coded(new InputError(this.wrongPicture()), "other_device", "phones.ready")
     const key = `${device}|${this.session}`
     if (this.checked === key) return true
     if (timed) {
@@ -1233,6 +1217,7 @@ export class IPhone implements Device {
         // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
         if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
           this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
+          dropMirror(sender, this.saved.name)
         }
         return true
       }
@@ -1264,7 +1249,7 @@ export class IPhone implements Device {
   /** The keyboard was seen to reach the phone that mirrors, in this session: only then is the travel measured. */
   private measurable(): boolean {
     const device = this.radio?.status.phone
-    return Boolean(device && this.checked === `${device}|${this.session}` && this.mirroring && !this.foreign)
+    return Boolean(device && this.checked === `${device}|${this.session}` && this.mirroring)
   }
 
   /** What to run to measure this phone's travel again, by hand. */

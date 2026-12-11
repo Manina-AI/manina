@@ -59,14 +59,16 @@ const two = (main: string[] = ["M1"], twelve: string[] = []) =>
     { name: "twelve", identity: "02:00:00:00:00:02", owner: "B", phoneIp: "192.168.1.10", mirrors: twelve },
   ] }))
 
-test("main's phone chosen under twelve's name: no picture for twelve, nothing turned away, and the person is told which name to choose", async () => {
+test("an AirPlay id filed under main on twelve's receiver: let in, the pointer says whose picture it is, and the id moves to twelve", async () => {
+  // Two iPhones on one Apple Account came with one id: the receiver named for the phone must still take it.
   two()
-  const { phone, denied } = phone_("twelve", "M1")
-  expect(phone.status()).toMatchObject({ mirroring: false, stage: expect.stringContaining('the picture on "Manina twelve" is the iPhone "main": on that iPhone, choose Screen Mirroring > Manina') })
-  await expect(IPhone.prototype.frame.call(phone)).rejects.toThrow('is the iPhone "main"')
-  await expect(phone.verify()).rejects.toThrow('is the iPhone "main"')
-  expect(denied).toEqual([])
-  expect(saved()[1]).toMatchObject({ owner: "B" })
+  const other = phone_("twelve", "M1")
+  expect(other.phone.status()).toMatchObject({ mirroring: true })
+  await expect(other.phone.verify()).rejects.toThrow('did not show on the picture on "Manina twelve": if that is another iPhone\'s screen')
+  expect(other.denied).toEqual([])
+  const mine = phone_("twelve", "M1", { moves: true })
+  expect(await mine.phone.verify()).toBe(true)
+  expect(saved().map((p: { mirrors: string[] }) => p.mirrors)).toEqual([[], ["M1"]])
 }, 20_000)
 
 test("with several phones, a pointer not seen on a picture from a phone not known to be this one turns nothing away", async () => {
