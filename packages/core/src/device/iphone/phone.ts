@@ -1041,13 +1041,15 @@ export class IPhone implements Device {
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
     // `confirm` adds after the last correction is not counted.
-    // Where a look shows the pointer: near the place (`seen`), or, with a late picture, far from it (`anywhere`), only
-    // where nothing pointer-sized changed near the place: a control the pointer lit up there, beside some small
-    // change elsewhere, is not taken for the pointer being elsewhere.
+    // Where a look shows the pointer: near the place (`seen`), or far from it (`anywhere`), only where nothing
+    // pointer-sized changed near the place: a control the pointer lit up there, beside some small change elsewhere,
+    // is not taken for the pointer being elsewhere. Far from it with a late picture, and with a travel that no longer
+    // fits: on our test phone over a Mac, a move went about two thirds as far as the travel measured minutes before
+    // said, every aim was taken for no pointer at all, and nothing was corrected or tapped.
     const lagging = this.pictureLag > 100
     const find = (after: Gray) => {
       const seen = pointerAt(before, after, x, y, from)
-      if (seen || !lagging || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
+      if (seen || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
       return { seen, anywhere: pointerAnywhere(before, after).at }
     }
     for (let round = 0; ; round++) {
@@ -1621,15 +1623,18 @@ export class IPhone implements Device {
   }
 
   /**
-   * To the Home Screen, the way that last worked on this phone first (`HomeWay`), and the next one when the screen
-   * did not change. A way that changed it is the one kept. A screen that did not change is the Home Screen already
-   * when its Search button is read there; otherwise nothing came of any way, and it says so (NoEffectError).
+   * To the Home Screen: the Home key first (`HomeWay`), then the flick when the screen did not change. The key is
+   * tried first even where the flick was kept: made on the Home Screen, or on the App Switcher, the flick opens the
+   * App Switcher and counts as a change (seen on our test phone on Windows, where the Search button is not always
+   * read). On a phone where the key was seen to work, a key that changed nothing is taken for the Home Screen and no
+   * flick is made. A way that changed the screen is the one kept. Otherwise a screen that did not change is the Home
+   * Screen already when its Search button is read there; else nothing came of any way, and it says so (NoEffectError).
    */
   async home(signal?: AbortSignal): Promise<void> {
     const known = this.saved.ways?.home
-    const ways = known ? [known, ...HOME_WAYS.filter((way) => way !== known)] : HOME_WAYS
     let before = (await this.look()).thumb
-    for (const way of ways) {
+    for (const way of HOME_WAYS) {
+      if (way === "flick" && known === "key") return
       signal?.throwIfAborted()
       if (way === "key") await this.input(`consumer ${MENU_KEY}`)
       else {

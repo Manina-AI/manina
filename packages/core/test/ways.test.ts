@@ -90,19 +90,37 @@ test("home with the consumer key, as on iOS 26: from an app and from Spotlight, 
   expect([spot.screen(), spot.log.input]).toEqual(["home", ["consumer 64"]])
 })
 
-test("a phone where the key does nothing goes home with the flick, and the flick is kept and tried first afterwards", async () => {
+test("a phone where the key does nothing goes home with the flick, kept, and the key is still tried first afterwards", async () => {
   const first = phone("app", { flick: true })
   await first.fake.home()
   expect([first.screen(), first.log.input.filter((line) => line !== "move 0 120 10"), ways()]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"], { home: "flick" }])
   const next = phone("app", { flick: true })
   await next.fake.home()
-  expect([next.screen(), next.log.input]).toEqual(["home", ["move 0 120 10", "flick 0 -1000 40"]])
+  expect([next.screen(), next.log.input.filter((line) => line !== "move 0 120 10")]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"]])
 }, 10_000)
 
 test("home on the Home Screen already: nothing changes, the Search button is read there, and it is not a failure", async () => {
   const p = phone("home", { key: true })
   await p.fake.home()
   expect([p.screen(), p.log.input, p.log.reads, ways()]).toEqual(["home", ["consumer 64"], 1, undefined])
+})
+
+test("home on a phone where the flick was kept goes with the key where the key works, and keeps the key", async () => {
+  writeFileSync(file(), JSON.stringify({ ...JSON.parse(readFileSync(file(), "utf8")), ways: { home: "flick" } }))
+  const p = phone("app", { key: true, flick: true })
+  await p.fake.home()
+  expect([p.screen(), p.log.input, ways()]).toEqual(["home", ["consumer 64"], { home: "key" }])
+  // On the Home Screen already: the key changes nothing, the Search button is read, and no flick is made.
+  const home = phone("home", { flick: true })
+  await home.fake.home()
+  expect([home.screen(), home.log.input]).toEqual(["home", ["consumer 64"]])
+})
+
+test("on a phone where the key works, a key that changes nothing is the Home Screen even with its Search button unread: no flick", async () => {
+  writeFileSync(file(), JSON.stringify({ ...JSON.parse(readFileSync(file(), "utf8")), ways: { home: "key" } }))
+  const p = phone("sheet", { key: true, flick: true })
+  await p.fake.home()
+  expect(p.log.input).toEqual(["consumer 64"])
 })
 
 test("home that changes nothing anywhere else says so instead of ok", async () => {
