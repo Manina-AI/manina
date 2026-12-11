@@ -1944,19 +1944,14 @@ export class IPhone implements Device {
     await this.input("key backspace")
     await this.input("key backspace")
     await Bun.sleep(300)
-    if (!kana && !pinyin) {
-      // Typed as letters into a search field, "ni" brings the field's guess after it (Spotlight: "ni — Nike"), and a
-      // guess that came again after a backspace took the next one: an n stayed in front of every text typed after (on
-      // our test phone, in Spotlight). So the line just over the keys is read at twice its size (one n is not read
-      // otherwise), and while an n or ni stands at its left that was not there before, one more, three at most.
-      const keys = keysTop(before) ?? 0.69
-      const left = async (frame: Uint8Array) => {
-        const gray = await this.gray(frame)
-        const strip = await this.readStrip(gray, (keys - 0.11) * gray.height, (keys - 0.025) * gray.height)
-        return strip.some((t) => t.left < 0.3 && /^ni?(\s|[—–-]|$)/i.test(t.text.trim()))
-      }
-      const was = await left(shown)
-      for (let more = 0; !was && more < 3 && (await left(await this.frame())); more++) {
+    // Typed as letters into a search field, "ni" brings the field's guess after it (Spotlight: "ni — Nike"), and a
+    // guess that came again after a backspace took the next one: an n stayed in front of every text typed after (on
+    // our test phone, in Spotlight). The text recognition does not read one n, but it reads the field's grey word
+    // when the field is empty ("Search"): a field that showed it before is emptied until it shows it again.
+    const keys = keysTop(before) ?? 0.69
+    const empty = (tokens: Token[]) => tokens.some((t) => t.top > keys - 0.13 && t.bottom < keys && /(earch|搜索)\s*$/i.test(t.text.trim()))
+    if (!kana && empty(before)) {
+      for (let more = 0; more < 4 && !empty(await this.read()); more++) {
         await this.input("key backspace")
         await Bun.sleep(400)
       }
@@ -2216,6 +2211,15 @@ export class IPhone implements Device {
           // A PC's text recognition misreads small characters of the bar (王 as 亡): it is read again at twice its size.
           const again = await this.barAgain(tokens)
           found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
+          // Still not read right (王玥 as 亡月, on our test phone at either size): a candidate as long as the whole run,
+          // of the same pinyin, is taken for it.
+          if (!found && !single) {
+            const sounds = (list: Token[]) => {
+              const index = list.findIndex((t) => [...t.text].length === [...wanted].length && letters(t.text) === letters(wanted))
+              return index < 0 ? undefined : { index, token: { ...list[index]!, text: wanted } }
+            }
+            found = sounds(bar) ?? sounds(again)
+          }
         }
         if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
@@ -2255,7 +2259,9 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const lost = (tokens: Token[]) => {
       const shown = tokens.map((token) => token.text).join("")
-      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
+      // On a PC a run of Chinese read wrong is found by its pinyin (亡月 for 王玥).
+      const heard = this.pc ? letters(shown.replace(/[^㐀-䶿一-鿿]/g, "")) : ""
+      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece) && !(kind === "han" && heard && heard.includes(letters(piece)))).map(([, piece]) => piece)
     }
     let missing = lost(await this.read())
     // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size.
