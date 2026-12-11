@@ -59,12 +59,12 @@ function managed(o: { marker?: string } = {}) {
 }
 
 /** The made-up world for `update`: the install, GitHub and the agents' skills; what each was asked. */
-function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object } = {}) {
+function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object; installer?: number } = {}) {
   const install = managed({ marker: o.marker })
   // The agents' skills are looked for here, never in this computer's own.
   process.env.CLAUDE_CONFIG_DIR = join(install.dir, "claude")
   process.env.CODEX_HOME = join(install.dir, "codex")
-  const did = { latest: 0, capture: [] as string[][] }
+  const did = { latest: 0, capture: [] as string[][], installed: [] as string[] }
   const deps: UpdateDeps = {
     env: { MANINA_MANAGED_INSTALL_ROOT: install.root, MANINA_RELEASE_URL: `${releases.url}/v{version}`, ...o.env },
     compiled: true,
@@ -76,6 +76,7 @@ function fake(o: { latest?: string | Error; marker?: string; env?: Record<string
       return o.latest ?? NEWER
     },
     capture: async (argv) => (did.capture.push(argv), { code: 0, stdout: JSON.stringify(o.skill?.(argv.at(-2)!) ?? { status: "ok", data: {} }) }),
+    installer: async (version) => (did.installed.push(version ?? ""), o.installer ?? 0),
     checkFile: join(install.dir, "update-check.json"),
     now: () => 0,
   }
@@ -143,7 +144,7 @@ test("only an install made by the installer updates itself; npm, an archive and 
   expect(howInstalled({}, true, "/somewhere/manina", npmHome)).toEqual({ kind: "archive" })
   expect(howInstalled({}, false)).toEqual({ kind: "source" })
   for (const [o, kind, says] of [
-    [{ marker: "{}" }, "archive", "https://github.com/Manina-AI/manina/releases"],
+    [{ marker: "{}" }, "archive", "manina update --install"],
     [{ env: { MANINA_MANAGED_INSTALL_ROOT: "" } }, "archive", "install.sh | sh"],
   ] as const) {
     const { root, deps, did } = fake(o)
@@ -158,6 +159,20 @@ test("only an install made by the installer updates itself; npm, an archive and 
   expect(said.error).toContain("npm i -g manina@latest")
   const source = fake()
   expect((await updated({ ...source.deps, compiled: false })).error).toContain("git pull")
+})
+
+test("a manina unpacked by hand: --install runs the official installer once, for the version asked", async () => {
+  const { root, deps, did } = fake({ marker: "{}" })
+  expect(await updated(deps, ["--install"])).toMatchObject({ code: 0, data: { install: "archive", migrated: true } })
+  expect(await updated(deps, ["--install", "9.9.5"])).toMatchObject({ code: 0, data: { migrated: true } })
+  expect(did.installed).toEqual(["", "9.9.5"])
+  expect(pointer(root)).toBe(`${VERSION}\n`)
+  const failed = fake({ marker: "{}", installer: 1 })
+  expect(await updated(failed.deps, ["--install"])).toMatchObject({ code: 1, data: { migrated: false } })
+  // An install made by the installer updates as before: --install does not run the installer again.
+  const own = fake()
+  expect(await updated(own.deps, ["--install"])).toMatchObject({ code: 0, data: { updated: true } })
+  expect(own.did.installed).toEqual([])
 })
 
 test("while a newer release is known, every command at a terminal says so; GitHub is asked at most once a day", () => {
@@ -187,9 +202,8 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   after(["devices"])
   expect(said).toHaveLength(4)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
-  expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: RELEASES_PAGE, step: `get it at ${RELEASES_PAGE}` })
+  expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: "manina update --install", step: "run `manina update --install`" })
 })
-const RELEASES_PAGE = "https://github.com/Manina-AI/manina/releases"
 
 test("the interface shows the newer release in a line under the box, and nothing when there is none", () => {
   const line = `manina ${NEWER} is out (you have ${VERSION}): run \`manina update\``

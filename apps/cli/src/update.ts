@@ -133,11 +133,11 @@ function marked(root: string): boolean {
 function howElse(install: Install): string {
   if (install.kind === "npm") return `this manina came from npm: \`npm i -g manina@latest\` updates it (or install it with \`${INSTALLER}\`, which \`manina update\` keeps up to date)`
   if (install.kind === "source") return "this is manina run from source: `git pull` (then `bun install`) brings it up to date"
-  return `this manina was unpacked from an archive: the newest is at ${RELEASES}, or install it with \`${INSTALLER}\`, which \`manina update\` keeps up to date`
+  return `this manina was unpacked from an archive, which \`manina update\` does not change. \`manina update --install\` installs it the official way in one step (it runs \`${INSTALLER}\`); from then on \`manina update\` keeps it up to date`
 }
 
 /** What gets the newest release, for the line about it: a command, or where to download it. */
-const nextStep = (install: Install) => (install.kind === "managed" ? "manina update" : install.kind === "npm" ? "npm i -g manina@latest" : RELEASES)
+const nextStep = (install: Install) => (install.kind === "managed" ? "manina update" : install.kind === "npm" ? "npm i -g manina@latest" : install.kind === "archive" ? "manina update --install" : RELEASES)
 
 /** Run a program, its output kept, what it writes on stderr passed through unless `quiet`. */
 function exec(argv: string[], o: { quiet?: boolean; env?: Env } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -160,6 +160,8 @@ export interface UpdateDeps {
   latest: () => Promise<string>
   /** Run a program, its output kept, what it writes on stderr passed through. */
   capture: (argv: string[]) => Promise<{ code: number; stdout: string }>
+  /** Run the official installer (install.sh, or install.ps1 on Windows), its output shown: its exit status. */
+  installer: (version?: string) => Promise<number>
   /** What the last check found, for the line after a command. */
   checkFile: string
   now: () => number
@@ -172,6 +174,13 @@ export const realDeps = (): UpdateDeps => ({
   home: homedir(),
   latest: () => latestRelease(),
   capture: (argv) => exec(argv),
+  installer: (version) =>
+    new Promise((done) => {
+      const argv = WINDOWS ? ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", INSTALLER] : ["sh", "-c", INSTALLER]
+      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, ...(version && { MANINA_VERSION: version }) } })
+      child.once("error", () => done(127))
+      child.once("close", (code) => done(code ?? 1))
+    }),
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
 })
@@ -328,10 +337,11 @@ function prune(root: string, keep: string[]): string[] {
   return removed
 }
 
-const USAGE = "manina update [VERSION] [--check]   install the newest release, or VERSION (--check: only say which is the newest)"
+const USAGE =
+  "manina update [VERSION] [--check] [--install]   install the newest release, or VERSION (--check: only say which is the newest; --install: a manina unpacked by hand is installed the official way)"
 
 export async function update(out: Output, args: string[], deps: UpdateDeps = realDeps()): Promise<number> {
-  const a = parse(args, { check: true }, USAGE)
+  const a = parse(args, { check: true, install: true }, USAGE)
   if (a.rest.length > 1 || (a.rest[0] !== undefined && !VERSION_NAME.test(a.rest[0].replace(/^v/, "")))) throw new UsageError(USAGE)
   const asked = a.rest[0]?.replace(/^v/, "")
   const install = howInstalled(deps.env, deps.compiled, deps.program, deps.home)
@@ -342,6 +352,7 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
     out.print({ current, newest, behind, install: install.kind }, behind ? `manina ${newest} is out (you have ${current}): ${nextStep(install)}` : `manina ${current} is up to date (the newest release is ${newest}).`)
     return 0
   }
+  if (install.kind === "archive" && a.flag("install")) return migrate(out, deps, asked)
   if (install.kind !== "managed") return out.fail(new Error(howElse(install)), { current, install: install.kind })
   const target = asked ?? (await newestRelease(deps))
   if (asked ? target === current : compareVersions(target, current)! <= 0) {
@@ -378,6 +389,21 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
     notes.push(ok ? `The phone skill for ${AGENTS[agent]!.name} is now ${target}'s.` : `The phone skill for ${AGENTS[agent]!.name} was left as it is: ${result?.error ?? "manina skill install failed"}.`)
   }
   out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
+  return 0
+}
+
+/**
+ * A manina unpacked by hand, installed the official way: the installer puts the release in its own folder and
+ * links ~/.local/bin/manina to it (in place of a link to this one). This program is left where it is.
+ */
+async function migrate(out: Output, deps: UpdateDeps, version?: string): Promise<number> {
+  out.say(`Installing manina the official way: ${INSTALLER}`)
+  const code = await deps.installer(version)
+  if (code !== 0) return out.fail(new Error(`the installer stopped (exit status ${code}); this manina is left as it was`), { current: VERSION, install: "archive", migrated: false })
+  const note = WINDOWS
+    ? "Open a new terminal to use it."
+    : `Open a new terminal to use it. This one, ${deps.program}, was left where it is: delete it if \`command -v manina\` still names it.`
+  out.print({ current: VERSION, install: "archive", migrated: true }, `Installed the official way; \`manina update\` keeps it up to date from now on. ${note}`)
   return 0
 }
 
