@@ -148,6 +148,23 @@ test("open types the app's name in the language of the phone's Home Screen when 
   expect(chinese.log.input.filter((line) => line.startsWith("type "))).toEqual(["type jisuanqi"])
 }, 20_000)
 
+test("open searches an app with an English name by it, and by the name it was asked by when that finds none", async () => {
+  const chinese = (p: ReturnType<typeof phone>) => {
+    const read = p.fake["textOn"] as (frame: Uint8Array) => Promise<Token[]>
+    p.fake["textOn"] = async (frame: Uint8Array) => (await read(frame)).map((t) => (t.text === "Search" ? { ...t, text: "搜索" } : t))
+  }
+  const found = phone("app", { key: true })
+  chinese(found)
+  await found.fake.open("微信")
+  expect(found.log.input.filter((line) => line.startsWith("type "))).toEqual(["type WeChat"])
+  // No app in the results for "WeChat": then its pinyin, as before.
+  const none = phone("app", { key: true })
+  chinese(none)
+  none.fake["locate"] = async () => undefined
+  await expect(none.fake.open("微信")).rejects.toThrow('no app named "微信"')
+  expect(none.log.input.filter((line) => line.startsWith("type "))).toEqual(["type WeChat", "type weixin"])
+}, 30_000)
+
 test("open taps the Home Screen's Search button when Cmd+Space does not bring Spotlight up", async () => {
   const p = phone("app", { key: true, spotlight: false })
   await p.fake.open("Clock")
