@@ -39,6 +39,9 @@
   is tapped at most once a run, and a send or submit button not again on a screen that did not change since it was
   tapped. A step that asks for it once more ends the run as `needs`. On our test phone, an order button had been
   tapped a second time right after the first.
+- iPhone: `open` searches Spotlight by an app's English name where it is not the pinyin of its Chinese one (WeChat for
+  微信, Alipay for 支付宝, also 钉钉, 企业微信, 哔哩哔哩, QQ音乐, 谷歌地图, 谷歌浏览器), and by the Chinese name as pinyin only
+  when the English one finds no app.
 
 ## 0.2.11 · 2026-12-11
 

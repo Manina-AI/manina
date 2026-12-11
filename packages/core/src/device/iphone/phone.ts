@@ -5,7 +5,7 @@ import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
 import { NoEffectError, type Box, type Device, type DirectDevice } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
-import { IOS_APPS } from "../../apps.ts"
+import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
@@ -19,7 +19,7 @@ import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, plausible, spreadTh
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
-import { coded } from "../../stats.ts"
+import { coded, codeOf } from "../../stats.ts"
 
 /**
  * One phone in iphone.json in the config dir: its name, this computer's identity towards it, and the phone it is
@@ -1552,8 +1552,25 @@ export class IPhone implements Device {
     throw coded(new NoEffectError(NO_BACK), "no_effect", "iphone.input")
   }
 
-  /** Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. */
+  /**
+   * Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. An app with an English
+   * name (spotlightName) is searched by it, and by the name it was asked by only when that finds no app.
+   */
   async open(app: string, signal?: AbortSignal): Promise<void> {
+    const english = spotlightName(app)
+    // Asked by the English name already: its icon on a phone in Chinese may carry the Chinese one.
+    const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase())
+    if (english === app) return this.openAs(app, chinese ?? app, signal)
+    try {
+      return await this.openAs(english, app, signal)
+    } catch (error) {
+      if (codeOf(error)?.code !== "app_not_found") throw error
+      return this.openAs(app, app, signal)
+    }
+  }
+
+  /** Open, searching for `app`; its icon in the results may be labelled `app` or `label` (微信 for WeChat). */
+  private async openAs(app: string, label: string, signal?: AbortSignal): Promise<void> {
     if (!keysFor(app)) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
     let named = false
@@ -1620,9 +1637,11 @@ export class IPhone implements Device {
     // icon and a small gear on it (on the real phone, after that page had been looked at, "open TikTok" opened it
     // six times running).
     const results = await this.textOn(await this.frame(), signal)
-    const listed = appPlace(results, app)
+    const place = (tokens: Token[]) => appPlace(tokens, app) ?? (label !== app ? appPlace(tokens, label) : undefined)
+    const listed = place(results)
     if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]))
-    const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of "${app}" in the search results` : `the app icon of "${app}" in the search results (not the one with a small gear on it, under "Settings")`
+    const called = label !== app ? `"${app}" (or "${label}")` : `"${app}"`
+    const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of ${called} in the search results` : `the app icon of ${called} in the search results (not the one with a small gear on it, under "Settings")`
     let spot = await this.locate(await this.frame(), icon)
     // Settings itself is found under that heading too (on the real phone, "open Settings" found no app).
     const pages = (y: number) => !/^(?:settings|设置)$/i.test(app.trim()) && underSettings(results, y / 1000)
@@ -1630,7 +1649,7 @@ export class IPhone implements Device {
       await Bun.sleep(1500)
       // The results had not all come in when they were read (on the real phone, "no app named TikTok" with its tile
       // there a moment later): read again before the icon is looked for again.
-      const late = appPlace(await this.textOn(await this.frame(), signal), app)
+      const late = place(await this.textOn(await this.frame(), signal))
       if (late) return this.tapAt(Math.round(1000 * late[0]), Math.round(1000 * late[1]))
       spot = await this.locate(await this.frame(), icon)
     }
@@ -1639,7 +1658,8 @@ export class IPhone implements Device {
     // The app is there with no tile or row of its own: its contents are listed under its name, with "Search in App"
     // beside it (on the real phone, Reminders: the Top Hit was one reminder, and the app "may not be installed").
     // That opens the app, on its search, which its close button then leaves (Esc does not).
-    const inApp = searchInApp(await this.textOn(await this.frame(), signal), app)
+    const shownNow = await this.textOn(await this.frame(), signal)
+    const inApp = searchInApp(shownNow, app) ?? (label !== app ? searchInApp(shownNow, label) : undefined)
     if (inApp) {
       await this.tapAt(Math.round(1000 * inApp[0]), Math.round(1000 * inApp[1]))
       // Out of the app's search, which holds the app's name and lists what matches it (on the real phone, the new

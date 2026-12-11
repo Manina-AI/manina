@@ -142,7 +142,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
 - **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
-  an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin) and
+  an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin; for an
+  app not Apple's with an English name that is not its pinyin, that name in either language: WeChat for 微信, Alipay,
+  DingTalk, WeCom, bilibili, and the Chinese name as pinyin only when that finds no app) and
   taps the app itself in the results: its row under "Apps", or the Top Hit shown as a tile, or else its icon as
   located, never the one under "Settings" (the app's page in Settings has the same name and icon). With no such icon there (looked for twice), the app is taken as not
   installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens

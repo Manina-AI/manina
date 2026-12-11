@@ -50,6 +50,21 @@ export const IOS_APPS: Record<string, string> = {
   "放大器": "Magnifier", "图书": "Books", "播客": "Podcasts", "股市": "Stocks", "家庭": "Home", "查找": "Find My",
 }
 
+/**
+ * Apps not Apple's whose English name is not their pinyin, by the Chinese name the planner often writes: an iPhone is
+ * opened through Spotlight by the English one (WeChat, not 微信). The others are searched by their pinyin, which is
+ * their English name too (淘宝: Taobao).
+ */
+export const IOS_ENGLISH: Record<string, string> = {
+  "微信": "WeChat", "企业微信": "WeCom", "支付宝": "Alipay", "钉钉": "DingTalk", "哔哩哔哩": "bilibili", "B站": "bilibili",
+  "QQ音乐": "QQ Music", "谷歌地图": "Google Maps", "谷歌浏览器": "Chrome",
+}
+
+/** The name Spotlight is searched by for `app`: its English name when it has one above, else `app` as it is. */
+export function spotlightName(app: string): string {
+  return IOS_ENGLISH[app.trim()] ?? app
+}
+
 function clean(name: string): string {
   return name
     .trim()
@@ -83,7 +98,7 @@ export function appFromStep(step: string): string {
   const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
   const own = Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
-  return name && (name in IOS_APPS || own || appPackages(name).length > 0) ? name : ""
+  return name && (name in IOS_APPS || name in IOS_ENGLISH || own || appPackages(name).length > 0) ? name : ""
 }
 
 /**

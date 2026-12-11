@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
+import { appFromStep, appPackages, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -27,6 +27,7 @@ test("steps name apps and text", () => {
   expect(appFromStep("Open Settings")).toBe("Settings")
   expect(appFromStep("打开 某个不存在的应用")).toBe("")
   expect(appFromStep("打开备忘录")).toBe("备忘录")
+  expect([appFromStep("打开钉钉"), spotlightName("微信"), spotlightName("淘宝"), spotlightName("Settings")]).toEqual(["钉钉", "WeChat", "淘宝", "Settings"])
   // iOS's own apps by the names it shows them under: for any phone, whose own `open` says when it has no such app.
   expect(appFromStep("打开 Safari")).toBe("Safari")
   expect(appFromStep("Open App Store")).toBe("App Store")
