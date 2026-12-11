@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.11 · 2026-12-11
 
 - `manina mcp`: the phone commands as an MCP server on stdin and stdout, for Claude Code (`claude mcp add manina --
   manina mcp`), Codex, Cursor and other MCP clients: `screen` (the picture itself), `tap`, `press`, `drag`, `swipe`,
   `type`, `back`, `home`, `wait`, `find`, `devices`, `run`, `runs` and `stop`, each running the command of the same
   name. `server.json`, `glama.json` and `smithery.yaml` describe it for MCP directories; the npm package names it
   `io.github.Manina-AI/manina` (`mcpName`).
+- The `phone` skill declares the `manina` program it needs (`metadata` in its frontmatter, for ClawHub and OpenClaw),
+  and the README names `npx skills add Manina-AI/manina` for other agents.
 
 ## 0.2.10 · 2026-12-11
 
