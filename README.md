@@ -158,6 +158,8 @@ manina skill install      # for Claude Code and Codex; `manina skill install cla
 
 Then start a new Claude Code or Codex session and ask, “Open Settings on my iPhone and tell me the iOS version.”
 
+Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
+
 <details>
 <summary>Or add it as a Claude Code plugin</summary>
 

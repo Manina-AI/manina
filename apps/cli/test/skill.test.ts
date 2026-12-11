@@ -12,7 +12,9 @@ const root = join(import.meta.dir, "../../..")
 test("the skill is one both Claude Code and Codex take: a name that is its directory's, and a description", () => {
   const front = /^---\n([\s\S]*?)\n---\n/.exec(SKILL_FILES["SKILL.md"]!)![1]!
   const fields = Object.fromEntries(front.split("\n").map((line) => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1).trim()]))
-  expect(Object.keys(fields).sort()).toEqual(["description", "name"])
+  expect(Object.keys(fields).sort()).toEqual(["description", "metadata", "name"])
+  // metadata is one line of JSON (OpenClaw's skill format reads what the skill needs from it); the agents ignore it
+  expect(JSON.parse(fields.metadata!).openclaw.requires.bins).toEqual(["manina"])
   expect(fields.name).toBe(SKILL)
   expect(fields.name).toMatch(/^[a-z0-9-]{1,64}$/)
   expect(fields.description!.length).toBeLessThanOrEqual(1024)

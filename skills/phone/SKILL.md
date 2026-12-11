@@ -1,6 +1,7 @@
 ---
 name: phone
 description: Use a real phone (iPhone or Android) yourself through the manina command line - look at its screen, tap, type, swipe, open apps. Use when the user asks you to do or check something on their phone, to test an app or a page on a real phone, or to read something off the phone's screen.
+metadata: {"openclaw": {"requires": {"bins": ["manina"]}, "install": [{"kind": "node", "package": "manina", "bins": ["manina"]}], "homepage": "https://manina.ai"}}
 ---
 
 # Using a phone
