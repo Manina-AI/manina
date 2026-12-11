@@ -1,5 +1,6 @@
 export { VERSION } from "./version.ts"
 export { configDir, writePrivate } from "./paths.ts"
+export { logLine, logLines, logTime } from "./log.ts"
 export * from "./auth.ts"
 export * from "./act.ts"
 export * from "./apps.ts"

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { saveRun, Session } from "@manina/core"
@@ -62,4 +62,15 @@ test("feedback goes with the run, its log lines and its last screen; until the e
   expect(await sendFeedback(body, run)).toEqual({ via: "github", why: expect.any(String) })
   expect(await sendFeedback(body, run, { session: () => Session.fake(process.env.MANINA_API!) })).toEqual({ via: "report", id: "rp_1" })
   expect(got.at(-1)).toMatchObject({ path: "/api/reports", auth: "Bearer test", body: { report_id: body.feedback_id, run_id: run.id, reason: "cli_feedback", comment: "it said done but nothing was sent", image: "/9j/picture" } })
+})
+
+test("feedback takes the run's log lines from the file turned over during it too", () => {
+  const dir = process.env.MANINA_CONFIG_DIR!
+  writeFileSync(join(dir, "server.log.1"), "3f2a9c1e run started (cli)\n3f2a9c1e step 1 TAP \"Open WeChat\" at 500,120\n")
+  writeFileSync(join(dir, "server.log"), "abcdef12 another run\n3f2a9c1e run ended: done\n")
+  try {
+    expect(draftFeedback(run, {}).body.log).toBe('3f2a9c1e run started (cli)\n3f2a9c1e step 1 TAP "Open WeChat" at 500,120\n3f2a9c1e run ended: done')
+  } finally {
+    rmSync(join(dir, "server.log.1"), { force: true })
+  }
 })

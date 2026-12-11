@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, readConfig, VERSION } from "@manina/core"
+import { configDir, logTime, readConfig, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp } from "./app.ts"
@@ -9,6 +9,7 @@ import { readRemoteConfig } from "./remote.ts"
 import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
 import { tagLogLines } from "./feedback.ts"
+import { rotateLog } from "./logfile.ts"
 
 /** Where a running server is, for the clients on this computer: server.json (0600) in the config dir. */
 export interface ServerInfo {
@@ -116,7 +117,12 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   }
   const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })
-  console.error(`manina ${VERSION} serving on http://127.0.0.1:${server.port}`)
+  // server.log turned over when it is big, now and every minute; its first line from this server says which version.
+  const log = join(configDir(), "server.log")
+  rotateLog(log)
+  const rotating = setInterval(() => rotateLog(log), 60_000)
+  rotating.unref()
+  console.error(`${logTime()} manina ${VERSION} (${process.platform} ${process.arch}) serving on http://127.0.0.1:${server.port}`)
   phones.startPaired()
   const scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
@@ -130,6 +136,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   process.on("SIGTERM", end)
   await ended
   clearInterval(watch)
+  clearInterval(rotating)
   scheduler?.stop()
   await runs.stopAll()
   await phones.stop()
