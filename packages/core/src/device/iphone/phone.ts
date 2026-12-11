@@ -7,6 +7,7 @@ import { NoEffectError, type Box, type Device, type DirectDevice } from "../type
 import { ocr, type Token } from "../view.ts"
 import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
+import { logLine } from "../../log.ts"
 import { grayFromPng, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
@@ -937,7 +938,18 @@ export class IPhone implements Device {
    * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
    * between two steps.
    */
-  private async point(
+  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+    if (options.correct === false) return this.steer(x, y, options)
+    const was = { ...this.aim }
+    const there = await this.steer(x, y, options)
+    // For server.log: where it aimed, with which travel, and what the looks at the picture came to.
+    const { travel, from } = this.travelNow()
+    logLine(aimWords([x, y], travel, from, { corrections: this.aim.corrections - was.corrections, notFound: this.aim.notFound > was.notFound, gaveUp: this.aim.gaveUp > was.gaveUp }, there?.at))
+    return there
+  }
+
+  /** `point`, without its line in the log. */
+  private async steer(
     x: number,
     y: number,
     {
@@ -1212,6 +1224,19 @@ export class IPhone implements Device {
    * says which.
    */
   private async measure(): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+    try {
+      const measured = await this.measureOnce()
+      const { travel, seconds, off, before } = measured
+      logLine(`pointer travel measured: ${travel.join(" ")} in ${seconds} s, aims off ${off.join(" ")}${before ? ` (first round with ${before.travel.join(" ")}, off ${before.off.join(" ")})` : ""}`)
+      return measured
+    } catch (error) {
+      logLine((error as Error).message)
+      throw error
+    }
+  }
+
+  /** `measure`, without its line in the log. */
+  private async measureOnce(): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     let before: { travel: Travel; off: number[] } | undefined
     const fail = (why: string) => coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input")
@@ -2030,4 +2055,14 @@ export function backButton(tokens: Token[], picture?: Gray): [number, number] | 
   const looksBack = (t: Token) => /^\s*[<‹〈❮←]/.test(t.text) || /^(back|返回|后退)$/i.test(t.text.trim()) || Boolean(picture && chevronLeft(picture, t))
   const t = near.sort((a, b) => a.left - b.left).find(looksBack)
   return t && [Math.round(500 * (t.left + t.right)), Math.round(500 * (t.top + t.bottom))]
+}
+
+/**
+ * One aim of the pointer, as server.log says it: the place in thousandths of the screen, the travel in use and where
+ * it comes from, and what the looks at the picture came to (the corrections made, and where the pointer was seen).
+ */
+export function aimWords(place: readonly [number, number], travel: readonly number[], from: string, looks: { corrections: number; notFound: boolean; gaveUp: boolean }, at?: readonly [number, number]): string {
+  const fixed = looks.corrections ? `${looks.corrections} correction${looks.corrections === 1 ? "" : "s"}` : "no correction"
+  const end = at ? `on it at ${at[0]},${at[1]}` : looks.notFound ? "pointer not seen" : looks.gaveUp ? "still off after the last correction" : "not seen there"
+  return `aim ${place.map(Math.round).join(",")} with travel ${travel.join(" ")} (${from}): ${fixed}, ${end}`
 }

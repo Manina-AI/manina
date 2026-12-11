@@ -13,6 +13,10 @@
   the Wi-Fi, whether the receiver is announced on the network (Bonjour, UDP 5353), and on Windows whether Windows
   Firewall lets the receiver in on the network it is on (with the command that adds the rule), or on a Mac whether
   its firewall blocks all incoming connections.
+- `server.log` says each step of a run (its op, what it was for and where on the screen it went; a typed text only
+  by its number of characters), each aim of an iPhone's pointer (the place, the travel in use and what the
+  corrections came to) and each measurement of the travel, each line after the time. The server's first line says
+  its version and OS. The file is turned over past 5 MB: `server.log.1` to `.3` keep the lines before.
 - On Linux, `manina`, `manina help` and `manina doctor` start with one line on what works there: Android phones over
   USB or wireless ADB, and an iPhone through a Mac or Windows PC running Manina (`manina remote connect`). It is not
   shown once a remote server is connected, nor in `--json`.

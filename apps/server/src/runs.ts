@@ -1,10 +1,11 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
-import { keepScreen, logLine, runLog } from "./feedback.ts"
+import { keepScreen, runLog } from "./feedback.ts"
+import { stepWords } from "./logfile.ts"
 import { isAny, NotReadyError } from "./phones.ts"
 
 /** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
@@ -217,7 +218,10 @@ export class Runs {
         onShot: (shot) => (live.shot = shot.base64),
         // The end is announced below, once the run is kept: a client that sees it can read the history.
         onEvent: (event) => {
-          if (event.type === "step") stepsSoFar = Math.max(stepsSoFar, event.step.n)
+          if (event.type === "step") {
+            stepsSoFar = Math.max(stepsSoFar, event.step.n)
+            logLine(stepWords(event.step))
+          }
           else if (event.type === "note") notes.push({ step: stepsSoFar, text: event.text })
           else if (event.type === "plan" && event.why) notes.push({ step: stepsSoFar, text: `plan (${event.why}):\n${event.plan}` })
           if (event.type !== "end") push(event)

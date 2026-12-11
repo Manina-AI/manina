@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { format } from "node:util"
 import { describeRun } from "@manina/client"
 import type { FeedbackDraft, FeedbackSent, RunResult, DeviceList } from "@manina/contracts"
-import { account, Client, configDir, envNamed, readConfig, Session, VERSION } from "@manina/core"
+import { account, Client, configDir, envNamed, logLines, readConfig, Session, VERSION } from "@manina/core"
 
 const MAX = { details: 300_000, log: 100_000, image: 1_500_000, told: 8000 }
 
@@ -25,15 +25,14 @@ export const runLog = new AsyncLocalStorage<string>()
 
 let tagged = false
 
-/** A line of the server's log about a run (said only by a server that tags its lines: not in tests). */
-export function logLine(...args: unknown[]): void {
-  if (tagged) console.error(...args)
-}
-
-/** From now on, a line this process writes to its console during a run starts with that run's short id. */
+/**
+ * From now on, a line this process writes to its console during a run starts with that run's short id, and the
+ * log's own lines (`logLine`) are said.
+ */
 export function tagLogLines(): void {
   if (tagged) return
   tagged = true
+  logLines()
   for (const name of ["log", "info", "warn", "error"] as const) {
     const write = console[name].bind(console)
     console[name] = (...args: unknown[]) => {
@@ -63,25 +62,30 @@ function screenOf(run: string): string | undefined {
 
 /** The lines of server.log written during this run (those that start with its short id), the last of them when there are many. */
 function logOf(run: string): string {
-  let text = ""
+  // The last 8 MB of the file, and of the one before when it was turned over during the run (logfile.ts).
+  const path = join(configDir(), "server.log")
+  const text = tail(path + ".1") + "\n" + tail(path)
+  const lines = text.split("\n").filter((line) => line.startsWith(run.slice(0, 8) + " "))
+  const all = lines.join("\n")
+  return all.length > MAX.log ? all.slice(all.length - MAX.log) : all
+}
+
+/** The last 8 MB of a file (the run's lines are among the last ones), or nothing. */
+function tail(path: string): string {
   try {
-    // The last 8 MB of the file: the run's lines are among the last ones.
-    const fd = openSync(join(configDir(), "server.log"), "r")
+    const fd = openSync(path, "r")
     try {
       const size = fstatSync(fd).size
       const length = Math.min(size, 8_000_000)
       const buffer = Buffer.alloc(length)
       readSync(fd, buffer, 0, length, size - length)
-      text = buffer.toString("utf8")
+      return buffer.toString("utf8")
     } finally {
       closeSync(fd)
     }
   } catch {
     return ""
   }
-  const lines = text.split("\n").filter((line) => line.startsWith(run.slice(0, 8) + " "))
-  const all = lines.join("\n")
-  return all.length > MAX.log ? all.slice(all.length - MAX.log) : all
 }
 
 /** The anonymous id the usage stats keep, when they are on. */
