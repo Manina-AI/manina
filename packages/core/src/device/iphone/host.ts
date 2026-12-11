@@ -29,6 +29,8 @@ export interface Host {
    * inside. Returns what stops it.
    */
   followPairing?(pairing: Pairing): () => void
+  /** Called as a pairing window opens: what on this computer would make the phone list it wrongly is put away. */
+  beforePairing?(): void
   /**
    * Whether what follows the pairing may click the operating system's own prompt (on a Mac, Accessibility for the
    * app the server was started from); undefined when that cannot be told.

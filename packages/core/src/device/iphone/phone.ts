@@ -637,6 +637,7 @@ export class IPhone implements Device {
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
     if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
+    if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
     this.radio.accept(true)
     this.lookAround(true)
     if (!(this.saved.phoneIp && this.mirroring && !this.foreign)) this.air.admit("any")

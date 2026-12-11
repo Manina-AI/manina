@@ -9,6 +9,10 @@
   of saying to open a new one. The question is asked only at a terminal (`install.sh` reads the answer from
   `/dev/tty`, so `curl | sh` works); with no terminal (CI, agents), stdin from `/dev/null`, or `MANINA_NO_START=1`,
   the installers end as before.
+- Windows: while an iPhone pairs, the iPhone lists the PC once under Other Devices. With Windows Settings open,
+  the PC was listed twice under the same name, and the second entry paired it as a speaker, not as Manina's
+  keyboard and pointer: Manina now closes Windows Settings when a pairing window opens. Once paired, the iPhone also
+  lists the PC once under My Devices: Windows' own classic pairing with that iPhone is removed.
 - Windows: looking for Android phones no longer flashes a terminal window every few seconds. `adb` (and `tailscale`)
   now run without a console window of their own, like the other helpers since 0.2.5.
 - Android: what fails in adb or on the phone carries a code (`adb_not_found`, `unauthorized`, `offline`,
