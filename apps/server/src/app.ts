@@ -484,7 +484,26 @@ export function createApp(options: AppOptions) {
    * place, and the label must be there under it. Nothing is tapped when it is missing, there more than once, or
    * moving; on an iPhone, nor when the pointer is not seen on it.
    */
+  /** Below this share of an iPhone's screen, a label is swiped up before it is tapped (`tapText`). */
+  const BOTTOM_BAND = 0.86
+  const LOW = new Error("label in the bottom band")
+  /**
+   * `tapTextOnce`, and on an iPhone a label in the bottom band of the screen is first brought up: in iOS 26 Settings a
+   * click on the row just above the floating Search bar opened nothing, with the pointer seen on its label (on our
+   * test phone, General, 4 rounds of 4). The content is swiped up once and the label looked for again.
+   */
   async function tapText(device: DirectDevice, label: string, signal: AbortSignal): Promise<Seen> {
+    try {
+      return await tapTextOnce(device, label, signal, false)
+    } catch (error) {
+      if (error !== LOW) throw error
+      const { width, height } = await new Bun.Image(await device.frame(signal)).metadata()
+      await device.swipe("up", width, height, signal)
+      await Bun.sleep(800)
+      return tapTextOnce(device, label, signal, true)
+    }
+  }
+  async function tapTextOnce(device: DirectDevice, label: string, signal: AbortSignal, scrolled: boolean): Promise<Seen> {
     const wanted = label.trim().normalize("NFC")
     // Windows' text recognition reads a small l as a capital I now and then ("CeIIuIar"): the two count as one.
     const letters = (text: string) => text.trim().normalize("NFC").replaceAll("I", "l")
@@ -531,6 +550,7 @@ export function createApp(options: AppOptions) {
      * standing still; it may still be being read while the pointer moves, and nothing is clicked before it agrees.
      */
     const pointAndClick = async (hit: Seen, view: View, final: () => Promise<Look>) => {
+      if (!scrolled && hit.y > view.height * BOTTOM_BAND) throw LOW
       const at = toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight)
       // A pointer that stopped inside the label's box is on it, as the check below takes it: not corrected.
       const [sx, sy] = [view.frameWidth / view.width, view.frameHeight / view.height]

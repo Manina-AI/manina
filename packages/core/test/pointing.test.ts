@@ -129,7 +129,7 @@ test("the pointer's aim is corrected twice at most, from one look each, and the 
   // Off twice: two corrections, and given up; no third look (it would fail here), so what follows is done as before.
   const off = await aimed([[275, 555], [262, 545]])
   expect(off.aim).toEqual({ corrections: 2, notFound: 0, gaveUp: 1 })
-  expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(3)
+  expect(off.sent.filter((line) => /^(move|aim) /.test(line))).toHaveLength(3)
   expect(off.sent.at(-1)).toBe("click")
   // Right after one correction: no more looks, not given up.
   expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
@@ -178,7 +178,7 @@ test("a tap that must land on its place clicks only once a look sees the pointer
 test("a tap that must land on its place clicks nothing once cancelled, or when the picture with the pointer fails its check", async () => {
   // Cancelled while the pointer is on its way: no look after, and no click.
   const stop = new AbortController()
-  const cancelled = await aimed([[240, 520]], true, screen([HOME]), { signal: stop.signal, onInput: (line) => line.startsWith("move ") && stop.abort() })
+  const cancelled = await aimed([[240, 520]], true, screen([HOME]), { signal: stop.signal, onInput: (line) => /^(move|aim) /.test(line) && stop.abort() })
   expect([cancelled.error?.name, cancelled.sent.includes("click")]).toEqual(["AbortError", false])
   // Cancelled during the check of that picture: still no click.
   const late = new AbortController()

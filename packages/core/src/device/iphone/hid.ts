@@ -118,7 +118,7 @@ export class Pointer {
 
   /**
    * One command:
-   *   move DX DY [STEP] · click · press · press_for MS · release · flick DX DY [STEP] (a drag)
+   *   move DX DY [STEP] · aim DX DY [STEP] (across, then down) · click · press · press_for MS · release · flick DX DY [STEP] (a drag)
    *   home [GAP [UP]] (the pointer to the top left corner) · scroll WHEEL [PAN]
    *   key COMBO (cmd+space, enter, a, …; "eject" shows or hides the on-screen keyboard) · type TEXT (ASCII)
    *   consumer USAGE (a consumer key: 64, Menu, is Home on iOS)
@@ -150,6 +150,14 @@ export class Pointer {
     } else if (command === "move") {
       const [dx = 0, dy = 0, speed = 10] = numbers(arg, 2, 3)
       await this.move(dx, dy, speed)
+    } else if (command === "aim") {
+      // Across, then down, each at the same speed: iOS speeds the pointer up by how far each report goes, so a
+      // slanted move goes further on an axis the steeper it is, and where it lands is no straight line of the units
+      // (on our test phone over a Mac, 350 across landed at 671 or 655 thousandths with 300 or 900 down; one axis at
+      // a time, at 695 both times).
+      const [dx = 0, dy = 0, speed = 10] = numbers(arg, 2, 3)
+      await this.move(dx, 0, speed)
+      await this.move(0, dy, speed)
     } else if (command === "home") {
       const [gap = 4, up = 10] = numbers(arg, 0, 2)
       if (gap < 1 || gap > 30 || up < 0 || up > 60) throw new InputError("invalid home interval or count")
