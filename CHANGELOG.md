@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `install.sh` and `install.ps1` ask `Start manina now? [Y/n]` at the end and start it in the same terminal, instead
+  of saying to open a new one. The question is asked only at a terminal (`install.sh` reads the answer from
+  `/dev/tty`, so `curl | sh` works); with no terminal (CI, agents), stdin from `/dev/null`, or `MANINA_NO_START=1`,
+  the installers end as before.
+
 ## 0.2.11 · 2026-12-11
 
 - `manina mcp`: the phone commands as an MCP server on stdin and stdout, for Claude Code (`claude mcp add manina --

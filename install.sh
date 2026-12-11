@@ -241,6 +241,18 @@ main() {
       ;;
   esac
   say ""
+  # Someone at a terminal starts it here, not in a new window: asked on /dev/tty, as `curl | sh` reads the script
+  # on stdin. No terminal (CI, an agent), stdin from /dev/null or MANINA_NO_START=1: no question, as before.
+  if [ -z "${MANINA_NO_START:-}" ] && [ -t 1 ] && { [ -t 0 ] || [ ! -c /dev/stdin ]; } &&
+    { : </dev/tty; } 2>/dev/null; then
+    printf 'Start manina now? [Y/n] '
+    answer=
+    read -r answer </dev/tty || answer=n
+    case "$answer" in
+      "" | [Yy]*) exec "$home/bin/manina" </dev/tty ;;
+    esac
+    say ""
+  fi
   if [ -n "$fresh" ]; then say "Next, in a new terminal window:"; else say "Next:"; fi
   say "  $command                 open it: it leads you to sign in, connect your phone and give it a goal"
   say "  $command skill install   let Claude Code and Codex use the phone"
