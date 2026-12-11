@@ -105,7 +105,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   remote connect URL TOKEN         point this computer's CLI at a remote Manina server (or set MANINA_URL + MANINA_TOKEN)
   remote disconnect                return this computer's CLI to its local server
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
-                                   and made the one in use; --check only says which is the newest
+                                   and made the one in use; --check only says which is the newest; --install
+                                   installs a manina unpacked by hand the official way
   version
 
   --json on any command prints JSON.

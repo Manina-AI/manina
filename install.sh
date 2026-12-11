@@ -185,6 +185,10 @@ main() {
   mkdir -p "$HOME/.local/bin"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$home/bin/manina" ]; then
     :
+  elif [ -L "$link" ] && case "$(basename "$(readlink "$link")")" in manina | manina.exe) true ;; *) false ;; esac; then
+    # A link to another manina program (one unpacked from a release archive, say): this install takes its place.
+    say "Replaced $link: it ran $(readlink "$link"), it runs this install now."
+    ln -sf "$home/bin/manina" "$link"
   elif [ -e "$link" ] || [ -L "$link" ]; then
     # Typing manina would still run that one (an older build, say): said loudly, with the one line that fixes it.
     say ""

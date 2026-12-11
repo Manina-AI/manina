@@ -1,7 +1,7 @@
 // install.sh, run by sh as `curl … | sh` runs it, against releases served from this process (fake-releases.ts).
 // HOME is a folder of the test's own: this computer's ~/.manina and ~/.local/bin are never touched.
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fakeReleases, NAME } from "./fake-releases.ts"
@@ -107,4 +107,26 @@ test.skipIf(skip)("a bad checksum, or a program that is not the version it shoul
   // What the program said on its way out is kept (the review of 1cd0c9a).
   expect(broken.stderr).toContain("the downloaded program did not run on this computer (exit 3: error while loading shared libraries: libfoo.so.1)")
   expect(readdirSync(join(broken.root, "versions"))).toEqual([])
+})
+
+test.skipIf(skip)("a link in ~/.local/bin to a manina unpacked by hand is replaced; a link to something else is kept", async () => {
+  releases.how.latest = "9.9.9"
+  const home = temp()
+  const unpacked = join(home, "Downloads", "manina-9.9.8", "manina")
+  mkdirSync(join(unpacked, ".."), { recursive: true })
+  writeFileSync(unpacked, "")
+  mkdirSync(join(home, ".local", "bin"), { recursive: true })
+  const link = join(home, ".local", "bin", "manina")
+  symlinkSync(unpacked, link)
+  const done = await install({ home })
+  expect(done.code).toBe(0)
+  expect(done.stdout).toContain(`Replaced ${link}`)
+  expect(readlinkSync(link)).toBe(join(done.root, "bin", "manina"))
+
+  const other = temp()
+  mkdirSync(join(other, ".local", "bin"), { recursive: true })
+  symlinkSync("/bin/echo", join(other, ".local", "bin", "manina"))
+  const kept = await install({ home: other })
+  expect(kept.stdout).toContain("is another manina, not this install")
+  expect(readlinkSync(join(other, ".local", "bin", "manina"))).toBe("/bin/echo")
 })
