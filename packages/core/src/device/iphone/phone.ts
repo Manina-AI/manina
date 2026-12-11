@@ -14,7 +14,7 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letters, lineOf, runs } from "./pinyin.ts"
+import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letters, lineOf, pinyinKeys, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, aimOff, FIT_UNITS, fitAmong, landed, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -1739,15 +1739,19 @@ export class IPhone implements Device {
     // only a small grey 拼 or A in its corner, which is not read, and pinyin was taken for English five times
     // running). So a keyboard read as English, when pinyin is wanted, is asked: two letters are keyed, and 你 in the
     // bar over the keys is pinyin's. They are taken out again either way.
+    // Read as pinyin only for Chinese words over the keys, it is asked too: those may be the page's own (a form's
+    // labels just above the English keyboard), and pinyin would be typed as letters.
     const look = async () => {
-      const read = keyboardLanguage(await this.read())
-      if (want !== "pinyin" || read !== "english") return read
+      const before = await this.read()
+      const read = keyboardLanguage(before)
+      if (want !== "pinyin" || !(read === "english" || (read === "pinyin" && !pinyinKeys(before)))) return read
+      const there = candidates(before).some((t) => t.text.includes("你"))
       await this.input("type ni")
       await Bun.sleep(700)
       const tokens = await this.read()
       // 你 is among pinyin's words for "ni"; a Japanese keyboard offers に, 二, 似 for the same letters.
       const kana = tokens.some((t) => t.top > 0.5 && /[\u3040-\u30ff]/.test(t.text))
-      const pinyin = !kana && candidates(tokens).some((t) => t.text.includes("你"))
+      const pinyin = !kana && !there && candidates(tokens).some((t) => t.text.includes("你"))
       await this.input("key backspace")
       await this.input("key backspace")
       await Bun.sleep(200)
@@ -1898,9 +1902,24 @@ export class IPhone implements Device {
       let mended = false
       let alone = false // the first character of what is wanted was keyed by itself
       let taken: string | undefined // a character just taken by itself, to be seen in the text on the next look
+      let tries = 0 // the run keyed again after its letters went in as letters
       while (wanted) {
         await Bun.sleep(600)
-        const tokens = await this.read()
+        let tokens = await this.read()
+        if (wanted === piece && !composing(tokens, piece)) {
+          await Bun.sleep(600)
+          tokens = await this.read()
+        }
+        if (wanted === piece && !composing(tokens, piece)) {
+          // The letters went in as letters: the keyboard was not pinyin after all (a change taken as known, or a
+          // keyboard misread). They are deleted, and the keyboard looked at afresh before keying the run once more.
+          for (let i = 0; i < letters(piece).length; i++) await this.input("key backspace")
+          this.hops.clear()
+          this.keyboardNow = undefined
+          if (tries++ > 0 || !(await this.setKeyboard("pinyin"))) throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
+          await this.input("type " + letters(piece))
+          continue
+        }
         if (wanted === piece) field = lineOf(tokens, letters(piece)) ?? field
         if (wanted !== piece && !mended && !alone) {
           // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
@@ -2015,6 +2034,15 @@ export function asciiSeen(tokens: Token[], text: string): boolean {
   if (tokens.some((t) => /[•●∙·*]{3,}/.test(t.text.replace(/\s/g, "")))) return true
   const plain = (s: string) => s.toLowerCase().replace(/\s/g, "").replace(/0/g, "o").replace(/[1i|]/g, "l")
   return plain(tokens.map((t) => t.text).join("")).includes(plain(word).slice(-12))
+}
+
+/**
+ * The pinyin keyboard composing the letters keyed for `piece`: a candidate in the bar begins with a character said
+ * as its first one is. Words of the page over the keys, read as the bar, do not as a rule.
+ */
+function composing(tokens: Token[], piece: string): boolean {
+  const first = letters([...piece][0]!)
+  return candidates(tokens).some((t) => letters([...t.text][0]!) === first)
 }
 
 /**

@@ -140,6 +140,8 @@ interface Sim {
   panels?: Record<string, string[]>
   /** Return puts in the letters composing, not a candidate. */
   rawEnter?: boolean
+  /** Text of the page itself, on every look. */
+  page?: Token[]
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
    * Ctrl+Space sent at once, on the keyboard it went to. */
   lag?: boolean
@@ -198,6 +200,7 @@ function typist(o: Sim = {}) {
     const shown = o.ocr ? o.ocr(text) : text
     return [
       ...(o.title ? [token(o.title, 0.1, 0.1)] : []),
+      ...(o.page ?? []),
       ...(shown ? [{ text: shown, left: 0.1, top: 0.2, right: 0.1 + 0.03 * shown.length, bottom: 0.23 }] : []),
       ...(state.panel ? panel() : [...(state.composing ? [...shelf().read, ARROW] : []), ...LOOKS[now()]]),
     ]
@@ -344,6 +347,29 @@ test("a keyboard is up with letters or digits on it; ASCII read back allows for 
   expect(asciiSeen([token("name@examp", 0.1, 0.2), token("le.com", 0.1, 0.23)], "name@example.com")).toBe(true)
   expect(asciiSeen([], "ok")).toBe(true)
 })
+
+test("Chinese words of the page just over the English keys are not taken for pinyin's bar", () =>
+  quick(async () => {
+    // A form's labels where the bar would be: the keyboard is asked with "ni", found English, and changed.
+    const page = [box("收件人", 0.02, 0.17), box("物品名称", 0.3, 0.5)]
+    const form = typist({ cycle: ["english", "pinyin"], page })
+    await form.phone.type("你好")
+    expect(form.state.field).toBe("你好")
+    // No pinyin to be had: nothing is typed, and no letters are left in the field.
+    const only = typist({ cycle: ["english"], page })
+    expect(codeOf(await only.phone.type("你好").catch((e: unknown) => e))?.code).toBe("keyboard_not_pinyin")
+    expect(only.state.field).toBe("")
+  }))
+
+test("pinyin keyed while the keyboard is English after all is deleted, and keyed again once the keyboard is pinyin", () =>
+  quick(async () => {
+    // The way from English to pinyin was learnt as one press, but a third keyboard now stands between them.
+    const run = typist({ cycle: ["english", "pinyin"] })
+    Object.assign(run.phone, { hops: new Map([["english>pinyin", 1]]) })
+    run.state.cycle = ["english", "english", "pinyin"]
+    await run.phone.type("OK你好")
+    expect(run.state.field).toBe("OK你好")
+  }))
 
 test("an iOS permission alert is told by its question and its Don't Allow button", () => {
   const line = (text: string, top: number) => ({ text, left: 0.2, right: 0.8, top, bottom: top + 0.02 })

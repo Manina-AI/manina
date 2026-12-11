@@ -55,7 +55,7 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   // real phone, WeChat's field, "the keyboard could not be brought to Simplified Pinyin").
   // Its search field is the top of it, higher than a keyboard's keys start.
   if (tokens.some((t) => t.top > 0.45 && /emoji|表情符号/i.test(t.text))) return "other"
-  if (["空格", "拼", "换行", "拼音"].some((word) => words.has(word))) return "pinyin"
+  if (pinyinKeys(tokens)) return "pinyin"
   if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
   // language's marks are English.
@@ -64,6 +64,15 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   // key is its own send arrow, and the small grey 拼 of the space bar not read: the keyboard was taken for English,
   // changed seven times and given up on).
   return candidates(tokens).length >= 2 ? "pinyin" : "english"
+}
+
+/**
+ * The pinyin keyboard told by its own keys: the space bar's 空格, the return key's 换行, the 拼 in its corner. Read
+ * from the bar of candidates alone, it may be text of the page standing just above the keys.
+ */
+export function pinyinKeys(tokens: Token[]): boolean {
+  const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))
+  return ["空格", "拼", "换行", "拼音"].some((word) => words.has(word))
 }
 
 /** The top of the keyboard's top row of letters; undefined when no such row is read. */
