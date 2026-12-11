@@ -140,6 +140,8 @@ const MEASURE_BUDGET = 30_000
 const MEASURE_AGAIN = 10 * 60_000
 /** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time. */
 const CALIBRATE_TRIES = 3
+/** How far (units) the looks may lie from their line for it to be kept as an approximate travel (`measureOnce`). */
+const APPROXIMATE_UNITS = 3 * FIT_UNITS
 /** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
 const MEASURE_ROUNDS = 4
 /** Units the first aim may land off before a tap counts as far off; this many far off in a row measure it again. */
@@ -1366,6 +1368,20 @@ export class IPhone implements Device {
     const first = travel
     const samples: Sample[] = []
     let aimedAt = 0
+    // The line through the looks so far, when it can be an iPhone's and they lie near it. Where the pointer does not
+    // land the same twice (on our test phone over a Mac, one move landed up to 10 thousandths apart from one try to
+    // the next), the aims of the last round can miss by more than AIM_UNITS: that line is then kept as the travel,
+    // said to be approximate, and each tap corrects the rest on the picture, as it does from the default travel.
+    let best: Travel | undefined
+    const approximate = (travel: Travel, why: string) => {
+      const seconds = Math.round((Date.now() - started) / 100) / 10
+      this.save({ measured: travel })
+      this.farAims = 0
+      this.drifted = false
+      this.measureFailed = false
+      this.measureNote = `measured on this iPhone in ${seconds} s, approximately (${why}): each tap corrects what is left`
+      return { travel, seconds, off: AIM.map(() => -1), before: before ?? { travel: first, off: AIM.map(() => -1) } }
+    }
     // A place where the pointer did not show (over an icon, say) is left out of the rounds after.
     const SPOTS = [...AIM, ...AIM_MORE]
     let places = AIM.map((_, i) => i)
@@ -1373,7 +1389,10 @@ export class IPhone implements Device {
     const offs = (off: (number | undefined)[]) => AIM.map((_, i) => off[i] ?? -1)
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       // Made by itself, it does not hold the command up for long (MEASURE_BUDGET).
-      if (Date.now() - started > budget) throw fail(`it took over ${Math.round(budget / 1000)} s`)
+      if (Date.now() - started > budget) {
+        if (best) return approximate(best, `stopped after ${Math.round(budget / 1000)} s`)
+        throw fail(`it took over ${Math.round(budget / 1000)} s`)
+      }
       let aimed = await this.sweep(places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
       if (aimed.moving) throw fail(aimed.moving)
       // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
@@ -1422,11 +1441,13 @@ export class IPhone implements Device {
         round--
         continue
       }
+      if (fit && plausible(fit.travel) && fit.off <= APPROXIMATE_UNITS) best = fit.travel
       if (!fit) throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
       if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`)
       // A look that is off the line (the pointer half melted into an icon) does not end the measurement while rounds
       // are left: the next aims with the line so far, and its looks, closer to where they were sent, say which was off.
       if (round === MEASURE_ROUNDS - 1) {
+        if (best) return approximate(best, `the last aims landed up to ${Math.round(Math.max(...off.filter(Number.isFinite), 0))} units off`)
         if (fit.off > FIT_UNITS) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
         const worst = Math.max(...off)
         throw fail(Number.isFinite(worst) ? `aimed with ${travel.join(" ")}, the pointer landed up to ${Math.round(worst)} units off` : `aimed with ${travel.join(" ")}, the pointer was not seen at enough places`)
