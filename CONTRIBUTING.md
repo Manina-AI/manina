@@ -28,7 +28,10 @@ An iPhone needs two helper programs, on macOS only: the AirPlay receiver (`nativ
 `brew install cmake pkg-config openssl libplist`. Their tests (`airplay.test.ts`, `video.test.ts`) run only when the
 helpers are built, and the video decoding test also needs `ffmpeg` with libx264. On a Mac, `bun run build` builds
 them too, so it needs the same, and packages the receiver only when the OpenSSL linked into it is 3.0 or later
-(Homebrew's is).
+(Homebrew's is). For the other Mac's architecture, build its OpenSSL and libplist from source first:
+`native/deps.sh x86_64 .build/deps-x86_64`, then `ARCH=x86_64 DEPS=.build/deps-x86_64 native/build.sh` (into
+`.build/native-x86_64`), or `MANINA_CROSS_DEPS=.build/deps-x86_64 bun scripts/build.ts darwin-x64`; this is how the
+release builds the Intel Mac's archive on Apple Silicon.
 
 Starting the server with a paired phone nearby connects to that phone. Before trying anything that moves the pointer
 or types, make sure it is your own phone and nothing else is driving it.

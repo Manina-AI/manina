@@ -3,7 +3,7 @@ name: release
 # A tag vX.Y.Z builds every platform on its own runner, publishes the archives as a GitHub release, and
 # publishes the npm launcher. Manual runs build every platform. A run on a branch tests the build.
 # A run on a version tag follows the same publishing rules as a tag push. A pull request that touches
-# the release builds and tries Linux x64, plus Apple Silicon when it changes native/ or scripts/.
+# the release builds and tries Linux x64, plus both Macs and Windows when it changes native/ or scripts/.
 on:
   push:
     tags: ["v*.*.*"]
@@ -93,7 +93,7 @@ jobs:
         run: |
           all='[
             {"target": "darwin-arm64", "os": "macos-15"},
-            {"target": "darwin-x64", "os": "macos-15-intel"},
+            {"target": "darwin-x64", "os": "macos-15", "arch": "x86_64"},
             {"target": "linux-x64", "os": "ubuntu-24.04"},
             {"target": "linux-arm64", "os": "ubuntu-24.04-arm"},
             {"target": "windows-x64", "os": "windows-2025"}
@@ -103,7 +103,7 @@ jobs:
             wanted='["linux-x64"]'
             changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- native/ scripts/)"
             if [[ -n "$changed" ]]; then
-              wanted='["linux-x64", "darwin-arm64", "windows-x64"]'
+              wanted='["linux-x64", "darwin-arm64", "darwin-x64", "windows-x64"]'
             fi
           fi
           targets="$(jq -c --argjson wanted "$wanted" 'map(select(.target as $t | $wanted | index($t)))' <<<"$all")"
@@ -125,8 +125,10 @@ jobs:
       - run: bun run typecheck
       - run: bun test
 
-  # Each platform's archive is built on that platform, and the program in it is run there. Which platforms:
-  # "Choose the platforms" above.
+  # Each platform's archive is built on that platform, and the program in it is run there. The Intel Mac's (the
+  # targets with an "arch") is built on Apple Silicon for that architecture, OpenSSL and libplist from source, and run
+  # there under Rosetta: Homebrew's Intel bottles and Intel runners are going away. Which platforms: "Choose the
+  # platforms" above.
   build:
     name: Build ${{ matrix.target }}
     needs: [preflight]
@@ -139,6 +141,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -146,10 +152,32 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
 
-      # The Mac helpers: the AirPlay receiver links OpenSSL and libplist statically.
+      # The Mac helpers: the AirPlay receiver links OpenSSL and libplist statically, Homebrew's for this Mac's own
+      # architecture. A slow or failed install is tried again, within its own time limit.
       - name: Install what the Mac helpers build with
         if: runner.os == 'macOS'
-        run: brew install cmake pkg-config openssl libplist
+        timeout-minutes: 12
+        run: |
+          packages="cmake pkg-config"
+          [[ -n "${{ matrix.arch }}" ]] || packages="$packages openssl libplist"
+          for attempt in 1 2 3; do
+            brew install $packages && exit 0
+            echo "::warning::brew install failed (attempt $attempt)"
+            sleep 10
+          done
+          exit 1
+      # Another architecture's OpenSSL and libplist: built from the source native/deps.sh pins, kept between runs.
+      - name: Restore the ${{ matrix.arch }} OpenSSL and libplist
+        if: matrix.arch
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: .build/deps-${{ matrix.arch }}
+          key: mac-deps-${{ matrix.arch }}-${{ matrix.os }}-${{ hashFiles('native/deps.sh') }}
+      - name: Build the ${{ matrix.arch }} OpenSSL and libplist
+        if: matrix.arch && steps.deps.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        run: native/deps.sh ${{ matrix.arch }} .build/deps-${{ matrix.arch }}
 
       # The Windows helpers: the receiver is built with MSYS2's MinGW and links OpenSSL and libplist statically; the
       # helper (C#) with the .NET 8 SDK. FFmpeg only makes the stream the decoder test feeds.
@@ -172,6 +200,8 @@ jobs:
           MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
           # only a build that is published names the release tag as where the receiver's source is (scripts/receiver.ts)
           MANINA_RELEASE: ${{ needs.preflight.outputs.publish }}
+          # the Intel Mac's helpers, built on Apple Silicon with the libraries above (scripts/build.ts)
+          MANINA_CROSS_DEPS: ${{ matrix.arch && format('{0}/.build/deps-{1}', github.workspace, matrix.arch) || '' }}
         run: bun scripts/build.ts ${{ matrix.target }}
       # The same in the MSYS2 shell, whose compilers native/build.sh builds the receiver with.
       - name: Build
@@ -185,6 +215,8 @@ jobs:
       # The helper tests (the AirPlay handshake, the decoder) run against what was just built.
       - name: Test the Mac helpers
         if: runner.os == 'macOS'
+        env:
+          MANINA_NATIVE: ${{ matrix.arch && format('{0}/.build/native-{1}', github.workspace, matrix.arch) || '' }}
         run: bun test packages/core/test/airplay.test.ts packages/core/test/video.test.ts
       - name: Test the Windows helpers
         if: runner.os == 'Windows'
@@ -217,6 +249,33 @@ jobs:
           "$manina" --json intents
           "$manina" serve --stop
           rm -rf try
+
+      # What is built for another architecture: every program in the archive is that architecture's alone, and it runs
+      # (under Rosetta): its version, and the tools `manina mcp` lists.
+      - name: Check the ${{ matrix.arch }} build
+        if: matrix.arch
+        env:
+          MANINA_CONFIG_DIR: ${{ runner.temp }}/arch-config
+          DO_NOT_TRACK: 1
+        run: |
+          dir="$RUNNER_TEMP/arch-check"
+          rm -rf "$dir" && mkdir -p "$dir"
+          tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.tar.gz" -C "$dir"
+          cd "$dir/manina-${{ matrix.target }}"
+          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+            file "$program" && lipo -info "$program"
+            [[ "$(lipo -archs "$program")" == "${{ matrix.arch }}" ]] || { echo "::error::$program is $(lipo -archs "$program")"; exit 1; }
+          done
+          grep -E '^  (libplist|OpenSSL) ' native/SOURCE.receiver
+          arch -${{ matrix.arch }} ./manina --version
+          { printf '%s\n' \
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+              '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+              '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+            sleep 5; } | arch -${{ matrix.arch }} ./manina mcp > mcp.jsonl
+          tools="$(jq -r 'select(.id == 2) | .result.tools[].name' mcp.jsonl | paste -sd ' ' -)"
+          echo "manina mcp lists: $tools"
+          [[ "$tools" == *screen*tap* ]]
 
       # The launcher fetches the archive from a release: here, from this directory.
       - name: Try the npm launcher
