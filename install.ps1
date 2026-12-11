@@ -118,7 +118,19 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
 
     Write-Host 'Update it later with: manina update'
     Write-Host ''
-    Write-Host 'Next (in a new terminal):'
+    # Someone typing in a PowerShell window starts it here: $bin is on this window's Path already (above). Run
+    # without one (-NonInteractive, input redirected, CI, an agent) or with MANINA_NO_START=1: no question.
+    $interactive = $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and
+        -not ([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^[-/]noni' })
+    if ($interactive -and -not $env:MANINA_NO_START) {
+        $answer = Read-Host 'Start manina now? [Y/n]'
+        if ($answer -eq '' -or $answer -match '^[Yy]') {
+            & (Join-Path $bin 'manina.cmd')
+            return
+        }
+        Write-Host ''
+    }
+    Write-Host 'Next (in a new terminal, or this one):'
     Write-Host '  manina                 open it: it leads you to sign in, connect your phone and give it a goal'
     Write-Host '  manina skill install   let Claude Code and Codex use the phone'
 }

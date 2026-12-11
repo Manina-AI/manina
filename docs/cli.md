@@ -15,7 +15,9 @@ curl -fsSL https://manina.ai/install.sh | sh
 It installs the newest release into `~/.manina` and links the command into `~/.local/bin` (`MANINA_VERSION=X` installs
 release vX instead). When `~/.local/bin` is not on your PATH, it adds it in your shell's startup file (`~/.zshrc`,
 `~/.bash_profile` or `~/.bashrc`, or fish's `conf.d`), so `manina` is found in a new terminal window;
-`MANINA_NO_MODIFY_PATH=1` leaves the file alone and prints the line to add. Later, `manina update` brings it to the newest release. The website is
+`MANINA_NO_MODIFY_PATH=1` leaves the file alone and prints the line to add. Run from a terminal, it then asks
+`Start manina now? [Y/n]` and starts it right there; with no terminal (CI, an agent) or `MANINA_NO_START=1` it does
+not ask. Later, `manina update` brings it to the newest release. The website is
 [manina.ai](https://manina.ai).
 
 On Windows 10 or 11 (x64), the same in PowerShell:
@@ -24,9 +26,10 @@ On Windows 10 or 11 (x64), the same in PowerShell:
 irm https://manina.ai/install.ps1 | iex
 ```
 
-It installs into `%USERPROFILE%\.manina`, puts `%USERPROFILE%\.manina\bin` on your `PATH` (open a new terminal after),
-and asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down, Windows
-asks itself the first time the iPhone mirrors: choose Allow. `manina update` works as on a Mac.
+It installs into `%USERPROFILE%\.manina`, puts `%USERPROFILE%\.manina\bin` on your `PATH` (this window's too), and
+asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down, Windows
+asks itself the first time the iPhone mirrors: choose Allow. Typed in a PowerShell window, it then offers to start
+`manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
 
 The same releases are on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
 the [releases page](https://github.com/Manina-AI/manina/releases). Keep an unpacked archive's directory whole and on
