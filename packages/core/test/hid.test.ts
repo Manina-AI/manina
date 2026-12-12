@@ -155,6 +155,8 @@ interface Sim {
   /** Return puts in the letters composing, not a candidate. */
   rawEnter?: boolean
   rawSpace?: boolean
+  /** On iOS a space after selecting a pinyin candidate can be consumed by the keyboard. */
+  eatsSpace?: boolean
   /** Text of the page itself, on every look. */
   page?: Token[]
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
@@ -240,6 +242,7 @@ function typist(o: Sim = {}) {
     }
     else if (line === "key right") state.lit++
     else if (line === "key enter" || line === "key space") {
+      if (o.eatsSpace && !state.composing && line === "key space" && now() === "pinyin") return
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
       else if ((o.rawEnter && line === "key enter") || (o.rawSpace && line === "key space")) (state.field += state.composing), (state.composing = "")
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
@@ -281,6 +284,15 @@ async function quick(body: () => Promise<void>) {
 }
 
 
+
+test("the space between a Chinese word and an English word reaches the field", () =>
+  quick(async () => {
+    for (const rawSpace of [false, true]) {
+      const run = typist({ rawSpace, eatsSpace: true, bars: { ceshi: ["测试"] } })
+      await run.phone.type("测试 manina")
+      expect(run.state.field).toBe("测试 manina")
+    }
+  }))
 
 test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
   quick(async () => {
