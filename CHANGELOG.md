@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A step that became a CHECK (nothing was done on the phone) no longer says a place it tapped (`at`).
 - A TYPE step whose text the iPhone could not read back on the screen says so in the run's steps (`unconfirmed`,
   with what the field reads when it could tell), not only in the run's notes.
 - A tap Manina made though it was unsure of it says where it went (`at` in the run's steps), as other taps do.
