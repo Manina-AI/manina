@@ -16,7 +16,7 @@
    ```
 
 2. **连接手机。** iPhone：`manina iphone pair`（Mac 或 Windows 电脑，和手机在同一个 Wi-Fi）。Android：打开 USB 调试并插上电脑。然后运行 `manina doctor`，它会告诉你还缺什么，以及每一项下一步怎么做。
-3. **可选：** `manina login`，用于 `run`（由 Manina 的模型完成整个目标，按步数从你的 Manina 账户计费）。逐步操作的工具不需要账户。
+3. **登录：** `manina login`（新账户有免费额度）。`find`（技能里点击的方式）和 `run`（由 Manina 的模型完成整个目标）使用你的 Manina 账户，按次或按步计费。其他工具不需要账户。
 4. **安装插件**，然后开一个新的 Hermes 会话：
 
    ```sh
@@ -32,10 +32,11 @@
 ## 它运行、发送和下载什么
 
 - `npx -y manina@<版本>` 安装 npm 包 `manina`，它是一个启动器。第一次启动时，它从同一版本的 [GitHub Release](https://github.com/Manina-AI/manina/releases) 下载适合这台电脑的程序，并用 npm 包里自带的 `SHA256SUMS` 校验。这个文件由发版流程根据它上传的压缩包生成，然后才发布 npm 包；之后 Release 里的文件即使被替换，也对不上校验和，启动器会拒绝安装。npm 包带 npm provenance，压缩包带构建溯源证明：`gh attestation verify manina-darwin-arm64.tar.gz -R Manina-AI/manina`。
-- 逐步操作的工具从你的电脑直接控制手机，经过一个只监听 `127.0.0.1` 的本地服务（令牌存在配置目录，权限 0600），不会发给 Manina 的模型。`screen` 的截图会发给 Hermes 使用的模型。
-- `run` 会把目标和屏幕截图发给 Manina 的服务，由它规划并选择操作；需要 `manina login`，从你的 Manina 账户计费（[价格](https://manina.ai/docs/models)）。
+- 直接操作的工具（`screen`、`tap`、`type`、`swipe` 等）从你的电脑直接控制手机，经过一个只监听 `127.0.0.1` 的本地服务（令牌存在配置目录，权限 0600），不会发给 Manina 的模型。`screen` 的截图会发给 Hermes 使用的模型。
+- `find` 会把屏幕截图和描述目标的文字发给 Manina 的服务（Manina-4B-Lite），由它找出目标位置；技能把 `find --tap` 作为点击的方式。`run` 会把目标和屏幕截图发给 Manina 的服务，由它规划并选择操作。两者都需要 `manina login`，从你的 Manina 账户计费（[价格](https://manina.ai/docs/models)）。
+- `push` 读取 Agent 指定的这台电脑上的文件并放到手机上：Android 通过 adb；iPhone 由这台电脑在本地 Wi-Fi 上用一个猜不到的地址提供一次下载，由手机浏览器保存。
 - 插件启动服务时关闭了使用统计和每日新版本检查（`mcp.json` 里的 `MANINA_TELEMETRY=0`、`MANINA_NO_UPDATE_CHECK=1`）。这样启动的服务不发送统计，在它重启之前，你自己在终端输入的命令也一样。不会自动更新：版本就是 `mcp.json` 里固定的那个。你自己运行命令行时会发送什么：[docs/data.md](../../docs/data.md)。
-- `run` 使用你通过 `manina login` 登录的 Manina 账户；命令行把这个会话存在它自己配置目录的 `auth.json`（权限 0600）里。插件不读取任何其他凭据。
+- `find` 和 `run` 使用你通过 `manina login` 登录的 Manina 账户；命令行把这个会话存在它自己配置目录的 `auth.json`（权限 0600）里。插件不读取任何其他凭据。
 
 ## 安全
 
