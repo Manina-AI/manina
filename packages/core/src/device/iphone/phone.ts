@@ -15,7 +15,7 @@ import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
-import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
+import { changedNear, changedShare, chevronLeft, clearOf, differs, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -409,6 +409,9 @@ function missed(home: Uint8Array, after: Uint8Array, round: number): void {
     writeFileSync(join(dir, `pointer-${at}-after-${round}.jpg`), after, { mode: 0o600 })
   } catch {}
 }
+
+/** How long `stillPicture` waits at most for the picture to stop changing after `home`, in ms. */
+const HOME_STILL_MS = 800
 
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
@@ -993,6 +996,26 @@ export class IPhone implements Device {
   private async bringHome(): Promise<void> {
     if (!this.homedAt || this.homedAt.moves !== this.moves) await this.input("home")
     await Bun.sleep(Math.max(0, this.homeRest() - (Date.now() - (this.homedAt?.time ?? 0))))
+    // Sent just now, here or by `back` (whose `home` goes while the page slides, and the next tap came at once): the
+    // picture is waited on too.
+    if (Date.now() - (this.homedAt?.time ?? 0) < 2 * HOME_STILL_MS) await this.stillPicture()
+  }
+
+  /**
+   * Until the picture stops changing: no new one for longer than the lag, HOME_STILL_MS at most (a video plays on). The
+   * rest after `home` counts from when its reports were sent, not from when the pointer got there: on our test phones
+   * the picture then still showed it on its way (half a disc at the left edge, where it goes first), and with a place
+   * near there, the pointer was "not seen" for two discs, one of them on the place.
+   */
+  private async stillPicture(): Promise<void> {
+    const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+    const start = Date.now()
+    let [last, since] = [await this.frame(), Date.now()]
+    while (Date.now() - since <= this.pictureLag && Date.now() - start < HOME_STILL_MS) {
+      await Bun.sleep(40)
+      const next = await this.frame()
+      if (!bytes(next).equals(bytes(last))) [last, since] = [next, Date.now()]
+    }
   }
 
   /**
@@ -1085,21 +1108,29 @@ export class IPhone implements Device {
     // is not taken for the pointer being elsewhere. Far from it with a late picture, and with a travel that no longer
     // fits: on our test phone over a Mac, a move went about two thirds as far as the travel measured minutes before
     // said, every aim was taken for no pointer at all, and nothing was corrected or tapped.
+    // The one disc found anywhere that is within the square searched near the place is the pointer near it, whatever
+    // else changed there: on our test 13 Pro, the back button it lit up, or the pointer still on its way home on the
+    // picture before, made the change near the place too wide for a disc, and a third of the aims there ended with
+    // the pointer "not seen" while it stood on the place.
     // On a PC, the pointer's own disc, when it stopped at the edge of the square searched near the place, is left out
     // of that change: half in the square, it is too small to be found there, and it was not looked for anywhere (on
     // our test phone over a PC, the pointer stood half a row above the label, plainly on the picture, and nothing was
     // tapped).
     const lagging = this.pictureLag > 100
-    const find = (after: Gray) => {
+    const disc = (before.width * 0.02) ** 2
+    // No disc anywhere, and a control lit up around the place (`litAround`): the pointer is on it, on the place.
+    const find = (after: Gray): { seen?: [number, number]; anywhere?: [number, number] } => {
       const seen = pointerAt(before, after, x, y, from)
-      if (!this.pc) {
-        if (seen || changedNear(before, after, x, y) >= (after.width * 0.02) ** 2) return { seen }
-        return { seen, anywhere: pointerAnywhere(before, after).at }
-      }
       if (seen) return { seen }
       const anywhere = pointerAnywhere(before, after).at
-      if (!anywhere || changedNear(before, after, x, y, anywhere) >= (after.width * 0.02) ** 2) return { seen }
-      return { seen, anywhere }
+      if (anywhere && withinReach(after, anywhere, x, y)) return { seen: anywhere }
+      if (!anywhere) return !from && litAround(before, after, x, y) ? { seen: [x, y] } : {}
+      return changedNear(before, after, x, y, this.pc ? anywhere : undefined) >= disc ? {} : { anywhere }
+    }
+    // Seen on a control lit up around the place: on it, though its disc is drawn off the place.
+    const onLit = (after: Gray, seen: [number, number]) => {
+      const box = !from && litAround(before, after, x, y)
+      return Boolean(box && box.left <= seen[0] && seen[0] <= box.right && box.top <= seen[1] && seen[1] <= box.bottom)
     }
     // On a PC, how much farther (or less far) than the travel says the pointer went on its first move from home, across
     // and down: with a travel that is not this phone's (the default, on a phone whose pointer is twice as slow), a
@@ -1187,7 +1218,7 @@ export class IPhone implements Device {
       const [dx, dy] = off(seen ?? anywhere!).map((units, i) => Math.round(units * gain[i]!))
       // Stopped inside `inside` (thousandths): on the place as well, though not on (x, y).
       const within = seen && inside && inside.left <= seen[0] && seen[0] <= inside.right && inside.top <= seen[1] && seen[1] <= inside.bottom
-      if (arrived(seen) || within) return { frame, at: seen! }
+      if (arrived(seen) || within || (seen && onLit(after, seen))) return { frame, at: seen! }
       if (round === last) {
         missed(home!, frame, round)
         return undefined
@@ -1199,7 +1230,10 @@ export class IPhone implements Device {
       // The last correction: those before left the pointer off, and no more are made after this one.
       if (round === last - 1) {
         this.aim.gaveUp++
-        if (!confirm) return undefined
+        if (!confirm) {
+          missed(home!, frame, round)
+          return undefined
+        }
       }
     }
   }

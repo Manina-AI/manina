@@ -8,6 +8,10 @@
   leaves the swipes to the actor, shown the whole plan: it swipes until the row shows and taps it. Done one swipe per
   line, it swiped on past the row once it showed, and tapped the back button when the swipes ran out short of it,
   round and round until the step limit.
+- iPhone taps find the pointer on a round button it lights up (the back button at the top left), near the top left
+  right after going home or back, and stopped at the right edge with part of its disc showing. On our test 13 Pro
+  over a Mac, 16 of 34 aims in a round of Settings taps ended with the pointer "not seen" while it stood on the
+  place; 0 of 35 and 1 of 34 in two rounds after.
 
 ## 0.2.15 · 2026-12-12
 

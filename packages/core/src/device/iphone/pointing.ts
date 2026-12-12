@@ -58,9 +58,53 @@ function discNear(before: Gray, after: Gray, x: number, y: number, step: number,
   // the pointer melted into a control it hovers; a correction from that sent it off a circle it was on.
   const across = maxX + 1 - minX
   const down = maxY + 1 - minY
+  // Stopped at the right edge (a move past a place near it): only part of the disc shows, as tall as ever. Its middle
+  // is half its height in from the left of what shows.
+  if (maxX === w - 1 && across < down && across >= down * 0.35 && down >= w * 0.033 && down <= w * 0.058) {
+    return { at: [(minX + down / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)] }
+  }
   if (across < w * 0.033 || down < w * 0.033) return {}
   if (across > w * 0.058 || down > w * 0.058 || Math.abs(across - down) > w * 0.009) return { wide: true }
   return { at: [((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)] }
+}
+
+/** Whether a place `at` (thousandths) is inside the square `pointerAt` searches near (x, y). */
+export function withinReach({ width: w, height: h }: Gray, at: [number, number], x: number, y: number): boolean {
+  const reach = Math.floor(w / 8)
+  return (Math.abs(at[0] - x) * w) / 1000 <= reach && (Math.abs(at[1] - y) * h) / 1000 <= reach
+}
+
+/**
+ * The control the pointer lit up at (x, y), in thousandths: what differs near the place is one box, larger than the
+ * disc and a control's size at most (16% of the width across and down), with the place in it. iOS draws the pointer
+ * melted into a button it hovers (the round back button), off its middle and often not as a disc at all: it is on
+ * the button, and a correction from what shows only moves it about on it. Rows and columns with a single changed
+ * pixel (a digit of the clock redrawn) do not count, nor the top of the screen (TOP).
+ */
+export function litAround(before: Gray, after: Gray, x: number, y: number): { left: number; top: number; right: number; bottom: number } | undefined {
+  if (before.width !== after.width || before.height !== after.height) return undefined
+  const { width: w, height: h } = before
+  const { left, top: square, right, bottom } = near(before, x, y)
+  // Not the top (TOP), where the pointer at home lights up the clock.
+  const top = Math.max(square, Math.ceil(h * TOP))
+  if (top >= bottom) return undefined
+  const cols = new Uint16Array(right - left)
+  const rows = new Uint16Array(bottom - top)
+  for (let py = top; py < bottom; py++) {
+    for (let px = left; px < right; px++) {
+      if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) <= STEP) continue
+      cols[px - left]!++
+      rows[py - top]!++
+    }
+  }
+  const span = (counts: Uint16Array) => [counts.findIndex((n) => n > 1), counts.findLastIndex((n) => n > 1)] as const
+  const [x0, x1] = span(cols)
+  const [y0, y1] = span(rows)
+  if (x0 < 0 || y0 < 0) return undefined
+  const [across, down] = [x1 + 1 - x0, y1 + 1 - y0]
+  if (Math.max(across, down) <= w * 0.058 || across > w * 0.16 || down > w * 0.16) return undefined
+  const box = { left: ((left + x0) * 1000) / w, right: ((left + x1 + 1) * 1000) / w, top: ((top + y0) * 1000) / h, bottom: ((top + y1 + 1) * 1000) / h }
+  return box.left <= x && x <= box.right && box.top <= y && y <= box.bottom ? box : undefined
 }
 
 /** Whether two screens differ by more than the pointer and the clock: thumbnails of 90 x 195. */
