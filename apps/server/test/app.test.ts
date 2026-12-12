@@ -657,3 +657,16 @@ test("a question waits for an answer from a client that only polls, and says wha
   expect(await api.get(`/runs/${id}`)).toMatchObject({ phase: "ended", answerable: false })
   expect((await api.get(`/runs/${id}`)).question).toBeUndefined()
 })
+
+test("a question only someone at the phone can do says so with onPhone", async () => {
+  script = [{ op: "TAP", op_prob: 0.95, step: "step 1", step_text: "Tap About", point: null, present_prob: 0.1 }]
+  const { id } = await api.post("/runs", { goal: "open About", steps: "Tap About", attended: true })
+  let progress = await api.get(`/runs/${id}`)
+  for (let i = 0; i < 100 && progress.phase !== "asking"; i++) {
+    await Bun.sleep(20)
+    progress = await api.get(`/runs/${id}`)
+  }
+  expect(progress).toMatchObject({ answerable: true, question: { onPhone: true } })
+  await api.post(`/runs/${id}/answer`, { id: progress.question.id, yes: false })
+  expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "needs" } })
+})

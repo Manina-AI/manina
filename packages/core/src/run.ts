@@ -42,9 +42,10 @@ export interface RunOptions {
    * Asked before an action the actor is unsure of, and when the phone needs the person (false stops the run).
    * Absent: unattended, such a run ends as "needs". `final`: the question is about a step that publishes, sends,
    * pays or deletes, and only a plain yes should answer it. `action`: what would be done on a yes, in words (the
-   * step, or "the person does it on the phone"), for a client that shows it apart from the question.
+   * step, or "the person does it on the phone"), for a client that shows it apart from the question. `onPhone`: only
+   * someone at the phone can do what is asked, and a yes says it was done there; nothing is done on a yes.
    */
-  ask?: (question: string, final?: boolean, action?: string) => Promise<boolean>
+  ask?: (question: string, final?: boolean, action?: string, onPhone?: boolean) => Promise<boolean>
   /**
    * How much is done without asking (default "ask"). Other than "ask", it never waits for the person at a step
    * only they can do: that replans once from the screen, then ends as "needs".
@@ -1523,9 +1524,9 @@ class Loop {
    * was about: it is taken up before the run goes on, and the answer counts for nothing ("changed"), whether it was
    * yes or no. The run then decides again from the next screen, for the goal as it now stands.
    */
-  private async ask(question: string, final?: boolean, action?: string): Promise<boolean | "changed"> {
+  private async ask(question: string, final?: boolean, action?: string, onPhone?: boolean): Promise<boolean | "changed"> {
     this.ownTextOff = true
-    const yes = await this.o.ask!(question, final, action)
+    const yes = await this.o.ask!(question, final, action, onPhone)
     const sent = this.o.messages?.() ?? []
     if (sent.length === 0) return yes
     this.note("a message came while the question waited: the answer is set aside, and the run goes on with the message")
@@ -1556,7 +1557,7 @@ class Loop {
       this.end("needs", `${message} (said done, but the screen did not change)`, failure)
       return false
     }
-    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`, false, `the person does it on the phone: ${message}`))
+    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`, false, `the person does it on the phone: ${message}`, true))
     if (did === "changed") return true
     if (!did) {
       this.end("needs", message, failure)
