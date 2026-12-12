@@ -216,7 +216,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       else if (event.type === "step") {
         const s = event.step
         // The plan line, and what was done when it does not say it; the times only for MANINA_DEBUG.
-        const debug = process.env.MANINA_DEBUG ? `  (before model ${s.capture_ms} ms, act ${s.act_ms} ms)` : ""
+        const debug = process.env.MANINA_DEBUG ? `  (screen ${s.capture_ms} ms, ${s.plan_ms ? `plan ${s.plan_ms} ms, ` : ""}act ${s.act_ms} ms)` : ""
         say(stepText(s) + debug)
         lastStep = s.n
         acting = true

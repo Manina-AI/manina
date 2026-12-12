@@ -583,7 +583,7 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
     status,
     statusText: result.text ?? "",
     seconds: result.seconds,
-    steps: result.steps.map((s) => ({ op: s.op, text: s.text ?? "", confidence: s.confidence ?? null, ms: s.capture_ms + s.act_ms, by: s.by })),
+    steps: result.steps.map((s) => ({ op: s.op, text: s.text ?? "", confidence: s.confidence ?? null, ms: s.capture_ms + (s.plan_ms ?? 0) + s.act_ms, by: s.by })),
     runner: "cli",
     host: hostname().slice(0, 80),
     intentId: intentId || undefined,

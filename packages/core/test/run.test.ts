@@ -767,3 +767,32 @@ test("what a step says not to do is not what it does: \"Do not tap Send, go back
   // and a step that does send is still asked about
   expect(isFinalStep(acted("不要发送，点击提交"))).toBe(true)
 })
+
+test("two places tapped in turn, or unsure taps in a row, make the planner look at once", async () => {
+  const at = [{ x: 100, y: 100 }, { x: 800, y: 800 }]
+  const tries = async (fields: (n: number) => object) => {
+    let n = 0
+    let plans = 0
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "replan" && plans++, ask.kind === "check" ? "DONE" : "1. Tap the item") }
+    const actor: Actor = {
+      id: "a",
+      act: async () => (plans ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap the item", present_prob: 0.9, ...fields(n++) })),
+      locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+    }
+    const { device, did } = phone(true)
+    const result = await run({ actor, planner }, device, { goal: "g", mode: "always" })
+    return { result, plans, taps: did.length }
+  }
+  // A B A B: the fourth is not made, the planner writes the plan again
+  expect(await tries((n) => ({ point: at[n % 2], confidence: 0.9 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 3 })
+  // three unsure taps in a row, each elsewhere: the third is not made
+  expect(await tries((n) => ({ point: { x: 100 + 200 * n, y: 500 }, confidence: 0.4 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 2 })
+})
+
+test("the first step's screen time is the screen's: the first plan's writing is counted apart", async () => {
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (await Bun.sleep(ask.kind === "plan" ? 300 : 0), ask.kind === "check" ? "DONE" : "1. Go back") }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { steps } = await run({ actor, planner }, phone(true).device, { goal: "g" })
+  expect(steps[0]!.capture_ms).toBeLessThan(200)
+  expect(steps[0]!.plan_ms).toBeGreaterThanOrEqual(290)
+})
