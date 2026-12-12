@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.14 · 2026-12-12
+
+- In `run --steps`, a line like `type 你好` or `输入 你好` types its text. Extra spaces before a quote no
+  longer make a quoted instruction followed by another action count as literal text.
+- On an iPhone, opening Settings to tap Bluetooth can leave General > About first. The Bluetooth address
+  shown on About used to be tapped instead.
+- iPhone typing can read suggestions joined in one box and keeps the space in text like `测试 manina`.
+  On a Mac it also looks again at a larger picture of the suggestion bar before giving up.
+- iPhone Bluetooth retries back off when a link drops immediately. On Mac a series of short drops must
+  last at least a minute before Manina tries removing a stale pairing.
+- The phone skill and command help guide coding agents through sign-in and giving Manina explicit steps.
+- Usage stats distinguish approximate and missing pointer measurements, calibration and adb errors, client
+  stops and server shutdowns. They also count sign-in, install method, doctor's checks, goal language
+  and typing outcomes without sending goals or typed text. `manina telemetry internal on` marks a test computer.
+
 ## 0.2.13 · 2026-12-12
 
 - iPhone taps from a Mac: a pointer that lands far from the place is looked for anywhere on the picture and
