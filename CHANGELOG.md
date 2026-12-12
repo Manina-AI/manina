@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.16 · 2026-12-12
+
 - A run unsure of going to the Home Screen asks "Manina isn't sure: HOME ... Do it?" as it does for a tap, and presses
   Home itself on a yes. Before, it asked the person to do it on the phone, a yes did nothing there, and the run chose
   Home again: 21 times in one run on our test iPhone, driven through the remote API.
@@ -21,11 +23,9 @@
   wait and screen; run and the single actions), what it returns, its defaults and limits, and how it fails; every
   argument has a description, every tool a title of its own and all four hints (`readOnlyHint`, `destructiveHint`,
   `idempotentHint`, `openWorldHint`). Names, arguments and behaviour are unchanged.
-
 - `manina find --tap` (and `POST /find`) makes the sign-in and the connection to Manina ready while it reads the
   screen, instead of after: the first one after a pause took about 1 s less on our test Android phone (3.6 s where it
   took 4.7 s). A request on a connection closed meanwhile (`ECONNRESET`) is sent again once instead of failing.
-
 - The usage stats count a direct iPhone tap, press, drag or swipe that starts with the pointer's travel not measured
   (`uncalibrated`, `when: tap`): it was never sent, the phone held for a direct command not being taken for an iPhone.
 - A run whose plan scrolls a list to a row it then taps by name (`Swipe up` three times, then `Tap "System Services"`)
@@ -36,6 +36,14 @@
   right after going home or back, and stopped at the right edge with part of its disc showing. On our test 13 Pro
   over a Mac, 16 of 34 aims in a round of Settings taps ended with the pointer "not seen" while it stood on the
   place; 0 of 35 and 1 of 34 in two rounds after.
+- `manina type` (and the `type` tool) looks for the whole text in order on the field's line, not its parts anywhere
+  on the screen. `北京 Beijing` typed as `beijing Beijing`, with 北京 shown in a Spotlight result, and `王玥月` for
+  `王玥` both said ok on our test iPhones. Now text not found in order is reported as typed but `not confirmed`, with
+  what the field reads when one line clearly is the field.
+- `manina mcp` is published to the MCP Registry as `io.github.Manina-AI/manina` with each release.
+- The usage stats say which form of a command ran (`find` or `find --tap`, `run` or `run --steps`, ...), how long it
+  took and whether it came from `manina mcp`, and for a run how many calls went to Manina's screen model and its
+  median step time. `docs/data.md` lists them.
 
 ## 0.2.15 · 2026-12-12
 
