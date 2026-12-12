@@ -677,6 +677,21 @@ test("iPhone: a plan with two steps of the same words is done in order, one step
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "TAP", "TAP", "DONE"])
 })
 
+// On our test 13 Pro: three "Swipe up" lines before Tap "System Services", done one each, swiped past the row and,
+// short of it, tapped the back button for it, round and round to max_steps.
+test("iPhone: swipes that scroll to a row the next step taps by name are left to the actor, shown the whole plan", async () => {
+  const { device } = phone(true, "iphone")
+  const shown: string[] = []
+  const script = [answer({ op: "SWIPE_UP", step: "step 1", step_text: "Swipe up" }), answer({ op: "SWIPE_UP", step: "step 1", step_text: "Swipe up" }), answer({ op: "SWIPE_UP", step: "step 1", step_text: "Swipe up" }), answer({ op: "SWIPE_UP", step: "step 1", step_text: "Swipe up" }), answer({ step: "step 4", step_text: "Tap", point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), script.shift()!), locate: nowhere }
+  const plan = '1. Swipe up to scroll down\n2. Swipe up to scroll down\n3. Swipe up to scroll down\n4. Tap "System Services"'
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : plan) }
+  const result = await run({ actor, planner }, device, { goal: "g", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(shown[0]).toBe(plan)
+  expect(result.steps.map((step) => step.op)).toEqual(["SWIPE_UP", "SWIPE_UP", "SWIPE_UP", "SWIPE_UP", "TAP", "DONE"])
+})
+
 test("iPhone: back to an earlier step of the plan a second time, the planner checks the screen before anything more is done", async () => {
   const { device, did } = phone(true, "iphone")
   let n = 0
