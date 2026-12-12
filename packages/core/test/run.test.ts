@@ -833,6 +833,15 @@ test("iPhone: the same place tapped four times for one step, the planner checks 
   expect(result.steps.map((step) => [step.op, Boolean(step.at)])).toEqual([["TAP", true], ["TAP", true], ["TAP", true], ["TAP", true], ["CHECK", false]])
 })
 
+test("a DONE the planner checked on the screen says so on its step; one with no planner that sees does not", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+  const sees: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. A") }
+  const checked = await run({ actor, planner: sees }, phone(true).device, { goal: "g" })
+  expect(checked.steps.at(-1)).toMatchObject({ op: "DONE", checked: true })
+  const blind = await run({ actor, planner: { ...sees, sees: false } }, phone(true).device, { goal: "g" })
+  expect(blind.steps.at(-1)?.checked).toBeUndefined()
+})
+
 test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says to unlock it, instead of checking or replanning", async () => {
   const { device, did } = phone(true, "iphone")
   const actor: Actor = { id: "a", act: async () => answer({ step: "step 1", step_text: "Tap", point: { x: 100, y: 800 }, present_prob: 0.9 }), locate: nowhere }

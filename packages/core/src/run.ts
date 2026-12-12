@@ -1630,6 +1630,9 @@ class Loop {
         return true
       }
       if (verdict === "done") {
+        // Done as the planner found it on the screen, when it looks at the screen at all: a check that agrees adds
+        // no step of its own, so the DONE says it.
+        if (this.brain.planner?.sees) step.checked = true
         this.end("done", this.answer ?? "done")
         return false
       }

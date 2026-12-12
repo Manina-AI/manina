@@ -638,6 +638,6 @@ export function didWords(step: Step): string {
   if (op === "TYPE") return (step.value !== undefined ? `type ${JSON.stringify(step.value)}` : "type") + by + failed
   if (op === "OPEN") return (step.value ? `open ${step.value}` : "open an app") + by + failed
   if (op === "CHECK") return "check the screen against the goal (nothing done on the phone)"
-  if (op === "DONE") return "said the goal is done"
+  if (op === "DONE") return step.checked ? "said the goal is done, and the screen was checked against it" : "said the goal is done"
   return op.toLowerCase() + by + failed
 }
