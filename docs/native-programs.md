@@ -179,7 +179,9 @@ apart from that (see the end of this section). H.264 only; audio is dropped.
 
 On a Mac it is announced through Bonjour. On Windows it uses UxPlay's own mDNS responder (`lib/mdnsd`), so nothing
 has to be installed; it listens on a port derived from `IDENTITY` (7100 to 7999), the same each time, because a
-receiver that is stopped cannot take back what its responder announced. Windows Firewall has to let it in
+receiver that is ended by force cannot take back what its responder announced (for 75 minutes, the announcement's
+TTL). Its input closed, it sends goodbyes before anything else, three times, so the phones on the network stop
+listing it within a second or two. Windows Firewall has to let it in
 (`install.ps1` and `manina update` make the rule; `manina iphone pair` makes it when there is none).
 
 **In:** lines.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Windows: a receiver that stops (its pairing window closed with nothing paired, a phone forgotten, the server
+  stopped) leaves the iPhone's Screen Mirroring list within a second or two. Its goodbye could be lost on Wi-Fi, or
+  undone by an answer to a query sent between two goodbyes, and the name then stayed listed for up to 75 minutes.
+
 ## 0.2.14 · 2026-12-12
 
 - In `run --steps`, a line like `type 你好` or `输入 你好` types its text. Extra spaces before a quote no

@@ -116,3 +116,53 @@
  
      return 0;
  }
+--- a/lib/mdnsd/dnssd_mdnsd.c
++++ b/lib/mdnsd/dnssd_mdnsd.c
+@@ -238,21 +238,34 @@
+         return;
+     }
+ 
+-    if (dnssd->airplay_registered) {
+-        mdnsd_service_t airplay;
+-        dnssd_fill_airplay_service(dnssd, &airplay);
+-        mdnsd_goodbye(dnssd->mdnsd, &airplay);
+-        dnssd->airplay_registered = 0;
++    /* Manina: the services leave the responder first, so it does not answer a query with their full TTL between
++     * the goodbyes; then the goodbyes, three times, 250 ms apart: one is a single multicast packet, easily lost on
++     * Wi-Fi, and a device that misses it lists the receiver for the whole TTL (75 minutes). */
++    mdnsd_service_t airplay;
++    mdnsd_service_t raop;
++    dnssd_fill_airplay_service(dnssd, &airplay);
++    dnssd_fill_raop_service(dnssd, &raop);
++    dnssd->airplay_registered = 0;
++    dnssd->raop_registered = 0;
++    dnssd_update_mdnsd(dnssd);
++    if (!airplay.registered && !raop.registered) {
++        return;
+     }
+-
+-    if (dnssd->raop_registered) {
+-        mdnsd_service_t raop;
+-        dnssd_fill_raop_service(dnssd, &raop);
+-        mdnsd_goodbye(dnssd->mdnsd, &raop);
+-        dnssd->raop_registered = 0;
++    for (int i = 0; i < 3; i++) {
++        if (i) {
++#ifdef WIN32
++            Sleep(250);
++#else
++            usleep(250000);
++#endif
++        }
++        if (airplay.registered) {
++            mdnsd_goodbye(dnssd->mdnsd, &airplay);
++        }
++        if (raop.registered) {
++            mdnsd_goodbye(dnssd->mdnsd, &raop);
++        }
+     }
+-
+-    dnssd_update_mdnsd(dnssd);
+ }
+ 
+ void
