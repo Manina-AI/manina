@@ -77,6 +77,12 @@ export class Radio {
   /** What happened to one phone alone (a stage the helper said with its id), until it listens. */
   private stages = new Map<string, string>()
   readonly status = { radio: "starting", advertising: false, stage: "starting" }
+  /** Stopped on purpose (`stop`): a helper that ends then is not started again. */
+  private stopped = false
+  /** The devices refused when the helper was last started, for starting it again. */
+  private denied: string[] = []
+  /** Helpers that ended by themselves in a row: each is started again a little later than the last, 30 s at most. */
+  private ended = 0
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -97,6 +103,7 @@ export class Radio {
 
   /** Start the helper, and read what it says. */
   private spawn(denied: string[]): Subprocess<"pipe", "pipe", "inherit"> {
+    this.denied = [...denied]
     const child = (this.child = Bun.spawn([nativePath(this.o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true }))
     // `owner` for a helper from before there could be several phones, which knows that alone.
     this.send({ op: "init", name: this.o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: Boolean(this.accepting), denied })
@@ -141,6 +148,7 @@ export class Radio {
           continue
         }
         if (m.event === "radio") {
+          this.ended = 0
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
         } else if (m.event === "advertising") this.status.advertising = true
@@ -178,6 +186,16 @@ export class Radio {
     if (["starting", "powered on", "unknown"].includes(this.status.radio)) this.status.radio = "the Bluetooth helper stopped"
     for (const done of this.pending.values()) done(false)
     this.pending.clear()
+    // A helper that ended by itself (it crashed, or was killed) is started again: without it this computer is no
+    // longer seen over Bluetooth, and the iPhone finds no Manina to connect to (on our test Mac, after the helper
+    // alone was stopped). Its phones reconnect by themselves, as after `restart`.
+    if (this.stopped) return
+    const wait = Math.min(30_000, 1000 * 2 ** this.ended++)
+    setTimeout(() => {
+      if (this.stopped || child !== this.child) return
+      this.status.radio = "starting"
+      this.spawn(this.denied)
+    }, wait)
   }
 
   /** A device paired while a window was open: the phone whose window it is may take it, unless it is another phone. */
@@ -284,6 +302,7 @@ export class Radio {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true
     clearInterval(this.poll)
     this.unfollow?.()
     this.send({ op: "stop" })

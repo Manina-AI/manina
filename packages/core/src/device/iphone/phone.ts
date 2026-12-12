@@ -1513,7 +1513,13 @@ export class IPhone implements Device {
         continue
       }
       if (fit && plausible(fit.travel) && fit.off <= APPROXIMATE_UNITS) best = fit.travel
-      if (!fit) throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
+      if (!fit) {
+        // Seen at every place, but no three of them on one line (on our test 13 Pro: 13 of 13): the line through all
+        // of them is kept as an approximate travel, as when the last aims miss; taps correct themselves from it.
+        const loose = samples.length >= 5 ? fitTravel(samples) : undefined
+        if (loose && plausible(loose.travel)) return approximate(best ?? loose.travel, `the pointer showed at ${samples.length} of ${aimedAt} places, not all on one line`)
+        throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
+      }
       if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`)
       // A look that is off the line (the pointer half melted into an icon) does not end the measurement while rounds
       // are left: the next aims with the line so far, and its looks, closer to where they were sent, say which was off.
@@ -2077,7 +2083,7 @@ export class IPhone implements Device {
     }
     if (now === want) this.keyboardNow = want
     // For whoever reads server.log after "the keyboard could not be brought to ...": what each try came to.
-    else console.error(`manina: keyboard wanted ${want}, started ${start}, after presses ${seen.join(" ")}`)
+    else logLine(`keyboard wanted ${want}, started ${start}, after presses ${seen.join(" ")}`)
     return now === want
   }
 
@@ -2203,11 +2209,15 @@ export class IPhone implements Device {
       while (wanted) {
         await Bun.sleep(600)
         let tokens = await this.read()
-        if (wanted === piece && !composing(tokens, piece)) {
+        // Keyed by itself (`alone`), its first character's letters are composing, not the run's: checked against the
+        // run, 王 keyed alone for 王玥 (not on the bar's first page) was taken for letters typed as letters, and the
+        // pinyin keyboard for English (on our test 13 Pro, every time).
+        const keyedNow = alone ? [...wanted][0]! : piece
+        if (wanted === piece && !composing(tokens, keyedNow)) {
           await Bun.sleep(600)
           tokens = await this.read()
         }
-        if (wanted === piece && !composing(tokens, piece)) {
+        if (wanted === piece && !alone && !composing(tokens, piece)) {
           // The letters went in as letters: the keyboard was not pinyin after all (a change taken as known, or a
           // keyboard misread). They are deleted, and the keyboard looked at afresh before keying the run once more.
           for (let i = 0; i < letters(piece).length; i++) await this.input("key backspace")
@@ -2252,15 +2262,8 @@ export class IPhone implements Device {
           // A PC's text recognition misreads small characters of the bar (王 as 亡): it is read again at twice its size.
           const again = await this.barAgain(tokens)
           found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
-          // Still not read right (王玥 as 亡月, on our test phone at either size): the one candidate as long as the whole
-          // run and of its pinyin is taken for it; the read-back says if it could not be confirmed.
-          if (!found && !single) {
-            const sounds = (list: Token[]) => {
-              const like = list.flatMap((t, index) => ([...t.text].length === [...wanted].length && letters(t.text) === letters(wanted) ? [index] : []))
-              return like.length === 1 ? { index: like[0]!, token: { ...list[like[0]!]!, text: wanted } } : undefined
-            }
-            found = sounds(bar) ?? sounds(again)
-          }
+          // A run read as other characters of its pinyin is not taken for it: 王悦 was taken for 王玥 on our test phone,
+          // a wrong word typed. Its first character is keyed alone below instead, and the next after it.
           // A character alone that the PC cannot read at all (玥, read as 明 at any size): among the bar's single
           // characters, all of its pinyin but one, the one that is not is taken for it, typed but not confirmed.
           if (!found && single) {
@@ -2329,7 +2332,9 @@ export class IPhone implements Device {
       const sharp = read.map((t) => t.text).join("")
       missing = lost(read)
       const sounds = new Set([...sharp].filter((c) => /[㐀-䶿一-鿿]/.test(c)).map((c) => letters(c)))
-      const near = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && [...piece].every((c) => sharp.includes(c) || this.placed.has(c) || sounds.has(letters(c))))
+      // Read only as another character of its pinyin counts for a misread the PC is known to make (亡 for 王), never
+      // for a whole run: 王悦 read back clearly was once said to be 王玥.
+      const near = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && [...piece].filter((c) => !sharp.includes(c) && !this.placed.has(c)).every((c) => sounds.has(letters(c)) && MISREAD[c] !== undefined && sharp.includes(MISREAD[c]!)))
       for (const piece of near) unsure.add(piece)
       missing = missing.filter((piece) => !near.includes(piece))
     }
@@ -2466,6 +2471,9 @@ function spaceMark(g: Gray): "english" | "pinyin" | undefined {
   const ink = box.filter((v) => Math.abs(v - bg) > 35).length / box.length
   return ink > 0.025 && ink < 0.07 ? "english" : ink > 0.08 && ink < 0.16 ? "pinyin" : undefined
 }
+
+/** Characters a PC's text recognition reads as another of the same pinyin, on our test phone at any size. */
+const MISREAD: Record<string, string> = { 王: "亡" }
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
