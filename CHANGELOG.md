@@ -225,7 +225,6 @@
   such a run ended as `needs`, stuck, without one swipe made.
 - On an Android phone the planner is no longer told how an iPhone's time wheel is set (tap the middle row, type the
   digits): there it tapped the wheel in vain.
->>>>>>> origin/main
 
 ## 0.2.5 · 2026-12-10
 
