@@ -157,6 +157,14 @@ export const TOOLS: Tool[] = [
     argv: (input) => ["find", ...flag(input, "tap"), ...phone(input), "--", get(input, "what", "string", true)!],
   },
   {
+    name: "push",
+    title: "Put a file on the phone",
+    description: "Copy a file from this computer onto the phone. Android: into Download. iPhone: served once on the local Wi-Fi and downloaded by its Safari into Files → Downloads (phone and computer on the same Wi-Fi). Not on a Simulator.",
+    inputSchema: schema({ path: { type: "string", description: "The file on this computer; an absolute path." } }, ["path"]),
+    annotations: acting,
+    argv: (input) => ["push", ...phone(input), "--", get(input, "path", "string", true)!],
+  },
+  {
     name: "run",
     title: "Run a task",
     description: "Hand a whole goal to Manina's own phone model, which plans and does it, and wait for its end. Needs `manina login` (billed per step). Questions it would ask are answered no: mode says how much it does without asking.",

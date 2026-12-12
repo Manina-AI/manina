@@ -87,7 +87,7 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
  * on this computer before or without a server (`serve --stop` ends the real one, `skill` writes files), so it is not run.
  * `feedback` without --yes, out of a terminal, only says what it would send.
  */
-const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "doctor"])
+const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "doctor"])
 const STEPS = "Open Settings\nTap General\nTap About\n"
 
 function notForStandIn(line: string): string | undefined {

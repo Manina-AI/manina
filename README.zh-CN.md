@@ -124,6 +124,8 @@ manina android connect HOST:PORT
 
 在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。
 
+`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 放进“文件”→“下载”（手机和电脑要连同一个 Wi-Fi）。模拟器不支持：把文件拖到模拟器窗口上。
+
 `manina devices` 列出这台电脑能连到的手机，`manina doctor` 说明哪里有问题，以及每一项下一步怎么做。
 
 ## 第一个任务
@@ -162,7 +164,7 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 <details>
 <summary>或者作为 MCP server 接入（Claude Code、Codex、Cursor 等）</summary>
 
-`manina mcp` 把同样的命令作为 MCP 工具提供：看屏幕、点击、输入、滑动、返回、回主屏、等待文字、列出手机，以及用 Manina 的模型 `run` 一整个目标。skill 和 MCP 二选一即可。
+`manina mcp` 把同样的命令作为 MCP 工具提供：看屏幕、点击、输入、滑动、返回、回主屏、等待文字、把文件放到手机上、列出手机，以及用 Manina 的模型 `run` 一整个目标。skill 和 MCP 二选一即可。
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code
