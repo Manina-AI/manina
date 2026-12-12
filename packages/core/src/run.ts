@@ -15,7 +15,8 @@ import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
-import { makeShot, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { ocr, sameText, textReader } from "./device/view.ts"
 import type { ActionKind, AdbCommand, ErrorClass, FailureCode, Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
@@ -437,6 +438,13 @@ const GUESSING = 0.05
  * first page of Settings with Battery already on it, then a tap on whatever stood where Battery was expected).
  */
 const BLIND = 0
+/**
+ * After a swipe that changed the screen, how long before it is looked at again to see whether something plays on
+ * it; and a second look that takes longer than this (a screenshot) is not waited for.
+ */
+const MOMENT_MS = 300
+/** Swipes in a row that moved nothing on a screen where something plays, after which a check's DONE is not taken. */
+const UNMOVED = 2
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
 /**
@@ -497,6 +505,7 @@ const WHY: Record<string, string> = {
   notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
   round: "Manina keeps going round the plan, and the planner has no check left to say the goal is done",
   unchecked: "the planner could not check the screen against the goal, so Manina can't say it is done",
+  unmoved: "the last swipes moved nothing on the screen (only what plays on it changed), so Manina can't say it is done",
   locked: "the iPhone is locked: unlock it on the phone, then give the task again",
 }
 
@@ -571,6 +580,8 @@ class Loop {
   private acted = 0
   /** This step's screen differs from the last one's. */
   private changed = false
+  /** Swipes in a row that moved nothing on a screen where something plays (`swipedNothing`). */
+  private unmoved = 0
   /**
    * The irreversible buttons tapped in this run (see irreversibleTap), each with the screen it was tapped on. Whatever
    * the plan or the mode says, a money button is tapped once a run, and any other not again on a screen that did not
@@ -847,6 +858,33 @@ class Loop {
     }
   }
 
+  /**
+   * Whether the swipe just made moved nothing on a screen where something plays: the screen changed, as it does while
+   * a video plays, but its text (the video's title and channel, the buttons over it) reads as it did before the
+   * swipe. On our test phone, swipes in a full-screen video feed that sprang back each counted as a changed screen,
+   * so the run never planned again, and the check took the video on the screen for videos gone through. Not told
+   * (false) where this computer cannot read text, a second look is slow (screenshots), or nothing plays: a photo
+   * that a swipe brought in changes the screen with its text the same.
+   */
+  private async swipedNothing(before: Shot, now: Shot): Promise<boolean> {
+    const reader = textReader()
+    if (!reader) return false
+    const started = Date.now()
+    try {
+      await sleep(MOMENT_MS, this.o.signal)
+      const asked = Date.now()
+      const frame = await this.device.frame(this.o.signal)
+      if (Date.now() - asked > MOMENT_MS || !playing(now.thumb, await frameThumb(frame))) return false
+      const read = (shot: Shot) => ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
+      const [a, b] = await Promise.all([read(before), read(now)])
+      return sameText(a, b)
+    } catch {
+      return false
+    } finally {
+      this.counts.screen_ms += Date.now() - started
+    }
+  }
+
   /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream), else SETTLE_MS. */
   private settle(): Promise<void> {
     if (this.o.pauses) return Bun.sleep(this.o.pauses.settle)
@@ -1072,6 +1110,9 @@ class Loop {
     this.current = shot
     this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
+    const nothing = this.changed && this.action?.action === "swipe" && (await this.swipedNothing(this.last!, shot))
+    if (nothing) this.changed = false
+    if (this.action) this.unmoved = nothing ? this.unmoved + 1 : 0
     if (this.changed) this.tried = { back: false, replan: false, swipe: false }
     // Each screen another page than the last but about the same as the one before it: going back and forth. About:
     // on the real phone, a page come back to was up to 0.7% off the first time (a row's highlight fading, an
@@ -1446,7 +1487,7 @@ class Loop {
     if (checked === "go") return true
     if (why !== "bouncing") this.counts.stalls++
     this.retried = true
-    if (checked === "failed") return this.handBack("unchecked", step, { code: "not_done", stage: "run.decide" })
+    if (checked === "failed" || checked === "unmoved") return this.handBack(checked === "failed" ? "unchecked" : "unmoved", step, { code: "not_done", stage: "run.decide" })
     return this.handBack(why === "bouncing" ? "bouncing" : "round", step, { code: "stuck", stage: "run.decide" })
   }
 
@@ -1457,7 +1498,7 @@ class Loop {
    * it not done and the actor says done again with nothing done since; "spent": no check is left (each found it
    * not done); "failed": the check had no answer (an error, a timeout).
    */
-  private async verdict(shot: Shot): Promise<"done" | "go" | "disputed" | "spent" | "failed"> {
+  private async verdict(shot: Shot): Promise<"done" | "go" | "disputed" | "spent" | "failed" | "unmoved"> {
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) {
       await this.take(fresh, shot)
@@ -1478,7 +1519,7 @@ class Loop {
    * "failed" when it gave no answer or became unavailable; "spent" when no check is left; "off" for runs configured
    * without a visual check (no planner, or one that does not see the screen).
    */
-  private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | "failed" | "spent" | "off"> {
+  private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | "failed" | "spent" | "off" | "unmoved"> {
     if (!this.brain.planner?.sees) return "off"
     if (this.out) return "failed"
     if (why === "done") {
@@ -1490,7 +1531,7 @@ class Loop {
     }
     this.counts.done_checks++
     this.note(note)
-    const next = await this.planner(shot, { kind: "check", why, plan: this.plan.plan, history: historyText(this.history) })
+    let next = await this.planner(shot, { kind: "check", why, plan: this.plan.plan, history: historyText(this.history) })
     // Sent while it was checked: the goal it was checked against is not the goal any more.
     const late = this.o.messages?.() ?? []
     if (late.length > 0) {
@@ -1498,12 +1539,23 @@ class Loop {
       return "go"
     }
     if (!next) return "failed"
-    if (isDonePlan(next.plan)) {
+    if (isDonePlan(next.plan) && this.unmoved < UNMOVED) {
       this.answer = doneAnswer(next.plan)
       return "done"
     }
     this.checkedAt = this.acted
     this.counts.not_done++
+    // Found done on a screen the last swipes did not move: a full-screen video feed that sprang back from each, its
+    // video playing on, is taken for videos gone through (on our test phone, after five such swipes). Not done: the
+    // planner writes the plan once more from this screen, which the run's history says the swipes did not change.
+    if (isDonePlan(next.plan)) {
+      this.note(`the planner found the goal done, but ${WHY.unmoved}`)
+      if (!this.auto || this.tried.replan) return "unmoved"
+      this.tried.replan = true
+      const again = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+      if (!again || isDonePlan(again.plan)) return "unmoved"
+      next = again
+    }
     // The person's own steps stay the plan, and the actor's history with them (started over, it would read the plan
     // from its first step again): it goes on with them, and saying done again with nothing done since is disputed.
     if (this.own) {
@@ -1638,7 +1690,7 @@ class Loop {
       }
       // Not confirmed: a failed check is no check, and checks used up that each found it not done are not done.
       // Neither leads to another plan: the planner had its say, or could not.
-      const why = verdict === "failed" ? "unchecked" : "notdone"
+      const why = verdict === "failed" ? "unchecked" : verdict === "unmoved" ? "unmoved" : "notdone"
       if (verdict !== "disputed") {
         this.retried = true
         // No check is left to say it is done: the person, who sees the phone, can. Unattended, it is not done.

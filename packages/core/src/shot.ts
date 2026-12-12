@@ -37,6 +37,11 @@ export async function makeShot(frame: Uint8Array): Promise<Shot> {
   return { base64, width, height, frameWidth, frameHeight, thumb }
 }
 
+/** The small gray picture a Shot keeps, of a frame alone: for a second look a moment later, without the upload. */
+export async function frameThumb(frame: Uint8Array): Promise<Gray> {
+  return grayFromPng(await new Bun.Image(frame).resize(THUMB_W, THUMB_H, { fit: "fill" }).png().bytes())
+}
+
 /** Map a point in the upload to device pixels. */
 export function toDevice(shot: Shot, x: number, y: number): [number, number] {
   return [Math.round((x * shot.frameWidth) / shot.width), Math.round((y * shot.frameHeight) / shot.height)]
@@ -59,4 +64,17 @@ export function screenMoved(before: Shot, after: Shot): number {
   let count = 0
   for (let i = start; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 24) count++
   return count / (a.length - start)
+}
+
+/**
+ * Whether something plays on the screen (a video, an animation): at least half a percent of it changed between two
+ * looks a moment apart, with nothing done (a text cursor blinking is less).
+ */
+export function playing(before: Gray, after: Gray): boolean {
+  const [a, b] = [before.data, after.data]
+  if (a.length !== b.length || a.length === 0) return false
+  const start = Math.ceil((a.length / before.width) * 0.04) * before.width
+  let count = 0
+  for (let i = start; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 12) count++
+  return count >= 0.005 * (a.length - start)
 }

@@ -185,6 +185,24 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
   })
 }
 
+/** This computer's own text recognition (the helper's `ocr`), when it has one. */
+export function textReader(): string | undefined {
+  const host = iphoneHost()
+  return host && hasNative(host.helper) ? nativePath(host.helper) : undefined
+}
+
+/**
+ * Whether two readings of a screen are the same text: at least two pieces each, and four in five of all the pieces
+ * in both (what is read over a video playing behind it may come out a little otherwise from one look to the next).
+ */
+export function sameText(before: Token[], after: Token[]): boolean {
+  const pieces = (tokens: Token[]) => new Set(tokens.map((t) => t.text.replace(/\s+/g, " ").trim().toLowerCase()).filter((t) => t.length >= 2))
+  const [a, b] = [pieces(before), pieces(after)]
+  if (a.size < 2 || b.size < 2) return false
+  const both = [...a].filter((t) => b.has(t)).length
+  return both / (a.size + b.size - both) >= 0.8
+}
+
 /**
  * The text on a view, top to bottom, in the view's pixels: read off the picture by this computer's helper, or, where
  * there is none, as a phone that can list its own text (Android) says.

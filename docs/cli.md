@@ -448,6 +448,11 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- A swipe after which only what plays on the screen changed (a video), its text reading as before the swipe, moved
+  nothing, and counts as a screen that did not change: two in a row and the planner writes the plan again. After
+  two such swipes in a row, a check that finds the goal done is not taken: the planner writes the plan once more
+  from the screen, and with nothing more to do the run hands back. This needs the computer's text recognition
+  (Mac or Windows) and a phone whose screen it sees at once (an Android stream, an iPhone).
 - A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
   screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
   when it checks counts only for the plan it writes then.)
