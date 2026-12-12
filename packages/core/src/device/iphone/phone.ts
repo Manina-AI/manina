@@ -2637,17 +2637,64 @@ function greyFilled(g: Gray, t: Token): boolean {
 }
 
 /**
- * The keyboard a PC's text recognition cannot name, from the small mark in the space bar's right corner: A on the
- * English keyboard, 拼 on pinyin's, which has more than twice the ink (on our test phone, 4.5% of the box against 11%).
- * Undefined when the box shows neither clearly (another phone's layout, another keyboard): then it is asked by typing.
+ * The keyboard told by the small mark in the space bar's right corner: A on the English keyboard, 拼 on pinyin's.
+ * The mark is looked for in the corner and told by its shape, not by how much of a fixed box it inks: on a phone
+ * with a larger screen 拼 is smaller and lighter, filled the box as little as A does on another, and pinyin, already
+ * up, was read as English after every press (reproduced on our test phones). 拼 is about as wide as it is high and most
+ * of its lines cross three strokes or more; A is narrower than high and no line of it crosses more than two.
+ * Undefined when the corner shows neither clearly (no mark, another keyboard, a space bar elsewhere): then it is
+ * asked by typing.
  */
-function spaceMark(g: Gray): "english" | "pinyin" | undefined {
-  const [x0, x1, y0, y1] = [Math.floor(0.68 * g.width), Math.floor(0.73 * g.width), Math.floor(0.888 * g.height), Math.floor(0.915 * g.height)]
+export function spaceMark(g: Gray): "english" | "pinyin" | undefined {
+  const [x0, x1, y0, y1] = [Math.floor(0.64 * g.width), Math.floor(0.735 * g.width), Math.floor(0.875 * g.height), Math.floor(0.935 * g.height)]
+  const [w, h] = [x1 - x0, y1 - y0]
+  const at = (x: number, y: number) => g.data[(y0 + y) * g.width + x0 + x]!
+  // The space bar's own gray: the middle value of the part of the corner that is on it on every phone seen.
   const box: number[] = []
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) box.push(g.data[y * g.width + x]!)
-  const bg = [...box].sort((a, b) => a - b)[box.length >> 1]!
-  const ink = box.filter((v) => Math.abs(v - bg) > 35).length / box.length
-  return ink > 0.025 && ink < 0.07 ? "english" : ink > 0.08 && ink < 0.16 ? "pinyin" : undefined
+  for (let y = Math.floor(0.888 * g.height) - y0; y < Math.floor(0.915 * g.height) - y0; y++) {
+    for (let x = Math.floor(0.68 * g.width) - x0; x < Math.floor(0.73 * g.width) - x0; x++) box.push(at(x, y))
+  }
+  const bg = box.sort((a, b) => a - b)[box.length >> 1]!
+  const ink = (x: number, y: number) => Math.abs(at(x, y) - bg) > 35
+  // The lines of the corner that are on the bar: the longest run of lines not mostly of another gray (the bar's
+  // edge, the keys over it, what is under it).
+  let [top, bottom, start] = [0, 0, -1]
+  for (let y = 0; y <= h; y++) {
+    let other = 0
+    if (y < h) for (let x = 0; x < w; x++) if (ink(x, y)) other++
+    const onBar = y < h && other < 0.5 * w
+    if (onBar && start < 0) start = y
+    if (!onBar && start >= 0) {
+      if (y - start > bottom - top) [top, bottom] = [start, y]
+      start = -1
+    }
+  }
+  let [left, right, first, last] = [w, -1, h, -1]
+  for (let y = top; y < bottom; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!ink(x, y)) continue
+      if (x < left) left = x
+      if (x > right) right = x
+      if (y < first) first = y
+      if (y > last) last = y
+    }
+  }
+  if (right < 0) return undefined
+  const [wide, high] = [right - left + 1, last - first + 1]
+  if (wide > 0.06 * g.width || high > 0.03 * g.height || high < 0.006 * g.height) return undefined
+  // How many of the mark's lines cross three strokes or more.
+  let many = 0
+  for (let y = first; y <= last; y++) {
+    let [strokes, before] = [0, false]
+    for (let x = left; x <= right; x++) {
+      const now = ink(x, y)
+      if (now && !before) strokes++
+      before = now
+    }
+    if (strokes >= 3) many++
+  }
+  if (many >= 0.25 * high && wide >= 0.7 * high) return "pinyin"
+  return many < 0.1 * high && wide < high ? "english" : undefined
 }
 
 /** Characters a PC's text recognition reads as another of the same pinyin, on our test phone at any size. */
