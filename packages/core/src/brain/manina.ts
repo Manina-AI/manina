@@ -12,5 +12,6 @@ export function maninaBrain(client: Client): Actor & Planner {
     act: ({ goal, shot, plan, history, runId, signal }) => client.act(goal, shot.base64, plan, history, runId, signal),
     locate: ({ shot, text, runId, signal }) => client.locate(shot.base64, text, runId, signal),
     warm: () => client.warm(),
+    ready: async (signal) => void (await client.session.token(signal)),
   }
 }
