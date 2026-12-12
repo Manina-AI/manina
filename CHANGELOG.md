@@ -5,6 +5,10 @@
 - On Android, a swipe is a flick that goes over half the screen and lifts still moving, so a full-screen video
   feed turns to the next video (it sprang back from every swipe on our test phone), and a list moves about one screen
   per swipe instead of under half of one.
+- A swipe after which only the video playing on the screen changed, its title and channel reading as before, counts
+  as a screen that did not change: the run plans again instead of going on swiping, and a check that finds the goal
+  done right after such swipes is not taken. On our test phone, a full-screen feed that sprang back from every
+  swipe ended as done.
 - A DONE that the planner checked against the screen says so in the run's steps (`checked`, and in `did`): a check
   that agrees adds no CHECK step, so a DONE right after a tap looked unchecked.
 - A run on an iPhone that is on its Lock Screen or passcode ends as "needs" with "the iPhone is locked: unlock it on

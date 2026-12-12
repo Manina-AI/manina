@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { grayFromPng } from "../src/pixels.ts"
-import { makeShot, screenChanged, toDevice } from "../src/shot.ts"
+import { sameText, type Token } from "../src/device/view.ts"
+import { makeShot, playing, screenChanged, toDevice } from "../src/shot.ts"
 import { png } from "./png.ts"
 
 test("a PNG is read back as its gray levels", () => {
@@ -23,4 +24,16 @@ test("a changed screen is told from an unchanged one, and the status bar is not 
   expect(screenChanged(blank, await makeShot(png(540, 1170)))).toBe(false)
   expect(screenChanged(blank, await makeShot(png(540, 1170, (x, y) => (y < 30 ? 255 : 0))))).toBe(false)
   expect(screenChanged(blank, await makeShot(png(540, 1170, (x, y) => (y > 500 && y < 560 && x < 200 ? 255 : 0))))).toBe(true)
+})
+
+test("a swipe that moved nothing on a playing video is told from one that brought the next video or a photo", async () => {
+  // A video plays when the screen changes by itself between two looks; a photo, a list and a text cursor do not.
+  const frame = (video: number, cursor = 0) => makeShot(png(540, 1170, (x, y) => (y > 200 && y < 800 ? (x * video + y) % 256 : x < 10 && y > 900 && y < 940 ? cursor : 30)))
+  expect(playing((await frame(3)).thumb, (await frame(7)).thumb)).toBe(true)
+  expect(playing((await frame(3)).thumb, (await frame(3, 255)).thumb)).toBe(false)
+  // The same title and channel over it, read a little otherwise once: the same video. Another channel: the next one.
+  const read = (...texts: string[]): Token[] => texts.map((text) => ({ text, left: 0, top: 0, right: 1, bottom: 1 }))
+  expect(sameText(read("Video 1", "@channel1", "#short", "Subscribe", "Share"), read("Video 1", "@channel1", "#short", "Subscribe", "Share", "1.2K"))).toBe(true)
+  expect(sameText(read("Video 1", "@channel1", "#short", "Subscribe", "Share"), read("Video 2", "@channel2", "#short", "Subscribe", "Share"))).toBe(false)
+  expect(sameText(read("Share"), read("Share"))).toBe(false)
 })
