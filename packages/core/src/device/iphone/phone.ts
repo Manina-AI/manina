@@ -2280,7 +2280,7 @@ export class IPhone implements Device {
     try {
       return await this.typeText(text)
     } catch (error) {
-      logLine(`typing failed: ${(error as { code?: string }).code ?? "error"}`)
+      logLine(`typing failed: ${codeOf(error)?.code ?? "error"}`)
       throw error
     } finally {
       this.typing = false
