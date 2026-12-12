@@ -32,6 +32,12 @@ export interface Step {
    * plan it was for, and stays the same over several actions. Given by GET /runs/:id.
    */
   did?: string
+  /**
+   * A TYPE whose text the phone could not confirm on the screen afterwards, in the phone's words (with what the field
+   * reads, when it could read it). An iPhone reads the field back after typing: on its TYPE, none means the text was
+   * read back as typed.
+   */
+  unconfirmed?: string
 }
 
 /** What a run said while it went (a note, or why its plan was written again), after how many of its steps. */

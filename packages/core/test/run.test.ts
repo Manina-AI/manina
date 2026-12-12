@@ -150,6 +150,16 @@ test("a plan is followed to done: open by name, tap in device pixels, type the q
   expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "note", "step", "step", "step", "end"])
 })
 
+test("a TYPE the phone could not read back says so on its step, with what the field reads", async () => {
+  const script = [answer({ op: "TYPE", step_text: 'Type "王玥"' }), answer({ op: "DONE", step: "done" })]
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (ask.kind === "type" ? "王玥" : ask.kind === "check" ? ask.plan! : 'Type "王玥"') }
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device } = phone(true)
+  const said = 'typed "王玥", not confirmed on screen: the field reads "王月"'
+  const result = await run({ actor, planner }, { ...device, type: async () => said }, { goal: "g" })
+  expect(result.steps[0]).toMatchObject({ op: "TYPE", value: "王玥", unconfirmed: said })
+})
+
 test("the person's own steps are used as written, and an unsure action is asked about", async () => {
   const actor: Actor = {
     id: "a",
