@@ -19,12 +19,44 @@ const fetchSeconds = (bytes: number) => 120 + Math.ceil(bytes / 1_000_000)
  * of a network interface, a home network's (192.168.) before others. Undefined when it has none.
  */
 export function lanAddress(interfaces = networkInterfaces()): string | undefined {
-  const all = Object.values(interfaces)
-    .flat()
-    .filter((i): i is NonNullable<typeof i> => !!i && i.family === "IPv4" && !i.internal)
+  const all = Object.entries(interfaces)
+    // A virtual machine's or a VPN's network is not the Wi-Fi the phone is on (192.168.56.1, VirtualBox's, on a PC).
+    .filter(([name]) => !/virtualbox|vboxnet|vmware|vmnet|vethernet|hyper-v|docker|bridge|utun|tun|tap|tailscale|zerotier|wireguard/i.test(name))
+    .flatMap(([, list]) => list ?? [])
+    .filter((i) => i.family === "IPv4" && !i.internal)
     .map((i) => i.address)
-  const rank = (a: string) => (a.startsWith("192.168.") ? 0 : a.startsWith("10.") ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(a) ? 2 : 3)
-  return all.filter((a) => rank(a) < 3).sort((a, b) => rank(a) - rank(b))[0]
+  return all.filter((a) => lanRank(a) < 3).sort((a, b) => lanRank(a) - lanRank(b))[0]
+}
+
+/** A home network's address (192.168.) before 10. and 172.16–31.; 3 for one that is not private. */
+export function lanRank(address: string): number {
+  return address.startsWith("192.168.") ? 0 : address.startsWith("10.") ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(address) ? 2 : 3
+}
+
+/**
+ * The address this computer goes out from: the one a UDP socket pointed at a public address gets (nothing is sent).
+ * A PC's other private addresses can belong to a virtual machine's network (192.168.56.1, VirtualBox's), which the
+ * phone cannot reach. Undefined with no route out.
+ */
+export async function routeAddress(): Promise<string | undefined> {
+  const { createSocket } = await import("node:dgram")
+  return new Promise((done) => {
+    const socket = createSocket("udp4")
+    const end = (address?: string) => {
+      try {
+        socket.close()
+      } catch {}
+      done(address && address !== "0.0.0.0" ? address : undefined)
+    }
+    socket.on("error", () => end())
+    socket.connect(53, "1.1.1.1", () => {
+      try {
+        end(socket.address().address)
+      } catch {
+        end()
+      }
+    })
+  })
 }
 
 /**
@@ -68,7 +100,8 @@ async function adb(args: string[]): Promise<void> {
 }
 
 async function toIphone(api: Connection, out: Output, phone: string, file: string, name: string): Promise<void> {
-  const host = lanAddress()
+  const route = await routeAddress()
+  const host = route && lanRank(route) < 3 ? route : lanAddress()
   if (!host) throw coded(new Error("this computer has no address on a local network: put it and the iPhone on the same Wi-Fi, then push again"), "other", "iphone.open")
   const size = statSync(file).size
   const page = `/${randomBytes(12).toString("hex")}/`
@@ -114,6 +147,9 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
   let saved = "Files → Downloads"
   try {
     const act = (line: string) => api.post("/iphone/input", { line, phone })
+    // Whether the address came through is told by the phone fetching it: a read-back of the address that fails (a
+    // PC's text recognition misread it on our test iPhone 15) does not stop the push.
+    const typeUrl = () => api.post<Acted>("/phones/act", { op: "type", text: url, phone }).catch(() => undefined)
     // The Home Screen's search opens the phone's default browser (Safari, or Chrome on our test 13 Pro) on a web
     // search for what was typed, the address among it; the address is then typed into that browser's own address bar
     // (Command-L), where it opens as an address.
@@ -121,13 +157,13 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     await Bun.sleep(800)
     await act("key cmd+space")
     await Bun.sleep(1500)
-    await api.post<Acted>("/phones/act", { op: "type", text: url, phone })
+    await typeUrl()
     await Bun.sleep(800)
     await act("key enter")
     await Bun.sleep(2500)
     await act("key cmd+l")
     await Bun.sleep(800)
-    await api.post<Acted>("/phones/act", { op: "type", text: url, phone })
+    await typeUrl()
     await act("key enter")
     const end = Date.now() + fetchSeconds(size) * 1000
     // "Download" is tapped twice: the page's button, then Safari's prompt (Safari may open the file before it asks,
