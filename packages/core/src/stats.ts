@@ -42,7 +42,7 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
 export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
-export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
+export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
 
 /**
  * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,
@@ -174,8 +174,23 @@ export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1
 export type Span = (typeof SPANS)[number]
 
 /** The first time each of these happened on this computer. */
-export const FUNNEL = ["first_run", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
+export const FUNNEL = ["first_run", "signed_in", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
 export type FunnelStep = (typeof FUNNEL)[number]
+
+/** How this program came to the computer: install.sh or install.ps1, the npm package, an archive unpacked by hand, the source. */
+export const INSTALLS = ["managed", "npm", "archive", "source"] as const
+export type InstallWord = (typeof INSTALLS)[number]
+
+/** What an install by install.sh or install.ps1 was: none there before, one `manina update` asked for, or the script run again over one. */
+export const INSTALL_KINDS = ["new", "update", "reinstall"] as const
+
+/** The checks of `manina doctor`, by name (apps/cli/src/doctor.ts), and how each came out: the worst of its lines. */
+export const DOCTOR_CHECKS = ["server", "phone", "bluetooth", "iphone", "mirroring", "pointer", "input", "stream", "screen", "account", "version"] as const
+export const CHECK_RESULTS = ["ok", "warn", "fail", "none"] as const
+
+/** The script of a text, as one word: what a goal is written in, or what was typed. Never the text. */
+export const LANGUAGES = ["zh", "en", "other"] as const
+export const TYPED = ["none", "ascii", "cjk", "mixed"] as const
 
 /** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
 export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const
@@ -184,6 +199,7 @@ const way = word(WAYS)
 const agent = word(AGENTS)
 const phone = word(["iphone", "android", "other"])
 const link = word(["mirroring", "bluetooth"])
+const check = word(CHECK_RESULTS)
 
 /** Every event, with every property it may carry. */
 export const EVENTS = {
@@ -268,6 +284,11 @@ export const EVENTS = {
     /** iPhone: whether the pointer's travel was this phone's (measured, or set by hand), and where it came from. */
     calibrated: boolean,
     calibration: word(["auto", "manual", "failed", "default"]),
+    /** What the goal is written in (Chinese, English or other), never the goal. */
+    goal_language: word(LANGUAGES),
+    /** What the task typed, all together: plain ASCII, Chinese, both, or nothing; and type steps the phone could not do. */
+    typed: word(TYPED),
+    types_failed: number,
     /** Plans written again, by the run or for a message. */
     replans: number,
     /** Times the planner checked the screen against the goal (before done, or when the task went back and forth or past its plan); and of them, times it was not done. */
@@ -286,6 +307,12 @@ export const EVENTS = {
   },
   /** When and how the person steps in while a task runs, at which step. */
   run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
+  /** The Manina account signed in on this computer (from the command line, the interface or the page). */
+  signed_in: {},
+  /** install.sh or install.ps1 finished: whether there was an install before, and which script. */
+  installed: { kind: word(INSTALL_KINDS), script: word(["sh", "ps1"]) },
+  /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
+  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
   /** Whether pairing gets all the way, and what was missing when it did not. */
@@ -303,7 +330,7 @@ export const EVENTS = {
    */
   iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]), reason: word(MISSING), idle: boolean, drops: number },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
-  funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean },
+  funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean, installed_by: word(INSTALLS) },
   /** Who comes back: the first event of each day, with the days since the first run. */
   active_day: { days_since_first: number, new_install: boolean },
 } as const satisfies Record<string, Record<string, Spec>>
@@ -325,6 +352,8 @@ export const BASE = {
   $lib: word(["manina-cli"]),
   $process_person_profile: boolean,
   $geoip_disable: boolean,
+  /** A computer marked as one of Manina's own test machines (`manina telemetry internal`), to leave out of the counts. */
+  internal: boolean,
 } as const satisfies Record<string, Spec>
 
 /** A word from a list, or `otherwise` for anything else. */
@@ -463,6 +492,7 @@ export function span(ms: number): Span {
 /** The steps of the way in that an event marks, each sent once per computer. */
 export function funnelSteps(event: EventName, props: Record<string, Value>): FunnelStep[] {
   const steps: FunnelStep[] = ["first_run"]
+  if (event === "signed_in") steps.push("signed_in")
   if (event === "pairing_started") steps.push("pairing_started")
   if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
   if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
@@ -470,4 +500,19 @@ export function funnelSteps(event: EventName, props: Record<string, Value>): Fun
   if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
   if (event === "run_ended" && props.status === "done") steps.push("first_done")
   return steps
+}
+
+/** What a text is written in, as one word: any Chinese character makes it "zh", Latin letters alone "en". */
+export function languageOf(text: string): (typeof LANGUAGES)[number] {
+  if (/[\u3400-\u9fff]/.test(text)) return "zh"
+  return /[A-Za-z]/.test(text) ? "en" : "other"
+}
+
+/** What was typed, all of it together, as one word. */
+export function typedOf(texts: string[]): (typeof TYPED)[number] {
+  const all = texts.join("")
+  if (!all) return "none"
+  const ascii = /^[\x00-\x7f]*$/.test(all)
+  if (ascii) return "ascii"
+  return /[\x21-\x7e]/.test(all.replace(/[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/g, "")) ? "mixed" : "cjk"
 }

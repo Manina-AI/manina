@@ -17,7 +17,7 @@ import { skillCommand } from "./skill.ts"
 import { update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
-import { offBecause, setOff } from "./telemetry.ts"
+import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
@@ -274,6 +274,14 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "update":
         return await update(out, args)
       case "telemetry": {
+        // Manina's own test machines say so in every event, to be left out of the counts.
+        if (args[0] === "internal") {
+          if (args.length > 2 || (args[1] !== undefined && args[1] !== "on" && args[1] !== "off")) throw new UsageError("manina telemetry internal [on | off]")
+          if (args[1] !== undefined) setInternal(args[1] === "on")
+          const marked = internal()
+          out.print({ internal: marked }, marked ? "This computer is marked as one of Manina's own test machines." : "This computer is not marked as a test machine.")
+          return 0
+        }
         if (args[0] === "on" || args[0] === "off") setOff(args[0] === "off")
         else if (args[0] !== undefined) throw new UsageError("manina telemetry [on | off]")
         const why = offBecause()

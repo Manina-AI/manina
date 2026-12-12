@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -478,6 +478,9 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     pointer_not_found: c.pointer_not_found,
     pointer_gave_up: c.pointer_gave_up,
     ...(o.device instanceof IPhone ? calibrated(o.device) : {}),
+    goal_language: languageOf(result.goal),
+    typed: typedOf(result.steps.filter((step) => step.op === "type" && step.value && !step.by).map((step) => step.value!)),
+    types_failed: result.steps.filter((step) => step.op === "type" && step.failed).length,
     replans: c.replans,
     done_checks: c.done_checks,
     not_done: c.not_done,
