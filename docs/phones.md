@@ -348,7 +348,7 @@ runs on two phones go at once and two on one phone do not.
   than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
   still off. Before a task's first step (`calibrate`), a phone whose travel is still the default measures it once on
   the screen as it is; not measured, the run says so and goes on with the default travel, corrected on the picture
-  (`calibration_failed` in the note). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
+  (`calibration_failed` in the note; the usage stats count `uncalibrated` and `calibration_failed`, with why). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
   (`CALIBRATE_TRIES`). A measurement made by itself gives up after `MEASURE_BUDGET` (30 s) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
   fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`). `manina iphone pointer
