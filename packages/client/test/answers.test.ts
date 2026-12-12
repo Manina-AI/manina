@@ -33,6 +33,7 @@ test("progress is told in a few lines: the goal, what was sent, the plan, each s
     phone: "Pixel",
     plan: "1. Tap the second result",
     steps: [{ n: 1, op: "TAP", text: "Tap the first result", capture_ms: 1, act_ms: 1 }, { n: 2, op: "TYPE", text: "Type", by: "you", capture_ms: 1, act_ms: 1 }],
+    status: "running",
     phase: "asking",
     asking: { id: 3, question: "Do it?" },
     seconds: 12.4,

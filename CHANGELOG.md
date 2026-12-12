@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `GET /runs/:id` always has `status`: `running` until the run ends, then how it ended. It used to be missing
+  while the run went on. The remote guide (`GET /docs`) lists the real values (`done`, `needs`, `error`, `stopped`,
+  `max_steps`).
 - Windows: a receiver that stops (its pairing window closed with nothing paired, a phone forgotten, the server
   stopped) leaves the iPhone's Screen Mirroring list within a second or two. Its goodbye could be lost on Wi-Fi, or
   undone by an answer to a query sent between two goodbyes, and the name then stayed listed for up to 75 minutes.

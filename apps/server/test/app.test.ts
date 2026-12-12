@@ -486,7 +486,7 @@ test("a run says how far it is, and a question about it is answered beside it, f
     // it waits on a question: nothing more happens on the phone until that is answered
     const before = did.length
     const progress = await api.get(`/runs/${id}`)
-    expect(progress).toMatchObject({ id, goal: "go back twice", phone: "test phone", phase: "asking", plan: "1. Go back\n2. Go back again", asking: { id: ask.id }, steps: [{ n: 1, op: "BACK", text: "Go back" }] })
+    expect(progress).toMatchObject({ id, goal: "go back twice", phone: "test phone", status: "running", phase: "asking", plan: "1. Go back\n2. Go back again", asking: { id: ask.id }, steps: [{ n: 1, op: "BACK", text: "Go back" }] })
     expect(await api.post(`/runs/${id}/ask`, { question: " how far are you? " })).toEqual({ answer: "one step done, one to go", model: "test/seer", sawScreen: true })
     // the question changed nothing: the run still waits on the same thing, and the phone was not touched
     expect((await api.get(`/runs/${id}`)).asking.id).toBe(ask.id)
