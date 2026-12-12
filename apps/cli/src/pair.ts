@@ -102,10 +102,15 @@ export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
   return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)} (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).`
 }
 
+/** The phone's Bluetooth device was another iPhone's, which was forgotten: it is not taken under this name. */
+const forgottenDevice = (s: IPhoneStatus) => /which was forgotten/.test(s.stage)
+
 /** The one next step said under the block once the step now has been waited on for `HINT_MS`. */
 export function hintFor(v: PairView, st: Style): string | undefined {
   const now = currentStep(connectSteps(v.status, v.mac))
   if (!now) return undefined
+  // Said already (`noteOf`): tapping the PC again on the iPhone changes nothing.
+  if (now.key === "pair" && !v.status.paired && forgottenDevice(v.status)) return undefined
   if (now.key === "mirroring") return mirrorHint(v, st)
   if (now.key !== "pair") return now.stuck?.replace("/connect", `\`${v.retry}\``)
   // Another of this computer's phones is connected while this one waits: most likely this iPhone, paired before.
@@ -115,7 +120,7 @@ export function hintFor(v: PairView, st: Style): string | undefined {
 }
 
 /** What the phone itself reported that is worth a line (another phone took the receiver, an address was refused). */
-export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|the picture on|did not show/.test(s.stage) ? s.stage : undefined)
+export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|the picture on|did not show|which was forgotten/.test(s.stage) ? s.stage : undefined)
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 
@@ -326,6 +331,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   const plain = styleFor(false)
   const said = turnedAway(status)
     ? `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`
+    : !status.paired && forgottenDevice(status)
+      ? `The pairing window closed and no iPhone paired: ${status.stage}.`
     : !status.paired
       ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits tap “${bluetoothName(mac)}” under Settings → Bluetooth on the iPhone.`
       : !status.keyboard
