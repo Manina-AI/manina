@@ -14,7 +14,7 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, runs } from "./pinyin.ts"
+import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -2321,7 +2321,7 @@ export class IPhone implements Device {
       if (found) return found
       // On a PC, a cell of one character read with another pinyin is one it may not know (玥 read as 明); an emoji's
       // cell is mostly mid grey, a character's mostly not.
-      if (this.pc) guesses.push(...placed.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && letters(t.text) !== letters(char) && !greyFilled(gray, t)))
+      if (this.pc) guesses.push(...placed.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) && !greyFilled(gray, t)))
     }
     return undefined
   }
@@ -2379,12 +2379,14 @@ export class IPhone implements Device {
       const [x, y] = [spot[0] / 1000, spot[1] / 1000]
       return { index: -1, token: { text: char, left: x - 0.01, right: x + 0.01, top: y - 0.01, bottom: y + 0.01 } as Token }
     }
-    // With no model (not signed in), or none found: the first cell read as a character of another pinyin, which is
-    // not an emoji, is taken for it; the text is then said to be typed but not confirmed.
-    if (guesses[0]) {
+    // With no model (not signed in), or none found: the one cell read as a character of none of its readings, which
+    // is not an emoji, is taken for it; the text is then said to be typed but not confirmed. With two such, neither
+    // (乐 has yue among its readings, and was taken for 玥 once by the first only).
+    const cells = guesses.filter((t, i) => !guesses.some((u, j) => j < i && Math.abs(u.left - t.left) < 0.02 && Math.abs(u.top - t.top) < 0.02))
+    if (cells.length === 1 && cells[0]) {
       this.placed.add(char)
       this.unsure.add(char)
-      return { index: -1, token: { ...guesses[0], text: char } }
+      return { index: -1, token: { ...cells[0], text: char } }
     }
     await this.tapAt(...at)
     await Bun.sleep(500)
