@@ -82,7 +82,7 @@ test.skipIf(skip)("run again, it keeps a version that is there and whole, and mo
   const pinned = await install({ home: first.home, env: { MANINA_VERSION: "v9.9.8", MANINA_RELEASE_URL: `${releases.url}/v{version}` } })
   expect(pinned.code).toBe(0)
   expect(readFileSync(join(first.root, "current-version"), "utf8")).toBe("9.9.8\n")
-})
+}, 15_000) // Four complete installs, including the pinned release, each starting the downloaded program.
 
 test.skipIf(skip)("a bad checksum, or a program that is not the version it should be, installs nothing", async () => {
   releases.how.latest = "9.9.9"
