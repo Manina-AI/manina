@@ -2494,9 +2494,11 @@ export class IPhone implements Device {
         // read can sit before the first candidate read: then it is tapped, not keyed.
         spaced = undefined
         // On the bar recovered above, Space highlighted 测试 and a second Space moved on to 测试个.
-        // Also tap before switching for a space and an English word. Space followed immediately by
-        // Ctrl+Space left the syllables in Notes (ceshimanina instead of 测试 manina).
-        if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped && !reread && !beforeEnglish(i + 1)) {
+        // Before a space and an English word too: a tap on the bar that misses puts the letters in as they are, and
+        // missed 2 times in 10 ("王玥 hello 北京" went in as "wangyue hello 北京" on our test 13 Pro, the pointer not
+        // seen over the bar). Space followed at once by Ctrl+Space left the syllables in Notes (ceshimanina for
+        // 测试 manina): the change to English waits for the candidate and reads the keyboard first (`separator`).
+        if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped && !reread) {
           logLine(`typing ${piece}: ${found.token.text} taken with Space`)
           await this.input("key space")
           spaced = found.token.text
