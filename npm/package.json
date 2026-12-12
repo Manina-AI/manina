@@ -1,6 +1,6 @@
 {
   "name": "manina",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "mcpName": "io.github.Manina-AI/manina",
   "description": "AI phone use that just works. Control real iPhones and Android phones with Manina's own phone-use model (Manina-4B-Lite) \u2014 one phone or many, for you or your AI agents.",
   "license": "BUSL-1.1",
