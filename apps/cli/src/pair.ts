@@ -2,16 +2,13 @@
 // exactly what to choose on the iPhone (the Bluetooth name, and the receiver as the network lists it now), what
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once.
-import { allDone, connectSteps, currentStep, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, connectSteps, currentStep, hintAfterMs, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
 import { allowReceiver, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts, windowsFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
-
-/** How long one step may be waited on before the one next step is said under the block, in ms. */
-export const HINT_MS = 20_000
 
 /** How the block is drawn: colours and bold on a terminal, plain when piped. */
 export interface Style {
@@ -105,7 +102,7 @@ export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
 /** The phone's Bluetooth device was another iPhone's, which was forgotten: it is not taken under this name. */
 const forgottenDevice = (s: IPhoneStatus) => /which was forgotten/.test(s.stage)
 
-/** The one next step said under the block once the step now has been waited on for `HINT_MS`. */
+/** Help for the step still waiting under the block. */
 export function hintFor(v: PairView, st: Style): string | undefined {
   const now = currentStep(connectSteps(v.status, v.mac))
   if (!now) return undefined
@@ -306,7 +303,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     const steps = connectSteps(status, mac)
     const now = currentStep(steps)
     if (now?.key !== waiting?.key) waiting = now ? { key: now.key, since: Date.now() } : undefined
-    if (now && waiting && !waiting.told && Date.now() - waiting.since > HINT_MS) {
+    if (now && waiting && !waiting.told && Date.now() - waiting.since >= hintAfterMs(now)) {
       waiting.told = true
       note(hintFor({ status, mac, otherPhones, connectedBefore: [...connectedBefore], retry }, st))
     }
