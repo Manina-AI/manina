@@ -355,6 +355,15 @@ test("a goal that begins by opening an app starts from the Home Screen, unless t
   expect(first).toEqual([["home", "homes 1"], ["home", "homes 1"], ["homes 0"], ["homes 0"], ["home", "homes 1"]])
 })
 
+test("a planned route to Battery opens Settings for that row even if the plan first suggests scrolling", async () => {
+  const { device, did } = phone(true, "iphone")
+  const planner: Planner = { id: "p", plan: async () => "1. 打开设置\n2. 向上滑\n3. 点电池" }
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: "打开 Settings" }), locate: nowhere }
+  device.open = async (_, __, next) => { did.push(next ?? "no destination") }
+  await run({ actor, planner }, device, { goal: "打开设置，进入电池", maxSteps: 1 })
+  expect(did).toEqual(["home", "进入电池"])
+})
+
 // On the real phone, to go back from Settings › General the actor was lost (confidence about 0.0005) step after step
 // on a screen that never changed, until the run gave up as stuck without going back the way the phone goes back.
 test("guessing again on a screen that stays the same goes back the phone's own way when the step goes back", async () => {

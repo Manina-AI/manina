@@ -1621,7 +1621,11 @@ class Loop {
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
       try {
-        const next = this.own && !this.ownTextOff && line === this.ownSteps[0] && appFromStep(line) === value ? this.ownSteps[1] : undefined
+        let next = this.own && !this.ownTextOff && line === this.ownSteps[0] && appFromStep(line) === value ? this.ownSteps[1] : undefined
+        // The planner may put a swipe before Battery. Use the destination the person named, only on the first open.
+        if (kind === "open" && !this.own && !this.lastOpen && !this.said.length && /^(settings|设置)$/i.test(value)) {
+          next = /^(?:打开设置|open settings)(?:[，,]\s*|\s+(?:and|then)\s+)(.+)$/i.exec(this.o.goal.trim())?.[1]
+        }
         const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal, next))
         if (typeof said === "string") this.note(said)
       } catch (error) {
