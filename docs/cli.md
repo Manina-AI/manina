@@ -32,9 +32,9 @@ irm https://manina.ai/install.ps1 | iex
 ```
 
 It installs into `%USERPROFILE%\.manina`, puts `%USERPROFILE%\.manina\bin` on your `PATH` (this window's too), and
-asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down, Windows
-asks itself the first time the iPhone mirrors: choose Allow. Typed in a PowerShell window, it then offers to start
-`manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
+asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down (or
+installed from npm, which makes none), `manina iphone pair` asks for it as it starts. Typed in a PowerShell window, it
+then offers to start `manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
 
 The same releases are on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
 the [releases page](https://github.com/Manina-AI/manina/releases). Keep an unpacked archive's directory whole and on

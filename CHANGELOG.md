@@ -4,6 +4,9 @@
 
 - `manina iphone pair` says when the iPhone's Bluetooth device belonged to a phone that was forgotten (and the
   command that pairs it again), instead of asking to tap the computer under Settings > Bluetooth again.
+- Windows: `manina iphone pair` makes the receiver's firewall rule as it starts when there is none (installed from
+  npm, or the prompt turned down): Windows asks for an administrator once. Without it the iPhone stayed on
+  "Connecting…" and the pairing ended as not mirroring.
 
 ## 0.2.13 · 2026-12-12
 

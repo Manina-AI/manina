@@ -7,7 +7,7 @@ import { BLUETOOTH_NAME } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
-import { MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
+import { allowReceiver, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts, windowsFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
 
 /** How long one step may be waited on before the one next step is said under the block, in ms. */
@@ -89,7 +89,7 @@ export function mirrorHint(v: Pick<PairView, "status" | "mac">, st: Style): stri
   const alike = s.receiversAlike?.length ? ` Another computer on this network also runs Manina (${s.receiversAlike.map((n) => `“${n}”`).join(", ")}): ${here(v.mac)} is ${st.name(s.receiver)}.` : ""
   const own = ownAirPlay(v) ? ` Mirroring to “${ownAirPlay(v)}” is ${here(v.mac)}'s own AirPlay: stop it and choose ${st.name(s.receiver)}.` : ""
   // On Windows the firewall may hold the receiver back: the installer's rule, or Windows' own prompt.
-  const wall = v.mac?.windows ? " and allow the receiver through Windows Firewall (Allow on its prompt, or install Manina again for its rule)" : ""
+  const wall = v.mac?.windows ? " and let the receiver through Windows Firewall (this command makes its rule as it starts: Yes on Windows' administrator prompt)" : ""
   return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}${wall}.${alike}${own}`
 }
 
@@ -287,6 +287,18 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   let waiting: { key: string; since: number; told?: boolean } | undefined
   // Connected over Bluetooth with no picture for a while: what keeps it away is looked for on this computer, once.
   let checked: "no" | "checking" | "done" = remoteEndpoint() ? "done" : "no"
+  // A PC whose firewall does not let the receiver in never gets the picture: the rule is made now, before the iPhone
+  // is mirrored, as installing Manina makes it (an npm install, or a prompt turned down, leaves none).
+  if (mac?.windows && !remoteEndpoint() && !status.mirroring)
+    void windowsFacts().then(async (facts) => {
+      if (!facts.receiverPath || (facts.firewall !== "no_rule" && facts.firewall !== "blocked")) return
+      note(`Windows Firewall does not let the receiver in yet: Windows asks for an administrator once, to make its rule (Yes on its prompt).`)
+      note(
+        (await allowReceiver(facts.receiverPath))
+          ? "The firewall rule for the receiver is made: the iPhone's screen can come in."
+          : `No firewall rule was made, so the iPhone's screen cannot come in. In PowerShell as administrator: New-NetFirewallRule -DisplayName 'Manina AirPlay receiver' -Direction Inbound -Program '${facts.receiverPath}' -Action Allow -Profile Any -RemoteAddress LocalSubnet`,
+      )
+    })
   for (;;) {
     if (status.receiver !== listedFirst) note(`${here(mac) === "this PC" ? "This PC" : "This Mac"} is now listed as ${st.name(status.receiver)} under Screen Mirroring: choose that.`)
     note(noteOf(status))
