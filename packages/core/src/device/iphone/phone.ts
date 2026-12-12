@@ -114,6 +114,13 @@ const NAME = process.platform === "win32" && process.env.MANINA_DEBUG ? "Manina 
  */
 export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
+
+/**
+ * A Bluetooth device as said to a person: a Mac's id begins with what tells it apart; a PC's
+ * (BluetoothLE#BluetoothLE<adapter>-<phone>) ends with the phone's address.
+ */
+const deviceShown = (id: string) => (id.includes("#") ? id.slice(-17) : id.slice(0, 8))
+
 /**
  * How long a sender from a new address, outside the window, has to begin a session (a phone that was chosen does
  * within a second or two) before the next one is waited for: a device that only lists the receivers holds it no longer.
@@ -587,7 +594,7 @@ export class IPhone implements Device {
   private offered(id: string) {
     const was = readFile().former[id]
     if (was && was !== this.saved.name) {
-      this.checkNote = `Bluetooth device ${id.slice(0, 8)} was the iPhone "${was}", which was forgotten: it is not taken as "${this.saved.name}". To pair it again, \`manina iphone pair ${was}\``
+      this.checkNote = `Bluetooth device ${deviceShown(id)} was the iPhone "${was}", which was forgotten: it is not taken as "${this.saved.name}". To pair it again, \`manina iphone pair ${was}\``
       return
     }
     const owner = this.saved.owner
@@ -1267,14 +1274,14 @@ export class IPhone implements Device {
       throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
     }
     if (this.radio.status.phone === device && timed && this.tried?.n === 1) {
-      this.checkNote = `the pointer of Bluetooth device ${device.slice(0, 8)} did not show on the picture yet: looking again`
+      this.checkNote = `the pointer of Bluetooth device ${deviceShown(device)} did not show on the picture yet: looking again`
       return false
     }
     if (this.radio.status.phone === device) {
       // A new device not seen to be the phone that mirrors is turned away; the one the phone has stays its own.
       this.radio.deny(device)
       this.save({ denied: [...new Set([...(this.saved.denied ?? []), device])], pending: undefined })
-      this.checkNote = `turned away Bluetooth device ${device.slice(0, 8)}: its pointer did not move the mirrored picture`
+      this.checkNote = `turned away Bluetooth device ${deviceShown(device)}: its pointer did not move the mirrored picture`
     }
     return false
   }

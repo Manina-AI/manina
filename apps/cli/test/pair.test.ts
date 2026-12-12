@@ -168,6 +168,13 @@ test("state: another of this computer's phones mirrors to this receiver", () => 
   expect(text).toContain('! The picture on "Manina demo" is the iPhone "main"')
 })
 
+test("state: the iPhone's device was a forgotten phone's: said, and not the hint to tap the computer again", () => {
+  const stage = 'Bluetooth device 02:00:00:00:00:0b was the iPhone "fifteen", which was forgotten: it is not taken as "demo". To pair it again, `manina iphone pair fifteen`'
+  const v = view(phone({ ...waiting, stage }))
+  expect(noteOf(v.status)).toBe(stage)
+  expect(hintFor(v, plain)).toBeUndefined()
+})
+
 test("state: the pairing window closed", () => {
   expect(screen(view(phone({ ...waiting, pairingSeconds: 0 })))).toContain("✕ The pairing window closed. Run `manina iphone pair demo` to open it again.")
 })

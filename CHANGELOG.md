@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `manina iphone pair` says when the iPhone's Bluetooth device belonged to a phone that was forgotten (and the
+  command that pairs it again), instead of asking to tap the computer under Settings > Bluetooth again.
+
 ## 0.2.13 · 2026-12-12
 
 - iPhone taps from a Mac: a pointer that lands far from the place is looked for anywhere on the picture and
