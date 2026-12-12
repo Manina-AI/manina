@@ -200,7 +200,7 @@ export class Runs {
     }
     // A question waits for POST /runs/:id/answer whether or not anyone follows the events: a client that polls
     // GET /runs/:id answers it from there. Unanswered for QUESTION_WAIT_MS, it is a no, and the run ends as "needs".
-    const ask = (question: string, final?: boolean, action?: string) =>
+    const ask = (question: string, final?: boolean, action?: string, onPhone?: boolean) =>
       new Promise<boolean>((resolve) => {
         // Nobody is there to answer: stopped.
         if (live.stop.signal.aborted) return resolve(false)
@@ -218,7 +218,7 @@ export class Runs {
           resolve(yes)
         }
         live.pending = { id, answer }
-        push({ type: "ask", id, question, ...(final !== undefined ? { final } : {}), ...(action ? { action } : {}) })
+        push({ type: "ask", id, question, ...(final !== undefined ? { final } : {}), ...(action ? { action } : {}), ...(onPhone ? { onPhone } : {}) })
       })
     live.stop.signal.addEventListener("abort", () => {
       live.waitingAtStop = Boolean(live.pending)
@@ -369,7 +369,7 @@ export class Runs {
       phase: result ? "ended" : asked ? "asking" : planning ? "planning" : "acting",
       ...(asked?.type === "ask" && !result ? {
         asking: { id: asked.id, question: asked.question, final: asked.final },
-        question: { id: asked.id, prompt: asked.question, ...(asked.action ? { action: asked.action } : {}), ...(asked.final ? { final: true } : {}) },
+        question: { id: asked.id, prompt: asked.question, ...(asked.action ? { action: asked.action } : {}), ...(asked.final ? { final: true } : {}), ...(asked.onPhone ? { onPhone: true } : {}) },
       } : {}),
       answerable: Boolean(asked?.type === "ask" && !result),
       seconds: result?.seconds ?? (Date.now() - Date.parse(live.at)) / 1000,
