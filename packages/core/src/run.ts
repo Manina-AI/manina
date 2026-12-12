@@ -1732,6 +1732,9 @@ class Loop {
           }
         }
         d = guess
+        // The tap made from the guess says where it went, as a tap decided at once does (it had no `at`).
+        const there = guess.kind === "tap" ? tapAction(guess.x, guess.y, shot.width, shot.height) : undefined
+        if (there?.action === "tap") step.at = { x: there.x, y: there.y }
       }
     }
     if (d.kind === "handback" && d.reason === "wait") return this.wait()

@@ -116,6 +116,15 @@ test("a run whose model call timed out says which call, and that it may be start
   expect(result).toMatchObject({ status: "error", retryable: true, text: expect.stringContaining("/v1/act, waited 30 s") })
 })
 
+test("a tap made though Manina was unsure says where it went", async () => {
+  const script = [answer({ op_prob: 0.3, step_text: "Tap Light", point: { x: 270, y: 585 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true)
+  const result = await run({ actor }, device, { goal: "g", steps: "Tap Light", mode: "auto" })
+  expect(did).toEqual(["tap 270 585"])
+  expect(result.steps[0]).toMatchObject({ op: "TAP", at: { x: 500, y: 500 } })
+})
+
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
     answer({ step_text: "打开设置" }),
