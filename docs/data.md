@@ -13,8 +13,9 @@ themselves are in [cli.md](cli.md).
   went on the picture of the screen and what the run said while it went (`notes`).
 - **The server** writes its log to `server.log` in the config dir; a line written during a run starts with the
   run's short id, and a run that ends in an error writes the error there. It says each step (op, what it was for,
-  where it went; a typed text only by its length) and each aim of an iPhone's pointer. Past 5 MB the file is turned
-  over to `server.log.1` (to `.3`, older ones deleted). It keeps the last screen of the last run,
+  where it went; a typed text only by its length, except its Chinese on an iPhone: each part, the candidates read
+  for it, the one taken, and what the screen reads of it after) and each aim of an iPhone's pointer. Past 5 MB the
+  file is turned over to `server.log.1` (to `.3`, older ones deleted). It keeps the last screen of the last run,
   one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces.
 - **`manina feedback`** sends nothing until you send it: it shows what goes first. Feedback holds your words, the
   address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
