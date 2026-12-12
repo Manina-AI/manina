@@ -103,6 +103,10 @@ test("candidates are the line above the keys, and the longest start of what is w
   const bar = [token("明", 0.02), token("明天", 0.2), token("名", 0.4), token("明天见面", 0.6)]
   expect(choose(bar, "明天见")).toMatchObject({ index: 1, token: { text: "明天" } })
   expect(choose(bar, "后天")).toBeUndefined()
+  // Over a dark keyboard read as four keys, a line of the page made of the row's letters is not the keys.
+  const page = [token("Your", 0.1, 0.41), token("type", 0.3, 0.41), token("power", 0.5, 0.41)]
+  const dark = ["w", "y", "u", "i"].map((key, i) => token(key, 0.1 + 0.2 * i, 0.69))
+  expect(keysTop([...page, token("王玥", 0.02, 0.63), ...dark])).toBeCloseTo(0.69, 2)
 })
 
 /** An iPhone with no phone behind it: what it would send, and an English keyboard on every look. */

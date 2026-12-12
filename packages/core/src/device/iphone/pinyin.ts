@@ -130,7 +130,10 @@ export function letterKeys(tokens: Token[]): number {
 export function keysTop(tokens: Token[]): number | undefined {
   if (pc) return pcKeysTop(tokens)
   // The keys of the top row, read one by one or several as one word ("yuiop", "we"): the line with the most of them.
-  const row = tokens.filter((t) => /^[qwertyuiop]+$/i.test(t.text) && t.top > 0.4)
+  // A word is one only when it is a stretch of the row itself: Spotlight's results over a dark keyboard, read as 4
+  // keys, had a line of words made of its letters ("Your", "type"), the bar was looked for over that line, and pinyin
+  // was taken for letters (our test 13 Pro).
+  const row = tokens.filter((t) => t.text && "qwertyuiop".includes(t.text.toLowerCase()) && t.top > 0.4)
   let keys = 0
   let most = 0
   for (const t of row) {
