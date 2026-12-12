@@ -16,6 +16,15 @@
   stops and server shutdowns. They also count sign-in, install method, doctor's checks, goal language
   and typing outcomes without sending goals or typed text. `manina telemetry internal on` marks a test computer.
 
+- `manina iphone pair` says when the iPhone's Bluetooth device belonged to a phone that was forgotten (and the
+  command that pairs it again), instead of asking to tap the computer under Settings > Bluetooth again.
+- Windows: `manina iphone pair` makes the receiver's firewall rule as it starts when there is none (installed from
+  npm, or the prompt turned down): Windows asks for an administrator once. Without it the iPhone stayed on
+  "Connecting…" and the pairing ended as not mirroring.
+- `manina iphone pair`: a phone that pairs over Bluetooth late in the window still has two minutes to start mirroring;
+  after the window it was refused ("Unable to Connect"), and the closing line now says to run the command again first.
+- The iPhone receiver stops after the first pairing window closes with no phone paired.
+
 ## 0.2.13 · 2026-12-12
 
 - iPhone taps from a Mac: a pointer that lands far from the place is looked for anywhere on the picture and

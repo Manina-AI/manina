@@ -7,7 +7,7 @@ import { BLUETOOTH_NAME } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
-import { MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
+import { allowReceiver, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts, windowsFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
 
 /** How long one step may be waited on before the one next step is said under the block, in ms. */
@@ -89,7 +89,7 @@ export function mirrorHint(v: Pick<PairView, "status" | "mac">, st: Style): stri
   const alike = s.receiversAlike?.length ? ` Another computer on this network also runs Manina (${s.receiversAlike.map((n) => `“${n}”`).join(", ")}): ${here(v.mac)} is ${st.name(s.receiver)}.` : ""
   const own = ownAirPlay(v) ? ` Mirroring to “${ownAirPlay(v)}” is ${here(v.mac)}'s own AirPlay: stop it and choose ${st.name(s.receiver)}.` : ""
   // On Windows the firewall may hold the receiver back: the installer's rule, or Windows' own prompt.
-  const wall = v.mac?.windows ? " and allow the receiver through Windows Firewall (Allow on its prompt, or install Manina again for its rule)" : ""
+  const wall = v.mac?.windows ? " and let the receiver through Windows Firewall (this command makes its rule as it starts: Yes on Windows' administrator prompt)" : ""
   return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}${wall}.${alike}${own}`
 }
 
@@ -102,10 +102,15 @@ export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
   return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)} (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).`
 }
 
+/** The phone's Bluetooth device was another iPhone's, which was forgotten: it is not taken under this name. */
+const forgottenDevice = (s: IPhoneStatus) => /which was forgotten/.test(s.stage)
+
 /** The one next step said under the block once the step now has been waited on for `HINT_MS`. */
 export function hintFor(v: PairView, st: Style): string | undefined {
   const now = currentStep(connectSteps(v.status, v.mac))
   if (!now) return undefined
+  // Said already (`noteOf`): tapping the PC again on the iPhone changes nothing.
+  if (now.key === "pair" && !v.status.paired && forgottenDevice(v.status)) return undefined
   if (now.key === "mirroring") return mirrorHint(v, st)
   if (now.key !== "pair") return now.stuck?.replace("/connect", `\`${v.retry}\``)
   // Another of this computer's phones is connected while this one waits: most likely this iPhone, paired before.
@@ -115,7 +120,7 @@ export function hintFor(v: PairView, st: Style): string | undefined {
 }
 
 /** What the phone itself reported that is worth a line (another phone took the receiver, an address was refused). */
-export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|the picture on|did not show/.test(s.stage) ? s.stage : undefined)
+export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|the picture on|did not show|which was forgotten/.test(s.stage) ? s.stage : undefined)
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 
@@ -282,6 +287,18 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   let waiting: { key: string; since: number; told?: boolean } | undefined
   // Connected over Bluetooth with no picture for a while: what keeps it away is looked for on this computer, once.
   let checked: "no" | "checking" | "done" = remoteEndpoint() ? "done" : "no"
+  // A PC whose firewall does not let the receiver in never gets the picture: the rule is made now, before the iPhone
+  // is mirrored, as installing Manina makes it (an npm install, or a prompt turned down, leaves none).
+  if (mac?.windows && !remoteEndpoint() && !status.mirroring)
+    void windowsFacts().then(async (facts) => {
+      if (!facts.receiverPath || (facts.firewall !== "no_rule" && facts.firewall !== "blocked")) return
+      note(`Windows Firewall does not let the receiver in yet: Windows asks for an administrator once, to make its rule (Yes on its prompt).`)
+      note(
+        (await allowReceiver(facts.receiverPath))
+          ? "The firewall rule for the receiver is made: the iPhone's screen can come in."
+          : `No firewall rule was made, so the iPhone's screen cannot come in. In PowerShell as administrator: New-NetFirewallRule -DisplayName 'Manina AirPlay receiver' -Direction Inbound -Program '${facts.receiverPath}' -Action Allow -Profile Any -RemoteAddress LocalSubnet`,
+      )
+    })
   for (;;) {
     if (status.receiver !== listedFirst) note(`${here(mac) === "this PC" ? "This PC" : "This Mac"} is now listed as ${st.name(status.receiver)} under Screen Mirroring: choose that.`)
     note(noteOf(status))
@@ -326,11 +343,13 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   const plain = styleFor(false)
   const said = turnedAway(status)
     ? `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`
+    : !status.paired && forgottenDevice(status)
+      ? `The pairing window closed and no iPhone paired: ${status.stage}.`
     : !status.paired
       ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits tap “${bluetoothName(mac)}” under Settings → Bluetooth on the iPhone.`
       : !status.keyboard
         ? `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, then run \`${retry}\` again.`
-        : `The pairing window closed before mirroring. ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. /, "")} Run \`${retry}\` to open it again.`
+        : `The pairing window closed before mirroring, and the iPhone is not let in until it opens again: run \`${retry}\`, then ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone: ")}`
   out.print(status, "✕ " + said)
   return 1
 }

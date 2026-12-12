@@ -2,7 +2,8 @@
 // looks at what can keep the picture away on this computer, and says step by step what it found, instead of
 // waiting out the window with one general hint. Only on the computer the server runs on: a remote server's
 // network is not this one's.
-import { browseAirPlay, iphoneHost } from "@manina/core"
+import { join } from "node:path"
+import { browseAirPlay, iphoneHost, VERSION } from "@manina/core"
 
 /** How long Bluetooth may be connected with no picture before the checks are made, in ms. */
 export const MIRROR_CHECK_MS = 10_000
@@ -52,7 +53,7 @@ if ($exe) {
 @{ name = "$($p.Name)"; category = "$($p.NetworkCategory)"; alias = "$($p.InterfaceAlias)"; ip = "$ip"; exe = "$exe"; firewall = $state } | ConvertTo-Json -Compress
 `
 
-async function windowsFacts(): Promise<Partial<MirrorFacts>> {
+export async function windowsFacts(): Promise<Partial<MirrorFacts>> {
   try {
     const run = Bun.spawn(["powershell", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_CHECK], { stdout: "pipe", stderr: "ignore", windowsHide: true })
     const timer = setTimeout(() => run.kill(), 15_000)
@@ -67,6 +68,29 @@ async function windowsFacts(): Promise<Partial<MirrorFacts>> {
     }
   } catch {
     return {}
+  }
+}
+
+/**
+ * Windows: the firewall rule that lets the iPhone's screen in to `receiver`, as install.ps1 and `manina update` make
+ * it, and the Block rules for it taken out (Windows makes them when its own prompt is turned down, or answered for
+ * another kind of network than this one). Making it needs an administrator: Windows asks. Whether it was made.
+ */
+export async function allowReceiver(receiver: string): Promise<boolean> {
+  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  // Single-quoted for PowerShell, where the curly quotes close a string too.
+  const quote = (text: string) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+  const make = [
+    `Get-NetFirewallApplicationFilter -Program ${quote(receiver)} -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule`,
+    `New-NetFirewallRule -DisplayName ${quote(`Manina AirPlay receiver ${VERSION}`)} -Direction Inbound -Program ${quote(receiver)} -Action Allow -Profile Any -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null`,
+  ].join("; ")
+  const encoded = Buffer.from(make, "utf16le").toString("base64")
+  const elevated = `try { $p = Start-Process ${quote(powershell)} -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile', '-EncodedCommand', '${encoded}'; if ($p -and $p.ExitCode -eq 0) { exit 0 } else { exit 1 } } catch { exit 1 }`
+  try {
+    const run = Bun.spawn([powershell, "-NoProfile", "-NonInteractive", "-Command", elevated], { stdout: "ignore", stderr: "ignore", windowsHide: true })
+    return (await run.exited) === 0
+  } catch {
+    return false
   }
 }
 

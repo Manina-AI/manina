@@ -32,9 +32,9 @@ irm https://manina.ai/install.ps1 | iex
 ```
 
 It installs into `%USERPROFILE%\.manina`, puts `%USERPROFILE%\.manina\bin` on your `PATH` (this window's too), and
-asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down, Windows
-asks itself the first time the iPhone mirrors: choose Allow. Typed in a PowerShell window, it then offers to start
-`manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
+asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down (or
+installed from npm, which makes none), `manina iphone pair` asks for it as it starts. Typed in a PowerShell window, it
+then offers to start `manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
 
 The same releases are on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
 the [releases page](https://github.com/Manina-AI/manina/releases). Keep an unpacked archive's directory whole and on
@@ -62,7 +62,8 @@ computer there announced "Manina" first), with the names beside it not to choose
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
 config directory) runs on this computer, and says what to stop; `manina doctor` says the same. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
-mirroring becomes the only one let in. While the steps are shown in `manina`, a window that ran out is opened again
+mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
+mirrored: after the window, a phone not yet mirrored is not let in. While the steps are shown in `manina`, a window that ran out is opened again
 by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
 nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
 the second.
