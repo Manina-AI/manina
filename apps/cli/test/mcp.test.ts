@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setStatsSink, VERSION } from "@manina/core"
@@ -116,5 +116,17 @@ test("each tool call is counted as the command it is, via mcp, with its form and
     expect(JSON.stringify(sent)).not.toContain(secret)
   } finally {
     setStatsSink(undefined)
+  }
+})
+
+test("each tool says what every argument is, has a title of its own and all four hints", () => {
+  const docs = readFileSync(join(import.meta.dir, "../../../docs/mcp.md"), "utf8")
+  for (const tool of TOOLS) {
+    expect(tool.title.length).toBeGreaterThan(tool.name.length)
+    for (const [name, property] of Object.entries(tool.inputSchema.properties)) expect([tool.name, name, (property as { description?: string }).description?.length ?? 0]).not.toEqual([tool.name, name, 0])
+    expect(Object.keys(tool.annotations).sort()).toEqual(["destructiveHint", "idempotentHint", "openWorldHint", "readOnlyHint"])
+    if (tool.annotations.readOnlyHint) expect(tool.annotations.destructiveHint).toBe(false)
+    // docs/mcp.md gives each description as it is.
+    expect(docs).toContain(tool.description)
   }
 })
