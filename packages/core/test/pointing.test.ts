@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
-import { changedNear, differs, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
+import { changedNear, differs, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -44,6 +44,29 @@ test("what is not a pointer-sized disc is not taken for the pointer", () => {
   expect(pointerAt(screen([HOME]), screen([[240, 520, 60]]), 500, 500)).toBeUndefined() // the screen changed
   expect(pointerAt(screen([HOME]), screen([[62, 20, 21]]), 130, 20)).toBeUndefined() // the corner itself is ignored
   expect(pointerAt(screen(), { ...screen(), width: 240 }, 500, 500)).toBeUndefined()
+})
+
+test("the pointer stopped at the right edge, part of its disc showing, is found there", () => {
+  // Aimed at 960 across: it went past and stopped at the edge, 8 of its 21 pixels showing.
+  const seen = pointerAt(screen([HOME]), screen([[481, 500, 21]]), 960, 480)!
+  expect(Math.abs(seen[0] - (481 / 480) * 1000)).toBeLessThan(15)
+  expect(Math.abs(seen[1] - (500 / 1040) * 1000)).toBeLessThan(3)
+})
+
+test("a button the pointer lit up around the place is the pointer on it; a row or a far change is not", () => {
+  // The round back button (34 pixels) lighting up at (40, 70) as the pointer hovers it, its disc drawn off its middle.
+  const button = (lit: boolean) => {
+    const g = screen()
+    for (let y = 53; y <= 87; y++) for (let x = 23; x <= 57; x++) if (Math.hypot(x - 40, y - 70) <= 17) g.data[y * 480 + x] = lit ? 70 : 50
+    if (lit) for (let y = 70; y <= 82; y++) for (let x = 30; x <= 42; x++) g.data[y * 480 + x] = 200
+    return g
+  }
+  expect(litAround(button(false), button(true), (40 / 480) * 1000, (70 / 1040) * 1000)).toBeDefined()
+  expect(litAround(button(false), button(true), (100 / 480) * 1000, (70 / 1040) * 1000)).toBeUndefined()
+  // A whole row lit up is not one control: too wide.
+  const row = screen()
+  for (let y = 300; y < 340; y++) for (let x = 0; x < 480; x++) row.data[y * 480 + x] = 70
+  expect(litAround(screen(), row, 500, 307)).toBeUndefined()
 })
 
 test("the pointer is found anywhere below the top: one disc of its size, and nothing else moving much", () => {
