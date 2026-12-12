@@ -2382,7 +2382,9 @@ export class IPhone implements Device {
           tokens = tokens.concat(larger)
         }
         if (wanted === piece && !alone && !composing(tokens, piece)) {
-          logLine(`typing ${piece}: its letters went in as letters (bar ${candidates(tokens).map((t) => t.text).join(" ") || "none"})`)
+          const over = keysTop(tokens)
+          const near = over === undefined ? [] : tokens.filter((t) => t.bottom <= over + 0.01 && t.top >= over - 0.15)
+          logLine(`typing ${piece}: its letters went in as letters (bar ${candidates(tokens).map((t) => t.text).join(" ") || "none"}; over the keys ${near.map((t) => `${t.text}@${t.left.toFixed(2)},${t.top.toFixed(2)}`).join(" ") || "nothing"}, keys at ${over?.toFixed(2) ?? "?"})`)
           // The letters went in as letters: the keyboard was not pinyin after all (a change taken as known, or a
           // keyboard misread). They are deleted, and the keyboard looked at afresh before keying the run once more.
           for (let i = 0; i < letters(piece).length; i++) await this.input("key backspace")
