@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A run's step where Manina said done but the screen did not show the goal done is shown as `CHECK`, as the check it
+  was, not as `DONE`: a run's steps showed a DONE before the step that did the task, and two DONEs in one run.
 - A run whose phone stops showing its screen partway (an iPhone's mirroring ended) ends as `needs`, not `error`, and
   says that the screen stopped coming to this computer and that an iPhone's mirroring ends when its Wi-Fi goes off
   (Airplane Mode). On our test iPhone 15, a task that turned on Airplane Mode ended in an error.

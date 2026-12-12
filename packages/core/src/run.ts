@@ -1598,7 +1598,12 @@ class Loop {
   private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string, tag: { written: string; risk?: Risk }): Promise<boolean> {
     if (d.kind === "done") {
       const verdict = await this.verdict(shot)
-      if (verdict === "go") return true
+      // Said done, and the screen did not show it: the step is the check that was made, not a DONE the run went on
+      // past (read as an early, wrong done in a run's steps).
+      if (verdict === "go") {
+        step.op = "CHECK"
+        return true
+      }
       if (verdict === "done") {
         this.end("done", this.answer ?? "done")
         return false

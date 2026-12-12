@@ -96,6 +96,20 @@ test("a run whose phone stops showing its screen is left to the person, not an e
   expect(result).toMatchObject({ status: "needs", text: expect.stringContaining("Screen Mirroring") })
 })
 
+test("a done the screen does not show is the check that was made, not a DONE step the run went past", async () => {
+  const script = [
+    answer({ op: "DONE", step: "done" }),
+    answer({ step_text: "Tap Dark", point: { x: 270, y: 585 }, present_prob: 0.9 }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  let checks = 0
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? (checks++ === 0 ? "1. Tap Dark" : "DONE") : "1. Tap Dark") }
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const result = await run({ actor, planner }, phone(true).device, { goal: "Turn on Dark Mode" })
+  expect(result.status).toBe("done")
+  expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
+})
+
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
     answer({ step_text: "打开设置" }),
