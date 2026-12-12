@@ -34,7 +34,7 @@ not ask again.
 ## How to work
 
 1. **Plan the route yourself** before the first tap: which app, which screens, what to tap and type on each, and
-   how you will know it is done. Say it to the person in a line or two when the task is long.
+   how you will know it is done. Write it in one line before the first tap, every time.
 2. **Do it step by step** with the commands below: Manina's model does each tap (`find --tap`), you look and
    decide what comes next. This is the usual way, and the one to use when you must read things off the screen,
    judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
@@ -49,7 +49,8 @@ not ask again.
 
 1. **Look.** `manina screen /tmp/phone.jpg --text` writes the picture and prints one line per piece of text,
    `x y text`. Open the picture for a new screen, an icon without a label, a switch's state, or when two pieces
-   could be your target. OCR misreads small text: trust the picture.
+   could be your target. OCR misreads small text: trust the picture. The picture and the places it prints are for
+   understanding the screen; still tap with `find --tap`, not with those places.
 2. **Do one thing.** To tap something, use `find --tap` first (see [Tapping](#tapping)).
 
    | Command | |
@@ -94,7 +95,7 @@ A refusal exits with code 1 and says what to do next on stderr. `--json` on any 
 
 **Open an app** on iPhone: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it
 (设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
-and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
+and look again. An app opens where it was left: look before acting. Buttons and rows are tapped with `find --tap` too.
 
 **Put a file on the phone** (a photo, PDF or document the task needs there): `manina push FILE`. On Android
 it lands in Download. On iPhone the computer serves it once on the local Wi-Fi and the phone's default browser
