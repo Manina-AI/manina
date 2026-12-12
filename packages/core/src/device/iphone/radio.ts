@@ -48,6 +48,9 @@ export interface RadioPhone {
   paired(id: string): void
 }
 
+/** A stage that says an attempt to pair failed or was refused: stale once a later one pairs or a phone listens. */
+const FAILED = /pairing (?:failed|denied)/i
+
 /**
  * This computer as a Bluetooth keyboard and pointer for its iPhones. The helper program holds the radio; this
  * sends it the reports, each addressed to one phone, and the host follows the operating system's own part in
@@ -177,9 +180,14 @@ export class Radio {
             this.stages.delete(id)
             this.left.delete(id)
           }
+          // A failed attempt said before is over once a phone listens: GET /devices no longer shows it.
+          if (this.listening.length && FAILED.test(this.status.stage)) this.status.stage = "connected: the iPhone listens to the keyboard and pointer"
           this.offerAgain()
         }
-        else if (m.event === "paired") this.paired(m.id)
+        else if (m.event === "paired") {
+          if (FAILED.test(this.status.stage)) this.status.stage = "Bluetooth pairing complete"
+          this.paired(m.id)
+        }
         else if (m.event === "ack") {
           this.pending.get(m.ticket)?.(m.ok)
           this.pending.delete(m.ticket)

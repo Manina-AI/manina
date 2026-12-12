@@ -127,6 +127,22 @@ done
   await Promise.all([a.stop(), b.stop()])
 })
 
+test("a failed pairing said before is not the stage once the phone pairs and listens", async () => {
+  writeFileSync(join(dir, "failed-helper"), `#!/bin/sh
+echo '{"event":"setup","stage":"Bluetooth pairing failed: Unknown error."}'
+echo '{"event":"hid","ready":["A"]}'
+while IFS= read -r line; do
+  case "$line" in *'"op":"stop"'*) exit 0 ;; esac
+done
+`)
+  chmodSync(join(dir, "failed-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "failed-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+  expect(a.status.stage).not.toContain("failed")
+  await a.stop()
+})
+
 test("a report while the phone stopped listening a moment ago (it slept) waits for it to listen again; one that never listened fails at once", async () => {
   // The first report puts the phone to sleep: it stops listening. Opening a window wakes it: it listens again.
   writeFileSync(join(dir, "sleepy-helper"), `#!/bin/sh
