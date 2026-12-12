@@ -122,6 +122,11 @@ const PAIRING_MS = 180_000
 const deviceShown = (id: string) => (id.includes("#") ? id.slice(-17) : id.slice(0, 8))
 
 /**
+ * A phone that pairs over Bluetooth late in the window still has this long to be mirrored (AssistiveTouch, then
+ * Control Centre → Screen Mirroring): after the window, a phone not yet mirrored is not let in.
+ */
+const MIRROR_AFTER_PAIR_MS = 120_000
+/**
  * How long a sender from a new address, outside the window, has to begin a session (a phone that was chosen does
  * within a second or two) before the next one is waited for: a device that only lists the receivers holds it no longer.
  */
@@ -601,6 +606,17 @@ export class IPhone implements Device {
     if (owner && (this.radio.status.ready || this.checked === `${owner}|${this.session}`)) return
     // Its own device stays saved until this one is seen to be the phone that mirrors (`check`).
     this.save({ pending: id })
+    this.openFor(MIRROR_AFTER_PAIR_MS)
+  }
+
+  /** The window stays open at least `ms` more while the phone does not mirror. */
+  private openFor(ms: number) {
+    const until = Date.now() + ms
+    if (!this.pairingUntil || this.mirroring || until <= this.pairingUntil) return
+    this.pairingUntil = until
+    clearTimeout(this.pairingTimer)
+    this.pairingTimer = setTimeout(() => this.closeWindow(), ms)
+    this.pairingTimer.unref()
   }
 
   /**
