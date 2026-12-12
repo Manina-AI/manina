@@ -37,6 +37,11 @@ export interface Intent {
 /** One phone this computer can reach. */
 export interface DeviceInfo {
   id: string
+  /**
+   * An iPhone by its own name, as --phone, POST /runs and `manina remote setup --phone` take it ("iphone:fifteen"),
+   * also when `id` is "iphone" for the only one.
+   */
+  phone?: string
   platform: "android" | "iphone" | "simulator"
   name?: string
   state?: string
