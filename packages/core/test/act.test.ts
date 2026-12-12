@@ -54,7 +54,7 @@ test("the text a step of the person's own types: only a step that is just that",
   expect(typedText("Type  green tea ")).toBe("green tea")
   expect(typedText("type DELETE to confirm")).toBe("DELETE to confirm")
   expect(typedText("输入 你好，世界")).toBe("你好，世界")
-  for (const step of ['Type "DELETE" to confirm', 'type "tea" then tap "Search"', 'type "unclosed', 'type "ends \\"', "typehello", "输入你好", "type “tea” now", "点输入框", "输入框", "在输入框输入：你好", "type:", 'type ""', "输入「」", "typed: x"]) {
+  for (const step of ['type   "tea" then tap "Search"', '输入  “茶”后点搜索', 'Type "DELETE" to confirm', 'type "tea" then tap "Search"', 'type "unclosed', 'type "ends \\"', "typehello", "输入你好", "type “tea” now", "点输入框", "输入框", "在输入框输入：你好", "type:", 'type ""', "输入「」", "typed: x"]) {
     expect([step, typedText(step)]).toEqual([step, ""])
   }
 })
