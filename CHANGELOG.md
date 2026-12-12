@@ -41,6 +41,9 @@
 - Windows: the PC keeps to one Manina server, the one its scheduled task starts. A command that finds no server starts
   that task instead of a server of its own; over ssh without a terminal and with no such task it starts none
   (`MANINA_START_SERVER=1` allows it). A second `manina serve` is refused.
+- A task of several pages goes on page by page: a run whose plan is written one page at a time no longer ends after
+  three "done" checks, which it shared with a run that is stuck. The remote guide says to give such a task as one run
+  per milestone and check each on the screen.
 
 ## 0.2.14 · 2026-12-12
 
