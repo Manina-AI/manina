@@ -64,7 +64,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   // the phone is in range and awake, and is made again whenever the link goes.
   func reachPhone() {
     guard let cm, cm.state == .poweredOn else { return }
-    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil && Date() >= (reachAfter[$0] ?? .distantPast) }
+    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil && !waiting($0) }
     for p in cm.retrievePeripherals(withIdentifiers: ids) where held[p.identifier] == nil {
       held[p.identifier] = p
       cm.connect(p)
@@ -118,15 +118,16 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     }
     reachPhone()
   }
+  func waiting(_ id: UUID) -> Bool { Date() < (reachAfter[id] ?? .distantPast) }
   func attachPhone() {
     guard let cm, cm.state == .poweredOn else { return }
-    for p in cm.retrievePeripherals(withIdentifiers: Array(identities)) where held[p.identifier] == nil {
+    for p in cm.retrievePeripherals(withIdentifiers: Array(identities)) where held[p.identifier] == nil && !waiting(p.identifier) {
       held[p.identifier] = p
       cm.connect(p)
     }
     let known = ["180A", "1805", "180F", "7905F431-B5CE-4E99-A40F-4B1E122D00D0", "D0611E78-BBB4-4591-A5F8-487910AE4366", "9FA480E0-4967-4542-9390-D343DC5D04AE"]
     for p in cm.retrieveConnectedPeripherals(withServices: known.map { CBUUID(string: $0) })
-    where held[p.identifier] == nil {
+    where held[p.identifier] == nil && !waiting(p.identifier) {
       held[p.identifier] = p
       cm.connect(p)
       emit(["event": "setup", "stage": "attached to phone identity \(p.identifier.uuidString.prefix(8))"])
