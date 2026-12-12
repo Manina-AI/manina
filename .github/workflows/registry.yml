@@ -1,0 +1,104 @@
+name: registry
+
+# Publishes server.json to the MCP Registry (https://registry.modelcontextprotocol.io) as io.github.Manina-AI/manina.
+# The release workflow calls it after the npm package is published, with the released version. A manual run
+# publishes the version npm has as latest (or the one given). It signs in with this repository's GitHub OIDC
+# token, which the registry accepts for the io.github.Manina-AI/* names.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (empty: npm's latest)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish to the MCP Registry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PUBLISHER_VERSION: 1.8.21
+      PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    steps:
+      - name: Resolve the version
+        id: version
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          version="${WANTED:-$(npm view manina version)}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "::error::bad version '$version'"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # server.json as that release's tag has it
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ steps.version.outputs.version }}
+      # The registry checks the npm package's mcpName, so the version must be visible on npm first. A release
+      # calls this right after npm publish: wait for it (up to 15 minutes).
+      - name: Wait for the version on npm
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for attempt in $(seq 1 90); do
+            name="$(npm view "manina@$VERSION" mcpName 2>/dev/null || true)"
+            if [[ "$name" == "$(jq -r .name server.json)" ]]; then echo "manina@$VERSION has mcpName $name"; exit 0; fi
+            echo "manina@$VERSION not on npm yet (attempt $attempt)"
+            sleep 10
+          done
+          echo "::error::manina@$VERSION with mcpName $(jq -r .name server.json) never appeared on npm"
+          exit 1
+      - name: Set the version in server.json
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          jq --arg v "$VERSION" '.version = $v | .packages[].version = $v' server.json > server.json.new
+          mv server.json.new server.json
+          cat server.json
+      - name: Install mcp-publisher ${{ env.PUBLISHER_VERSION }}
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/v$PUBLISHER_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+          "$RUNNER_TEMP/mcp-publisher" --help | head -n 5
+      # A version already in the registry is left as it is (a version can be published once). A publish the registry
+      # refuses for a moment (it reads npm too) is tried again.
+      - name: Publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if curl -fsS "https://registry.modelcontextprotocol.io/v0/servers/io.github.Manina-AI%2Fmanina/versions/$VERSION" -o /dev/null; then
+            echo "io.github.Manina-AI/manina $VERSION is already in the registry"
+            exit 0
+          fi
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          for attempt in 1 2 3 4 5; do
+            "$RUNNER_TEMP/mcp-publisher" publish && exit 0
+            echo "::warning::publish failed (attempt $attempt)"
+            sleep 30
+          done
+          exit 1
+      - name: Check the registry
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for attempt in $(seq 1 10); do
+            curl -fsS "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Manina-AI/manina" > registry.json || true
+            if jq -e --arg v "$VERSION" '[.servers[].server | select(.name == "io.github.Manina-AI/manina" and .version == $v)] | length > 0' registry.json > /dev/null; then
+              jq . registry.json
+              exit 0
+            fi
+            sleep 15
+          done
+          cat registry.json
+          echo "::error::the registry does not list io.github.Manina-AI/manina $VERSION"
+          exit 1
