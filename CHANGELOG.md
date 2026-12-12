@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.2.15 · 2026-12-12
+
+- iPhone typing tells the pinyin keyboard from the English one by the shape of the space bar's mark, wherever it
+  stands. On a phone with a larger screen pinyin could be read as English, and Chinese text was given up on after
+  switching keyboards back and forth.
+- iPhone typing from a PC no longer types a character twice (今天天气很很好 for 今天天气很好) when the picture read
+  after a candidate is taken is a late one: it is read again.
+- iPhone typing from a PC types 玥 again. Since 0.2.14 it could stop with `candidate_not_found` when the bar read at
+  twice its size showed a cell more than the bar has.
 - The remote guide and the phone skill recommend milestone runs with a screen check between them, and say that a
   run's `steps[].at` is 0-1000 of the screen while `/phones/screen` boxes and `/phones/act` take pixels.
 - After an iPhone pairs, `GET /devices` (`iphone.stage`) no longer keeps showing an earlier failed attempt
@@ -27,6 +36,14 @@
 - Windows: a receiver that stops (its pairing window closed with nothing paired, a phone forgotten, the server
   stopped) leaves the iPhone's Screen Mirroring list within a second or two. Its goodbye could be lost on Wi-Fi, or
   undone by an answer to a query sent between two goodbyes, and the name then stayed listed for up to 75 minutes.
+- Windows: a receiver ended by force (no goodbye sent) leaves the iPhone's Screen Mirroring list within about two
+  minutes; its services were announced for 75 minutes.
+- Windows: the PC keeps to one Manina server, the one its scheduled task starts. A command that finds no server starts
+  that task instead of a server of its own; over ssh without a terminal and with no such task it starts none
+  (`MANINA_START_SERVER=1` allows it). A second `manina serve` is refused.
+- A task of several pages goes on page by page: a run whose plan is written one page at a time no longer ends after
+  three "done" checks, which it shared with a run that is stuck. The remote guide says to give such a task as one run
+  per milestone and check each on the screen.
 
 ## 0.2.14 · 2026-12-12
 

@@ -48,7 +48,7 @@
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.14, mcp]
+    args: [-y, manina@0.2.15, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # 每次调用工具前 Hermes 都会问你
