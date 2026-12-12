@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { acted, Client, coded, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { acted, ApiError, Client, coded, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -108,6 +108,12 @@ test("a done the screen does not show is the check that was made, not a DONE ste
   const result = await run({ actor, planner }, phone(true).device, { goal: "Turn on Dark Mode" })
   expect(result.status).toBe("done")
   expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
+})
+
+test("a run whose model call timed out says which call, and that it may be started again", async () => {
+  const actor: Actor = { id: "a", act: async () => Promise.reject(new ApiError("unavailable", 0, true, undefined, "/v1/act, waited 30 s")), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })
+  expect(result).toMatchObject({ status: "error", retryable: true, text: expect.stringContaining("/v1/act, waited 30 s") })
 })
 
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {

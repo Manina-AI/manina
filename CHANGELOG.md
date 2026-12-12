@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A run that ends because Manina's model did not answer in time says which call and how long it waited
+  (`/v1/act, waited 30 s`), that the answer was slow or lost rather than a problem of the task, and has
+  `"retryable": true`, as a moment of Manina's service being unavailable does too.
 - A run's step where Manina said done but the screen did not show the goal done is shown as `CHECK`, as the check it
   was, not as `DONE`: a run's steps showed a DONE before the step that did the task, and two DONEs in one run.
 - A run whose phone stops showing its screen partway (an iPhone's mirroring ended) ends as `needs`, not `error`, and
