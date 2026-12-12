@@ -47,7 +47,8 @@ Plan the route yourself. Start with `manina run "GOAL" --steps -` so Manina's mo
    ```
 
    Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
-   run; carry values from one run to the next yourself.
+   run; carry values from one run to the next yourself. A long task is several milestone runs (open the app and
+   find the item; add it; reach the checkout screen), each ended on a screen you check before the next one.
 3. **Look at the end yourself** (`manina screen --text`, and the picture when it matters). Not done: write new
    steps from where the phone is and run again, or fix one thing step by step (below), tapping with
    `find --tap`. If an app resumed on a subpage, check the heading and navigate from there.
@@ -104,6 +105,8 @@ says the credit is used up, tell them. If they choose to continue without an acc
 failing on a target, use `manina tap --text "Label"` for text, or `manina screen` and `manina tap X Y`.
 
 Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
+A run's steps say where a tap went as `at`, 0 to 1000 of the screen's width and height: not pixels. To tap that
+place yourself, take it from a fresh `screen` (or scale: x × width / 1000).
 A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.
 
 **Open an app by hand** on iPhone, only when working step by step: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it

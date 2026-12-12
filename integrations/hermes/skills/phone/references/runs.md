@@ -9,7 +9,9 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
   - Not "check the weather for my trip" but "Open Weather, add Lisbon, and show its 10-day forecast".
   - Not "alarm for tomorrow" but, with the time the person confirmed, "Open Clock and add an alarm for tomorrow at
     6:30 AM, ending on the Alarms list".
-- **One run per app or outcome.** Split a bigger task into several runs, and look at the screen after each.
+- **One run per app or outcome.** Split a bigger task into milestone runs (each ends on a screen that shows one
+  thing done: the item found, the cart filled, the checkout screen reached), and look at the screen after each
+  before you start the next.
   Carry values across yourself: `manina screen`, read the picture at the path it prints (add `--text` where
   text reading is available), put the value into the next goal. When a goal asks to read information off a screen,
   let the run end on that screen rather than adding "then go back to the Home Screen" to the same run (`manina home`
@@ -27,6 +29,6 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
   `manina stop`) means they cancelled it: leave it stopped. On `needs`, `max_steps` or a stop of your own, for a
   task the person still wants, decide from the screen: take over step by step, or start a new run with a sharper
   goal or your own steps. Do not run the same goal again.
-- **If its steps repeat**, it still holds the phone (a screen, a tap or another run gets `409 busy`; `manina runs`
-  and `manina stop` still work): `manina stop` it and wait until the run command prints `stopped` before you look
+- **If its steps repeat**, it still holds the phone (a tap or another run gets `409 busy`; `manina screen`,
+  `manina runs` and `manina stop` still work): `manina stop` it and wait until the run command prints `stopped` before you look
   at the screen, take over or start another run.
