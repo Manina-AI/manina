@@ -2273,6 +2273,18 @@ export class IPhone implements Device {
     // A candidate was tapped in this text: from then on Space moves the highlight on instead of taking one.
     let tapped = false
     let spaced: string | undefined // the candidate last taken with Space
+    let took: string | undefined // all the text read on the screen when the last candidate was taken
+    const all = (list: Token[]) => list.map((t) => t.text).join(" ")
+    // A picture from before the candidate was taken, read the same as it was then, is read again until it has changed,
+    // three times at most.
+    const fresh = async (tokens: Token[], piece: string): Promise<Token[]> => {
+      for (let again = 0; took !== undefined && all(tokens) === took && again < 3; again++) {
+        if (again === 0) logLine(`typing ${piece}: the screen read as before the last candidate was taken, read again`)
+        await Bun.sleep(400)
+        tokens = await this.read()
+      }
+      return tokens
+    }
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
     const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
     const beforeEnglish = (i: number) => pieces[i - 1]?.[0] === "han" && /^ +$/.test(pieces[i]?.[1] ?? "") && pieces[i + 1]?.[0] === "latin"
@@ -2305,6 +2317,10 @@ export class IPhone implements Device {
       while (wanted) {
         await Bun.sleep(600)
         let tokens = await this.read()
+        // On a PC a late picture still showed the letters of 今天天气很好 composing after 今天天气很 was taken (read as
+        // 今天天气): 很好 seemed still wanted, Esc dropped the hao left, and 很 was keyed again, 今天天气很很好 (our test
+        // iPhone 15). Such a picture is read again.
+        tokens = await fresh(tokens, piece)
         // Keyed by itself (`alone`), its first character's letters are composing, not the run's: checked against the
         // run, 王 keyed alone for 王玥 (not on the bar's first page) was taken for letters typed as letters, and the
         // pinyin keyboard for English (on our test 13 Pro, every time).
@@ -2442,6 +2458,7 @@ export class IPhone implements Device {
             }
           }
         }
+        took = all(tokens)
         wanted = wanted.slice(found.token.text.length)
         if (single) taken = found.token.text
         if (alone) {
@@ -2460,7 +2477,8 @@ export class IPhone implements Device {
     }
     // Not the bar's candidates: 你好 on the bar was taken for the 你好 of "Manina 你好" while its nihao was still
     // letters in the field (on our test iPhone 15), and typing was said to be done.
-    let after = await this.read()
+    // Late, the picture still shows the last candidate's letters, and its Space would be pressed again.
+    let after = await fresh(await this.read(), text)
     const unbarred = (tokens: Token[]) => {
       const onBar = new Set(barBoxes(tokens))
       return tokens.filter((t) => !onBar.has(t))
@@ -2486,10 +2504,10 @@ export class IPhone implements Device {
       const read = all.filter((t) => !bar.has(t))
       const sharp = read.map((t) => t.text).join("")
       missing = lost(read)
-      const sounds = new Set([...sharp].filter((c) => /[㐀-䶿一-鿿]/.test(c)).map((c) => letters(c)))
       // Read only as another character of its pinyin counts for a misread the PC is known to make (亡 for 王), never
-      // for a whole run: 王悦 read back clearly was once said to be 王玥.
-      const near = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && [...piece].filter((c) => !sharp.includes(c) && !this.placed.has(c)).every((c) => sounds.has(letters(c)) && MISREAD[c] !== undefined && sharp.includes(MISREAD[c]!)))
+      // for a whole run: 王悦 read back clearly was once said to be 王玥. The run is looked for in order, each
+      // character in its place: every character of 今天天气很好 was read in 今天天气很很好, which is not it.
+      const near = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && nearly(piece, this.placed).test(sharp))
       for (const piece of near) unsure.add(piece)
       missing = missing.filter((piece) => !near.includes(piece))
     }
@@ -2630,6 +2648,15 @@ function spaceMark(g: Gray): "english" | "pinyin" | undefined {
 
 /** Characters a PC's text recognition reads as another of the same pinyin, on our test phone at any size. */
 const MISREAD: Record<string, string> = { 王: "亡" }
+
+/**
+ * A run as the PC may read it back: each character as itself or as the other one it is known to be misread as (亡 for
+ * 王), one placed by the model (which the PC cannot read) as any one character or none, all in the run's order.
+ */
+export function nearly(piece: string, placed: Set<string>): RegExp {
+  const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp([...piece].map((c) => (placed.has(c) ? ".?" : MISREAD[c] ? `[${escape(c)}${escape(MISREAD[c]!)}]` : escape(c))).join(""), "u")
+}
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
