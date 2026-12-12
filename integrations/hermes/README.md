@@ -25,8 +25,8 @@ over adb. It is a portable Agent Plugins v1 package and adds:
 
 2. **Connect a phone.** iPhone: `manina iphone pair` (Mac or Windows PC on the same Wi-Fi). Android: turn on USB
    debugging and plug it in. Then `manina doctor` says what is still missing, with the next step for each.
-3. **Optional:** `manina login` for `run` (a whole goal done by Manina's model, billed per step to your Manina
-   account). The step-by-step tools need no account.
+3. **Sign in:** `manina login` (new accounts get free credit). `find` (the skill's way to tap) and `run` (a whole
+   goal done by Manina's model) use your Manina account, billed per call or step. The other tools need no account.
 4. **Install the plugin** and start a new Hermes session:
 
    ```sh
@@ -50,15 +50,21 @@ MCP tools. With several phones connected, the tools take `phone` (`iphone:NAME`,
   archives it uploads before it publishes the package. A release asset replaced later does not match, and the
   launcher refuses it. The package is published with npm provenance and the archives carry build provenance:
   `gh attestation verify manina-darwin-arm64.tar.gz -R Manina-AI/manina`.
-- The step-by-step tools talk to the phone from your computer, through a local server on `127.0.0.1` (token in the
-  config dir, mode 0600), and send nothing to Manina's models. A picture from `screen` goes to the model Hermes uses.
-- `run` sends the goal and pictures of the screen to Manina's service, which plans and picks the actions; it needs
-  `manina login` and is billed to your Manina account ([prices](https://manina.ai/docs/models)).
+- The direct tools (`screen`, `tap`, `type`, `swipe` and the rest) talk to the phone from your computer, through a
+  local server on `127.0.0.1` (token in the config dir, mode 0600), and send nothing to Manina's models. A picture
+  from `screen` goes to the model Hermes uses.
+- `find` sends a picture of the screen and the words describing the target to Manina's service (Manina-4B-Lite),
+  which says where it is; the skill uses `find --tap` as its way to tap. `run` sends the goal and pictures of the
+  screen to Manina's service, which plans and picks the actions. Both need `manina login` and are billed to your
+  Manina account ([prices](https://manina.ai/docs/models)).
+- `push` reads the file the agent names on this computer and copies it onto the phone: over adb on Android; on an
+  iPhone this computer serves it once on the local Wi-Fi at an address no one can guess and the phone's browser
+  saves it.
 - The plugin starts the server with usage stats and the daily check for a newer release off
   (`MANINA_TELEMETRY=0`, `MANINA_NO_UPDATE_CHECK=1` in `mcp.json`). A server started this way sends no stats, also
   for commands you type yourself until it restarts. Nothing updates itself: the version is the one pinned in
   `mcp.json`. What the command line sends when you run it yourself: [docs/data.md](../../docs/data.md).
-- `run` uses the Manina account you signed in to with `manina login`; the command line keeps that session in
+- `find` and `run` use the Manina account you signed in to with `manina login`; the command line keeps that session in
   `auth.json` (mode 0600) in its own config dir. The plugin reads no other credentials.
 
 ## Safety

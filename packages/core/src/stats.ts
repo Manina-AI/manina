@@ -8,6 +8,7 @@
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
 import { MODES, RUN_STATUSES } from "@manina/contracts"
+import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
 
 type Words = readonly string[]
@@ -38,11 +39,13 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "mcp",
   // the newest version, installed
   "update",
+  // Android over adb (`android connect`, `push`), and what had no word before
+  "android", "push", "feedback", "remote", "stop",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
 export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
-export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off"] as const
+export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
 
 /**
  * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,
@@ -113,6 +116,27 @@ export const ERROR_CLASSES = [
 ] as const
 export type ErrorClass = (typeof ERROR_CLASSES)[number]
 
+/**
+ * The adb command that failed: the program run on the phone for `adb shell` and `adb exec-out` when it is one of
+ * these, else adb's own subcommand. Never its arguments.
+ */
+export const ADB_COMMANDS = [
+  "devices", "connect", "disconnect", "pair", "push", "forward", "shell", "exec-out",
+  "input", "screencap", "uiautomator", "monkey", "am", "pm", "dumpsys", "getprop", "settings", "ime", "other",
+] as const
+export type AdbCommand = (typeof ADB_COMMANDS)[number]
+
+/** The word for the adb command with these arguments (`-s SERIAL` left out). */
+export function adbCommand(args: readonly string[]): AdbCommand {
+  const rest = args[0] === "-s" ? args.slice(2) : args
+  const sub = rest[0] ?? ""
+  if (sub === "shell" || sub === "exec-out") {
+    const program = (rest[1] ?? "").trim().split(/\s+/)[0]!
+    if (program !== "shell" && program !== "exec-out" && (ADB_COMMANDS as readonly string[]).includes(program)) return program as AdbCommand
+  }
+  return oneOf(ADB_COMMANDS, sub, "other")
+}
+
 /** What is known of a failure: all of it words and numbers. */
 export interface FailureInfo {
   code: FailureCode
@@ -121,6 +145,8 @@ export interface FailureInfo {
   status?: number
   /** How many times the call was tried again before it failed. */
   retries?: number
+  /** Android: the adb command that failed. */
+  adb?: AdbCommand
 }
 
 const TAG = Symbol.for("manina.failure")
@@ -129,10 +155,11 @@ const TAG = Symbol.for("manina.failure")
  * Say what an error is, where it is thrown or caught: the first place to say so wins, so a cause stays what it
  * was as the error goes up. Returns the error.
  */
-export function coded<E>(error: E, code: FailureCode, stage: Stage, more: { status?: number; retries?: number } = {}): E {
+export function coded<E>(error: E, code: FailureCode, stage: Stage, more: { status?: number; retries?: number; adb?: AdbCommand } = {}): E {
   const status = httpStatus(more.status)
   const retries = Number.isInteger(more.retries) && more.retries! >= 0 ? more.retries : undefined
-  const info: FailureInfo = { code, stage, ...(status ? { status } : {}), ...(retries !== undefined ? { retries } : {}) }
+  const adb = more.adb ? oneOf(ADB_COMMANDS, more.adb, "other") : undefined
+  const info: FailureInfo = { code, stage, ...(status ? { status } : {}), ...(retries !== undefined ? { retries } : {}), ...(adb ? { adb } : {}) }
   if (error && typeof error === "object" && !Object.hasOwn(error, TAG)) Object.defineProperty(error, TAG, { value: info })
   return error
 }
@@ -174,8 +201,33 @@ export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1
 export type Span = (typeof SPANS)[number]
 
 /** The first time each of these happened on this computer. */
-export const FUNNEL = ["first_run", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
+export const FUNNEL = ["first_run", "signed_in", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
 export type FunnelStep = (typeof FUNNEL)[number]
+
+/** How this program came to the computer: install.sh or install.ps1, the npm package, an archive unpacked by hand, the source. */
+export const INSTALLS = ["managed", "npm", "archive", "source"] as const
+export type InstallWord = (typeof INSTALLS)[number]
+
+/** The checks of `manina doctor`, by name (apps/cli/src/doctor.ts), and how each came out: the worst of its lines. */
+export const DOCTOR_CHECKS = ["server", "phone", "bluetooth", "iphone", "mirroring", "pointer", "input", "stream", "screen", "account", "version"] as const
+export const CHECK_RESULTS = ["ok", "warn", "fail", "none"] as const
+
+/** The script of a text, as one word: what a goal is written in, or what was typed. Never the text. */
+export const LANGUAGES = ["zh", "en", "other"] as const
+export const TYPED = ["none", "ascii", "cjk", "mixed"] as const
+/**
+ * iPhone: why measuring the pointer's travel failed. It took longer than it may (`timeout`), the screen moved by
+ * itself, the pointer was not seen at enough places, the places it was seen at are not on one line, the line is no
+ * iPhone's travel, the last aims still landed off, or something else failed meanwhile (the picture, the keyboard).
+ */
+export const CALIBRATION_REASONS = ["timeout", "screen_moving", "pointer_unseen", "not_on_line", "implausible", "aim_off", "error"] as const
+export type CalibrationReason = (typeof CALIBRATION_REASONS)[number]
+
+/**
+ * iPhone: when the travel was measured, or aimed with unmeasured: before a task's first step, by itself at a tap
+ * (or a swipe, any move that aims), or asked for (`manina iphone pointer NAME measure`).
+ */
+export const CALIBRATION_WHEN = ["run", "tap", "command"] as const
 
 /** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
 export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const
@@ -184,18 +236,20 @@ const way = word(WAYS)
 const agent = word(AGENTS)
 const phone = word(["iphone", "android", "other"])
 const link = word(["mirroring", "bluetooth"])
+const check = word(CHECK_RESULTS)
+const adbWord = word(ADB_COMMANDS)
 
 /** Every event, with every property it may carry. */
 export const EVENTS = {
   /** Which commands are run, from which coding agent, whether they work, and when not, what failed and where, as codes. */
-  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number },
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
    * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
    */
   phone_used: { via: way, agent, acted: boolean },
   /** Where a task is refused before its first step, and why. */
-  run_not_started: { via: way, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES) },
+  run_not_started: { via: way, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), adb_command: adbWord },
   /**
    * How a task ended, on which kind of model, and how its steps went: counts and totals for the whole task, in
    * place of one event per step.
@@ -213,6 +267,8 @@ export const EVENTS = {
     failure_stage: word(STAGES),
     error_class: word(ERROR_CLASSES),
     http_status: number,
+    /** Android: the adb command that failed, when one ended it. */
+    adb_command: adbWord,
     /**
      * The step that ended it: its number, its kind of action, how often the call was tried again and how often the
      * same plan step was tried in a row, the model's own confidence in it when it gives one, the steps done
@@ -265,9 +321,18 @@ export const EVENTS = {
      */
     pointer_not_found: number,
     pointer_gave_up: number,
-    /** iPhone: whether the pointer's travel was this phone's (measured, or set by hand), and where it came from. */
+    /**
+     * iPhone: whether the pointer's travel was this phone's (measured, or set by hand), and where it came from:
+     * measured (`auto`), measured only approximately (`approx`: taps correct the rest), set by hand, still the default
+     * after measuring failed, or never measured.
+     */
     calibrated: boolean,
-    calibration: word(["auto", "manual", "failed", "default"]),
+    calibration: word(["auto", "approx", "manual", "failed", "default"]),
+    /** What the goal is written in (Chinese, English or other), never the goal. */
+    goal_language: word(LANGUAGES),
+    /** What the task typed, all together: plain ASCII, Chinese, both, or nothing; and type steps the phone could not do. */
+    typed: word(TYPED),
+    types_failed: number,
     /** Plans written again, by the run or for a message. */
     replans: number,
     /** Times the planner checked the screen against the goal (before done, or when the task went back and forth or past its plan); and of them, times it was not done. */
@@ -284,8 +349,22 @@ export const EVENTS = {
     model_ms: number,
     phone_ms: number,
   },
+  /**
+   * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
+   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default.
+   */
+  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean },
+  /**
+   * iPhone: a task, or a direct command that moves the pointer, starts with no travel of this phone's: still the
+   * default, never measured or measuring failed (`calibration`). Once per task or command.
+   */
+  uncalibrated: { when: word(["run", "tap"]), calibration: word(["failed", "default"]) },
   /** When and how the person steps in while a task runs, at which step. */
   run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
+  /** The Manina account signed in on this computer (from the command line, the interface or the page). */
+  signed_in: {},
+  /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
+  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
   /** Whether pairing gets all the way, and what was missing when it did not. */
@@ -303,7 +382,7 @@ export const EVENTS = {
    */
   iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]), reason: word(MISSING), idle: boolean, drops: number },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
-  funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean },
+  funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean, installed_by: word(INSTALLS) },
   /** Who comes back: the first event of each day, with the days since the first run. */
   active_day: { days_since_first: number, new_install: boolean },
 } as const satisfies Record<string, Record<string, Spec>>
@@ -325,6 +404,8 @@ export const BASE = {
   $lib: word(["manina-cli"]),
   $process_person_profile: boolean,
   $geoip_disable: boolean,
+  /** A computer marked as one of Manina's own test machines (`manina telemetry internal`), to leave out of the counts. */
+  internal: boolean,
 } as const satisfies Record<string, Spec>
 
 /** A word from a list, or `otherwise` for anything else. */
@@ -396,6 +477,8 @@ export function stat<E extends EventName>(event: E, props: Props<E>): void {
     if (testing()) throw new Error("usage stats: " + problem)
     return
   }
+  // To see what would be sent, on this computer only: every event that was checked, on stderr (the server's goes to server.log).
+  if (process.env.MANINA_STATS_LOG === "1") console.error(`${logTime()} stat ${event} ${JSON.stringify(props)}`)
   if (heldOff || !sink) return
   sink(event, { ...(props as Record<string, Value>) })
 }
@@ -463,6 +546,7 @@ export function span(ms: number): Span {
 /** The steps of the way in that an event marks, each sent once per computer. */
 export function funnelSteps(event: EventName, props: Record<string, Value>): FunnelStep[] {
   const steps: FunnelStep[] = ["first_run"]
+  if (event === "signed_in") steps.push("signed_in")
   if (event === "pairing_started") steps.push("pairing_started")
   if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
   if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
@@ -470,4 +554,19 @@ export function funnelSteps(event: EventName, props: Record<string, Value>): Fun
   if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
   if (event === "run_ended" && props.status === "done") steps.push("first_done")
   return steps
+}
+
+/** What a text is written in, as one word: any Chinese character makes it "zh", Latin letters alone "en". */
+export function languageOf(text: string): (typeof LANGUAGES)[number] {
+  if (/[\u3400-\u9fff]/.test(text)) return "zh"
+  return /[A-Za-z]/.test(text) ? "en" : "other"
+}
+
+/** What was typed, all of it together, as one word. */
+export function typedOf(texts: string[]): (typeof TYPED)[number] {
+  const all = texts.join("")
+  if (!all) return "none"
+  const ascii = /^[\x00-\x7f]*$/.test(all)
+  if (ascii) return "ascii"
+  return /[\x21-\x7e]/.test(all.replace(/[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/g, "")) ? "mixed" : "cjk"
 }

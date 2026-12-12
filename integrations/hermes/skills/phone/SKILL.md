@@ -23,22 +23,49 @@ When it says a newer manina is out (`update` in `--json`), tell the person, with
 With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
 `--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
 
-## Two ways to work
+## Sign in first
 
-- **Hand over the goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.
-  Manina's own model (the Manina account, which bills each step) plans and does it. Good for a plain goal the
-  person just wants done. You plan what it gets: read [references/runs.md](references/runs.md) before a first
-  run. Check the end on screen yourself. To stop a run you started (it goes the wrong way, or the person asks):
-  `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
-- **Step by step**, with the commands below. Better when you must read things off the screen, judge what you
-  see, or be careful (anything near [When to stop](#when-to-stop)). Taps go through `find --tap` (see below),
-  which uses the Manina account; the other commands need none.
+If `manina doctor` says the Manina account is not signed in, ask the person to run `manina login` (it opens the
+browser; a new account gets free credits, so it works right after) before you start. Say why: Manina's own model
+then decides and does each step on the phone, faster and with fewer misses than taps placed off a screenshot, and
+no pictures go into your context. If they would rather not, do it yourself (see [Step by step](#step-by-step))
+and do not ask again.
+
+## How to work
+
+You plan; Manina's model decides and does each step.
+
+1. **Plan the route yourself.** Settle what the person means (which app, which name, what counts as done), then
+   write the steps, one per line, from where the phone is now (`manina home` first when they start on the Home
+   Screen), and what the last screen shows. Read [references/runs.md](references/runs.md) before a first run.
+2. **Hand the steps to Manina**:
+
+   ```sh
+   manina home
+   manina run "Show the iOS version in Settings" --steps - --json <<'EOF'
+   Open Settings
+   Tap General
+   Tap About
+   EOF
+   ```
+
+   Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
+   run; carry values from one run to the next yourself.
+3. **Look at the end yourself** (`manina screen --text`, and the picture when it matters). Not done: write new
+   steps from where the phone is and run again, or fix one thing step by step (below), tapping with
+   `find --tap`. Do not run the same steps again.
+4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
+   Manina plan it too. To stop a run you started: `manina stop` (`--run ID` when several are going on).
+
+Go step by step yourself (below) for the parts where you must read things off the screen and judge what you see,
+or be careful (anything near [When to stop](#when-to-stop)).
 
 ## Step by step
 
 1. **Look.** `manina screen /tmp/phone.jpg --text` writes the picture and prints one line per piece of text,
    `x y text`. Open the picture for a new screen, an icon without a label, a switch's state, or when two pieces
-   could be your target. OCR misreads small text: trust the picture.
+   could be your target. OCR misreads small text: trust the picture. The picture and the places it prints are for
+   understanding the screen; still tap with `find --tap`, not with those places.
 2. **Do one thing.** To tap something, use `find --tap` first (see [Tapping](#tapping)).
 
    | Command | |
@@ -49,7 +76,7 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
-   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--` |
+   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. All the text goes in at once, in a second or two. When it fails, do what its message says (tap the field, add the keyboard) and type again: never tap the keyboard's keys one by one, each tap takes seconds |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
 
@@ -83,7 +110,7 @@ A refusal exits with code 1 and says what to do next on stderr. `--json` on any 
 
 **Open an app** on iPhone: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it
 (设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
-and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
+and look again. An app opens where it was left: look before acting. Buttons and rows are tapped with `find --tap` too.
 
 **Put a file on the phone** (a photo, PDF or document the task needs there): `manina push FILE`. On Android
 it lands in Download. On iPhone the computer serves it once on the local Wi-Fi and the phone's default browser

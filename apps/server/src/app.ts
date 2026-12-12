@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, grayFromPng, coded, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, grayFromPng, coded, IPhone, stat, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -245,10 +245,10 @@ export function createApp(options: AppOptions) {
     if (error instanceof BadBody) return c.json({ error: error.message }, 400)
     if (error instanceof ForbiddenPhoneError) return c.json({ error: error.message }, 403)
     // What failed and where, as words a client can count in its usage stats.
-    const { code, stage } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
+    const { code, stage, adb } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
     const status = error instanceof NoRunError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof NoEffectError || error instanceof TooLongError ? 422 : 500
-    return c.json({ error: error.message, code, stage }, status)
+    return c.json({ error: error.message, code, stage, ...(adb ? { adb } : {}) }, status)
   })
 
   app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true, started: options.started, idle: options.idle?.() }))
@@ -326,7 +326,10 @@ export function createApp(options: AppOptions) {
       const done = env ? login(env, (url) => show({ url }), stop.signal).then((session) => ({ email: session.email })) : signIn(id, show, { device: body.device, signal: stop.signal }).then(() => ({}))
       done
         .then(
-          (who) => (going.state = { state: "done", ...who }),
+          (who) => {
+            going.state = { state: "done", ...who }
+            if (env) stat("signed_in", {})
+          },
           (error) => {
             going.state = { state: "error", error: stop.signal.aborted ? "the sign-in was stopped, or took too long" : (error as Error).message }
             reject(error)
@@ -620,10 +623,16 @@ export function createApp(options: AppOptions) {
     await device.tap(...toFrame(hit.x, hit.y, view.frameWidth, view.frameHeight), signal)
     return hit
   }
+  /** For the usage stats: a command that moves an iPhone's pointer with no travel of its own (`uncalibrated`). */
+  const aimedUncalibrated = (device: object) => {
+    const calibration = device instanceof IPhone ? device.calibration() : undefined
+    if (calibration === "failed" || calibration === "default") stat("uncalibrated", { when: "tap", calibration })
+  }
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await jsonBody(c))
     const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
     using held = await runs.hold(device)
+    if (["tap", "press", "drag", "swipe"].includes(body.op)) aimedUncalibrated(device)
     const size = async () => {
       const { width, height } = await new Bun.Image(await device.frame()).metadata()
       const shown = frames.get(device.id)
@@ -715,6 +724,7 @@ export function createApp(options: AppOptions) {
     const x = Math.min(viewWidth - 1, Math.max(0, Math.round((hit.point.x * viewWidth) / shot.width)))
     const y = Math.min(viewHeight - 1, Math.max(0, Math.round((hit.point.y * viewHeight) / shot.height)))
     const tapped = Boolean(body.tap && hit.on_screen)
+    if (tapped) aimedUncalibrated(device)
     if (tapped) await device.tap(frameX, frameY)
     return c.json({ x, y, on_screen: hit.on_screen, present_prob: hit.present_prob, tapped })
   })
