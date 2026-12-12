@@ -452,6 +452,8 @@ const KEY = /["“「'][^"“”「」']{1,3}["”」']/
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
+/** A step that taps a row by its name, in quotes, four characters or more (a key's are three at most, `KEY`). */
+const FIND_ROW = /(?:tap|click|open|select|choose|点击?|打开|选择?|进入)\s*(?:on\s+)?(?:the\s+)?["“「'][^"“”「」']{4,}["”」']/i
 /** The op of the way a line of the plan names for a swipe. */
 const WAY: Record<string, string> = { 上: "SWIPE_UP", up: "SWIPE_UP", 下: "SWIPE_DOWN", down: "SWIPE_DOWN", 左: "SWIPE_LEFT", left: "SWIPE_LEFT", 右: "SWIPE_RIGHT", right: "SWIPE_RIGHT" }
 /** Times the actor went back to an earlier step of a plan than the one before, before it is taken for going round the plan. */
@@ -1004,7 +1006,15 @@ class Loop {
     // to the actor, which sees no difference between one video and the next, it liked the third, the fifth and the
     // sixth on the real phone and the run ended done).
     // The count aside: "to the 2nd video", "to the 3rd video" are the same swipe.
-    const swipes = all.filter((line) => SWIPE.test(line)).map((line) => line.replace(/\d+|[一二三四五六七八九十两]+/g, "#"))
+    // Not swipes that scroll a list to a row the next step taps by name (Tap "System Services"): how many it takes is
+    // a guess, and done one each, the actor shown only the swipe swiped on past the row once it showed, and shown only
+    // the tap when the swipes ran out short of it, tapped the back button (on our test 13 Pro, Settings > Location
+    // Services: 30 steps round and round to max_steps).
+    const finding = (i: number) => {
+      const next = all.slice(i + 1).find((line) => !SWIPE.test(line))
+      return Boolean(next && FIND_ROW.test(next))
+    }
+    const swipes = all.filter((line, i) => SWIPE.test(line) && !finding(i)).map((line) => line.replace(/\d+|[一二三四五六七八九十两]+/g, "#"))
     // Or every line after the one that opens the app is a key, none twice ("12 × 34": left to the actor, it tapped
     // "×" before the "2" on the real phone, each time, and the sum was done twice over).
     const keys = all.filter((line) => !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(line))

@@ -4,6 +4,10 @@
 
 - The usage stats count a direct iPhone tap, press, drag or swipe that starts with the pointer's travel not measured
   (`uncalibrated`, `when: tap`): it was never sent, the phone held for a direct command not being taken for an iPhone.
+- A run whose plan scrolls a list to a row it then taps by name (`Swipe up` three times, then `Tap "System Services"`)
+  leaves the swipes to the actor, shown the whole plan: it swipes until the row shows and taps it. Done one swipe per
+  line, it swiped on past the row once it showed, and tapped the back button when the swipes ran out short of it,
+  round and round until the step limit.
 
 ## 0.2.15 · 2026-12-12
 
