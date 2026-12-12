@@ -2261,7 +2261,8 @@ export class IPhone implements Device {
           // On a PC, read as another character of its pinyin (王 as 亡): the read-back says it is not confirmed.
           const like = (text: string) => text.includes(taken!) || (this.pc && [...text].some((c) => /[㐀-䶿一-鿿]/.test(c) && letters(c) === letters(taken!)))
           const inText = (list: Token[]) => list.some((t) => t.bottom < top - 0.09 && like(t.text))
-          if (!this.placed.has(taken) && !inText(tokens) && !(this.pc && inText(await this.readSharp()))) {
+          if (!this.placed.has(taken) && !inText(tokens) && !inText(await this.readSharp())) {
+            logLine(`typing: ${taken} taken but not read above y ${(top - 0.09).toFixed(2)}: ${tokens.filter((t) => t.bottom < top).map((t) => `${t.text}@${t.bottom.toFixed(2)}`).join(" ")}`)
             await this.input("key esc")
             throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
           }
@@ -2320,6 +2321,15 @@ export class IPhone implements Device {
         } else {
           await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
           tapped = true
+          // A cell of the panel missed leaves the panel open (its tabs 部首, 笔画 still showing), and everything typed
+          // after went into it (on our test iPhone 15): it is closed, and typing stops there.
+          if (panel) {
+            await Bun.sleep(500)
+            if ((await this.read()).some((t) => /^(部首|笔画|词频)$/.test(t.text.trim()))) {
+              await this.input("key esc")
+              throw coded(new InputError(`"${found.token.text}" was not taken from the panel of candidates: look at the field with \`manina screen\`, and type what is missing. ${UNPASTED}`), "candidate_not_found", "iphone.type")
+            }
+          }
         }
         wanted = wanted.slice(found.token.text.length)
         if (single) taken = found.token.text
