@@ -326,7 +326,10 @@ export function createApp(options: AppOptions) {
       const done = env ? login(env, (url) => show({ url }), stop.signal).then((session) => ({ email: session.email })) : signIn(id, show, { device: body.device, signal: stop.signal }).then(() => ({}))
       done
         .then(
-          (who) => (going.state = { state: "done", ...who }),
+          (who) => {
+            going.state = { state: "done", ...who }
+            if (env) stat("signed_in", {})
+          },
           (error) => {
             going.state = { state: "error", error: stop.signal.aborted ? "the sign-in was stopped, or took too long" : (error as Error).message }
             reject(error)

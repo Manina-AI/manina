@@ -104,6 +104,8 @@ const DONE = {
   actions: 3, taps: 0, swipes: 0, types: 1, opens: 1, backs: 1, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, unchanged: 0,
   taps_unchanged: 0, taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 1, not_done: 0,
   stalls: 0, messages: 0, late_messages: 0,
+  // added since: what the goal is written in, what was typed
+  goal_language: "en", typed: "none", types_failed: 0,
 }
 const ERROR = {
   ...DONE, status: "error", failure_code: "model_error", failure_stage: "run.model", error_class: "Error", http_status: 0, failed_step: 3,
