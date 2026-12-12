@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A run whose phone stops showing its screen partway (an iPhone's mirroring ended) ends as `needs`, not `error`, and
+  says that the screen stopped coming to this computer and that an iPhone's mirroring ends when its Wi-Fi goes off
+  (Airplane Mode). On our test iPhone 15, a task that turned on Airplane Mode ended in an error.
 - Chinese typed on an iPhone goes in as Chinese more often: a run's first candidate before an English word is taken
   with Space (a tap on the bar that missed put "wangyue" in for 王玥), a 王 just taken is no longer deleted when its
   next letters are read late, a PC no longer types the 月 emoji for 玥, and Spotlight's results are no longer taken

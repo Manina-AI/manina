@@ -83,6 +83,19 @@ test("a run that cannot reach a server says which, and that it may be started ag
   expect(String(result.text).includes("SECRET")).toBe(false)
 })
 
+test("a run whose phone stops showing its screen is left to the person, not an error", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap WLAN", point: { x: 270, y: 585 }, present_prob: 0.9 }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device } = phone(true)
+  const frame = device.frame
+  let frames = 0
+  device.frame = async (signal) => {
+    if (++frames > 2) throw coded(new Error("no picture from the iPhone: in Control Centre, choose Screen Mirroring > Manina"), "mirroring_lost", "iphone.frame")
+    return frame(signal)
+  }
+  const result = await run({ actor }, device, { goal: "g", steps: "Tap WLAN" })
+  expect(result).toMatchObject({ status: "needs", text: expect.stringContaining("Screen Mirroring") })
+})
+
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
     answer({ step_text: "打开设置" }),
