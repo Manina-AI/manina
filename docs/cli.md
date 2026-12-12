@@ -165,7 +165,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
-  candidate taken.
+  candidate taken. If a Mac misses the candidates on the whole screen, it reads the bar alone at a larger size
+  before treating the pinyin as literal letters. It taps the candidate it finds that way, as Space can move the highlight.
+  A space between a Chinese word and an English word is typed on the English keyboard.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
 - **The network:** the phone is let in by its address on the network. When that changes (another Wi-Fi, or a new
