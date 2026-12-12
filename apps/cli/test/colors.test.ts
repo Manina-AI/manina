@@ -13,15 +13,22 @@ test("doctor colors the mark of each check in a terminal, and nothing else", asy
   }
   const api = { get: async (path: string) => answers[path.split("?")[0]!] } as unknown as Connection
   const [error, tty, noColor] = [console.error, process.stderr.isTTY, process.env.NO_COLOR]
+  const { TERM, FORCE_COLOR } = process.env
   const said: string[] = []
   console.error = (text: string) => void said.push(text)
   process.stderr.isTTY = true
   try {
+    process.env.TERM = "xterm-256color"
+    delete process.env.FORCE_COLOR
     delete process.env.NO_COLOR
     expect(await doctor(new Output(false), async () => api)).toBe(1)
     process.env.NO_COLOR = "1"
     await doctor(new Output(false), async () => api)
   } finally {
+    for (const [key, value] of Object.entries({ TERM, FORCE_COLOR })) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
     console.error = error
     process.stderr.isTTY = tty
     if (noColor === undefined) delete process.env.NO_COLOR
