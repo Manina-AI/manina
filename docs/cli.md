@@ -53,11 +53,12 @@ On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`. Whi
 sign-in and no actor set with `manina model`; a key of another provider in the environment does not count) it shows
 the step to sign in first (Enter opens the page in your browser; Esc stops waiting for it, a second Esc hides it,
 `/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
-to connect an iPhone under the box (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
+to connect an iPhone one stage at a time (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` draws them as one block redrawn in place, with the pairing window counting down; piped,
 with NO_COLOR or TERM=dumb it says each line once instead). Each step says
-where (Mac, PC or iPhone) and the exact menu path, ticks by itself when it is done, and when one has waited 20 seconds
-the most common cause is said under it. `manina iphone pair` names exactly what to choose: the name the iPhone shows
+where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
+alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
+for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another
 computer there announced "Manina" first), with the names beside it not to choose (this Mac's own AirPlay, another
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
@@ -72,8 +73,8 @@ the second.
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
-   own prompt when the phone pairs is clicked for you; System Settings opens there when it is not given. Without it,
-   click Connect on the prompt.
+   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt. Only the standalone
+   `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer.
 4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under

@@ -81,17 +81,14 @@ manina
 ```
 
 The first time, it leads you through three steps in one list, and each gives way to the next by itself: Enter opens
-the sign-in page, then the steps to connect your phone tick as you do them, then you type a goal.
+the sign-in page, then the phone guide shows what to do next, then you type a goal.
 
 ```
 Welcome to Manina   step 2 of 3
 
     ✓ 1  Sign in               you@example.com
-    ⠋ 2  Connect your iPhone   each step ticks by itself
-         ✓ Mac: Bluetooth on, permission given
-         ⠋ iPhone: Settings → Bluetooth → “Alex's MacBook Air” → Pair
-         · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
-         · iPhone: Control Centre → Screen Mirroring → Manina
+    ⠋ 2  Connect your iPhone   advances automatically
+         ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
@@ -106,19 +103,16 @@ account gets a $0.50 signup credit, spent before anything else, so you can try M
 Step-by-step setup guide for iPhone and Android: [manina.ai/docs/manina-cli#set-up-your-phone](https://manina.ai/docs/manina-cli#set-up-your-phone).
 
 An iPhone needs a Mac, or a Windows PC with Bluetooth (most laptops have it; nothing to add, and no Developer Mode on
-the phone). In `manina` on the computer, once you are signed in and no phone is ready, the steps to connect one come, and each step
-ticks by itself when it is done (`/connect` shows them again; `manina iphone pair` shows the same steps outside it):
+the phone). In `manina` on the computer, once you are signed in and no phone is ready, the guide shows the current step.
+Use `/connect` to see it again or `manina iphone pair` for the full checklist.
 
 ```
 Connect your iPhone
-    ✓ Mac: Bluetooth on, permission given
-    ⠋ iPhone: Settings → Bluetooth → “Alex's MacBook Air” → Pair
-    · iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring
-    · iPhone: Control Centre → Screen Mirroring → Manina
+    ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-Where something on a Mac has to be turned on or allowed (Bluetooth, or Accessibility for your terminal so the Mac's
-own prompt is clicked for you), System Settings opens at that place. Under Bluetooth the iPhone lists the computer by
+After pairing, turn on AssistiveTouch on the iPhone before you start Screen Mirroring.
+If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. Under Bluetooth the iPhone lists the computer by
 its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
 pick under Screen Mirroring. A Windows PC asks too: accept the code on the PC. The phone and the computer are on the
 same Wi-Fi.

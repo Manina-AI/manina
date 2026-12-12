@@ -16,7 +16,7 @@
 # Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
 # typed in.
 & {
-    Write-Host 'Manina reports anonymous install type and outcome when stats are on. Set DO_NOT_TRACK=1 before installing to opt out.'
+    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks and device checks, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
     # A throw, not exit: exit would close that window.
@@ -39,11 +39,14 @@
     $kind = if (-not (Test-Path (Join-Path $home_ 'managed-install.json'))) { 'new' } elseif ($env:MANINA_INSTALL_REASON -eq 'update') { 'update' } else { 'reinstall' }
     function InstallEnded($reason) {
         if ($env:DO_NOT_TRACK -and $env:DO_NOT_TRACK -ne '0') { return }
+        $previousNotice = $env:MANINA_INSTALL_NOTICE
         try {
             $current = Get-Content (Join-Path $home_ 'current-version') -ErrorAction Stop
             if ($current -match '^0\.2\.(\d|1[0-3])$') { return }
+            $env:MANINA_INSTALL_NOTICE = '4'
             & (Join-Path $home_ 'bin\manina.cmd') __install-ended $kind ps1 $reason | Out-Null
         } catch {} # An install must work even when stats do not.
+        finally { $env:MANINA_INSTALL_NOTICE = $previousNotice }
     }
     $stage = Join-Path $home_ "staging\install-$PID"
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue

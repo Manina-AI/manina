@@ -83,7 +83,8 @@ Release builds send anonymous usage stats to PostHog.
 | The id | a random one made on this computer, in `telemetry.json` in the config dir |
 | Turn off | `manina telemetry off`, `DO_NOT_TRACK=1` or `MANINA_TELEMETRY=0`; they are off in CI |
 
-The CLI writes a notice to stderr before stats can be sent and repeats it when what is sent changes.
+The installer explains install and usage stats before downloading. If the installer has not shown the current
+notice, the CLI prints it to stderr before sending stats. A change to what is sent requires a new notice.
 `manina telemetry` says whether they are on. Builds from source have no key and send nothing.
 `MANINA_STATS_LOG=1` writes each event as it would be sent to stderr (the server's to `server.log`), on this computer only.
 

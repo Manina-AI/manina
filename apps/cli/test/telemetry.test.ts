@@ -68,10 +68,14 @@ test("turned off by the environment or by `manina telemetry off`, nothing is not
 
 test("an install reports only its outcome and leaves first use to the first command", () => {
   const s = stats()
-  s.notice(() => {})
+  const notices: string[] = []
+  const show = (text: string) => notices.push(text)
+  s.notice(show, "4")
   s.track("install_ended", { kind: "new", script: "sh", result: "succeeded" })
   s.flush()
   expect(s.sent().map((e) => e.event)).toEqual(["install_ended"])
+  s.notice(show)
+  expect(notices).toHaveLength(0)
   s.track("cli_command", command)
   s.flush()
   expect(s.sent().map((e) => e.event)).toEqual(["install_ended", "active_day", "funnel", "cli_command"])

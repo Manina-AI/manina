@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The first-run guide shows the current connection step and waits for Bluetooth before showing AssistiveTouch
+  and Screen Mirroring. If mirroring does not start, a hint appears after 5 seconds instead of 20.
+
+- The shell and PowerShell installers explain anonymous install and usage stats once before downloading.
+  Starting Manina immediately afterwards no longer repeats the notice.
+
 ## 0.2.16 · 2026-12-12
 
 - A run unsure of going to the Home Screen asks "Manina isn't sure: HOME ... Do it?" as it does for a tap, and presses

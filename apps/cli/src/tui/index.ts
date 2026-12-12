@@ -80,7 +80,7 @@ export function guideBlock(view: View, width: number, tick: number): string[] {
   if (signIn?.url) rows.push(...wrap(signIn.opened ? dim(signIn.url) : `${signal("turn")("Open this page on this computer:")} ${signIn.url}`, width, "         ", "         "))
   if (signIn?.error) rows.push(...wrap(`${signIn.error}: press enter to try again`, width, under, under, (row) => signal("bad")(row)))
 
-  if (at === 2 && connect) rows.push(...step(2, "Connect your iPhone", dim("each step ticks by itself")), ...connectRows(connect, width, tick, "         "))
+  if (at === 2 && connect) rows.push(...step(2, "Connect your iPhone", dim("advances automatically")), ...connectRows(connect, width, tick, "         "))
   else if (at === 2) rows.push(...step(2, "Connect your phone", devices?.mac ? `${bold("/connect")}${dim(" shows the steps for an iPhone; an Android phone needs USB debugging on")}` : dim("plug in an Android phone with USB debugging on: it is seen by itself")))
   else rows.push(...step(2, "Connect your phone", dim(at === 3 ? (setup?.phone ?? "ready") : "step by step, each one ticks by itself")))
 
