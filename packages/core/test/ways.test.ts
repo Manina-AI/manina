@@ -241,3 +241,18 @@ test("a search field's guess after the letters keyed to tell the keyboard is see
   // Letters with no guess, or a dash of the page elsewhere: none.
   expect(guessed([token("Manina ni", 0.1, 0.6, 0.3, 0.62), token("—", 0.5, 0.3, 0.52, 0.32)])).toBe(false)
 })
+
+test("opening Settings for Bluetooth leaves About and General, but keeps About when the next step reads it", async () => {
+  const p = phone("general", { edge: true })
+  const about = [token("关于本机", 0.42, 0.07, 0.58, 0.09), token("蓝牙", 0.1, 0.6, 0.2, 0.62)]
+  let page = 0
+  Object.assign(p.fake, {
+    openAs: async () => {},
+    read: async () => [about, TEXT.general, []][page],
+    goBack: async () => { page++ },
+  })
+  await p.fake.open("设置", undefined, "读取蓝牙地址")
+  expect(page).toBe(0)
+  await p.fake.open("Settings", undefined, "Tap Bluetooth")
+  expect(page).toBe(2)
+})

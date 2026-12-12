@@ -1618,7 +1618,8 @@ class Loop {
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
       try {
-        const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
+        const next = this.own && !this.ownTextOff && line === this.ownSteps[0] && appFromStep(line) === value ? this.ownSteps[1] : undefined
+        const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal, next))
         if (typeof said === "string") this.note(said)
       } catch (error) {
         if (this.stopped) throw error

@@ -1840,7 +1840,28 @@ export class IPhone implements Device {
    * Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. An app with an English
    * name (spotlightName) is searched by it, and by the name it was asked by only when that finds no app.
    */
-  async open(app: string, signal?: AbortSignal): Promise<void> {
+  async open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void> {
+    await this.launch(app, signal)
+    // Settings can resume in General > About. Its Bluetooth address is not the Bluetooth row to open.
+    // Leave only recognised pages, only for a route explicitly starting with a Settings root row.
+    if (!/^(settings|设置)$/i.test(app.trim()) || !nextStep) return
+    const target = /^(?:tap |open |select |点击|轻点|打开|进入)\s*(bluetooth|蓝牙|battery|电池|wi-fi|无线局域网|general|通用)[.。]?$/i.exec(nextStep.trim())?.[1]
+    if (!target) return
+    for (let depth = 0; depth < 2; depth++) {
+      await Bun.sleep(850)
+      signal?.throwIfAborted()
+      const tokens = await this.read()
+      if (permissionAlert(tokens)) return
+      const title = tokens.find((t) =>
+        t.top < 0.14 && Math.abs((t.left + t.right) / 2 - 0.5) < 0.1 && /^(about|关于本机|general|通用)$/i.test(t.text.trim()),
+      )
+      if (!title || (/^(general|通用)$/i.test(title.text.trim()) && /^(general|通用)$/i.test(target))) return
+      // These are navigation lists. Use the system back gesture without a model lookup for the arrow.
+      await this.goBack(undefined, signal)
+    }
+  }
+
+  private async launch(app: string, signal?: AbortSignal): Promise<void> {
     const english = spotlightName(app)
     // Asked by the English name already: its icon on a phone in Chinese may carry the Chinese one.
     const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase())
