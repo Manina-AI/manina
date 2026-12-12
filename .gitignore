@@ -13,3 +13,4 @@ apps/web/dist/
 /native/airplay/build/
 /native/windows/bin/
 /native/windows/obj/
+!/integrations/n8n/sample-screen.jpg

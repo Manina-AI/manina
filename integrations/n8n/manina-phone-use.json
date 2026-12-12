@@ -1,0 +1,937 @@
+{
+  "name": "Phone screenshot to next tap with the Manina AI API",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Manina AI phone-use API: screenshot in, next tap out\n\nSends one phone screenshot to the [Manina AI](https://manina.ai) API and branches on the answer:\n\n- **/v1/act**: the next operation for a goal (`TAP`, `TYPE`, `OPEN`, `DONE`, swipes, ...) with the pixel to tap.\n- **/v1/locate**: whether one described control is on the screen, and where.\n\n### Set up (2 minutes)\n1. Sign up at [manina.ai/login](https://manina.ai/login) (new accounts get $0.10 free credit, about 330 calls) and create a key at [manina.ai/account/api-keys](https://manina.ai/account/api-keys).\n2. **Credentials → New → Header Auth**. Name: `Authorization`. Value: `Bearer hsk_live_...` (your key). Pick it in the two Manina nodes.\n3. Edit **Settings**: your `goal`, the `target` to look for, and `screenshotUrl` (a sample Settings screen by default).\n4. Click **Execute workflow**.\n\n### Cost\n`/v1/act` and `/v1/locate`: $0.0003 per answered call (HTTP 200). `/v1/status`, `/v1/balance` and every error are free. One run of this workflow = 2 calls.\n\nDocs: [quickstart](https://manina.ai/docs/quickstart) · [act](https://manina.ai/docs/api-act) · [locate](https://manina.ai/docs/api-locate) · [errors](https://manina.ai/docs/api-errors)",
+        "height": 760,
+        "width": 560
+      },
+      "id": "4375618b-6bd4-5ccb-bbac-559375b0bb1d",
+      "name": "Note: overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Your own screenshot\nReplace **Download screenshot** with any node that outputs a binary field named `data`: **Read/Write Files from Disk**, a form upload, a Telegram photo, S3, ...\n\nBest input: a JPEG 540 px wide (quality 75-85). PNG, JPEG and WebP are all accepted. Coordinates come back in the pixels of the picture you send.",
+        "height": 300,
+        "width": 500,
+        "color": 7
+      },
+      "id": "4ba0e95f-2485-5f0e-aeff-61e1bba28f36",
+      "name": "Note: screenshot",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        380,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Next action (`POST /v1/act`)\nSend `{image, goal}` for one step. **Confident?** follows the docs' gate: run the step on its own only when `op_prob >= 0.75`, `present_prob >= 0.5` (when a box is returned) and the screen is on-plan (`step` is not `other`). Everything else goes back to a person or your planner.\n\nBefore a send, post, payment or deletion, ask a person first, even on a confident step.",
+        "height": 250,
+        "width": 1040,
+        "color": 5
+      },
+      "id": "103a3b07-674c-51c9-910b-1df019e74691",
+      "name": "Note: act",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Is it on the screen? (`POST /v1/locate`)\nUse it to check for one specific control, a banner or a dialog. Trust `on_screen` as it is: never tap `point` when `on_screen` is `false` (scroll, wait or rephrase instead). For a step toward a goal, use `/v1/act`.",
+        "height": 200,
+        "width": 760,
+        "color": 6
+      },
+      "id": "12c800e1-b23a-5330-ad90-99caa339b1e4",
+      "name": "Note: locate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Drive a real phone\nThe end nodes only describe the step. To do it on a phone, add a node after them, for example **Execute Command** (self-hosted n8n):\n\n- Android over adb: `adb shell input tap {{ $json.x }} {{ $json.y }}`\n- iPhone or Android with [Manina CLI](https://manina.ai/docs/manina-cli): take the screenshot with `manina screen /tmp/phone.jpg`, then `manina tap {{ $json.x }} {{ $json.y }}`\n\nThen take a new screenshot and loop until `op` is `DONE`.\n\nBad answer? `POST /v1/report` with the `id` flags it for free.",
+        "height": 420,
+        "width": 460,
+        "color": 4
+      },
+      "id": "7713004a-d4f8-53df-9c83-6acfdb1d9616",
+      "name": "Note: drive a phone",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2180,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d59a1824-744c-5170-9d09-498c57e3bbd1",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d911c4d9-ec8b-57c3-aadc-929e787a353a",
+              "name": "baseUrl",
+              "value": "https://llm.manina.ai",
+              "type": "string"
+            },
+            {
+              "id": "058e78e5-2ca0-5b56-bf86-bb1529570ba9",
+              "name": "screenshotUrl",
+              "value": "https://raw.githubusercontent.com/Manina-AI/manina/main/integrations/n8n/sample-screen.jpg",
+              "type": "string"
+            },
+            {
+              "id": "95a221ab-5f0f-5a5a-b8aa-dccea660e864",
+              "name": "goal",
+              "value": "Open Wi-Fi settings",
+              "type": "string"
+            },
+            {
+              "id": "a97a32ba-6639-5dd3-861f-a1e0d2457158",
+              "name": "target",
+              "value": "Bluetooth row",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "343bd9a4-2ed4-5d3a-904e-03c296d4ba6e",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        100,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').item.json.baseUrl }}/v1/status",
+        "options": {}
+      },
+      "id": "5dce2d0b-b1bd-55e5-9254-fb8ff7b3a6aa",
+      "name": "Gateway status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').item.json.screenshotUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "a7e93d7c-92af-58d4-b847-a3934b9735aa",
+      "name": "Download screenshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        540,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "binaryToPropery",
+        "destinationKey": "image",
+        "options": {}
+      },
+      "id": "fd072a54-015d-5b05-93bc-a75db6621c4e",
+      "name": "Screenshot to base64",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        760,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.baseUrl }}/v1/act",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ image: $json.image, goal: $('Settings').item.json.goal }) }}",
+        "options": {}
+      },
+      "id": "b1526539-921d-5047-8145-c2cd2e8d0e89",
+      "name": "Manina: next action",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fa7b095f-d1c1-55f4-a618-26896f79344f",
+              "leftValue": "={{ $json.op_prob >= 0.75 && ($json.present_prob == null || $json.present_prob >= 0.5) && $json.step !== 'other' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6ca9450a-f48a-5662-9ffb-94b321d593e5",
+      "name": "Confident?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d6975566-5d0e-532a-b825-e1bf661a83ca",
+                    "leftValue": "={{ $json.op }}",
+                    "rightValue": "TAP",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TAP"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "68dcf94b-57dd-5454-b932-a4b07411b088",
+                    "leftValue": "={{ $json.op }}",
+                    "rightValue": "TYPE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TYPE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "9d4b67f6-8e60-5b66-bac3-55c8346419c0",
+                    "leftValue": "={{ $json.op }}",
+                    "rightValue": "OPEN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "OPEN"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ac6b1def-327e-5c74-9174-8b60ec9b1485",
+                    "leftValue": "={{ $json.op }}",
+                    "rightValue": "DONE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DONE"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Other op"
+        }
+      },
+      "id": "882f0db1-63aa-5691-9a51-2cc2e89d4577",
+      "name": "Route by op",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "533e4a1f-91ff-5010-8761-167040615f2e",
+              "name": "op",
+              "value": "={{ $json.op }}",
+              "type": "string"
+            },
+            {
+              "id": "2b96e57a-87ff-5176-85ff-ffd1524e2b5c",
+              "name": "step",
+              "value": "={{ $json.step_text || $json.step }}",
+              "type": "string"
+            },
+            {
+              "id": "4d39cb97-a046-51f1-8ce5-e24bde7c76b2",
+              "name": "x",
+              "value": "={{ $json.point ? $json.point.x : null }}",
+              "type": "number"
+            },
+            {
+              "id": "2baa7303-5f9d-5ac8-bfb0-387db9d0626f",
+              "name": "y",
+              "value": "={{ $json.point ? $json.point.y : null }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5ec98ef5-f077-5015-8d97-05459ff9d985",
+      "name": "Tap",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "533e4a1f-91ff-5010-8761-167040615f2e",
+              "name": "op",
+              "value": "={{ $json.op }}",
+              "type": "string"
+            },
+            {
+              "id": "2b96e57a-87ff-5176-85ff-ffd1524e2b5c",
+              "name": "step",
+              "value": "={{ $json.step_text || $json.step }}",
+              "type": "string"
+            },
+            {
+              "id": "79b78c14-e71c-56c1-9a00-0b7905ff1679",
+              "name": "text",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "4d39cb97-a046-51f1-8ce5-e24bde7c76b2",
+              "name": "x",
+              "value": "={{ $json.point ? $json.point.x : null }}",
+              "type": "number"
+            },
+            {
+              "id": "2baa7303-5f9d-5ac8-bfb0-387db9d0626f",
+              "name": "y",
+              "value": "={{ $json.point ? $json.point.y : null }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "95852a35-c642-5a80-980a-6c4403aafeb3",
+      "name": "Type text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1720,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "533e4a1f-91ff-5010-8761-167040615f2e",
+              "name": "op",
+              "value": "={{ $json.op }}",
+              "type": "string"
+            },
+            {
+              "id": "2b96e57a-87ff-5176-85ff-ffd1524e2b5c",
+              "name": "step",
+              "value": "={{ $json.step_text || $json.step }}",
+              "type": "string"
+            },
+            {
+              "id": "a9fd1353-6e10-525d-bf7e-2d481562aa3b",
+              "name": "app",
+              "value": "={{ $json.app }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9e65d8f2-e266-5db3-80c7-824fac227906",
+      "name": "Open app",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1720,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "533e4a1f-91ff-5010-8761-167040615f2e",
+              "name": "op",
+              "value": "={{ $json.op }}",
+              "type": "string"
+            },
+            {
+              "id": "2b96e57a-87ff-5176-85ff-ffd1524e2b5c",
+              "name": "step",
+              "value": "={{ $json.step_text || $json.step }}",
+              "type": "string"
+            },
+            {
+              "id": "c207ce86-5096-5f7e-ac58-f93265223192",
+              "name": "answer",
+              "value": "={{ $json.answer || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7bd1a846-72ed-5046-9a4a-bd0f26a767d6",
+      "name": "Goal done",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1720,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "533e4a1f-91ff-5010-8761-167040615f2e",
+              "name": "op",
+              "value": "={{ $json.op }}",
+              "type": "string"
+            },
+            {
+              "id": "2b96e57a-87ff-5176-85ff-ffd1524e2b5c",
+              "name": "step",
+              "value": "={{ $json.step_text || $json.step }}",
+              "type": "string"
+            },
+            {
+              "id": "e67c65f0-9379-5efb-b661-7a099e0ebff6",
+              "name": "key",
+              "value": "={{ $json.key || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "4d39cb97-a046-51f1-8ce5-e24bde7c76b2",
+              "name": "x",
+              "value": "={{ $json.point ? $json.point.x : null }}",
+              "type": "number"
+            },
+            {
+              "id": "2baa7303-5f9d-5ac8-bfb0-387db9d0626f",
+              "name": "y",
+              "value": "={{ $json.point ? $json.point.y : null }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "157948ea-d479-55c9-8146-bd2382411b32",
+      "name": "Other op (swipe, back, key, wait...)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1720,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "533e4a1f-91ff-5010-8761-167040615f2e",
+              "name": "op",
+              "value": "={{ $json.op }}",
+              "type": "string"
+            },
+            {
+              "id": "2b96e57a-87ff-5176-85ff-ffd1524e2b5c",
+              "name": "step",
+              "value": "={{ $json.step_text || $json.step }}",
+              "type": "string"
+            },
+            {
+              "id": "32d1e446-6419-56f0-a89d-29abed05be78",
+              "name": "why",
+              "value": "={{ $json.step === 'other' ? 'an off-plan screen (dialog or sheet) is in the way' : 'not confident: op_prob ' + $json.op_prob + ', present_prob ' + $json.present_prob }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "da50cde5-d8b5-5c46-a01c-c113ff31482a",
+      "name": "Hand back to a person",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1460,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.baseUrl }}/v1/locate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ image: $json.image, text: $('Settings').item.json.target }) }}",
+        "options": {}
+      },
+      "id": "18335a75-92a2-5d00-b328-4e1bf6b3451b",
+      "name": "Manina: is it on screen?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        760
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6c666805-ad86-5980-9c39-a6950b7d46e3",
+              "leftValue": "={{ $json.on_screen }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7c1824ad-5567-5a39-8b70-980608fd70a0",
+      "name": "On screen?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1220,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "8c726a8b-0fec-5057-9938-e53d2615c199",
+              "name": "x",
+              "value": "={{ $json.point.x }}",
+              "type": "number"
+            },
+            {
+              "id": "3e07702a-e39b-5880-910b-e7564dd560e2",
+              "name": "y",
+              "value": "={{ $json.point.y }}",
+              "type": "number"
+            },
+            {
+              "id": "0ec3ee25-f3f2-5ad1-bc35-3fe5ea94f5c7",
+              "name": "present_prob",
+              "value": "={{ $json.present_prob }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cc306128-dd4f-5525-8420-96ab1c3eea08",
+      "name": "Tap target",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1460,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "db4f96f1-454b-5600-a0c2-f1719f98e517",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "0ec3ee25-f3f2-5ad1-bc35-3fe5ea94f5c7",
+              "name": "present_prob",
+              "value": "={{ $json.present_prob }}",
+              "type": "number"
+            },
+            {
+              "id": "8a3c3614-cf52-5f11-a05b-fff52c9823d2",
+              "name": "next",
+              "value": "scroll, wait for loading, or describe the control differently",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "784f3c22-e980-567d-85f1-bf51608a2869",
+      "name": "Not on screen",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1460,
+        860
+      ]
+    }
+  ],
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Gateway status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway status": {
+      "main": [
+        [
+          {
+            "node": "Download screenshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download screenshot": {
+      "main": [
+        [
+          {
+            "node": "Screenshot to base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Screenshot to base64": {
+      "main": [
+        [
+          {
+            "node": "Manina: next action",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Manina: is it on screen?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manina: next action": {
+      "main": [
+        [
+          {
+            "node": "Confident?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confident?": {
+      "main": [
+        [
+          {
+            "node": "Route by op",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hand back to a person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by op": {
+      "main": [
+        [
+          {
+            "node": "Tap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Type text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Open app",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Goal done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Other op (swipe, back, key, wait...)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manina: is it on screen?": {
+      "main": [
+        [
+          {
+            "node": "On screen?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On screen?": {
+      "main": [
+        [
+          {
+            "node": "Tap target",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not on screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

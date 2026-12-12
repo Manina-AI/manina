@@ -1,0 +1,1192 @@
+{
+  "info": {
+    "_postman_id": "07a23397-c87e-55e4-8edd-8b8b79dfe7e4",
+    "name": "Manina AI phone-use API",
+    "description": "Screenshot and goal in, next phone action and tap pixel out. Five endpoints of the Manina AI API (https://manina.ai): Act, Locate, Report, Balance and Status.\n\n**Start**\n1. Sign up at https://manina.ai/login (new accounts get $0.10 free credit) and create a key at https://manina.ai/account/api-keys.\n2. Select the `Manina AI` environment and set `apiKey` to your `hsk_live_...` key.\n3. Send **Status** (no key needed), then **Act** or **Locate**. They download a sample screenshot from `screenshotUrl` into `screenshotBase64`; paste your own base64 screenshot there to use it instead.\n\n**Price**: Act and Locate $0.0003 per answered call (HTTP 200). Report, Balance, Status and every error are free.\n\n**Base URLs**: `https://llm.manina.ai` (nearest region), `https://us.llm.manina.ai`, `https://sg.llm.manina.ai`.\n\n**Errors**: `{\"error\": {\"code\", \"message\"}}`. Codes: `invalid_request`, `invalid_image` (400), `unauthorized`, `key_invalid` (401), `insufficient_balance`, `key_limit` (402), `not_found` (404), `request_too_large` (413), `rate_limited` (429), `busy`, `model_unavailable`, `billing_unavailable` (503). Retry 503 after `Retry-After`; do not retry 400/401/402.\n\nDocs: https://manina.ai/docs/quickstart",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Status",
+      "id": "408c4b74-76b5-5548-b4ec-192cb2735c99",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.ok).to.eql(true); pm.expect(j.region).to.be.oneOf(['us', 'sg']); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "status"
+          ]
+        },
+        "description": "Which region answers and whether `/v1/locate` and `/v1/act` are on. No key, free. `region` is `us` or `sg` (also in the `X-Manina-Region` header).",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "status"
+              ]
+            },
+            "description": "Which region answers and whether `/v1/locate` and `/v1/act` are on. No key, free. `region` is `us` or `sg` (also in the `X-Manina-Region` header).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"ok\": true,\n  \"region\": \"us\",\n  \"locate\": true,\n  \"act\": true\n}"
+        }
+      ]
+    },
+    {
+      "name": "Balance",
+      "id": "f088d4b4-254b-55ae-b780-5ca2963c5b9e",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.balance_cents).to.be.a('number'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/balance",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "balance"
+          ]
+        },
+        "description": "Spendable prepaid balance of the key's account and about how many act/locate calls it covers ($0.0003 each). Free. `plan` and `status` (`active`, `past_due`, `canceled`) appear only with a subscription."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/balance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "balance"
+              ]
+            },
+            "description": "Spendable prepaid balance of the key's account and about how many act/locate calls it covers ($0.0003 each). Free. `plan` and `status` (`active`, `past_due`, `canceled`) appear only with a subscription."
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"balance_usd\": 4.99,\n  \"balance_cents\": 499,\n  \"calls_remaining_estimate\": 16633,\n  \"used_cents\": 0,\n  \"included_cents\": 0,\n  \"manage_url\": \"https://manina.ai/account/billing\"\n}"
+        },
+        {
+          "name": "401 key invalid",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/balance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "balance"
+              ]
+            },
+            "description": "Spendable prepaid balance of the key's account and about how many act/locate calls it covers ($0.0003 each). Free. `plan` and `status` (`active`, `past_due`, `canceled`) appear only with a subscription."
+          },
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"key_invalid\",\n    \"message\": \"This API key is not valid.\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Act: one step for a goal",
+      "id": "a1acba2f-5459-5578-8966-8854ae7a94af",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Puts a base64 screenshot into {{screenshotBase64}}. Paste your own base64 there to use it instead;",
+              "// otherwise the picture at {{screenshotUrl}} is downloaded once and kept for the next requests.",
+              "if (pm.collectionVariables.get('screenshotBase64')) return;",
+              "pm.sendRequest(pm.variables.get('screenshotUrl'), (err, res) => {",
+              "    if (err || res.code !== 200) throw new Error('Could not download screenshotUrl: ' + (err || res.code));",
+              "    pm.collectionVariables.set('screenshotBase64', res.stream.toString('base64'));",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.op).to.be.a('string'); pm.expect(j.id).to.match(/^act_/); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/act",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "act"
+          ]
+        },
+        "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [
+        {
+          "name": "200 TAP",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"act_2f7c9a1e0b6d4f3a\",\n  \"op\": \"TAP\",\n  \"op_prob\": 0.93,\n  \"step\": \"step 1\",\n  \"step_prob\": 0.9,\n  \"step_text\": \"Open Wi-Fi settings\",\n  \"box\": [\n    16,\n    238,\n    524,\n    290\n  ],\n  \"point\": {\n    \"x\": 270,\n    \"y\": 264\n  },\n  \"present_prob\": 0.97,\n  \"confidence\": 0.91,\n  \"plan\": \"1. Open Wi-Fi settings\",\n  \"image\": {\n    \"width\": 540,\n    \"height\": 1170\n  },\n  \"latency_ms\": 410,\n  \"model\": \"manina-act-1\"\n}"
+        },
+        {
+          "name": "200 DONE with an answer",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"act_d93b1e6f0a7c2458\",\n  \"op\": \"DONE\",\n  \"op_prob\": 0.95,\n  \"step\": \"done\",\n  \"step_prob\": 0.93,\n  \"step_text\": \"\",\n  \"box\": null,\n  \"point\": null,\n  \"present_prob\": null,\n  \"confidence\": null,\n  \"answer\": \"Wi-Fi is connected to Home\",\n  \"plan\": \"1. Read the Wi-Fi network name\",\n  \"image\": {\n    \"width\": 540,\n    \"height\": 1170\n  },\n  \"latency_ms\": 390,\n  \"model\": \"manina-act-1\"\n}"
+        },
+        {
+          "name": "401 key invalid",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"key_invalid\",\n    \"message\": \"This API key is not valid.\"\n  }\n}"
+        },
+        {
+          "name": "402 insufficient balance",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Payment Required",
+          "code": 402,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"insufficient_balance\",\n    \"message\": \"Your prepaid balance cannot cover this call.\"\n  }\n}"
+        },
+        {
+          "name": "503 busy (retry after 1 s)",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Service Unavailable",
+          "code": 503,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            },
+            {
+              "key": "Retry-After",
+              "value": "1"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"busy\",\n    \"message\": \"The model is busy. Retry after 1 second.\"\n  }\n}"
+        },
+        {
+          "name": "400 invalid request",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "The next operation for a goal on this screen, and where. $0.0003 per answered call (HTTP 200); errors are free.\n\nBody: `image` (base64 PNG/JPEG/WebP, required), `goal` (1-1,000 chars, required), `plan` (numbered lines, up to 4,000 chars), `history` (last ~5 actions, one per line), `memo`, `want_plan` (boolean). Unknown fields are a 400.\n\n`op` is one of `TAP`, `TYPE`, `KEY`, `SWIPE_UP`, `SWIPE_DOWN`, `SWIPE_LEFT`, `SWIPE_RIGHT`, `HOME`, `BACK`, `WAIT`, `DONE`, `OPEN`, `NOTE`, `DRAG`, `FLICK`. `step` is `step N`, `done` or `other` (an off-plan dialog). Run a step by itself only when `op_prob >= 0.75` and, for a tap, `present_prob >= 0.5`. Coordinates are in the pixels of the image you sent. Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"invalid_request\",\n    \"message\": \"goal must be 1 to 1000 characters.\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Act: with a plan and history",
+      "id": "0b6087e8-dab1-5af3-8d3c-15fa6cb75f41",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Puts a base64 screenshot into {{screenshotBase64}}. Paste your own base64 there to use it instead;",
+              "// otherwise the picture at {{screenshotUrl}} is downloaded once and kept for the next requests.",
+              "if (pm.collectionVariables.get('screenshotBase64')) return;",
+              "pm.sendRequest(pm.variables.get('screenshotUrl'), (err, res) => {",
+              "    if (err || res.code !== 200) throw new Error('Could not download screenshotUrl: ' + (err || res.code));",
+              "    pm.collectionVariables.set('screenshotBase64', res.stream.toString('base64'));",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.step).to.be.a('string'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/act",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "act"
+          ]
+        },
+        "description": "Multi-step mode: the same call with your numbered `plan` and the recent `history` (tap coordinates in history are 0-1000 of the image's width and height). Docs: https://manina.ai/docs/api-act",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\",\n  \"plan\": \"1. Open Settings\\n2. Tap Wi-Fi\",\n  \"history\": \"{\\\"action\\\": \\\"open\\\", \\\"app\\\": \\\"Settings\\\"} -> screen changed\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [
+        {
+          "name": "200 TAP on step 2",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "Multi-step mode: the same call with your numbered `plan` and the recent `history` (tap coordinates in history are 0-1000 of the image's width and height). Docs: https://manina.ai/docs/api-act",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Open Wi-Fi settings\",\n  \"plan\": \"1. Open Settings\\n2. Tap Wi-Fi\",\n  \"history\": \"{\\\"action\\\": \\\"open\\\", \\\"app\\\": \\\"Settings\\\"} -> screen changed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"act_8c41d07b2e9a5f16\",\n  \"op\": \"TAP\",\n  \"op_prob\": 0.92,\n  \"step\": \"step 2\",\n  \"step_prob\": 0.88,\n  \"step_text\": \"Tap Wi-Fi\",\n  \"box\": [\n    16,\n    238,\n    524,\n    290\n  ],\n  \"point\": {\n    \"x\": 270,\n    \"y\": 264\n  },\n  \"present_prob\": 0.97,\n  \"confidence\": 0.9,\n  \"plan\": \"1. Open Settings\\n2. Tap Wi-Fi\",\n  \"image\": {\n    \"width\": 540,\n    \"height\": 1170\n  },\n  \"latency_ms\": 430,\n  \"model\": \"manina-act-1\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "Act: draft the plan on turn 1",
+      "id": "455cc355-4561-50f2-a1ba-d5eb650c1d0c",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Puts a base64 screenshot into {{screenshotBase64}}. Paste your own base64 there to use it instead;",
+              "// otherwise the picture at {{screenshotUrl}} is downloaded once and kept for the next requests.",
+              "if (pm.collectionVariables.get('screenshotBase64')) return;",
+              "pm.sendRequest(pm.variables.get('screenshotUrl'), (err, res) => {",
+              "    if (err || res.code !== 200) throw new Error('Could not download screenshotUrl: ' + (err || res.code));",
+              "    pm.collectionVariables.set('screenshotBase64', res.stream.toString('base64'));",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.op).to.be.a('string'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/act",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "act"
+          ]
+        },
+        "description": "First turn of a task with no plan of your own: `want_plan: true` drafts one, returned in `planned`. Send it back as `plan` on the next turns.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Check whether Bluetooth is on\",\n  \"want_plan\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [
+        {
+          "name": "200 with planned",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "act"
+              ]
+            },
+            "description": "First turn of a task with no plan of your own: `want_plan: true` drafts one, returned in `planned`. Send it back as `plan` on the next turns.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"goal\": \"Check whether Bluetooth is on\",\n  \"want_plan\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"act_5e0a9c3d71b24f88\",\n  \"op\": \"TAP\",\n  \"op_prob\": 0.9,\n  \"step\": \"step 1\",\n  \"step_prob\": 0.86,\n  \"step_text\": \"Tap Bluetooth\",\n  \"box\": [\n    16,\n    291,\n    524,\n    343\n  ],\n  \"point\": {\n    \"x\": 270,\n    \"y\": 317\n  },\n  \"present_prob\": 0.96,\n  \"confidence\": 0.88,\n  \"planned\": \"1. Tap Bluetooth\\n2. Read whether Bluetooth is on\\n3. Done\",\n  \"plan\": \"1. Tap Bluetooth\\n2. Read whether Bluetooth is on\\n3. Done\",\n  \"image\": {\n    \"width\": 540,\n    \"height\": 1170\n  },\n  \"latency_ms\": 820,\n  \"model\": \"manina-act-1\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "Locate: is it on screen",
+      "id": "2ceca68e-f5cf-52cf-848a-fb50c424b638",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Puts a base64 screenshot into {{screenshotBase64}}. Paste your own base64 there to use it instead;",
+              "// otherwise the picture at {{screenshotUrl}} is downloaded once and kept for the next requests.",
+              "if (pm.collectionVariables.get('screenshotBase64')) return;",
+              "pm.sendRequest(pm.variables.get('screenshotUrl'), (err, res) => {",
+              "    if (err || res.code !== 200) throw new Error('Could not download screenshotUrl: ' + (err || res.code));",
+              "    pm.collectionVariables.set('screenshotBase64', res.stream.toString('base64'));",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.on_screen).to.be.a('boolean'); pm.expect(j.id).to.match(/^loc_/); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/locate",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "locate"
+          ]
+        },
+        "description": "Whether one described control is on the screen, and where. $0.0003 per answered call; errors are free.\n\nBody: `image` (base64, required), `text` (1-1,000 chars, any language, required), `min_present` (0-1, default 0.5). Never tap `point` when `on_screen` is `false`: it is only the best guess. For a step toward a goal, use Act instead. Docs: https://manina.ai/docs/api-locate",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"text\": \"Bluetooth row\",\n  \"min_present\": 0.5\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [
+        {
+          "name": "200 on screen",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/locate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "locate"
+              ]
+            },
+            "description": "Whether one described control is on the screen, and where. $0.0003 per answered call; errors are free.\n\nBody: `image` (base64, required), `text` (1-1,000 chars, any language, required), `min_present` (0-1, default 0.5). Never tap `point` when `on_screen` is `false`: it is only the best guess. For a step toward a goal, use Act instead. Docs: https://manina.ai/docs/api-locate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"text\": \"Bluetooth row\",\n  \"min_present\": 0.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"loc_2f7c9a1e0b6d4f3a\",\n  \"point\": {\n    \"x\": 270,\n    \"y\": 317\n  },\n  \"box\": [\n    16,\n    291,\n    524,\n    343\n  ],\n  \"on_screen\": true,\n  \"present_prob\": 0.998,\n  \"confidence\": 0.93,\n  \"image\": {\n    \"width\": 540,\n    \"height\": 1170\n  },\n  \"latency_ms\": 280,\n  \"model\": \"manina-locate-1\"\n}"
+        },
+        {
+          "name": "200 not on screen",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/locate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "locate"
+              ]
+            },
+            "description": "Whether one described control is on the screen, and where. $0.0003 per answered call; errors are free.\n\nBody: `image` (base64, required), `text` (1-1,000 chars, any language, required), `min_present` (0-1, default 0.5). Never tap `point` when `on_screen` is `false`: it is only the best guess. For a step toward a goal, use Act instead. Docs: https://manina.ai/docs/api-locate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"text\": \"Bluetooth row\",\n  \"min_present\": 0.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"loc_7a2d4c9e1f03b865\",\n  \"point\": {\n    \"x\": 262,\n    \"y\": 1088\n  },\n  \"box\": [\n    180,\n    1060,\n    344,\n    1116\n  ],\n  \"on_screen\": false,\n  \"present_prob\": 0.04,\n  \"confidence\": 0.12,\n  \"image\": {\n    \"width\": 540,\n    \"height\": 1170\n  },\n  \"latency_ms\": 270,\n  \"model\": \"manina-locate-1\"\n}"
+        },
+        {
+          "name": "401 key invalid",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/locate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "locate"
+              ]
+            },
+            "description": "Whether one described control is on the screen, and where. $0.0003 per answered call; errors are free.\n\nBody: `image` (base64, required), `text` (1-1,000 chars, any language, required), `min_present` (0-1, default 0.5). Never tap `point` when `on_screen` is `false`: it is only the best guess. For a step toward a goal, use Act instead. Docs: https://manina.ai/docs/api-locate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"text\": \"Bluetooth row\",\n  \"min_present\": 0.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"key_invalid\",\n    \"message\": \"This API key is not valid.\"\n  }\n}"
+        },
+        {
+          "name": "503 busy (retry after 1 s)",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/locate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "locate"
+              ]
+            },
+            "description": "Whether one described control is on the screen, and where. $0.0003 per answered call; errors are free.\n\nBody: `image` (base64, required), `text` (1-1,000 chars, any language, required), `min_present` (0-1, default 0.5). Never tap `point` when `on_screen` is `false`: it is only the best guess. For a step toward a goal, use Act instead. Docs: https://manina.ai/docs/api-locate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image\": \"{{screenshotBase64}}\",\n  \"text\": \"Bluetooth row\",\n  \"min_present\": 0.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Service Unavailable",
+          "code": 503,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            },
+            {
+              "key": "Retry-After",
+              "value": "1"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"busy\",\n    \"message\": \"The model is busy. Retry after 1 second.\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Report a bad answer",
+      "id": "5a4ac4bf-929e-59d5-8783-3d49fb653dd8",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('region header', () => pm.expect(pm.response.headers.get('X-Manina-Region')).to.be.oneOf(['us', 'sg']));",
+              "pm.test('fields', () => { const j = pm.response.json(); pm.expect(j.status).to.eql('recorded'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/report",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "report"
+          ]
+        },
+        "description": "Flag a bad answer for review. Free, works at $0 balance. Give at least one of `call_id`, `reason`, `note`, `expected`, `image`. `reason` suggestions: `false_positive`, `false_negative`, `wrong_box`, `wrong_op`, `risky_action`, `other`. Optional `input`, `output`, `tags`, and `image` (only if you choose to send the screenshot). {{lastCallId}} is the id of the last Act or Locate answer in this collection. Docs: https://manina.ai/docs/api-report",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"call_id\": \"{{lastCallId}}\",\n  \"reason\": \"wrong_box\",\n  \"note\": \"Tapped the top filter chip, expected the bottom Home tab\",\n  \"expected\": \"Home icon in the bottom navigation bar\",\n  \"tags\": [\n    \"postman\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [
+        {
+          "name": "200 recorded",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "report"
+              ]
+            },
+            "description": "Flag a bad answer for review. Free, works at $0 balance. Give at least one of `call_id`, `reason`, `note`, `expected`, `image`. `reason` suggestions: `false_positive`, `false_negative`, `wrong_box`, `wrong_op`, `risky_action`, `other`. Optional `input`, `output`, `tags`, and `image` (only if you choose to send the screenshot). {{lastCallId}} is the id of the last Act or Locate answer in this collection. Docs: https://manina.ai/docs/api-report",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"call_id\": \"{{lastCallId}}\",\n  \"reason\": \"wrong_box\",\n  \"note\": \"Tapped the top filter chip, expected the bottom Home tab\",\n  \"expected\": \"Home icon in the bottom navigation bar\",\n  \"tags\": [\n    \"postman\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"id\": \"rep_9a3f1c8e4b20d7a1\",\n  \"status\": \"recorded\",\n  \"call_id\": \"loc_2f7c9a1e0b6d4f3a\",\n  \"has_image\": false\n}"
+        },
+        {
+          "name": "429 daily report limit",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "report"
+              ]
+            },
+            "description": "Flag a bad answer for review. Free, works at $0 balance. Give at least one of `call_id`, `reason`, `note`, `expected`, `image`. `reason` suggestions: `false_positive`, `false_negative`, `wrong_box`, `wrong_op`, `risky_action`, `other`. Optional `input`, `output`, `tags`, and `image` (only if you choose to send the screenshot). {{lastCallId}} is the id of the last Act or Locate answer in this collection. Docs: https://manina.ai/docs/api-report",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"call_id\": \"{{lastCallId}}\",\n  \"reason\": \"wrong_box\",\n  \"note\": \"Tapped the top filter chip, expected the bottom Home tab\",\n  \"expected\": \"Home icon in the bottom navigation bar\",\n  \"tags\": [\n    \"postman\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Too Many Requests",
+          "code": 429,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "X-Manina-Region",
+              "value": "us"
+            },
+            {
+              "key": "Retry-After",
+              "value": "60"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"rate_limited\",\n    \"message\": \"Report limit reached for this key today.\"\n  }\n}"
+        }
+      ]
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Keep the last Act/Locate id for the Report request.",
+          "try { const j = pm.response.json(); if (j && /^(act|loc)_/.test(j.id || '')) pm.collectionVariables.set('lastCallId', j.id); } catch (e) {}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "screenshotUrl",
+      "value": "https://raw.githubusercontent.com/Manina-AI/manina/main/integrations/n8n/sample-screen.jpg",
+      "type": "string"
+    },
+    {
+      "key": "screenshotBase64",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "lastCallId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
