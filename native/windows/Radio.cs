@@ -63,6 +63,10 @@ sealed class Radio
     readonly Dictionary<string, int> lost = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listened = new(StringComparer.OrdinalIgnoreCase);
     const int LostLinks = 3;
+    /// When an owner whose last links ended before it listened is reached for again: 1 s after the first such link,
+    /// doubling to 30 s, until it listens. Reached for every second, an iPhone without this PC's bond took the link and
+    /// dropped it about once a second for hours on our test PC. One that listened is reached for at once.
+    readonly Dictionary<string, DateTime> reachAfter = new(StringComparer.OrdinalIgnoreCase);
     /// Phones whose classic Bluetooth pairing with this PC was looked for, once each while the helper runs.
     readonly HashSet<string> classicChecked = new(StringComparer.OrdinalIgnoreCase);
     string? lastReady;
@@ -146,7 +150,7 @@ sealed class Radio
             ? (SinglePhone() is { } one ? [one] : new List<string>())
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var key = string.Join("\n", now);
-        foreach (var id in now) { listened.Add(id); lost.Remove(id); }
+        foreach (var id in now) { listened.Add(id); lost.Remove(id); reachAfter.Remove(id); }
         foreach (var id in now) if (classicChecked.Add(id)) _ = DropClassic(id);
         Explain(now);
         if (!always && lastReady == key) return;
@@ -234,8 +238,9 @@ sealed class Radio
     /// A link to an owner ended: one that never listened on it counts toward the bond being gone on the phone.
     void LinkEnded(string id)
     {
-        if (!owners.Contains(id) || listened.Remove(id)) { lost.Remove(id); return; }
+        if (!owners.Contains(id) || listened.Remove(id)) { lost.Remove(id); reachAfter.Remove(id); return; }
         lost[id] = lost.GetValueOrDefault(id) + 1;
+        reachAfter[id] = DateTime.UtcNow.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
         // Said for this phone alone: the PC's other phones may be fine.
         if (lost[id] >= LostLinks) Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
     }
@@ -273,6 +278,7 @@ sealed class Radio
     {
         foreach (var id in owners.ToList())
         {
+            if (reachAfter.TryGetValue(id, out var after) && DateTime.UtcNow < after) continue;
             // A session Windows closed (Bluetooth turned off, a long drop) never opens again by itself: a new one is
             // made. Kept, the phone stayed "reaching" until the helper was started again.
             if (sessions.TryGetValue(id, out var held))
@@ -363,6 +369,7 @@ sealed class Radio
         lock (gate)
         {
             Setup("Bluetooth pairing complete");
+            reachAfter.Remove(id);
             if (single)
             {
                 if (owners.Contains(id)) return;

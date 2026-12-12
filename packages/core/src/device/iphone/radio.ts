@@ -7,6 +7,8 @@ import { coded } from "../../stats.ts"
 export const LINK_BACK_MS = 8_000
 /** A phone that stopped listening longer ago than this is not waited for: it is gone, not pausing (ms). */
 const LEFT_MS = 45_000
+/** A helper that ran this long before it ended was working: the next restart waits 1 s again (ms). */
+const HELPER_SETTLED_MS = 60_000
 
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 /** Said when the helper is one from before there could be several phones and this computer has more than one. */
@@ -81,8 +83,13 @@ export class Radio {
   private stopped = false
   /** The devices refused when the helper was last started, for starting it again. */
   private denied: string[] = []
-  /** Helpers that ended by themselves in a row: each is started again a little later than the last, 30 s at most. */
+  /**
+   * Helpers that ended by themselves in a row: each is started again a little later than the last, 30 s at most.
+   * Only a helper that ran HELPER_SETTLED_MS starts the count again: one that starts, says the radio is on and ends
+   * again is the same fault, and started again every second it would drop the phones every second.
+   */
   private ended = 0
+  private spawnedAt = 0
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -104,6 +111,7 @@ export class Radio {
   /** Start the helper, and read what it says. */
   private spawn(denied: string[]): Subprocess<"pipe", "pipe", "inherit"> {
     this.denied = [...denied]
+    this.spawnedAt = Date.now()
     const child = (this.child = Bun.spawn([nativePath(this.o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true }))
     // `owner` for a helper from before there could be several phones, which knows that alone.
     this.send({ op: "init", name: this.o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: Boolean(this.accepting), denied })
@@ -124,7 +132,7 @@ export class Radio {
     radio.owners = [...owners]
     radio.offered = []
     radio.stages.clear()
-    radio.listening = []
+    radio.leftAll()
     Object.assign(radio.status, { radio: "starting", advertising: false, stage: "starting" })
     radio.spawn(denied)
   }
@@ -148,7 +156,6 @@ export class Radio {
           continue
         }
         if (m.event === "radio") {
-          this.ended = 0
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
         } else if (m.event === "advertising") this.status.advertising = true
@@ -181,7 +188,7 @@ export class Radio {
     }
     // A helper started again in its place (`restart`) says what there is from now on.
     if (child !== this.child) return
-    this.listening = []
+    this.leftAll()
     this.status.advertising = false
     if (["starting", "powered on", "unknown"].includes(this.status.radio)) this.status.radio = "the Bluetooth helper stopped"
     for (const done of this.pending.values()) done(false)
@@ -190,12 +197,22 @@ export class Radio {
     // longer seen over Bluetooth, and the iPhone finds no Manina to connect to (on our test Mac, after the helper
     // alone was stopped). Its phones reconnect by themselves, as after `restart`.
     if (this.stopped) return
+    if (Date.now() - this.spawnedAt >= HELPER_SETTLED_MS) this.ended = 0
     const wait = Math.min(30_000, 1000 * 2 ** this.ended++)
     setTimeout(() => {
       if (this.stopped || child !== this.child) return
       this.status.radio = "starting"
       this.spawn(this.denied)
     }, wait)
+  }
+
+  /**
+   * No phone listens any more because the helper ended or is started again: each one that listened is waited for
+   * as after a moment's sleep (`back`), since it links again by itself within seconds.
+   */
+  private leftAll() {
+    for (const id of this.listening) this.left.set(id, Date.now())
+    this.listening = []
   }
 
   /** A device paired while a window was open: the phone whose window it is may take it, unless it is another phone. */
@@ -276,10 +293,13 @@ export class Radio {
     return this.statusOf(owner).phone
   }
 
-  /** Send one input report to the device `to`; an InputError when the phone does not take it. */
-  async report(to: string | undefined, report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
+  /**
+   * Send one input report to the device `to`; an InputError when the phone does not take it. `owner`: the phone's
+   * device, to say how long it has been gone when `to` is none.
+   */
+  async report(to: string | undefined, report: 1 | 2 | 3, data: Uint8Array, owner?: string): Promise<void> {
     if (this.outdated) throw coded(new InputError(HELPER_OUTDATED), "helper_missing", "iphone.radio")
-    if (!to) throw coded(new InputError("the iPhone is not connected as a keyboard and pointer: wait ten seconds and try again; if it stays so, `manina doctor` says what to do"), "bluetooth_lost", "iphone.radio")
+    if (!to) throw coded(new InputError(this.notListening(owner)), "bluetooth_lost", "iphone.radio")
     const ticket = ++this.ticket
     const accepted = new Promise<boolean | undefined>((resolve) => {
       this.pending.set(ticket, resolve)
@@ -290,6 +310,15 @@ export class Radio {
     this.pending.delete(ticket)
     if (ok === undefined) throw coded(new InputError("Bluetooth acknowledgement timed out: look with `manina screen` (it may have been done), then try again"), "bluetooth_ack_timeout", "iphone.radio")
     if (!ok) throw coded(new InputError("Bluetooth report was not accepted"), "bluetooth_report_refused", "iphone.radio")
+  }
+
+  /** Why a report finds no phone: a moment's drop that outlasted the wait, or a phone gone for longer. */
+  private notListening(owner: string | undefined): string {
+    const left = owner === undefined ? undefined : this.left.get(owner)
+    if (left !== undefined && Date.now() - left <= LEFT_MS)
+      return "the iPhone is not connected as a keyboard and pointer (it dropped a moment ago and is not back yet): wait ten seconds and try again"
+    const since = left === undefined ? "" : ` (it left ${Math.max(1, Math.round((Date.now() - left) / 60_000))} min ago)`
+    return `the iPhone is not connected as a keyboard and pointer${since}: unlock it and keep it near this computer; if it stays so, \`manina doctor\` says what to do`
   }
 
   /** A phone is let go of: the radio stops with the last one. */
@@ -340,7 +369,8 @@ export class RadioView {
 
   /** Send one input report to this phone; an InputError when it does not take it. */
   async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
-    return this.radio.report(this.status.phone ?? (await this.radio.back(this.phone.owner(), this.backMs)), report, data)
+    const owner = this.phone.owner()
+    return this.radio.report(this.status.phone ?? (await this.radio.back(owner, this.backMs)), report, data, owner)
   }
 
   /** How long a report waits for this phone when it stopped listening a moment ago: LINK_BACK_MS, shorter in tests. */
