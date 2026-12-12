@@ -42,6 +42,12 @@ phone. Runs for as long as the server holds an iPhone. One JSON object per line 
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
 | `{"op":"stop"}` | Stop advertising and exit. |
 
+The helper keeps the link to each owner itself: one that ends while the phone listened is made again at once (an
+idle phone's Bluetooth may pause); one that ends before the phone listened (most likely it no longer has this
+computer's bond) is made again 1 s later, doubling to 30 s, until the phone listens. A helper that ends by itself
+is started again by the server 1 s later, doubling to 30 s; one that ran a minute first counts as working, and the
+next wait is 1 s again.
+
 `ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID; Windows: the
 device's `BluetoothLE#BluetoothLE…` id). The server only stores and compares it.
 

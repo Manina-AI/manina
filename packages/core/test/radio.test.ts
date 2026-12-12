@@ -159,3 +159,18 @@ done
   const sent = readFileSync(join(dir, "sleepy-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
   expect(sent.filter((m) => m.op === "hid").map((m) => m.to)).toEqual(["A", "A"])
 })
+
+test("a helper that says the radio is on and ends again is started again later each time, not every second", async () => {
+  writeFileSync(join(dir, "dying-helper"), `#!/bin/sh
+echo start >> "${dir}/dying-starts"
+echo '{"event":"radio","state":5}'
+exit 1
+`)
+  chmodSync(join(dir, "dying-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "dying-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  // Started at once, then after 1 s and 2 s more: three in 4.5 s (restarted every second, it was five).
+  await Bun.sleep(4500)
+  await a.stop()
+  expect(readFileSync(join(dir, "dying-starts"), "utf8").trim().split("\n")).toHaveLength(3)
+})

@@ -64,7 +64,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   // the phone is in range and awake, and is made again whenever the link goes.
   func reachPhone() {
     guard let cm, cm.state == .poweredOn else { return }
-    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil }
+    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil && Date() >= (reachAfter[$0] ?? .distantPast) }
     for p in cm.retrievePeripherals(withIdentifiers: ids) where held[p.identifier] == nil {
       held[p.identifier] = p
       cm.connect(p)
@@ -72,6 +72,13 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   /// Links to each phone that ended before it listened, one after another.
   var lost: [UUID: Int] = [:]
+  /// The phones that listened on the link that is up now: a link of theirs that ends was a drop, not a stale bond.
+  var listened: Set<UUID> = []
+  /// A phone that takes the link and drops it without listening is reached for later each time (1 s doubling to
+  /// 30 s; `failed` counts them until it listens), not again at once for as long as it does so. One that listened
+  /// is reached for at once.
+  var failed: [UUID: Int] = [:]
+  var reachAfter: [UUID: Date] = [:]
   var repaired: [UUID: Date] = [:]
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
     if owners.contains(p.identifier.uuidString) { emit(["event": "setup", "stage": "reached the iPhone"]) }
@@ -90,10 +97,15 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     let id = p.identifier
     held[id] = nil
     guard owners.contains(id.uuidString) else { return }
-    if ready(id) {
+    // Listened on this link (the unsubscription may be told before the link's end): it is a drop, not a stale bond.
+    if listened.remove(id) != nil || ready(id) {
       lost[id] = 0
+      failed[id] = nil
+      reachAfter[id] = nil
     } else {
       lost[id, default: 0] += 1
+      failed[id, default: 0] += 1
+      reachAfter[id] = Date().addingTimeInterval(min(30, pow(2, Double(failed[id]! - 1))))
       let unpair = NSSelectorFromString("unpairPeer:")
       if lost[id, default: 0] >= 3, Date().timeIntervalSince(repaired[id] ?? .distantPast) > 60,
         let a = centralAgent ?? agent, a.responds(to: unpair)
@@ -162,6 +174,11 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   var lastReady: [String]?
   func reportState(always: Bool = false) {
     let now = single ? [singlePhone()?.uuidString].compactMap { $0 } : subscriptions.keys.filter(ready).map(\.uuidString).sorted()
+    for id in subscriptions.keys where ready(id) {
+      listened.insert(id)
+      failed[id] = nil
+      reachAfter[id] = nil
+    }
     guard always || lastReady != now else { return }
     lastReady = now
     if single {
@@ -427,6 +444,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       cm = CBCentralManager(delegate: self, queue: .main)
     case "owners":
       owners = Set(m["ids"] as? [String] ?? [])
+      failed.removeAll()
+      reachAfter.removeAll()
       dropped()
       reachPhone()
     case "accept":
