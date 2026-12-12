@@ -62,7 +62,8 @@ computer there announced "Manina" first), with the names beside it not to choose
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
 config directory) runs on this computer, and says what to stop; `manina doctor` says the same. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair, and the first one that starts
-mirroring becomes the only one let in. While the steps are shown in `manina`, a window that ran out is opened again
+mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
+mirrored: after the window, a phone not yet mirrored is not let in. While the steps are shown in `manina`, a window that ran out is opened again
 by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
 nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
 the second.

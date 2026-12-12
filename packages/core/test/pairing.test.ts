@@ -139,6 +139,17 @@ test("pairing a phone that is paired and works: its device keeps its place, its 
   expect([main.fake.saved.owner, main.log.gone, main.log.denied]).toEqual(["A", 0, []])
 }, 20_000)
 
+test("a phone that pairs over Bluetooth late in the window still has two minutes to be mirrored", async () => {
+  write({ identity: MAIN.identity })
+  const main = phone("main", { listening: null, mirroring: false })
+  main.fake.pair()
+  await Bun.sleep(150_000)
+  expect(main.fake.status().pairingSeconds).toBe(30)
+  ;(main.fake as any).offered("X")
+  expect(main.fake.status().pairingSeconds).toBe(120)
+  ;(main.fake as any).closeWindow()
+})
+
 test("a new device in the window: a first miss of its pointer is only 'not yet'; the second turns it away and gives the phone back its own", async () => {
   write(MAIN)
   // The phone's own device does not listen (out of range): another that paired in the window takes its place.
