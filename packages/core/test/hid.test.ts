@@ -508,3 +508,19 @@ test("on a PC the read-back finds a run only in order: every character read, but
   expect(nearly("王玥", new Set(["玥"])).test("亡明")).toBe(true)
   expect(nearly("王悦", new Set()).test("王玥")).toBe(false)
 })
+
+test("on a PC, 玥 read as 明 is still taken when the bar read again at twice its size has a cell more that is not there", () =>
+  quick(async () => {
+    // Read again at twice its size, the bar had a 回 that is not there between two candidates (our test iPhone 15):
+    // two odd cells, and 玥 was never guessed.
+    const run = typist({ bars: { yue: ["月", "玥", "悦", "乐", "约", "越", "曰"] } })
+    const read = run.phone["read"].bind(run.phone) as () => Promise<Token[]>
+    const misread = async () => (await read()).map((t) => ({ ...t, text: t.text.replaceAll("玥", "明") }))
+    const again = async () => {
+      const bar = candidates(await misread())
+      return [...bar.slice(0, 1), box("回", bar[0]!.right, bar[0]!.right + 0.02), ...bar.slice(1)]
+    }
+    Object.assign(run.phone, { pc: true, pcLook: async () => "pinyin", read: misread, readSharp: misread, barAgain: again })
+    expect(await run.phone.type("玥")).toBe("typed 玥, not confirmed on screen")
+    expect(run.state.field).toBe("玥")
+  }))
