@@ -81,6 +81,8 @@ export interface RunOptions {
 export interface RunStats {
   failure_code: FailureCode
   failure_stage: Stage
+  /** Last part of the step reached before the run stopped. */
+  last_phase?: Phase
   error_class: ErrorClass
   /** 0 when no model answered with one. */
   http_status: number
@@ -658,6 +660,7 @@ class Loop {
     const c = this.counts
     c.failure_code = failure.code
     c.failure_stage = failure.stage
+    if (status === "stopped") c.last_phase = this.phase
     c.error_class = failure.errorClass ?? "none"
     c.http_status = failure.status ?? 0
     c.call_retries = failure.retries ?? 0

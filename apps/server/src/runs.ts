@@ -42,6 +42,8 @@ interface Live {
   events: ServerEvent[]
   listeners: Set<(event: ServerEvent) => void>
   stop: AbortController
+  stoppedBy?: "client" | "shutdown"
+  waitingAtStop?: boolean
   /** The question that waits for an answer. */
   pending?: { id: number; answer: (yes: boolean) => void }
   result?: RunResult
@@ -198,7 +200,10 @@ export class Runs {
         live.pending = { id, answer }
         push({ type: "ask", id, question, final })
       })
-    live.stop.signal.addEventListener("abort", () => live.pending?.answer(false))
+    live.stop.signal.addEventListener("abort", () => {
+      live.waitingAtStop = Boolean(live.pending)
+      live.pending?.answer(false)
+    })
     // What it says while it goes, after how many steps, kept with it; the lines the server logs meanwhile start with its short id.
     const notes: RunNote[] = []
     let stepsSoFar = 0
@@ -245,7 +250,13 @@ export class Runs {
         // Kept with the run, for `manina feedback` to say.
         if (outcome && result.status !== "done") result.failure = outcome.failure_code
         saveRun(result)
-        if (outcome) stat("run_ended", outcome)
+        if (outcome) stat("run_ended", {
+          ...outcome,
+          ...(result.status === "stopped" && {
+            stop_source: live.stoppedBy ?? "unknown",
+            last_phase: live.waitingAtStop ? "question" : counted?.last_phase ?? "unknown",
+          }),
+        })
         const problem = await syncRun(result, device.source, request.intentId)
         if (problem) push({ type: "note", text: problem })
         for (const text of late) push({ type: "note", text: "the run ended before it took up your message: " + text })
@@ -358,6 +369,7 @@ export class Runs {
   stop(live: Live): RunStopped {
     if (live.result) return { stopped: false, status: live.result.status }
     if (live.stop.signal.aborted) return { stopped: false, status: "stopping" }
+    live.stoppedBy = "client"
     corrected(live, "stop")
     live.stop.abort()
     return { stopped: true }
@@ -388,7 +400,10 @@ export class Runs {
   /** Stop every run, and wait for them to end. */
   async stopAll(): Promise<void> {
     const going = [...this.runs.values()].filter((live) => !live.result)
-    for (const live of going) live.stop.abort()
+    for (const live of going) {
+      live.stoppedBy ??= "shutdown"
+      live.stop.abort()
+    }
     await Promise.allSettled(going.map((live) => live.finished))
   }
 }

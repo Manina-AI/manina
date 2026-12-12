@@ -143,3 +143,15 @@ test("a run that ends in an error sends the same stats too, and keeps the calls 
   expect(timeless(told.stats)).toEqual(ERROR)
   expect(told.result.calls).toEqual({ act: 3, locate: 1, plan: 1, replan: 0, check: 0, type: 1, open: 1, act_ids: [id(1), id(2)], balance_micro_usd: { first: 4700, last: 4400 }, free_credit_micro_usd: { first: 0, last: 0 } })
 }, 20_000)
+
+test("a client stop and a server shutdown are distinguishable even when shutdown follows a stop", async () => {
+  for (const source of ["client", "shutdown"]) {
+    const from = sent.length
+    const runs = new Runs({ pickDevice: async () => iphone(() => brain(false)), resolveBrain: () => brain(false) })
+    const live = await runs.start({ goal: "g" }, { way: "run", agent: "none" })
+    if (source === "client") runs.stop(live)
+    await runs.stopAll()
+    const ends = sent.slice(from).filter(([event]) => event === "run_ended")
+    expect(ends.map(([, props]) => [props.status, props.stop_source])).toEqual([["stopped", source]])
+  }
+})
