@@ -833,6 +833,18 @@ test("iPhone: the same place tapped four times for one step, the planner checks 
   expect(result.steps.map((step) => [step.op, Boolean(step.at)])).toEqual([["TAP", true], ["TAP", true], ["TAP", true], ["TAP", true], ["CHECK", false]])
 })
 
+test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says to unlock it, instead of checking or replanning", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", act: async () => answer({ step: "step 1", step_text: "Tap", point: { x: 100, y: 800 }, present_prob: 0.9 }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. A\n2. B") }
+  const result = await run({ actor, planner }, { ...device, locked: async () => true }, { goal: "g", maxSteps: 20, mode: "auto" })
+  expect(result.status).toBe("needs")
+  expect(result.text).toBe("the iPhone is locked: unlock it on the phone, then give the task again")
+  expect(did).toHaveLength(4)
+  expect(asked).toEqual(["plan"])
+})
+
 // On the real phone (2026-12-08): a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps.
 test("iPhone: one step of the plan swiped eight times, the planner checks the screen before a ninth", async () => {
   const { device, did } = phone(true, "iphone")

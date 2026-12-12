@@ -88,6 +88,8 @@ export interface Device {
    * Camera), which no tap of the pointer answers; undefined when there is none.
    */
   blocked?(signal?: AbortSignal): Promise<string | undefined>
+  /** iPhone: whether the screen now is the Lock Screen or its passcode, which only the person can get past. */
+  locked?(signal?: AbortSignal): Promise<boolean>
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
   /** A note when the text went in but could not all be confirmed on the screen (an iPhone on a PC). */
