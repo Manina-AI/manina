@@ -57,6 +57,12 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+或者用 [Homebrew](https://brew.sh)（macOS 或 Linux；用 `brew upgrade manina` 更新）：
+
+```sh
+brew install Manina-AI/tap/manina
+```
+
 在 Windows 10 或 11（x64）上，在 PowerShell 里：
 
 ```powershell

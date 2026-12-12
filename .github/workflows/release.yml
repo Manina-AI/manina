@@ -453,3 +453,43 @@ jobs:
     permissions:
       contents: read
       id-token: write
+
+  # Formula/manina.rb in Manina-AI/homebrew-tap at this version (brew install Manina-AI/tap/manina): the tap's
+  # scripts/bump.sh writes it from this release's SHA256SUMS. A stable release only. It pushes with HOMEBREW_TAP_TOKEN,
+  # a fine-grained token for Manina-AI/homebrew-tap alone with Contents read and write; without it, it says so and
+  # leaves the formula as it was.
+  bump_homebrew:
+    name: Update the Homebrew formula
+    needs: [preflight, release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - if: env.TOKEN == ''
+        run: echo "::warning::HOMEBREW_TAP_TOKEN is not set, so Manina-AI/homebrew-tap still has the previous version"
+      - if: env.TOKEN != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: sha256sums
+      - if: env.TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: Manina-AI/homebrew-tap
+          token: ${{ env.TOKEN }}
+          path: homebrew-tap
+      - if: env.TOKEN != ''
+        name: Write and push the formula
+        working-directory: homebrew-tap
+        run: |
+          version="${{ needs.preflight.outputs.version }}"
+          sh scripts/bump.sh "$version" ../SHA256SUMS
+          if git diff --quiet; then echo "the formula is already at $version"; exit 0; fi
+          git diff
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "manina $version"
+          git push origin HEAD:main
