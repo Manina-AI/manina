@@ -143,7 +143,7 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
     },
   })
   try {
-    open(`${env.site}/cli/login?port=${server.port}&state=${state}&kinds=firebase,manina`)
+    open(`${env.site}/cli/login?port=${server.port}&state=${state}&kinds=firebase,manina&from=cli`)
     const account = await Promise.race([
       posted,
       new Promise<never>((_, reject) => {

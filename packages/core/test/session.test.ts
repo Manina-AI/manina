@@ -42,6 +42,7 @@ async function signIn(fields: Record<string, string>) {
 test("email or GitHub sign-in: the site's session token is kept and buys the access token", async () => {
   const { session, opened } = await signIn({ token_kind: "manina", session_token: "good", email: "person@example.com" })
   expect(new URL(opened()).searchParams.get("kinds")).toBe("firebase,manina")
+  expect(new URL(opened()).searchParams.get("from")).toBe("cli")
   expect(await session.token()).toBe("access-1")
   expect(refreshes.at(-1)).toEqual({ sessionToken: "good" })
   expect(account()).toMatchObject({ tokenKind: "manina", refresh: "good", firebaseApiKey: "", email: "person@example.com" })
