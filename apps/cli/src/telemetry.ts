@@ -222,13 +222,14 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
      * Say once, before anything is sent, that stats are sent and how to turn them off. It is saved as shown
      * only once it was: a notice that could not be written is shown again, and nothing is sent meanwhile.
      */
-    notice(say: (text: string) => void = (text) => writeFileSync(2, text)) {
+    notice(say: (text: string) => void = (text) => writeFileSync(2, text), installerNotice?: string) {
       if (offBecause()) return
       const at = now()
       try {
         const file = read(at)
         if ("broken" in file || ("state" in file && (file.state.off || seen(file.state) >= NOTICE_VERSION))) return
-        say(NOTICE)
+        // Only the installer that already printed this revision covers first use.
+        if (installerNotice !== String(NOTICE_VERSION)) say(NOTICE)
         locked(() => {
           const file = read(at)
           if ("broken" in file) return
@@ -351,7 +352,7 @@ const stats = makeStats({ key: KEY, deliver: spawnSender, recall: recallSenders,
 /** Only the fixed words declared for install_ended pass track's checks. No first run or active day yet. */
 export function installEnded(kind: string, script: string, failure?: string) {
   if (stats.offBecause()) return
-  stats.notice()
+  stats.notice(undefined, process.env.MANINA_INSTALL_NOTICE)
   stats.track("install_ended", { kind, script, ...(failure ? { result: "failed", failure_code: failure } : { result: "succeeded" }) })
   stats.flush()
 }

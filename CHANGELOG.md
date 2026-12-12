@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The shell and PowerShell installers explain anonymous install and usage stats once before downloading.
+  Starting Manina immediately afterwards no longer repeats the notice.
+
 ## 0.2.16 · 2026-12-12
 
 - A run unsure of going to the Home Screen asks "Manina isn't sure: HOME ... Do it?" as it does for a tap, and presses
