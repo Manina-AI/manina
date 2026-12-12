@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The remote guide says that a goal ends on the screen that shows it done (a goal that types and then goes Home can
+  never be seen done, and the run goes round), and that turning on Airplane Mode or off Wi-Fi ends an iPhone's
+  mirroring.
 - A run that ends because Manina's model did not answer in time says which call and how long it waited
   (`/v1/act, waited 30 s`), that the answer was slow or lost rather than a problem of the task, and has
   `"retryable": true`, as a moment of Manina's service being unavailable does too.
