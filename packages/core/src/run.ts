@@ -781,7 +781,12 @@ class Loop {
           if (!this.stopped) {
             // A network error says the host it could not reach, and that the run can be started again.
             const net = unreachable(error)
-            this.end("error", net ? new UnreachableError(net.host, net.code).message : (error as Error).message, describeFailure(error, PHASES[this.phase]))
+            const failure = describeFailure(error, PHASES[this.phase])
+            // The phone's screen stopped coming here (an iPhone's mirroring ended): a person has to bring it back, and
+            // the run is left to them, said so, rather than an error (on the real phone, Airplane Mode turned on by
+            // the task cut the Wi-Fi that carries an iPhone's screen).
+            if (failure.code === "mirroring_lost") this.end("needs", `${(error as Error).message}. The phone's screen stopped coming to this computer: an iPhone's mirroring ends when its Wi-Fi goes off (Airplane Mode, Wi-Fi off)`, failure)
+            else this.end("error", net ? new UnreachableError(net.host, net.code).message : (error as Error).message, failure)
             if (net) this.result.retryable = true
             this.o.onError?.(error)
           }
