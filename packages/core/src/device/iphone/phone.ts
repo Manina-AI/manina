@@ -2112,6 +2112,7 @@ export class IPhone implements Device {
    */
   private async setKeyboard(want: "english" | "pinyin", confirm = false): Promise<boolean> {
     if (this.keyboardNow === want) return true
+    logLine(`keyboard ${want} wanted, now ${this.keyboardNow ?? "unknown"}${confirm ? ", to be read" : ""}`)
     const known = this.hops.get(`${this.keyboardNow}>${want}`)
     if (known && !confirm) {
       // Within one text the keyboard is where this left it, and the way to the other is known: no reading,
@@ -2121,6 +2122,7 @@ export class IPhone implements Device {
         await Bun.sleep(300)
       }
       await Bun.sleep(500)
+      logLine(`keyboard ${this.keyboardNow} to ${want} by ${known} known press(es), not read`)
       this.keyboardNow = want
       return true
     }
@@ -2181,6 +2183,7 @@ export class IPhone implements Device {
       const presses = counts[tried] ?? 0
       if (now === want) {
         if (tried === 1) this.hops.set(`${start}>${want}`, 1)
+        logLine(`keyboard ${want}: read ${start} first${seen.length ? `, after presses ${seen.join(" ")}` : ""}`)
         this.keyboardNow = want
         return true
       }
@@ -2272,8 +2275,13 @@ export class IPhone implements Device {
    */
   async type(text: string): Promise<string | undefined> {
     this.typing = true
+    // Not the text itself: a password is typed here too. The Chinese parts are named in the lines that follow.
+    logLine(`typing ${[...text].length} characters`)
     try {
       return await this.typeText(text)
+    } catch (error) {
+      logLine(`typing failed: ${codeOf(error)?.code ?? "error"}`)
+      throw error
     } finally {
       this.typing = false
     }
@@ -2344,6 +2352,7 @@ export class IPhone implements Device {
         throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
       }
       await this.input("type " + letters(piece))
+      logLine(`typing ${piece}: keyed ${letters(piece)} on ${this.pc ? "a PC" : "a Mac"}`)
       let wanted = piece
       let mended = false
       let alone = false // the first character of what is wanted was keyed by itself
@@ -2373,7 +2382,9 @@ export class IPhone implements Device {
           tokens = tokens.concat(larger)
         }
         if (wanted === piece && !alone && !composing(tokens, piece)) {
-          logLine(`typing ${piece}: its letters went in as letters (bar ${candidates(tokens).map((t) => t.text).join(" ") || "none"})`)
+          const over = keysTop(tokens)
+          const near = over === undefined ? [] : tokens.filter((t) => t.bottom <= over + 0.01 && t.top >= over - 0.15)
+          logLine(`typing ${piece}: its letters went in as letters (bar ${candidates(tokens).map((t) => t.text).join(" ") || "none"}; over the keys ${near.map((t) => `${t.text}@${t.left.toFixed(2)},${t.top.toFixed(2)}`).join(" ") || "nothing"}, keys at ${over?.toFixed(2) ?? "?"})`)
           // The letters went in as letters: the keyboard was not pinyin after all (a change taken as known, or a
           // keyboard misread). They are deleted, and the keyboard looked at afresh before keying the run once more.
           for (let i = 0; i < letters(piece).length; i++) await this.input("key backspace")
@@ -2395,10 +2406,12 @@ export class IPhone implements Device {
             const chars = [...wanted]
             const tail = chars.slice(1).map((_, i) => chars.slice(i + 1).join("")).find((rest) => shown.includes(letters(rest)))
             if (tail) {
+              logLine(`typing ${piece}: read short, ${tail} still composing`)
               wanted = tail
               continue
             }
             mended = true
+            logLine(`typing ${piece}: ${letters(wanted)} not read composing (screen ${shown.slice(0, 80)}), one backspace and keyed again`)
             await this.input("key backspace")
             await this.input("type " + letters(wanted))
             continue
@@ -2419,6 +2432,7 @@ export class IPhone implements Device {
           taken = undefined
         }
         const bar = candidates(tokens)
+        logLine(`typing ${piece}: wanted ${wanted}${alone ? " (first keyed alone)" : ""}, bar ${bar.map((t) => `${t.text}@${t.left.toFixed(2)}`).join(" ") || "none"}`)
         // One character composing by itself: the first of a run that no candidate began, or the last of a run whose
         // start was taken (玥 was not looked for in a bar read as "玥悦约月", as it was when keyed alone).
         const single = alone || [...wanted].length === 1
@@ -2456,6 +2470,7 @@ export class IPhone implements Device {
           // On a PC, Esc and the first character's letters keyed again, as before: Backspace there left the letters
           // in the text as letters (our test iPhone 15).
           alone = true
+          logLine(`typing ${piece}: no candidate begins ${wanted}, its first character keyed alone`)
           if (this.pc) {
             await this.input("key esc")
             await this.input("type " + letters([...wanted][0]!))
@@ -2482,9 +2497,11 @@ export class IPhone implements Device {
         // Also tap before switching for a space and an English word. Space followed immediately by
         // Ctrl+Space left the syllables in Notes (ceshimanina instead of 测试 manina).
         if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped && !reread && !beforeEnglish(i + 1)) {
+          logLine(`typing ${piece}: ${found.token.text} taken with Space`)
           await this.input("key space")
           spaced = found.token.text
         } else {
+          logLine(`typing ${piece}: ${found.token.text} tapped at ${found.token.left.toFixed(2)},${found.token.top.toFixed(2)}${panel ? " in the panel" : ""}`)
           await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
           tapped = true
           // A cell of the panel missed leaves the panel open (its tabs 部首, 笔画 still showing), and everything typed
@@ -2523,6 +2540,10 @@ export class IPhone implements Device {
       return tokens.filter((t) => !onBar.has(t))
     }
     let missing = lost(unbarred(after))
+    // The Chinese read, and its pinyin left as letters, where they are: a run whose candidate was not taken shows here.
+    const keyedAs = pieces.filter(([kind]) => kind === "han").map(([, piece]) => letters(piece))
+    const ours = (t: Token) => /[㐀-䶿一-鿿]/.test(t.text) || keyedAs.some((keys) => t.text.toLowerCase().replace(/\s+/g, "").includes(keys))
+    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.join(", ")}` : ""}`)
     // The Space that took the last candidate was once lost (on our test iPhone 15): its letters still composing, it is
     // pressed again.
     const composed = (tokens: Token[]) => tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
