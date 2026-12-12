@@ -16,6 +16,10 @@
 - A run's question that only someone at the phone can answer ("Needs you: ... Do it on the phone, then continue?") says
   so with `"onPhone": true` in `GET /runs/:id` and in the `ask` event. The remote guide says what an agent that cannot
   touch the phone does with it: answer no, or send what to do instead with `POST /runs/:id/message` and then answer.
+- The remote guide (`manina remote setup`'s link, `GET /docs`) writes the token once, in an `export MANINA_TOKEN=...`
+  line, and every example reads it from `$MANINA_TOKEN` instead of carrying it. It suggests `"mode": "auto"` with
+  `"attended": true` for fewer questions, says to check the screen before reporting a run's `done`, and says that a
+  step's `text` is the plan step it worked on while `op` and `at` are what it did.
 - An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
   `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
   Manina AI API.
