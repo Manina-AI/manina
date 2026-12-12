@@ -4,8 +4,8 @@ A coding agent (Claude Code, Codex) has two ways to use the phone. The one the s
 first: it plans the route itself and hands its steps to `manina run --steps` on the Manina account, where Manina's
 own model decides and does each step (or only the goal, when it cannot know the route). Or it uses the phone
 itself: it looks at the screen and decides, and `manina` does what it says; signed in, a tap goes through
-`find --tap` (Manina-4B-Lite finds the target), otherwise the agent reads places off `screen` itself. This document is about the
-second way, which two things make up:
+`find --tap` (Manina-4B-Lite finds the target). If you choose to continue without an account or run out of credit,
+the agent reads places off `screen` itself. This document covers the second way.
 
 - **The commands** `screen`, `tap`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait`
   (`apps/cli/src/phone.ts`, `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`,

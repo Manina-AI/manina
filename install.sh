@@ -97,7 +97,16 @@ valid_version() {
   return 0
 }
 
+# Let a working release handle opt-outs, notice, validation and delivery. Older releases lack this command.
+install_ended() {
+  case "${DO_NOT_TRACK:-0}" in 0) ;; *) return 0 ;; esac
+  [ -x "$home/bin/manina" ] && [ -r "$home/current-version" ] || return 0
+  case "$(cat "$home/current-version")" in 0.2.[0-9]|0.2.1[0-3]) return 0 ;; esac
+  "$home/bin/manina" __install-ended "$kind" sh "$failure" </dev/null >/dev/null || :
+}
+
 main() {
+  say "Manina reports anonymous install type and outcome when stats are on. Set DO_NOT_TRACK=1 before installing to opt out."
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
@@ -136,24 +145,32 @@ main() {
   fi
 
   home=${MANINA_HOME:-$HOME/.manina}
+  if [ ! -f "$home/managed-install.json" ]; then kind=new
+  elif [ "${MANINA_INSTALL_REASON:-}" = update ]; then kind=update
+  else kind=reinstall
+  fi
   mkdir -p "$home/staging" "$home/versions" "$home/bin"
   stage=$(mktemp -d "$home/staging/install-XXXXXX")
   # The staging folder goes however this ends, the lock when it is this script's, and the exit status stays.
   lock=
   # shellcheck disable=SC2154 # status is set in the trap itself
-  trap 'status=$?; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
+  failure=download
+  trap 'status=$?; if [ "$status" -ne 0 ] && [ -n "$failure" ]; then install_ended; fi; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
   trap 'exit 1' INT TERM
 
   say "Downloading manina cli${shown:+ $shown}..."
   fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
   fetch "$base/$archive" "$stage/$archive" bar
+  failure=checksum
   sum=$(awk -v file="$archive" '$2 == file { print $1 }' "$stage/SHA256SUMS")
   [ -n "$sum" ] || fail "the release's SHA256SUMS does not list $archive"
   [ "$(sha256 "$stage/$archive")" = "$sum" ] || fail "$archive does not match the release's SHA256SUMS: nothing was installed"
 
+  failure=unpack
   mkdir "$stage/version"
   tar -xzf "$stage/$archive" -C "$stage/version" || fail "could not unpack $archive"
   rm -f "$stage/$archive"
+  failure=probe
   version_of "$stage/version/$name/manina" || fail "the downloaded program did not run on this computer ($probe_error)"
   version=$said
   valid_version "$version" || fail "the downloaded program says it is \"$version\", which is not a version"
@@ -162,6 +179,7 @@ main() {
   fi
 
   # `manina update` takes the same lock: what is in versions/ and what current-version names change under it only.
+  failure=install
   take_lock "$home/update.lock"
 
   # A version's folder is made once, whole, and only tried after that.
@@ -201,6 +219,8 @@ main() {
   fi
 
   say "Installed manina $version."
+  failure=
+  install_ended
   # ~/.local/bin is put on the PATH in the shell's startup file, as Windows' installer does with its own folder: a
   # new terminal then finds manina. MANINA_NO_MODIFY_PATH=1, or a shell or file this cannot write, says how instead.
   fresh=

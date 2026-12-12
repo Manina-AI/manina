@@ -1869,7 +1869,28 @@ export class IPhone implements Device {
    * Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. An app with an English
    * name (spotlightName) is searched by it, and by the name it was asked by only when that finds no app.
    */
-  async open(app: string, signal?: AbortSignal): Promise<void> {
+  async open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void> {
+    await this.launch(app, signal)
+    // Settings can resume in General > About. Its Bluetooth address is not the Bluetooth row to open.
+    // Leave only recognised pages, only for a route explicitly starting with a Settings root row.
+    if (!/^(settings|设置)$/i.test(app.trim()) || !nextStep) return
+    const target = /^(?:tap |open |select |点击|轻点|打开|进入)\s*(bluetooth|蓝牙|battery|电池|wi-fi|无线局域网|general|通用)[.。]?$/i.exec(nextStep.trim())?.[1]
+    if (!target) return
+    for (let depth = 0; depth < 2; depth++) {
+      await Bun.sleep(850)
+      signal?.throwIfAborted()
+      const tokens = await this.read()
+      if (permissionAlert(tokens)) return
+      const title = tokens.find((t) =>
+        t.top < 0.14 && Math.abs((t.left + t.right) / 2 - 0.5) < 0.1 && /^(about|关于本机|general|通用)$/i.test(t.text.trim()),
+      )
+      if (!title || (/^(general|通用)$/i.test(title.text.trim()) && /^(general|通用)$/i.test(target))) return
+      // These are navigation lists. Use the system back gesture without a model lookup for the arrow.
+      await this.goBack(undefined, signal)
+    }
+  }
+
+  private async launch(app: string, signal?: AbortSignal): Promise<void> {
     const english = spotlightName(app)
     // Asked by the English name already: its icon on a phone in Chinese may carry the Chinese one.
     const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase())
@@ -2054,10 +2075,10 @@ export class IPhone implements Device {
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
    * distance is one wait.
    */
-  private async setKeyboard(want: "english" | "pinyin"): Promise<boolean> {
+  private async setKeyboard(want: "english" | "pinyin", confirm = false): Promise<boolean> {
     if (this.keyboardNow === want) return true
     const known = this.hops.get(`${this.keyboardNow}>${want}`)
-    if (known) {
+    if (known && !confirm) {
       // Within one text the keyboard is where this left it, and the way to the other is known: no reading,
       // and no waiting for the list to go (the read-back at the end checks the text).
       for (let i = 0; i < known; i++) {
@@ -2254,15 +2275,20 @@ export class IPhone implements Device {
     let spaced: string | undefined // the candidate last taken with Space
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
     const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
+    const beforeEnglish = (i: number) => pieces[i - 1]?.[0] === "han" && /^ +$/.test(pieces[i]?.[1] ?? "") && pieces[i + 1]?.[0] === "latin"
     for (const [i, [kind, piece]] of pieces.entries()) {
-      if (kind === "plain") {
-        await keyed(i, piece) // ASCII marks and digits go in as they are on either keyboard
+      // Space immediately after a candidate can be taken by the pinyin keyboard: Notes held 测试manina.
+      // When switching to English anyway, switch before the separating space.
+      const separator = kind === "plain" && beforeEnglish(i)
+      if (kind === "plain" && !separator) {
+        await keyed(i, piece)
         continue
       }
-      if (kind === "latin") {
-        // On the English keyboard: on pinyin, Return committed "Mac" as "Ma车" once a candidate had been
-        // taken with the keys before it.
-        if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+      if (kind === "latin" || separator) {
+        // For a leading space, wait for the candidate and check the keyboard after its menu closes.
+        // With the shortcut learnt on a previous run, Notes took the letters but dropped their space.
+        if (separator) await Bun.sleep(600)
+        if (!(await this.setKeyboard("english", separator))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
         await keyed(i, piece)
         continue
       }
@@ -2286,6 +2312,14 @@ export class IPhone implements Device {
         if (wanted === piece && !composing(tokens, keyedNow)) {
           await Bun.sleep(600)
           tokens = await this.read()
+        }
+        // In Notes on an iPhone 15 Pro Max, Vision missed 测试 twice on the full screen. At 2x it
+        // sometimes saw only the far end of the bar. Try 1.5x first, before erasing the syllables.
+        const reread = !this.pc && wanted === piece && !alone && !composing(tokens, piece)
+        if (reread) {
+          const larger = await this.barAgain(tokens, 1.5)
+          if (!choose(larger, piece)) larger.push(...(await this.barAgain(tokens, 2)))
+          tokens = tokens.concat(larger)
         }
         if (wanted === piece && !alone && !composing(tokens, piece)) {
           logLine(`typing ${piece}: its letters went in as letters (bar ${candidates(tokens).map((t) => t.text).join(" ") || "none"})`)
@@ -2389,7 +2423,10 @@ export class IPhone implements Device {
         // tapped, Space moves the highlight on instead: from then on each is tapped. An emoji OCR does not
         // read can sit before the first candidate read: then it is tapped, not keyed.
         spaced = undefined
-        if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped) {
+        // On the bar recovered above, Space highlighted 测试 and a second Space moved on to 测试个.
+        // Also tap before switching for a space and an English word. Space followed immediately by
+        // Ctrl+Space left the syllables in Notes (ceshimanina instead of 测试 manina).
+        if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped && !reread && !beforeEnglish(i + 1)) {
           await this.input("key space")
           spaced = found.token.text
         } else {
@@ -2476,7 +2513,7 @@ export class IPhone implements Device {
     const step = tall / 2
     for (let top = row * gray.height - tall / 2; top + step < gray.height; top += step) {
       // At three times its size on a PC: at twice, 岳 was read as 囱 (on our test phone).
-      const strip = await this.readStrip(gray, top, top + tall, 3)
+      const strip = await this.readStrip(gray, top, top + tall, this.pc ? 3 : 1)
       const inMiddle = strip.filter((t) => Math.abs((t.top + t.bottom) / 2 - 0.5) <= 0.25 + 1e-9)
       const placed = inMiddle.map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
       const found = chooseChar(placed, char)
@@ -2492,11 +2529,11 @@ export class IPhone implements Device {
    * The text on rows `top` to `bottom` (pixels) of a picture alone; on a PC at twice their size, where its text
    * recognition misread small characters (王 as 亡, on our test phone).
    */
-  private async readStrip(gray: Gray, top: number, bottom: number, scale = 2): Promise<Token[]> {
+  private async readStrip(gray: Gray, top: number, bottom: number, scale = this.pc ? 2 : 1): Promise<Token[]> {
     const png = pngOfRows(gray, top, bottom)
-    if (!this.pc) return this.textOn(png)
+    if (scale === 1) return this.textOn(png)
     const rows = Math.max(1, Math.min(gray.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top)))
-    return this.textOn(await new Bun.Image(png).resize(gray.width * scale, rows * scale, { fit: "fill" }).png().bytes())
+    return this.textOn(await new Bun.Image(png).resize(Math.round(gray.width * scale), Math.round(rows * scale), { fit: "fill" }).png().bytes())
   }
 
   /** The whole screen read at twice its size on a PC (`readStrip`), in fractions of the screen as `read` gives them. */
@@ -2505,13 +2542,13 @@ export class IPhone implements Device {
     return this.readStrip(gray, 0, gray.height)
   }
 
-  /** On a PC, the bar of candidates over the keys read again by itself, at twice its size (`readStrip`). */
-  private async barAgain(tokens: Token[]): Promise<Token[]> {
+  /** Read the candidate bar on its own, mapping boxes back to the screen. */
+  private async barAgain(tokens: Token[], scale?: number): Promise<Token[]> {
     const keys = keysTop(tokens)
     if (keys === undefined) return []
     const gray = await this.gray(await this.frame())
     const [top, bottom] = [(keys - 0.075) * gray.height, (keys - 0.005) * gray.height]
-    const strip = await this.readStrip(gray, top, bottom)
+    const strip = await this.readStrip(gray, top, bottom, scale)
     const tall = bottom - top
     return strip
       .map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))

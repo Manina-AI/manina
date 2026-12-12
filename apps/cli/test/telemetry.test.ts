@@ -66,6 +66,18 @@ test("turned off by the environment or by `manina telemetry off`, nothing is not
   expect(s.bodies).toEqual([])
 })
 
+test("an install reports only its outcome and leaves first use to the first command", () => {
+  const s = stats()
+  s.notice(() => {})
+  s.track("install_ended", { kind: "new", script: "sh", result: "succeeded" })
+  s.flush()
+  expect(s.sent().map((e) => e.event)).toEqual(["install_ended"])
+  s.track("cli_command", command)
+  s.flush()
+  expect(s.sent().map((e) => e.event)).toEqual(["install_ended", "active_day", "funnel", "cli_command"])
+  expect(s.sent()[2]!.properties.step).toBe("first_run")
+})
+
 test("nothing is sent before the notice was shown in a terminal, and the notice is shown once", () => {
   const s = stats()
   // The server notes this before any command said so: it is dropped.

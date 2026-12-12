@@ -16,6 +16,7 @@
 # Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
 # typed in.
 & {
+    Write-Host 'Manina reports anonymous install type and outcome when stats are on. Set DO_NOT_TRACK=1 before installing to opt out.'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
     # A throw, not exit: exit would close that window.
@@ -35,22 +36,35 @@
     else { $base = 'https://github.com/Manina-AI/manina/releases/latest/download' }
     $home_ = if ($env:MANINA_HOME) { $env:MANINA_HOME } else { Join-Path $HOME '.manina' }
     foreach ($dir in 'staging', 'versions', 'bin') { New-Item -ItemType Directory -Force (Join-Path $home_ $dir) | Out-Null }
+    $kind = if (-not (Test-Path (Join-Path $home_ 'managed-install.json'))) { 'new' } elseif ($env:MANINA_INSTALL_REASON -eq 'update') { 'update' } else { 'reinstall' }
+    function InstallEnded($reason) {
+        if ($env:DO_NOT_TRACK -and $env:DO_NOT_TRACK -ne '0') { return }
+        try {
+            $current = Get-Content (Join-Path $home_ 'current-version') -ErrorAction Stop
+            if ($current -match '^0\.2\.(\d|1[0-3])$') { return }
+            & (Join-Path $home_ 'bin\manina.cmd') __install-ended $kind ps1 $reason | Out-Null
+        } catch {} # An install must work even when stats do not.
+    }
     $stage = Join-Path $home_ "staging\install-$PID"
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $stage | Out-Null
     try {
+        $failure = 'download'
         Write-Host 'Downloading...'
         try {
             Invoke-WebRequest "$base/SHA256SUMS" -OutFile "$stage\SHA256SUMS" -UseBasicParsing
             Invoke-WebRequest "$base/$archive" -OutFile "$stage\$archive" -UseBasicParsing
         } catch { Fail "could not download from ${base}: $($_.Exception.Message)" }
+        $failure = 'checksum'
         $sum = (Get-Content "$stage\SHA256SUMS" | ForEach-Object { $f = -split $_; if ($f[1] -eq $archive) { $f[0] } }) | Select-Object -First 1
         if (-not $sum) { Fail "the release's SHA256SUMS does not list $archive" }
         if ((Get-FileHash "$stage\$archive" -Algorithm SHA256).Hash -ne $sum) { Fail "$archive does not match the release's SHA256SUMS: nothing was installed" }
+        $failure = 'unpack'
         # Windows' own tar.exe opens the zip, much faster than Expand-Archive.
         & "$env:SystemRoot\System32\tar.exe" -xf "$stage\$archive" -C $stage
         if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
         Remove-Item "$stage\$archive"
+        $failure = 'probe'
         # Set for this one run, then put back as they were.
         $kept = $env:MANINA_TELEMETRY, $env:MANINA_NO_UPDATE_CHECK
         $env:MANINA_TELEMETRY = '0'; $env:MANINA_NO_UPDATE_CHECK = '1'
@@ -60,6 +74,7 @@
         $version = $Matches[1]
         if ($wanted -and $version -ne $wanted) { Fail "the release v$wanted holds manina $version" }
 
+        $failure = 'install'
         # One move of a folder holding the program, so a failed move leaves no half-made version behind.
         $target = Join-Path $home_ "versions\$version"
         if (-not (Test-Path "$target\$name\manina.exe")) {
@@ -71,6 +86,9 @@
         Set-Content "$stage\current-version" $version -Encoding ascii -NoNewline
         Move-Item -Force "$stage\current-version" (Join-Path $home_ 'current-version')
         Set-Content (Join-Path $home_ 'managed-install.json') '{"kind":"manina-managed-install","schemaVersion":1,"layout":"versions-v1"}' -Encoding ascii
+    } catch {
+        InstallEnded $failure
+        throw
     } finally { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
 
     # The command: runs the version current-version names, so an update needs no new command, and says where the
@@ -89,6 +107,7 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
     }
     $env:Path = "$env:Path;$bin"
     Write-Host "Installed manina $version in $home_."
+    InstallEnded
     # Another manina found first on the PATH (an older build) would run instead of this one: said loudly, with the fix.
     $first = Get-Command manina -All -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($first -and $first.Source -and ((Split-Path $first.Source -Parent) -ne $bin)) {

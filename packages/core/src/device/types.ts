@@ -90,7 +90,8 @@ export interface Device {
   home(signal?: AbortSignal): Promise<void>
   /** A note when the text went in but could not all be confirmed on the screen (an iPhone on a PC). */
   type(text: string, signal?: AbortSignal): Promise<string | void>
-  open(app: string, signal?: AbortSignal): Promise<void>
+  /** A next step explicitly supplied by the caller can tell the phone which page the app should open on. */
+  open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
   /**

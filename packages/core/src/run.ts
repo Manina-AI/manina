@@ -81,6 +81,8 @@ export interface RunOptions {
 export interface RunStats {
   failure_code: FailureCode
   failure_stage: Stage
+  /** Last part of the step reached before the run stopped. */
+  last_phase?: Phase
   error_class: ErrorClass
   /** 0 when no model answered with one. */
   http_status: number
@@ -658,6 +660,7 @@ class Loop {
     const c = this.counts
     c.failure_code = failure.code
     c.failure_stage = failure.stage
+    if (status === "stopped") c.last_phase = this.phase
     c.error_class = failure.errorClass ?? "none"
     c.http_status = failure.status ?? 0
     c.call_retries = failure.retries ?? 0
@@ -1618,7 +1621,12 @@ class Loop {
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
       try {
-        const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
+        let next = this.own && !this.ownTextOff && line === this.ownSteps[0] && appFromStep(line) === value ? this.ownSteps[1] : undefined
+        // The planner may put a swipe before Battery. Use the destination the person named, only on the first open.
+        if (kind === "open" && !this.own && !this.lastOpen && !this.said.length && /^(settings|设置)$/i.test(value)) {
+          next = /^(?:打开设置|open settings)(?:[，,]\s*|\s+(?:and|then)\s+)(.+)$/i.exec(this.o.goal.trim())?.[1]
+        }
+        const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal, next))
         if (typeof said === "string") this.note(said)
       } catch (error) {
         if (this.stopped) throw error

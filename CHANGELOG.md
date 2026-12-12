@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.2.14 · 2026-12-12
+
+- In `run --steps`, a line like `type 你好` or `输入 你好` types its text. Extra spaces before a quote no
+  longer make a quoted instruction followed by another action count as literal text.
+- On an iPhone, a goal or steps opening Settings to tap Bluetooth or Battery can leave General > About first. The Bluetooth address
+  shown on About used to be tapped instead.
+- iPhone typing can read suggestions joined in one box and keeps the space in text like `测试 manina`.
+  On a Mac it also looks again at a larger picture of the suggestion bar before giving up.
+- iPhone Bluetooth retries back off when a link drops immediately. On Mac a series of short drops must
+  last at least a minute before Manina tries removing a stale pairing.
+- The phone skill and command help guide coding agents through sign-in and giving Manina explicit steps.
+- The installers announce anonymous install stats before downloading. Set `DO_NOT_TRACK=1` before installing to opt out.
+- Usage stats distinguish approximate and missing pointer measurements, calibration and adb errors, client
+  stops and server shutdowns. They also count sign-in, install method, doctor's checks, goal language
+  and typing outcomes without sending goals or typed text. `manina telemetry internal on` marks a test computer.
 
 - `manina iphone pair` says when the iPhone's Bluetooth device belonged to a phone that was forgotten (and the
   command that pairs it again), instead of asking to tap the computer under Settings > Bluetooth again.
@@ -9,6 +23,7 @@
   "Connecting…" and the pairing ended as not mirroring.
 - `manina iphone pair`: a phone that pairs over Bluetooth late in the window still has two minutes to start mirroring;
   after the window it was refused ("Unable to Connect"), and the closing line now says to run the command again first.
+- The iPhone receiver stops after the first pairing window closes with no phone paired.
 
 ## 0.2.13 · 2026-12-12
 

@@ -166,7 +166,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
-  candidate taken.
+  candidate taken. If a Mac misses the candidates on the whole screen, it reads the bar alone at a larger size
+  before treating the pinyin as literal letters. It taps the candidate it finds that way, as Space can move the highlight.
+  A space between a Chinese word and an English word is typed on the English keyboard.
   Other characters, such as accented letters and emoji, cannot be typed: text with them is refused before anything
   is typed, with the characters named.
 - **The network:** the phone is let in by its address on the network. When that changes (another Wi-Fi, or a new
@@ -213,9 +215,13 @@ long and the run's id, and when it was not done, what to do next; `--json` print
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
 its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). It is the way the skill and
 `manina --help` give a coding agent first: the agent asks you to sign in when you are not (`manina login`; a new account
-gets free credits), plans the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
+gets free credits) and waits for sign-in or your choice to continue without the account. Signed in, it plans
+the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
 run and a bigger task split into several runs; Manina's model decides and does each step; the agent looks at the
 screen when a run ends, and writes new steps or fixes one thing with `find --tap` when it is not done.
+
+On an iPhone, when your goal or your own steps start with Open Settings and a tap on Bluetooth, Wi-Fi, Battery or General,
+Manina can back out of About or General if Settings reopened there. It checks the page title before going back.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.

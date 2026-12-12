@@ -259,6 +259,9 @@ export const EVENTS = {
     agent,
     phone,
     status: word(RUN_STATUSES),
+    // How the abort arrived, not a guess at why the person stopped.
+    stop_source: word(["client", "shutdown", "unknown"]),
+    last_phase: word(["screen", "model", "phone", "question", "unknown"]),
     /**
      * For a task that is not done, what ended it ("none" for done), where in Manina's code, the class of the
      * error when no code says more, and the HTTP status a model answered with.
@@ -363,6 +366,11 @@ export const EVENTS = {
   run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
   /** The Manina account signed in on this computer (from the command line, the interface or the page). */
   signed_in: {},
+  /** A script install. A failure can be reported only when a working CLI is available. */
+  install_ended: {
+    kind: word(["new", "update", "reinstall"]), script: word(["sh", "ps1"]),
+    result: word(["succeeded", "failed"]), failure_code: word(["download", "checksum", "unpack", "probe", "install"]),
+  },
   /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
   doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
   /** How often pairing an iPhone is begun. */
