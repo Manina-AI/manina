@@ -1,7 +1,8 @@
+import { Database } from "bun:sqlite"
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, logTime, readConfig, VERSION } from "@manina/core"
+import { configDir, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp } from "./app.ts"
@@ -87,6 +88,25 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
       return
     }
   }
+  // Held until this server ends: one starting at the same moment (before either answers) finds it taken.
+  const held = new Database(join(configDir(), "serve.lock"))
+  try {
+    held.run("BEGIN IMMEDIATE")
+  } catch {
+    held.close()
+    console.error(`manina is already serving${other ? ` (pid ${other.pid})` : ""}: manina serve --stop ends it`)
+    return
+  }
+  // On Windows a server of another config dir, or one started from another session, holds the PC's one Bluetooth
+  // radio too: two servers fight over it (links open, but never carry the keyboard). A config dir with no iPhone paired
+  // yet is no exception: its server advertises on the same radio to let one pair (a second config dir on our test PC
+  // was let start next to the PC's server).
+  const rival = process.platform === "win32" ? (await runningManinas()).find((o) => o.what === "server") : undefined
+  if (rival) {
+    held.close()
+    console.error(`another manina server is running on this PC (pid ${rival.pid}, ${rival.path}): it holds the Bluetooth radio. End it first (manina serve --stop where it was started, or taskkill /T /PID ${rival.pid}), then start this one`)
+    return
+  }
   const token = randomBytes(24).toString("hex")
   let end!: () => void
   const ended = new Promise<void>((resolve) => (end = resolve))
@@ -145,4 +165,5 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
     rmSync(webDoor(), { force: true })
   }
   await server.stop(true)
+  held.close()
 }

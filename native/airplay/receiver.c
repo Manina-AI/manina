@@ -256,7 +256,7 @@ int main(int argc, char **argv) {
     while (fgets(line, sizeof line, stdin)) command(r, line);
     // Goodbyes first (peer.patch sends each three times): should raop_destroy be slow (a mirroring session), the
     // server ends a receiver that is not gone 3 s after its input closed, before a goodbye later would go out. A
-    // receiver that leaves without one stays listed under Screen Mirroring for its TTL, 75 minutes.
+    // receiver that leaves without one stays listed under Screen Mirroring for its TTL, 2 minutes (peer.patch).
     dnssd_unregister(dns);
     raop_destroy(r);
     dnssd_destroy(dns);
