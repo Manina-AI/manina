@@ -2258,15 +2258,17 @@ export class IPhone implements Device {
         // start was taken (玥 was not looked for in a bar read as "玥悦约月", as it was when keyed alone).
         const single = alone || [...wanted].length === 1
         let found = choose(bar, wanted) ?? (single ? chooseChar(bar, [...wanted][0]!) : undefined)
-        if (!found && this.pc) {
-          // A PC's text recognition misreads small characters of the bar (王 as 亡): it is read again at twice its size.
+        if (!found) {
+          // A PC's text recognition misreads small characters of the bar (王 as 亡), and a Mac's skips the first
+          // candidate when it is highlighted (王 for wang on our test 13 Pro, read as nothing): the bar is read again
+          // at twice its size.
           const again = await this.barAgain(tokens)
           found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
           // A run read as other characters of its pinyin is not taken for it: 王悦 was taken for 王玥 on our test phone,
           // a wrong word typed. Its first character is keyed alone below instead, and the next after it.
           // A character alone that the PC cannot read at all (玥, read as 明 at any size): among the bar's single
           // characters, all of its pinyin but one, the one that is not is taken for it, typed but not confirmed.
-          if (!found && single) {
+          if (!found && single && this.pc) {
             const char = [...wanted][0]!
             const odd = again.flatMap((t, index) => (/^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) ? [index] : []))
             const kin = again.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && readings(t.text).includes(letters(char))).length
