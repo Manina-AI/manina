@@ -7,6 +7,7 @@ import type { Acted, Screen } from "@manina/contracts"
 import { ADB_NOT_FOUND, codingAgent, coded, stat } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
+import { pushPage } from "./push-page.ts"
 
 export const PUSH_USAGE = "manina push FILE [--phone P]   a file from this computer onto the phone (Android: Download; iPhone: Files → Downloads)"
 
@@ -28,7 +29,8 @@ export function lanAddress(interfaces = networkInterfaces()): string | undefined
 
 /**
  * `manina push FILE`: the file onto the phone. Android: adb pushes it into Download. iPhone: this computer serves it
- * once on the local network, at an address no one can guess, and the phone's Safari downloads it (Files → Downloads);
+ * once on the local network, at an address no one can guess: Safari opens a small Manina page that names the file,
+ * its "Download" button and then Safari's own "Download" prompt are tapped, and Safari saves it (Files → Downloads);
  * it is done when the phone has fetched all of it.
  */
 export async function push(api: Connection, out: Output, args: string[]): Promise<void> {
@@ -69,7 +71,9 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
   const host = lanAddress()
   if (!host) throw coded(new Error("this computer has no address on a local network: put it and the iPhone on the same Wi-Fi, then push again"), "other", "iphone.open")
   const size = statSync(file).size
-  const path = `/${randomBytes(12).toString("hex")}/${encodeURIComponent(name)}`
+  const page = `/${randomBytes(12).toString("hex")}/`
+  const path = page + encodeURIComponent(name)
+  const html = pushPage(name, size)
   let fetched!: () => void
   const done = new Promise<void>((ok) => (fetched = ok))
   let asked = false
@@ -77,7 +81,9 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     hostname: host,
     port: 0,
     fetch(request) {
-      if (new URL(request.url).pathname !== path) return new Response("not found", { status: 404 })
+      const route = new URL(request.url).pathname
+      if (route === page) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } })
+      if (route !== path) return new Response("not found", { status: 404 })
       asked = true
       // Counted out as it is sent: done when the last byte has gone, not when the request came.
       let sent = 0
@@ -104,7 +110,7 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
       })
     },
   })
-  const url = `http://${host}:${server.port}${path}`
+  const url = `http://${host}:${server.port}${page}`
   try {
     const act = (line: string) => api.post("/iphone/input", { line, phone })
     // Safari, from the Home Screen's search; its address bar with Command-L.
@@ -119,20 +125,14 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     await Bun.sleep(800)
     await api.post<Acted>("/phones/act", { op: "type", text: url, phone })
     await act("key return")
-    // Safari asks before it downloads ("Do you want to download …?"): the Download button.
     const end = Date.now() + fetchSeconds(size) * 1000
-    let tapped = false
+    // "Download" is tapped twice: the page's button, then Safari's prompt (Safari may open the file before it asks,
+    // so a fetch that has started does not end the taps). A tap that finds no "Download" yet is tried again.
+    let taps = 0
     while (Date.now() < end) {
       const finished = await Promise.race([done.then(() => true), Bun.sleep(1500).then(() => false)])
       if (finished) break
-      if (!tapped && asked === false) {
-        try {
-          await api.post<Acted>("/phones/act", { op: "tap", text: "Download", phone })
-          tapped = true
-        } catch {
-          // Not up yet.
-        }
-      }
+      if (taps < 2) await api.post<Acted>("/phones/act", { op: "tap", text: "Download", phone }).then(() => taps++, () => {})
     }
     const finished = await Promise.race([done.then(() => true), Bun.sleep(0).then(() => false)])
     if (!finished) {
