@@ -581,6 +581,19 @@ test("on a PC, 玥 read as 明 is still taken when the bar read again at twice i
     expect(run.state.field).toBe("玥")
   }))
 
+test("on a PC, a cell read only at twice the bar's size is not taken for a character it cannot read", () =>
+  quick(async () => {
+    // The 月 emoji was typed for 玥 (our test iPhone 15): not read at the bar's size, read as another character (回
+    // here) at twice, and 玥 read as 明 and 月.
+    const run = typist({ bars: { yue: ["玥", "悦", "乐", "约", "月", "回", "越", "曰"] } })
+    const read = run.phone["read"].bind(run.phone) as () => Promise<Token[]>
+    const misread = async () => (await read()).filter((t) => t.text !== "回").map((t) => ({ ...t, text: t.text.replaceAll("玥", "明") }))
+    const again = async () => candidates(await read()).map((t) => ({ ...t, text: t.text.replaceAll("玥", "月") }))
+    Object.assign(run.phone, { pc: true, pcLook: async () => "pinyin", read: misread, readSharp: misread, barAgain: again })
+    await run.phone.type("玥").catch(() => {})
+    expect(run.state.field).not.toContain("回")
+  }))
+
 test("the read-back looks for the whole text in order on the field's line, not for its parts anywhere on the screen", () =>
   quick(async () => {
     // 北京 went in as its letters while a Spotlight result below the field read 北京 (our test iPhone 15): each part was

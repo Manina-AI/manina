@@ -2461,10 +2461,11 @@ export class IPhone implements Device {
           if (!found && single && this.pc) {
             const char = [...wanted][0]!
             const odd0 = again.flatMap((t, index) => (/^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) ? [index] : []))
-            // The bar read at twice its size, its boxes split at their spaces, has a cell more that is not there (回,
-            // between two candidates, read only at that size, on our test iPhone 15): with more than one odd cell, only
-            // those the first read of the bar had too are counted.
-            const odd = odd0.length > 1 ? odd0.filter((index) => bar.some((t) => t.text === again[index]!.text)) : odd0
+            // The bar read at twice its size, its boxes split at their spaces, has cells more: one that is not there
+            // (回, between two candidates), or the 月 emoji the first read does not see, taken for 玥 2 times in 10 (our
+            // test iPhone 15). Only a cell where the first read of the bar had a box is counted.
+            const middle = (t: Token) => (t.left + t.right) / 2
+            const odd = odd0.filter((index) => bar.some((t) => t.left - 0.01 <= middle(again[index]!) && middle(again[index]!) <= t.right + 0.01))
             const kin = again.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && readings(t.text).includes(letters(char))).length
             if (odd.length === 1 && kin >= 2) {
               found = { index: odd[0]!, token: { ...again[odd[0]!]!, text: char } }
