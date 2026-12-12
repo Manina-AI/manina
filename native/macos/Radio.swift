@@ -64,7 +64,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   // the phone is in range and awake, and is made again whenever the link goes.
   func reachPhone() {
     guard let cm, cm.state == .poweredOn else { return }
-    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil }
+    let ids = owners.compactMap(UUID.init(uuidString:)).filter { held[$0] == nil && !waiting($0) }
     for p in cm.retrievePeripherals(withIdentifiers: ids) where held[p.identifier] == nil {
       held[p.identifier] = p
       cm.connect(p)
@@ -72,6 +72,15 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   /// Links to each phone that ended before it listened, one after another.
   var lost: [UUID: Int] = [:]
+  /// The phones that listened on the link that is up now: a link of theirs that ends was a drop, not a stale bond.
+  var listened: Set<UUID> = []
+  /// A phone that takes the link and drops it without listening is reached for later each time (1 s doubling to
+  /// 30 s; `failed` counts them until it listens), not again at once for as long as it does so. One that listened
+  /// is reached for at once.
+  var failed: [UUID: Int] = [:]
+  /// When the links that end without the phone listening began: a phone is unpaired only after a minute of them.
+  var failingSince: [UUID: Date] = [:]
+  var reachAfter: [UUID: Date] = [:]
   var repaired: [UUID: Date] = [:]
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
     if owners.contains(p.identifier.uuidString) { emit(["event": "setup", "stage": "reached the iPhone"]) }
@@ -84,18 +93,28 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   // The keys this Mac keeps for the phone go out of date (the phone slept, or forgot this Mac): every link then
   // ends within a second or two, on an encryption timeout, and the phone never listens. Nothing repairs that by
-  // itself, so after three such links this Mac's record of the phone is removed. A phone on the Mac's Apple
-  // Account is then paired again by the system at once; another phone pairs again from Settings > Bluetooth.
+  // itself, so after three such links, over a minute at least, this Mac's record of the phone is removed. A phone on
+  // the Mac's Apple Account is then paired again by the system at once; another phone pairs again from Settings >
+  // Bluetooth. An idle phone that drops the link also refuses the next few for a while (13 to 38 s on our test
+  // Mac): removed then, its pairing was made again and dropped again about once a minute.
   func linkEnded(_ p: CBPeripheral) {
     let id = p.identifier
     held[id] = nil
     guard owners.contains(id.uuidString) else { return }
-    if ready(id) {
+    // Listened on this link (the unsubscription may be told before the link's end): it is a drop, not a stale bond.
+    if listened.remove(id) != nil || ready(id) {
       lost[id] = 0
+      failed[id] = nil
+      failingSince[id] = nil
+      reachAfter[id] = nil
     } else {
       lost[id, default: 0] += 1
+      failed[id, default: 0] += 1
+      if failingSince[id] == nil { failingSince[id] = Date() }
+      reachAfter[id] = Date().addingTimeInterval(min(30, pow(2, Double(failed[id]! - 1))))
       let unpair = NSSelectorFromString("unpairPeer:")
-      if lost[id, default: 0] >= 3, Date().timeIntervalSince(repaired[id] ?? .distantPast) > 60,
+      if lost[id, default: 0] >= 3, Date().timeIntervalSince(failingSince[id]!) >= 60,
+        Date().timeIntervalSince(repaired[id] ?? .distantPast) > 60,
         let a = centralAgent ?? agent, a.responds(to: unpair)
       {
         lost[id] = 0
@@ -106,15 +125,16 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     }
     reachPhone()
   }
+  func waiting(_ id: UUID) -> Bool { Date() < (reachAfter[id] ?? .distantPast) }
   func attachPhone() {
     guard let cm, cm.state == .poweredOn else { return }
-    for p in cm.retrievePeripherals(withIdentifiers: Array(identities)) where held[p.identifier] == nil {
+    for p in cm.retrievePeripherals(withIdentifiers: Array(identities)) where held[p.identifier] == nil && !waiting(p.identifier) {
       held[p.identifier] = p
       cm.connect(p)
     }
     let known = ["180A", "1805", "180F", "7905F431-B5CE-4E99-A40F-4B1E122D00D0", "D0611E78-BBB4-4591-A5F8-487910AE4366", "9FA480E0-4967-4542-9390-D343DC5D04AE"]
     for p in cm.retrieveConnectedPeripherals(withServices: known.map { CBUUID(string: $0) })
-    where held[p.identifier] == nil {
+    where held[p.identifier] == nil && !waiting(p.identifier) {
       held[p.identifier] = p
       cm.connect(p)
       emit(["event": "setup", "stage": "attached to phone identity \(p.identifier.uuidString.prefix(8))"])
@@ -162,6 +182,12 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   var lastReady: [String]?
   func reportState(always: Bool = false) {
     let now = single ? [singlePhone()?.uuidString].compactMap { $0 } : subscriptions.keys.filter(ready).map(\.uuidString).sorted()
+    for id in subscriptions.keys where ready(id) {
+      listened.insert(id)
+      failed[id] = nil
+      failingSince[id] = nil
+      reachAfter[id] = nil
+    }
     guard always || lastReady != now else { return }
     lastReady = now
     if single {
@@ -427,6 +453,9 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       cm = CBCentralManager(delegate: self, queue: .main)
     case "owners":
       owners = Set(m["ids"] as? [String] ?? [])
+      failed.removeAll()
+      failingSince.removeAll()
+      reachAfter.removeAll()
       dropped()
       reachPhone()
     case "accept":
