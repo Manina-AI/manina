@@ -1,5 +1,5 @@
 import { hostname } from "node:os"
-import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
+import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
@@ -31,6 +31,12 @@ interface Live {
   own: string
   /** The last picture of the screen the run read (base64 JPEG): for a question about it. Let go when the run ends. */
   shot?: string
+  /** That picture's size, in its own pixels. */
+  shotSize?: { width: number; height: number }
+  /** The phone was let go (the run is over on it); its end may not have been told yet (History is synced first). */
+  released?: boolean
+  /** Its end was told. */
+  told?: boolean
   /**
    * The model that answers questions about this run: its own brain's, with the address and key the run's
    * actor has. The picture goes to it alone: an actor chosen later, or the same name at another address, never
@@ -220,7 +226,10 @@ export class Runs {
         signal: live.stop.signal,
         onStats: (stats) => (counted = stats),
         messages: () => live.messages.splice(0),
-        onShot: (shot) => (live.shot = shot.base64),
+        onShot: (shot) => {
+          live.shot = shot.base64
+          live.shotSize = { width: shot.width, height: shot.height }
+        },
         // The end is announced below, once the run is kept: a client that sees it can read the history.
         onEvent: (event) => {
           if (event.type === "step") {
@@ -237,6 +246,10 @@ export class Runs {
     })
       .then(async (result) => {
         live.result = result
+        // Nothing more is done on the phone: it is free for a command at once, not after History is synced
+        // (up to 15 s), so a client that sees the run ended and acts on the phone is not refused as busy.
+        live.released = true
+        held[Symbol.dispose]()
         // Its last screen, kept for feedback about it until the next run's replaces it.
         if (live.shot) keepScreen(live.id, live.shot)
         live.shot = undefined
@@ -265,7 +278,8 @@ export class Runs {
         return result
       })
       .finally(() => {
-        held[Symbol.dispose]()
+        live.told = true
+        if (!live.released) held[Symbol.dispose]()
         setTimeout(() => this.runs.delete(live.id), 10 * 60_000).unref()
       })
     this.runs.set(live.id, live)
@@ -277,7 +291,13 @@ export class Runs {
    * been told, after History is synced. `going` lists a run only once it has started and until it has a result.
    */
   tasks(): number {
-    return [...this.busy.values()].filter((owner) => owner === "run").length
+    const ending = [...this.runs.values()].filter((live) => live.released && !live.told).length
+    return [...this.busy.values()].filter((owner) => owner === "run").length + ending
+  }
+
+  /** Whether a run or a command has the phone held as `id` now. */
+  holding(id: string): boolean {
+    return this.busy.has(id)
   }
 
   get(id: string): Live | undefined {
@@ -338,6 +358,11 @@ export class Runs {
       status: result?.status ?? "running",
       ...(result ? { text: result.text } : {}),
     }
+  }
+
+  /** The last picture of the screen the run read, while it runs: what GET /runs/:id?include_screen=1 adds. */
+  screen(live: Live): RunScreen | undefined {
+    return live.shot && live.shotSize ? { picture: live.shot, ...live.shotSize } : undefined
   }
 
   /**
