@@ -147,6 +147,17 @@ export interface Progress {
   /** What it is doing now: writing a plan, looking at the screen and acting, waiting on a question, or over. */
   phase: "planning" | "acting" | "asking" | "ended"
   asking?: { id: number; question: string; final?: boolean }
+  /**
+   * The question the run waits on (the same as `asking`): answer it with POST /runs/:id/answer and this `id`.
+   * `action` is what a yes does, in words; `final`: it publishes, sends, pays or deletes.
+   */
+  question?: { id: number; prompt: string; action?: string; final?: boolean }
+  /**
+   * Whether a question waits for POST /runs/:id/answer now. A run that ended as "needs" has `answerable` false: it
+   * is over, and what it left is for a person on the phone (said in `text`). A run started without `attended`
+   * asks nothing: where it would ask, it ends so.
+   */
+  answerable: boolean
   seconds: number
   /**
    * "running" until it ends (whatever `phase` says), then how it ended: done, needs, error, stopped or max_steps.
