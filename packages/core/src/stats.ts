@@ -259,6 +259,9 @@ export const EVENTS = {
     agent,
     phone,
     status: word(RUN_STATUSES),
+    // How the abort arrived, not a guess at why the person stopped.
+    stop_source: word(["client", "shutdown", "unknown"]),
+    last_phase: word(["screen", "model", "phone", "question", "unknown"]),
     /**
      * For a task that is not done, what ended it ("none" for done), where in Manina's code, the class of the
      * error when no code says more, and the HTTP status a model answered with.
