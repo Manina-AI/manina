@@ -18,17 +18,20 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { base, configDir, FUNNEL, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Value } from "@manina/core"
+import { compiled } from "@manina/server"
+import { howInstalled } from "./update.ts"
+import { base, configDir, FUNNEL, type InstallWord, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Value } from "@manina/core"
 
 declare const MANINA_TELEMETRY_KEY: string
 const KEY = typeof MANINA_TELEMETRY_KEY === "string" ? MANINA_TELEMETRY_KEY : ""
 const HOST = "https://us.i.posthog.com"
 const NOTICE =
   "manina sends anonymous usage stats: which commands and ways in you use, how tasks and the iPhone's connection go,\n" +
-  "including how often tasks check completion or get stuck. Only counts, times and fixed words; never goals, screens, apps or what you type.\n" +
+  "including how often tasks check completion or get stuck, the install method and doctor's checks. Only counts, times and fixed words\n" +
+  "(such as whether a goal is in Chinese or English); never goals, screens, apps or what you type.\n" +
   "Turn them off with `manina telemetry off` or DO_NOT_TRACK=1.\n"
 /** The notice as it was last changed: one seen before that is shown again, since more is sent now. */
-const NOTICE_VERSION = 3
+const NOTICE_VERSION = 4
 /** The most events one batch may hold: the sender refuses a bigger one. */
 const MOST = 200
 
@@ -61,6 +64,8 @@ interface State {
    * noted before stats were last turned off, and is never sent. Absent in a file of an older version: "".
    */
   epoch?: string
+  /** One of Manina's own test machines (`manina telemetry internal`): every event says so, to be left out of the counts. */
+  internal?: boolean
 }
 
 /** The file as it is: none yet, one that cannot be read (stats are off then, until they are turned on), or a state. */
@@ -102,6 +107,7 @@ function read(now: number): Read {
   if (r.upgraded === true) state.upgraded = true
   if (Array.isArray(r.funnel)) state.funnel = r.funnel.filter((step): step is string => (FUNNEL as readonly unknown[]).includes(step))
   if (typeof r.day === "string") state.day = r.day
+  if (r.internal === true) state.internal = true
   if (typeof r.epoch === "string" && EPOCH.test(r.epoch)) state.epoch = r.epoch
   // An epoch that is not one of ours: as unreadable, off until they are turned on (which begins a new one).
   else if (Object.hasOwn(r, "epoch")) return { broken: true }
@@ -136,7 +142,7 @@ function locked<T>(work: () => T): T {
 }
 
 /** One computer's stats: `key` empty sends nothing, `deliver` takes what is to be sent, `recall` stops what is being sent. */
-export function makeStats(options: { key: string; deliver: (body: string) => void; recall?: () => void; now?: () => number; env?: Record<string, string | undefined> }) {
+export function makeStats(options: { key: string; deliver: (body: string) => void; recall?: () => void; now?: () => number; env?: Record<string, string | undefined>; installedBy?: () => InstallWord }) {
   const now = options.now ?? Date.now
 
   /** Why stats are not sent, or undefined when they are. */
@@ -197,6 +203,21 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
         write({ ...state, off, ...(off ? { epoch: newEpoch() } : {}) })
       })
     },
+    /** Mark this computer as one of Manina's own test machines, or not: its events say so from now on. */
+    setInternal(internal: boolean) {
+      const at = now()
+      locked(() => {
+        const file = read(at)
+        const state = "state" in file ? file.state : fresh(at)
+        const { internal: _, ...rest } = state
+        write(internal ? { ...rest, internal: true } : rest)
+      })
+    },
+    /** Whether this computer is marked as one of Manina's own test machines. */
+    internal(): boolean {
+      const file = read(now())
+      return "state" in file && file.state.internal === true
+    },
     /**
      * Say once, before anything is sent, that stats are sent and how to turn them off. It is saved as shown
      * only once it was: a notice that could not be written is shown again, and nothing is sent meanwhile.
@@ -226,7 +247,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       // The time is taken first: nothing is called out to while the file is held.
       const at = now()
       if (offBecause()) return
-      let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[] } | undefined
+      let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[]; internal: boolean } | undefined
       try {
         noted = locked(() => {
           const file = read(at)
@@ -238,20 +259,20 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const today = new Date(at).toLocaleDateString("sv")
           const day = state.day !== today
           if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], day: today })
-          return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps }
+          return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps, internal: state.internal === true }
         })
       } catch {
         return
       }
       if (!noted) return
       const push = (name: EventName, props: Record<string, Value>) => {
-        const all = { ...props, ...base() }
+        const all = { ...props, ...base(), ...(noted.internal ? { internal: true } : {}) }
         // Checked once more as it is sent: nothing undeclared goes out, whoever made it.
         if (invalid(name, all)) return
         queue.push({ epoch: noted.epoch, event: { event: name, distinct_id: noted.id, timestamp: hour(at), properties: all } })
       }
       if (noted.day) push("active_day", { days_since_first: Math.floor(noted.since / DAY_MS), new_install: noted.fresh })
-      for (const step of noted.steps) push("funnel", { step, since_first: span(noted.since), new_install: noted.fresh })
+      for (const step of noted.steps) push("funnel", { step, since_first: span(noted.since), new_install: noted.fresh, ...(options.installedBy ? { installed_by: options.installedBy() } : {}) })
       push(event, properties)
       if (queue.length > MOST) queue.splice(0, queue.length - MOST)
       // The server lives on: what it noted goes out a little later. A command sends at its end.
@@ -326,8 +347,8 @@ function recallSenders(): void {
   senders.clear()
 }
 
-const stats = makeStats({ key: KEY, deliver: spawnSender, recall: recallSenders })
-export const { offBecause, setOff, notice, flush } = stats
+const stats = makeStats({ key: KEY, deliver: spawnSender, recall: recallSenders, installedBy: () => howInstalled(process.env, compiled).kind })
+export const { offBecause, setOff, notice, flush, setInternal, internal } = stats
 
 /**
  * This process sends its stats, the server's among them when it is the server. Its requests to a server say
