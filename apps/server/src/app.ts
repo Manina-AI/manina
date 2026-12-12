@@ -10,7 +10,7 @@ import {
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
-import { matchesAllowedPhone, normalizeHost, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
+import { deviceAllowed, matchesAllowedPhone, normalizeHost, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
@@ -375,10 +375,7 @@ export function createApp(options: AppOptions) {
     if (c.get("isRemote") && allowed?.length) {
       return c.json({
         ...list,
-        devices: list.devices.filter((d) => {
-          const spec = d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`
-          return matchesAllowedPhone(spec, allowed) || matchesAllowedPhone(d.id, allowed)
-        }),
+        devices: list.devices.filter((d) => deviceAllowed(d, allowed)),
       })
     }
     return c.json(list)

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   connect,
   createApp,
+  deviceAllowed,
   readRemoteConfig,
   remoteEndpoint,
   tailscaleServeOff,
@@ -13,6 +14,7 @@ import {
   writeRemoteConfig,
   type ExecFn,
 } from "../src/index.ts"
+import type { DeviceInfo } from "@manina/core"
 
 let dir = ""
 const savedEnv: Record<string, string | undefined> = {}
@@ -283,4 +285,12 @@ test("remote phone allowlist blocks disallowed phones with 403 and defaults to s
     headers: { Authorization: "Bearer remote-secret" },
   })
   expect(picked).toEqual(["iphone:15pro"])
+})
+
+test("GET /devices for a remote token shows the only iPhone, listed as iphone, when it is allowed by its name", () => {
+  const iphone = (name: string, id: string): DeviceInfo => ({ id, platform: "iphone", state: "device", iphone: { name } as NonNullable<DeviceInfo["iphone"]> })
+  expect(deviceAllowed(iphone("thirteen", "iphone"), ["iphone:thirteen"])).toBe(true)
+  expect(deviceAllowed(iphone("thirteen", "iphone:thirteen"), ["iphone:thirteen"])).toBe(true)
+  expect(deviceAllowed(iphone("fifteen", "iphone:fifteen"), ["iphone:thirteen"])).toBe(false)
+  expect(deviceAllowed({ id: "emulator-5554", platform: "android" }, ["iphone:thirteen"])).toBe(false)
 })
