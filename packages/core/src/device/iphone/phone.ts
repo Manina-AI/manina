@@ -1701,6 +1701,7 @@ export class IPhone implements Device {
       id: this.id,
       source: this.source,
       verify: () => this.verify(),
+      calibration: () => this.calibration(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),
       tapConfirmed: (x, y, size, signal, check, box) => this.tapConfirmed(x, y, size, signal, check, box),

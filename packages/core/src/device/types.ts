@@ -42,6 +42,8 @@ export interface Device {
    * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
    */
   calibrate?(signal?: AbortSignal): Promise<void>
+  /** iPhone: where the pointer's travel comes from, for the usage stats (`IPhone.calibration`). */
+  calibration?(): "auto" | "approx" | "manual" | "failed" | "default"
   /**
    * iPhone, since the phone was started: how many times the pointer was moved again to correct its aim, was not
    * found on the screen to be corrected, and was still off when correcting gave up.

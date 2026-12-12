@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The usage stats count a direct iPhone tap, press, drag or swipe that starts with the pointer's travel not measured
+  (`uncalibrated`, `when: tap`): it was never sent, the phone held for a direct command not being taken for an iPhone.
+
 ## 0.2.15 · 2026-12-12
 
 - iPhone typing tells the pinyin keyboard from the English one by the shape of the space bar's mark, wherever it

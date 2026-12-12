@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, grayFromPng, coded, IPhone, stat, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -626,8 +626,9 @@ export function createApp(options: AppOptions) {
     return hit
   }
   /** For the usage stats: a command that moves an iPhone's pointer with no travel of its own (`uncalibrated`). */
-  const aimedUncalibrated = (device: object) => {
-    const calibration = device instanceof IPhone ? device.calibration() : undefined
+  const aimedUncalibrated = (device: DirectDevice) => {
+    // The phone held for a direct command is `IPhone.unaided()`, no IPhone itself: asked, not told by its class.
+    const calibration = device.calibration?.()
     if (calibration === "failed" || calibration === "default") stat("uncalibrated", { when: "tap", calibration })
   }
   app.post("/phones/act", async (c) => {
