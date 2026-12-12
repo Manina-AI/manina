@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clearing what is typed in a text or search field (its × button, "Clear the text field", "清空搜索框") is not asked
+  about as a step that deletes. Clearing a search history, a cache or a chat is still asked about.
 - The remote guide says that a goal ends on the screen that shows it done (a goal that types and then goes Home can
   never be seen done, and the run goes round), and that turning on Airplane Mode or off Wi-Fi ends an iPhone's
   mirroring.

@@ -211,6 +211,11 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   expect(["Tap WLAN", "打开支付宝", "Open Settings", "Open Order history", "打开我的订阅", "Go to checkout", "Set an alarm for 7 AM"].filter(isFinalStep)).toEqual([])
 })
 
+test("clearing what is typed in a field is no final step; clearing a history or a list still is", () => {
+  expect(['点搜索框右侧的清除按钮"×"', "Tap the clear button in the search field", "Clear the text field", "清空搜索框"].filter(isFinalStep)).toEqual([])
+  expect(["Clear search history", "Clear History", "清除缓存", "点击清除按钮清除聊天记录", "Clear the search field and delete the note"].filter((step) => !isFinalStep(step))).toEqual([])
+})
+
 /**
  * A run of one final step, `step`: the questions asked, and the taps made. The person's own step, or with `tag` a
  * planner's, which ends the line with that tag ("" for none).
