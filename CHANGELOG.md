@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The remote guide and the phone skill recommend milestone runs with a screen check between them, and say that a
+  run's `steps[].at` is 0-1000 of the screen while `/phones/screen` boxes and `/phones/act` take pixels.
 - A plan step that does nothing ("停留在确认页面，任务完成", "Stay on this screen", "Do not tap Send") is no
   longer acted on: the screen is checked against the goal instead. The guard before a step that publishes, sends,
   pays or deletes no longer fires on what a step says not to do ("Do not tap Send, go back").
