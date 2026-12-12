@@ -182,7 +182,9 @@ export function agentOnboardingPrompt(linkUrl: string): string {
  */
 export function renderRemoteDocs(options: { url?: string; token?: string; phones?: string[] } = {}): string {
   const url = options.url ?? "https://<your-manina-host>"
-  const authHeader = options.token ? `Authorization: Bearer ${options.token}` : "Authorization: Bearer <TOKEN>"
+  // The token is said once, under Connection; the examples read it from $MANINA_TOKEN, so that an agent that runs or
+  // shows them does not copy the token into its chat or its logs.
+  const authHeader = "Authorization: Bearer $MANINA_TOKEN"
   const defaultPhone = options.phones?.length === 1 ? options.phones[0] : undefined
   const phoneField = defaultPhone ? `, "phone": "${defaultPhone}"` : ""
 
@@ -193,11 +195,12 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
   if (options.url && options.token) {
     lines.push("## Connection", "")
     lines.push(`- **Base URL**: \`${options.url}\``)
-    lines.push(`- **Bearer Token**: \`${options.token}\``)
+    lines.push("- **Bearer Token**: in the `export` line below, the only place this guide writes it")
     if (options.phones?.length) {
       lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (used automatically when `phone` is omitted)" : ""}`)
     }
     lines.push("- **Privacy**: Store the token in a local file or environment variable; do not echo it back in chat.")
+    lines.push("", "The examples below read the token from `$MANINA_TOKEN`:", "", "```sh", `export MANINA_TOKEN='${options.token}'`, "```")
     lines.push("")
   } else if (options.phones?.length) {
     lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (default when `phone` is omitted)" : ""}`)
@@ -223,6 +226,7 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "options to the cart, one that goes to checkout. Say in each goal where it starts (`In this shop's menu, ...`) and",
     "what the end screen shows, and carry names and values into the next goal yourself.",
     "",
+    ...(options.url && options.token ? [] : ["Set `MANINA_TOKEN` to the token the phone's owner gave you; the examples read it from there.", ""]),
     "## Quick verify",
     "",
     "```sh",
@@ -234,12 +238,15 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "1. **Start a run** (`POST /runs`):",
     "```sh",
     `curl -fsS -X POST -H "${authHeader}" -H "Content-Type: application/json" \\`,
-    `  -d '{"goal": "Open Settings > General > About and read the iOS version", "attended": true${phoneField}}' \\`,
+    `  -d '{"goal": "Open Settings > General > About and read the iOS version", "attended": true, "mode": "auto"${phoneField}}' \\`,
     `  ${url}/runs`,
     "```",
     "Returns `{ \"id\": \"<run-id>\", \"phone\": \"...\" }`. With `\"attended\": true` the run asks you before a step it is",
     "unsure of and before one that publishes, sends, pays or deletes, and waits for your answer (30 minutes at most, then",
     "it is a no). Without it, it asks nothing: where it would ask, it ends as `needs` with `answerable: false`.",
+    "`\"mode\": \"auto\"` makes the steps it is unsure of without asking, and still asks before a step that publishes, sends,",
+    "pays or deletes when the goal did not ask for it: fewer questions for you to answer. Leave it out (`ask`) to be asked",
+    "about every unsure step too.",
     "",
     "2. **Poll progress / result** (`GET /runs/:id`) or stream SSE (`GET /runs/:id/events`):",
     "```sh",
@@ -248,6 +255,10 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "`status` is always there: `running` until the run ends, then `done`, `needs` (left for a person),",
     "`error`, `stopped` or `max_steps`. `phase` says what a running run is doing: `planning`, `acting`, `asking`",
     "(a question waits for `POST /runs/:id/answer`), then `ended`.",
+    "",
+    "`done` is the run's own judgement, from the last screen it read: check the screen yourself before you report a",
+    "milestone done (step 3). In `steps`, `op` and `at` are what was done on the phone; `text` is the step of the plan",
+    "the run was working on, so several steps in a row can carry the same `text` while their `op` differs.",
     "",
     "While it asks, the answer has `answerable: true` and `question`: `{ \"id\": 12, \"prompt\": \"This step publishes, sends,",
     "pays or deletes: ... Do it?\", \"action\": \"TAP Submit order\", \"final\": true }`. Answer it with",
@@ -293,9 +304,7 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "## Using the `manina` CLI (if installed)",
     "",
     "```sh",
-    options.url && options.token
-      ? `manina remote connect ${options.url} ${options.token}`
-      : `manina remote connect ${url} <TOKEN>`,
+    `manina remote connect ${url} "$MANINA_TOKEN"`,
     'manina run "Open Settings > General > About and read the iOS version"',
     "```",
     "",
