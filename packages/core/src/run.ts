@@ -1683,17 +1683,11 @@ class Loop {
         return more
       }
     }
-    if (d.kind === "handback" && d.reason === "wait") return this.wait()
-    if (d.kind === "handback" && d.reason === "home") {
-      try {
-        await this.device.home(signal)
-        this.record({ action: "home" })
-        return true
-      } catch {}
-    }
+    // An unsure Home is asked about as a tap is, and done by Manina when the answer is yes: left to the person, a
+    // yes did nothing on the phone and the actor chose Home again (on the real phone, 21 times in one run).
     if (d.kind === "handback" && d.reason === "unsure") {
       const guess = decide(answer, 0)
-      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back") {
+      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back" || (guess.kind === "handback" && guess.reason === "home")) {
         if (this.mode === "ask") {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
@@ -1706,6 +1700,14 @@ class Loop {
         }
         d = guess
       }
+    }
+    if (d.kind === "handback" && d.reason === "wait") return this.wait()
+    if (d.kind === "handback" && d.reason === "home") {
+      try {
+        await this.device.home(signal)
+        this.record({ action: "home" })
+        return true
+      } catch {}
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
 

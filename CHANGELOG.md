@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A run unsure of going to the Home Screen asks "Manina isn't sure: HOME ... Do it?" as it does for a tap, and presses
+  Home itself on a yes. Before, it asked the person to do it on the phone, a yes did nothing there, and the run chose
+  Home again: 21 times in one run on our test iPhone, driven through the remote API.
 - An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
   `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
   Manina AI API.

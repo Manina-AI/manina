@@ -99,6 +99,18 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(did).toEqual([])
 })
 
+test("an unsure Home is asked about, and a yes presses it", async () => {
+  const script = [answer({ op: "HOME", op_prob: 0.3, step_text: "Go home" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true)
+  const questions: string[] = []
+  const result = await run({ actor }, device, { goal: "g", steps: "Go home", ask: async (q) => (questions.push(q), true) })
+  expect(result.status).toBe("done")
+  expect(questions).toEqual(["Manina isn't sure: HOME Go home. Do it?"])
+  expect(did).toEqual(["home"])
+  expect(result.steps.some((step) => step.by === "you")).toBe(false)
+})
+
 test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const stop = new AbortController()
