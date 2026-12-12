@@ -15,10 +15,10 @@ export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "202
 
 /** What the agent is told once, at the start: the skill's rules in short. */
 export const INSTRUCTIONS = `Manina drives a real iPhone or Android phone connected to this computer.
-Plan the route yourself first (the app, the screens, what to tap and type, how you will know it is done), then go step by step: call screen, do one thing (tap, type, swipe, back, home...), then call screen again or wait for what should appear: never assume it worked.
-To tap something, call find with tap: true and a description ("the search field at the top", "the blue Continue button") first: Manina-4B-Lite finds it on the screen as it is now, which hits more often than coordinates read off a picture and keeps the picture out of your context. It needs a signed-in Manina account (free credits or a balance): when it says nothing is connected or signed out, ask the person to sign up or sign in with \`manina login\`. Only when find cannot be used, tap x, y: places are pixels of the last picture screen returned, from its top left (its size is in its text); scale back if you see it smaller.
+You plan; Manina's own model decides and does each step. Plan the route yourself: the steps, one per line, from where the phone is now (home first when they start on the Home Screen), and what the last screen shows. Then call run with the goal and your steps: Manina's model looks at the screen, decides and does each step, and checks the end. Look at the end yourself with screen; not done: new steps from where the phone is, or fix one thing with find (tap: true). One app or outcome per run. run and find need a signed-in Manina account (new accounts get free credits): when it says nothing is connected or signed out, ask the person to sign in with \`manina login\` first.
+Step by step, where you must read the screen and judge, or be careful: call screen, do one thing (tap, type, swipe, back, home...), then call screen again or wait for what should appear: never assume it worked. To tap, call find with tap: true and a description ("the search field at the top", "the blue Continue button"); only when find cannot be used (no account), tap x, y: places are pixels of the last picture screen returned, from its top left (its size is in its text); scale back if you see it smaller.
 To open an app on iPhone: home, look, then tap the icon just above its label as the phone writes it; not on this page: swipe left and look again.
-run hands a whole goal to Manina's own phone model (needs \`manina login\`, billed per step); stop ends it.
+run without steps lets Manina plan too, for a route you cannot know (billed per step); stop ends it.
 Stop and ask the person before you send, post, pay, buy, order, delete or sign out (unless that exact thing is what they asked for), give an app a permission, or go past a passcode, password, Face ID, a code sent to them or a CAPTCHA: those are theirs to do.
 With no phone yet: \`manina iphone pair\` (iPhone) or adb (Android), and \`manina doctor\` in a terminal says what is missing.`
 
@@ -167,7 +167,7 @@ export const TOOLS: Tool[] = [
   {
     name: "run",
     title: "Run a task",
-    description: "Hand a whole goal to Manina's own phone model, which plans and does it, and wait for its end. Needs `manina login` (billed per step). Questions it would ask are answered no: mode says how much it does without asking.",
+    description: "Hand your steps (or only a goal) to Manina's own phone model, which decides and does each step, and wait for its end. Needs `manina login` (billed per step). Questions it would ask are answered no: mode says how much it does without asking.",
     inputSchema: schema({
       goal: { type: "string" },
       steps: { type: "string", description: "Your own steps, one per line, instead of the planner's." },

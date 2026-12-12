@@ -23,16 +23,15 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   For coding agents (Claude Code, Codex, ...):
     1. Sign in first: when \`manina doctor\` says the account is not signed in, ask the person to run \`manina login\`
-       (new accounts get free credits). Manina's model then finds what to tap, which hits more often and faster than
-       places read off a screenshot, and keeps pictures out of your context.
-    2. Plan the route yourself, and write it in one line before the first tap: the app, the screens, what to tap and
-       type, how you will know it is done.
-    3. Do it a step at a time. Every tap (icons, buttons and rows too): \`manina find "the blue Continue button" --tap\`.
-       Then \`manina type "TEXT"\`, and \`manina screen --text\` or \`manina wait "TEXT"\` to check: the places \`screen\`
-       prints are for reading the screen, not for tapping. A fixed, known route: \`manina run "NAME" --steps -\`.
+       (new accounts get free credits, so it works right after). Manina's own model then decides and does each step.
+    2. Plan the route yourself: the steps, one per line, from where the phone is now (\`manina home\` first when the
+       route starts on the Home Screen), and what the last screen shows when it is done.
+    3. Hand your steps to Manina: \`manina run "GOAL" --steps - --json\` with the steps on stdin. Manina's model looks at
+       the screen, decides and does each step, and checks the end.
+    4. Look at the end yourself (\`manina screen --text\`). Not done: write new steps from where the phone is and run
+       again, or fix one thing with \`manina find "the blue Continue button" --tap\`. Do not run the same steps again.
     Not signed in, the person would rather not, or the credit is used up: say so, then use \`manina screen\` and
-    \`manina tap X Y\`.
-    \`manina skill install\` puts the full guide where Claude Code and Codex read skills.
+    \`manina tap X Y\` yourself. \`manina skill install\` puts the full guide where Claude Code and Codex read skills.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is

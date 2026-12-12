@@ -26,24 +26,39 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 ## Sign in first
 
 If `manina doctor` says the Manina account is not signed in, ask the person to run `manina login` (it opens the
-browser; a new account gets free credits) before you start. Say why: with it, Manina's own model finds what to
-tap on the screen (`find --tap`), which hits more often and faster than places read off a screenshot, and keeps
-the pictures out of your context. If they would rather not, go on without it (see [Tapping](#tapping)) and do
-not ask again.
+browser; a new account gets free credits, so it works right after) before you start. Say why: Manina's own model
+then decides and does each step on the phone, faster and with fewer misses than taps placed off a screenshot, and
+no pictures go into your context. If they would rather not, do it yourself (see [Step by step](#step-by-step))
+and do not ask again.
 
 ## How to work
 
-1. **Plan the route yourself** before the first tap: which app, which screens, what to tap and type on each, and
-   how you will know it is done. Write it in one line before the first tap, every time.
-2. **Do it step by step** with the commands below: Manina's model does each tap (`find --tap`), you look and
-   decide what comes next. This is the usual way, and the one to use when you must read things off the screen,
-   judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
-3. **A route that is fixed and known** (it worked before, the screens do not change): give the lines to
-   `manina run "NAME" --steps -`, one step per line, and check the end on screen.
-4. **Hand over the whole goal** only when the person just wants it done: `manina run "Open Maps and search for
-   Beijing West Station" --max-steps 30`. Manina's own model plans and does it, billed per step. Read
-   [references/runs.md](references/runs.md) before a first run, and check the end on screen yourself. To stop a
-   run you started: `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
+You plan; Manina's model decides and does each step.
+
+1. **Plan the route yourself.** Settle what the person means (which app, which name, what counts as done), then
+   write the steps, one per line, from where the phone is now (`manina home` first when they start on the Home
+   Screen), and what the last screen shows. Read [references/runs.md](references/runs.md) before a first run.
+2. **Hand the steps to Manina**:
+
+   ```sh
+   manina home
+   manina run "Show the iOS version in Settings" --steps - --json <<'EOF'
+   Open Settings
+   Tap General
+   Tap About
+   EOF
+   ```
+
+   Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
+   run; carry values from one run to the next yourself.
+3. **Look at the end yourself** (`manina screen --text`, and the picture when it matters). Not done: write new
+   steps from where the phone is and run again, or fix one thing step by step (below), tapping with
+   `find --tap`. Do not run the same steps again.
+4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
+   Manina plan it too. To stop a run you started: `manina stop` (`--run ID` when several are going on).
+
+Go step by step yourself (below) for the parts where you must read things off the screen and judge what you see,
+or be careful (anything near [When to stop](#when-to-stop)).
 
 ## Step by step
 

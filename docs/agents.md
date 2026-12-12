@@ -1,9 +1,10 @@
 # Coding agents and the phone
 
-A coding agent (Claude Code, Codex) has two ways to use the phone. It can hand the whole task to `manina run`
-on the Manina account, where Manina's own model plans and carries it out. Or it can use the phone itself: it plans the
-route, looks at the screen and decides, and `manina` does what it says; signed in, each tap goes through `find --tap`
-(Manina-4B-Lite finds the target), otherwise the agent reads places off `screen` itself. This document is about the
+A coding agent (Claude Code, Codex) has two ways to use the phone. The one the skill and `manina --help` give it
+first: it plans the route itself and hands its steps to `manina run --steps` on the Manina account, where Manina's
+own model decides and does each step (or only the goal, when it cannot know the route). Or it uses the phone
+itself: it looks at the screen and decides, and `manina` does what it says; signed in, a tap goes through
+`find --tap` (Manina-4B-Lite finds the target), otherwise the agent reads places off `screen` itself. This document is about the
 second way, which two things make up:
 
 - **The commands** `screen`, `tap`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait`
