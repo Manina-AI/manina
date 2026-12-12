@@ -27,7 +27,7 @@ const KEY = typeof MANINA_TELEMETRY_KEY === "string" ? MANINA_TELEMETRY_KEY : ""
 const HOST = "https://us.i.posthog.com"
 const NOTICE =
   "manina sends anonymous usage stats: which commands and ways in you use, how tasks and the iPhone's connection go,\n" +
-  "including how often tasks check completion or get stuck, the install method and doctor's checks. Only counts, times and fixed words\n" +
+  "including how often tasks check completion or get stuck, install method and outcome, and doctor's checks. Only counts, times and fixed words\n" +
   "(such as whether a goal is in Chinese or English); never goals, screens, apps or what you type.\n" +
   "Turn them off with `manina telemetry off` or DO_NOT_TRACK=1.\n"
 /** The notice as it was last changed: one seen before that is shown again, since more is sent now. */
@@ -255,10 +255,10 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const state = file.state
           if (state.off || seen(state) < NOTICE_VERSION) return undefined
           const done = new Set(state.funnel ?? [])
-          const steps = funnelSteps(event, properties).filter((step) => !done.has(step))
+          const steps = event === "install_ended" ? [] : funnelSteps(event, properties).filter((step) => !done.has(step))
           const today = new Date(at).toLocaleDateString("sv")
-          const day = state.day !== today
-          if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], day: today })
+          const day = event !== "install_ended" && state.day !== today
+          if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })
           return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps, internal: state.internal === true }
         })
       } catch {
@@ -348,6 +348,14 @@ function recallSenders(): void {
 }
 
 const stats = makeStats({ key: KEY, deliver: spawnSender, recall: recallSenders, installedBy: () => howInstalled(process.env, compiled).kind })
+/** Only the fixed words declared for install_ended pass track's checks. No first run or active day yet. */
+export function installEnded(kind: string, script: string, failure?: string) {
+  if (stats.offBecause()) return
+  stats.notice()
+  stats.track("install_ended", { kind, script, ...(failure ? { result: "failed", failure_code: failure } : { result: "succeeded" }) })
+  stats.flush()
+}
+
 export const { offBecause, setOff, notice, flush, setInternal, internal } = stats
 
 /**
