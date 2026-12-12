@@ -214,7 +214,8 @@ long and the run's id, and when it was not done, what to do next; `--json` print
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
 its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). It is the way the skill and
 `manina --help` give a coding agent first: the agent asks you to sign in when you are not (`manina login`; a new account
-gets free credits), plans the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
+gets free credits) and waits for sign-in or your choice to continue without the account. Signed in, it plans
+the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
 run and a bigger task split into several runs; Manina's model decides and does each step; the agent looks at the
 screen when a run ends, and writes new steps or fixes one thing with `find --tap` when it is not done.
 

@@ -22,16 +22,15 @@ import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   For coding agents (Claude Code, Codex, ...):
-    1. Sign in first: when \`manina doctor\` says the account is not signed in, ask the person to run \`manina login\`
-       (new accounts get free credits, so it works right after). Manina's own model then decides and does each step.
-    2. Plan the route yourself: the steps, one per line, from where the phone is now (\`manina home\` first when the
-       route starts on the Home Screen), and what the last screen shows when it is done.
-    3. Hand your steps to Manina: \`manina run "GOAL" --steps - --json\` with the steps on stdin. Manina's model looks at
-       the screen, decides and does each step, and checks the end.
-    4. Look at the end yourself (\`manina screen --text\`). Not done: write new steps from where the phone is and run
-       again, or fix one thing with \`manina find "the blue Continue button" --tap\`. Do not run the same steps again.
-    Not signed in, the person would rather not, or the credit is used up: say so, then use \`manina screen\` and
-    \`manina tap X Y\` yourself. \`manina skill install\` puts the full guide where Claude Code and Codex read skills.
+    1. Run \`manina doctor\`. If the account is not signed in, STOP. Ask the person to run \`manina login\`
+       (new accounts get free credits). End your turn without touching the phone.
+    2. Plan the route yourself. Your first action should be \`manina run "GOAL" --steps - --json\`, with one step
+       per line on stdin. Manina's model finds and opens apps too. Start with e.g. \`Open Notes\`, even when
+       the icon is out of sight. Focus a field before a separate \`type "TEXT"\` line. Put the end state in GOAL.
+    3. Check \`manina screen --text\`. Apps can resume on a subpage. If stuck, write new steps from that screen
+       or fix one thing with \`manina find "the blue Continue button" --tap\`. Check for partial input before retrying.
+    Only if the person explicitly chooses to continue without the account or runs out of credit, use
+    \`manina screen\` and \`manina tap X Y\` yourself. \`manina skill install\` installs the full guide.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
@@ -57,8 +56,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   android pair HOST:PORT CODE      Wi-Fi (Android 11+): pair with the code from Wireless debugging; then android connect HOST:PORT
   android connect | disconnect     connect HOST:PORT over Wi-Fi, or disconnect [HOST:PORT]
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
-      --steps FILE|-                 your own steps, one per line (- reads stdin); a line \`type TEXT\` (or
-                                     \`type "TEXT"\`, \`输入 TEXT\`) types TEXT into the field the step before it tapped
+      --steps FILE|-                 your own steps, one action per line (- reads stdin)
+                                     focus a field first, then a line like type "hello", type hello or 输入 你好
       --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the Android phone, else the
                                      paired iPhone, else the booted iOS Simulator)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
