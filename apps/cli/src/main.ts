@@ -21,6 +21,18 @@ import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
+  For coding agents (Claude Code, Codex, ...):
+    1. Sign in first: when \`manina doctor\` says the account is not signed in, ask the person to run \`manina login\`
+       (new accounts get free credits, so it works right after). Manina's own model then decides and does each step.
+    2. Plan the route yourself: the steps, one per line, from where the phone is now (\`manina home\` first when the
+       route starts on the Home Screen), and what the last screen shows when it is done.
+    3. Hand your steps to Manina: \`manina run "GOAL" --steps - --json\` with the steps on stdin. Manina's model looks at
+       the screen, decides and does each step, and checks the end.
+    4. Look at the end yourself (\`manina screen --text\`). Not done: write new steps from where the phone is and run
+       again, or fix one thing with \`manina find "the blue Continue button" --tap\`. Do not run the same steps again.
+    Not signed in, the person would rather not, or the credit is used up: say so, then use \`manina screen\` and
+    \`manina tap X Y\` yourself. \`manina skill install\` puts the full guide where Claude Code and Codex read skills.
+
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)
@@ -58,10 +70,13 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
-  find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it
+  find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it: the way to tap anything
+                                   (Manina's model finds it; signed in to the Manina account)
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
-                                   with where each piece is. No model sees it, and none decides what the next ones do:
-  tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels)
+                                   with where each piece is, for reading the screen (tap with find --tap). No model
+                                   sees it, and none decides what the next ones do:
+  tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels); tap X Y only
+                                   when find cannot be used
   tap --text "LABEL"               a tap on the one piece of text on the screen now that reads LABEL
   drag X Y TO_X TO_Y [--hold MS]   on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
                                    floating button, where swipe moves the content
