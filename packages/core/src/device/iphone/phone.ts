@@ -2034,10 +2034,14 @@ export class IPhone implements Device {
       // The 拼 mark in the space bar's corner says pinyin without typing: in an empty search field the probe's letters
       // brought no candidates worth reading, and pinyin, already up, was taken for English six presses running (on our
       // test 13 Pro, Spotlight after an English text). Any other mark is still asked by typing, as before.
-      if ((await this.frame().then((f) => this.gray(f)).then(spaceMark).catch(() => undefined)) === "pinyin") {
+      const mark = await this.frame().then((f) => this.gray(f)).then(spaceMark).catch(() => undefined)
+      if (mark === "pinyin") {
         logLine(`keyboard read as ${read}, its space bar marked pinyin`)
         return "pinyin"
       }
+      // Its A mark says English as clearly: no letters are keyed to ask. The probe's n stayed in the text after an
+      // English one ("Manina n你好"), and its bar, not read there, said English of pinyin too (our test 13 Pro).
+      if (mark === "english" && read === "english") return "english"
       // 你 over the keys already (the page's words, or the bar's guess after the last text) counts only if the bar changed.
       const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
       const there = bar(before)
