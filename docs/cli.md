@@ -219,7 +219,7 @@ the route and writes it as its own steps (`--steps -`, one per line), one specif
 run and a bigger task split into several runs; Manina's model decides and does each step; the agent looks at the
 screen when a run ends, and writes new steps or fixes one thing with `find --tap` when it is not done.
 
-On an iPhone, when your steps start with Open Settings and a tap on Bluetooth, Wi-Fi, Battery or General,
+On an iPhone, when your goal or your own steps start with Open Settings and a tap on Bluetooth, Wi-Fi, Battery or General,
 Manina can back out of About or General if Settings reopened there. It checks the page title before going back.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input

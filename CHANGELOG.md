@@ -4,7 +4,7 @@
 
 - In `run --steps`, a line like `type 你好` or `输入 你好` types its text. Extra spaces before a quote no
   longer make a quoted instruction followed by another action count as literal text.
-- On an iPhone, opening Settings to tap Bluetooth can leave General > About first. The Bluetooth address
+- On an iPhone, a goal or steps opening Settings to tap Bluetooth or Battery can leave General > About first. The Bluetooth address
   shown on About used to be tapped instead.
 - iPhone typing can read suggestions joined in one box and keeps the space in text like `测试 manina`.
   On a Mac it also looks again at a larger picture of the suggestion bar before giving up.
