@@ -328,6 +328,14 @@ test("the first candidate before an English word is taken with Space, not a tap 
     expect(run.state.field).toBe("王玥 hello 北京")
   }))
 
+test("the rest of a run is not keyed again while the bar has candidates for it, though its letters are not read", () =>
+  quick(async () => {
+    // As a PC's text recognition reads the field: the letters composing are not read.
+    const run = typist({ ocr: (text) => text.replace(/[a-z]+$/, ""), bars: { jintiantianqi: ["今天"], tianqi: ["天气"] } })
+    await run.phone.type("今天天气")
+    expect(run.state.field).toBe("今天天气")
+  }))
+
 test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
   quick(async () => {
     const chinese = typist()
