@@ -78,6 +78,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   /// 30 s; `failed` counts them until it listens), not again at once for as long as it does so. One that listened
   /// is reached for at once.
   var failed: [UUID: Int] = [:]
+  /// When the links that end without the phone listening began: a phone is unpaired only after a minute of them.
+  var failingSince: [UUID: Date] = [:]
   var reachAfter: [UUID: Date] = [:]
   var repaired: [UUID: Date] = [:]
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
@@ -91,8 +93,10 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   // The keys this Mac keeps for the phone go out of date (the phone slept, or forgot this Mac): every link then
   // ends within a second or two, on an encryption timeout, and the phone never listens. Nothing repairs that by
-  // itself, so after three such links this Mac's record of the phone is removed. A phone on the Mac's Apple
-  // Account is then paired again by the system at once; another phone pairs again from Settings > Bluetooth.
+  // itself, so after three such links, over a minute at least, this Mac's record of the phone is removed. A phone on
+  // the Mac's Apple Account is then paired again by the system at once; another phone pairs again from Settings >
+  // Bluetooth. An idle phone that drops the link also refuses the next few for a while (13 to 38 s on our test
+  // Mac): removed then, its pairing was made again and dropped again about once a minute.
   func linkEnded(_ p: CBPeripheral) {
     let id = p.identifier
     held[id] = nil
@@ -101,13 +105,16 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     if listened.remove(id) != nil || ready(id) {
       lost[id] = 0
       failed[id] = nil
+      failingSince[id] = nil
       reachAfter[id] = nil
     } else {
       lost[id, default: 0] += 1
       failed[id, default: 0] += 1
+      if failingSince[id] == nil { failingSince[id] = Date() }
       reachAfter[id] = Date().addingTimeInterval(min(30, pow(2, Double(failed[id]! - 1))))
       let unpair = NSSelectorFromString("unpairPeer:")
-      if lost[id, default: 0] >= 3, Date().timeIntervalSince(repaired[id] ?? .distantPast) > 60,
+      if lost[id, default: 0] >= 3, Date().timeIntervalSince(failingSince[id]!) >= 60,
+        Date().timeIntervalSince(repaired[id] ?? .distantPast) > 60,
         let a = centralAgent ?? agent, a.responds(to: unpair)
       {
         lost[id] = 0
@@ -178,6 +185,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     for id in subscriptions.keys where ready(id) {
       listened.insert(id)
       failed[id] = nil
+      failingSince[id] = nil
       reachAfter[id] = nil
     }
     guard always || lastReady != now else { return }
@@ -446,6 +454,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     case "owners":
       owners = Set(m["ids"] as? [String] ?? [])
       failed.removeAll()
+      failingSince.removeAll()
       reachAfter.removeAll()
       dropped()
       reachPhone()
