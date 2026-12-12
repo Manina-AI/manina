@@ -16,7 +16,7 @@ import { describeFailure } from "./failure.ts"
 import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import type { ActionKind, ErrorClass, FailureCode, Stage } from "./stats.ts"
+import type { ActionKind, AdbCommand, ErrorClass, FailureCode, Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
@@ -84,6 +84,8 @@ export interface RunStats {
   error_class: ErrorClass
   /** 0 when no model answered with one. */
   http_status: number
+  /** Android: the adb command that failed, when one ended the run. */
+  adb_command?: AdbCommand
   /** The step that ended the run (the step it was at), its kind of action, and how it went. */
   failed_step: number
   failed_action: ActionKind
@@ -429,7 +431,7 @@ const WHY: Record<string, string> = {
 }
 
 /** What ended a run, as codes and numbers. */
-type Failure = { code: FailureCode; stage: Stage; errorClass?: ErrorClass; status?: number; retries?: number }
+type Failure = { code: FailureCode; stage: Stage; errorClass?: ErrorClass; status?: number; retries?: number; adb?: AdbCommand }
 
 /**
  * What the phone could not do, from its error: the code and the place it gave, with its retries, else that the
@@ -659,6 +661,7 @@ class Loop {
     c.error_class = failure.errorClass ?? "none"
     c.http_status = failure.status ?? 0
     c.call_retries = failure.retries ?? 0
+    c.adb_command = failure.adb
   }
   /** Whether the planner writes the plan, and writes it again: there is one, it is not out, and the steps are not the person's. */
   private get auto(): boolean {

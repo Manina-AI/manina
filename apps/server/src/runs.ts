@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, firstIphone, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -122,7 +122,7 @@ export class Runs {
       // Said on the error too: the answer to the client (409, see REFUSALS) has the same code as these stats.
       coded(error, code, "run.start")
       const failure = describeFailure(error, { code, stage: "run.start" }, SERVER_ERRORS)
-      stat("run_not_started", { via: origin.way, agent: origin.agent, failure_code: failure.code, failure_stage: failure.stage, error_class: failure.errorClass })
+      stat("run_not_started", { via: origin.way, agent: origin.agent, failure_code: failure.code, failure_stage: failure.stage, error_class: failure.errorClass, ...(failure.adb ? { adb_command: failure.adb } : {}) })
       throw error
     }
     // Taken in a promise: one that throws at once is refused the same way.
@@ -442,6 +442,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
       : {
           error_class: c.error_class,
           http_status: c.http_status,
+          ...(c.adb_command ? { adb_command: c.adb_command } : {}),
           failed_step: c.failed_step,
           failed_action: c.failed_action,
           call_retries: c.call_retries,
@@ -478,6 +479,9 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     pointer_not_found: c.pointer_not_found,
     pointer_gave_up: c.pointer_gave_up,
     ...(o.device instanceof IPhone ? calibrated(o.device) : {}),
+    goal_language: languageOf(result.goal),
+    typed: typedOf(result.steps.filter((step) => step.op === "type" && step.value && !step.by).map((step) => step.value!)),
+    types_failed: result.steps.filter((step) => step.op === "type" && step.failed).length,
     replans: c.replans,
     done_checks: c.done_checks,
     not_done: c.not_done,

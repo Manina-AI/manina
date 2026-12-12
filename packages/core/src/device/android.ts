@@ -7,7 +7,7 @@ import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { Video } from "./iphone/video.ts"
 import type { AndroidStatus } from "@manina/contracts"
 import { swipePath, UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
-import { coded, type FailureCode } from "../stats.ts"
+import { adbCommand, coded, type FailureCode } from "../stats.ts"
 import type { Token } from "./view.ts"
 
 /** ADBKeyBoard (open source, github.com/senzhk/ADBKeyBoard) types any text sent by broadcast; `input text` is ASCII only. */
@@ -24,7 +24,7 @@ export const REFUSED_HELP =
   "the phone refuses taps from this computer: on a Xiaomi, Redmi or POCO phone turn on Settings > Additional settings > Developer options > USB debugging (Security settings); on other phones check that nothing restricts USB debugging"
 
 /** The phone refused input from this computer. */
-const refusedError = () => coded(new Error(REFUSED_HELP), "inject_refused", "android.adb")
+const refusedError = () => coded(new Error(REFUSED_HELP), "inject_refused", "android.adb", { adb: "input" })
 
 /** Runs adb with these arguments and returns its output; throws with what adb said when it fails. */
 export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
@@ -52,7 +52,7 @@ export const adb: Adb = async (args, signal) => {
   if (code !== 0) {
     const error = new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
     const said = adbSaid(err)
-    throw said ? coded(error, said, "android.adb") : error
+    throw said ? coded(error, said, "android.adb", { adb: adbCommand(args) }) : error
   }
   return out
 }
@@ -74,7 +74,10 @@ export const connectStream: Connect = async (serial) => {
 
 /** Android phones adb sees, ready or not. */
 export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Promise<DeviceInfo[]> {
-  const out = new TextDecoder().decode(await run(["devices", "-l"], signal))
+  const listed = await run(["devices", "-l"], signal).catch((error: unknown) => {
+    throw coded(error, "adb_failed", "android.adb", { adb: "devices" })
+  })
+  const out = new TextDecoder().decode(listed)
   const list: DeviceInfo[] = []
   for (const line of out.split("\n")) {
     const m = /^(\S+)\s+(device|unauthorized|offline|no permissions)\b(.*)$/.exec(line.trim())
@@ -182,7 +185,7 @@ class Android implements Device {
   /** adb for this phone; what fails is `code` for the usage stats, unless adb said more (`adbSaid`, in `adb`). */
   private adb(args: string[], signal?: AbortSignal, code: FailureCode = "adb_failed") {
     return this.run(["-s", this.serial, ...args], signal).catch((error: unknown) => {
-      throw coded(error, code, "android.adb")
+      throw coded(error, code, "android.adb", { adb: adbCommand(args) })
     })
   }
   /** `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. */
@@ -295,7 +298,7 @@ class Android implements Device {
   private async screenshot(signal?: AbortSignal) {
     const out = Buffer.from(await this.adb(["exec-out", "screencap", "-p"], signal, "screencap_failed"))
     const at = out.indexOf(PNG)
-    if (at < 0) throw coded(new Error("screencap did not return a PNG (is the screen secure, or the phone locked?)"), "screencap_failed", "android.adb")
+    if (at < 0) throw coded(new Error("screencap did not return a PNG (is the screen secure, or the phone locked?)"), "screencap_failed", "android.adb", { adb: "screencap" })
     return out.subarray(at)
   }
 
@@ -432,7 +435,7 @@ class Android implements Device {
   async texts(signal?: AbortSignal): Promise<Token[]> {
     const path = "/sdcard/manina-ui.xml"
     const out = await this.shell([`uiautomator dump ${path} >/dev/null 2>&1; cat ${path}; rm -f ${path}`], signal, "ui_dump_failed")
-    if (!out.includes("<hierarchy")) throw coded(new Error("the phone did not say what is on its screen (uiautomator dump): look at the picture instead"), "ui_dump_failed", "android.adb")
+    if (!out.includes("<hierarchy")) throw coded(new Error("the phone did not say what is on its screen (uiautomator dump): look at the picture instead"), "ui_dump_failed", "android.adb", { adb: "uiautomator" })
     return parseDump(out)
   }
 

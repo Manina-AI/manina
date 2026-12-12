@@ -7,17 +7,17 @@ import type { ServerEvent } from "@manina/contracts"
 
 /** The server refused, with its own words; and what failed and where, as words of the usage stats, when it said. */
 export class ServerError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string, readonly stage?: string) {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly stage?: string, readonly adb?: string) {
     super(message)
   }
 }
 
 /** The refusal in a server's answer, with `note` after its words when there is one. */
 async function refusal(res: Response, note?: string): Promise<ServerError> {
-  const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; stage?: unknown }
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; stage?: unknown; adb?: unknown }
   const word = (value: unknown) => (typeof value === "string" ? value : undefined)
   const said = word(body.error) ?? `the server answered ${res.status}`
-  return new ServerError(note ? `${said} (${note})` : said, res.status, word(body.code), word(body.stage))
+  return new ServerError(note ? `${said} (${note})` : said, res.status, word(body.code), word(body.stage), word(body.adb))
 }
 
 /** Where a server is and the token it takes. */

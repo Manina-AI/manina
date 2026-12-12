@@ -625,6 +625,9 @@ test("own steps: a step that is only text to type types exactly that, with no mo
     ['输入"公园"', "公园"],
     ["输入「明天见」", "明天见"],
     ["1. type: Tom", "Tom"],
+    ["type 你好", "你好"],
+    ["Type green tea", "green tea"],
+    ["输入 明天见", "明天见"],
   ]
   for (const [step, text] of forms) {
     const script = [answer({ op: "TYPE", step_text: "type into the field" }), answer({ op: "DONE", step: "done" })]
