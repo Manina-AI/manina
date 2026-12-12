@@ -76,7 +76,7 @@ or be careful (anything near [When to stop](#when-to-stop)).
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
-   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--` |
+   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. All the text goes in at once, in a second or two. When it fails, do what its message says (tap the field, add the keyboard) and type again: never tap the keyboard's keys one by one, each tap takes seconds |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
 
