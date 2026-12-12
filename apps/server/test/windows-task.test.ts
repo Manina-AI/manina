@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { kind } from "../../../packages/core/src/device/iphone/others.ts"
 import { serverTaskIn } from "../src/windows-task.ts"
 
 test("the scheduled task that starts Manina's server is found, directly or through the script it runs", () => {
@@ -10,4 +11,10 @@ test("the scheduled task that starts Manina's server is found, directly or throu
   expect(serverTaskIn(listing(task("\\Manina", "Ready", '"C:\\Users\\me\\.manina\\bin\\manina.exe" serve --schedules')))).toEqual({ name: "\\Manina", running: false })
   expect(serverTaskIn(listing(shot, task("\\Stop", "Ready", "manina serve --stop")))).toBeUndefined()
   expect(serverTaskIn("")).toBeUndefined()
+})
+
+test("a server run from a checkout is another Manina's server too", () => {
+  expect(kind('"C:\\Users\\me\\bun.exe" run apps/cli/src/index.ts serve')).toBe("server")
+  expect(kind('"C:\\Users\\me\\bun.exe" run apps/cli/src/index.ts serve --stop')).toBeUndefined()
+  expect(kind('"C:\\Users\\me\\.manina\\bin\\manina.exe" serve --schedules')).toBe("server")
 })
