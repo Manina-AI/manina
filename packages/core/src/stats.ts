@@ -366,6 +366,11 @@ export const EVENTS = {
   run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
   /** The Manina account signed in on this computer (from the command line, the interface or the page). */
   signed_in: {},
+  /** A script install. A failure can be reported only when a working CLI is available. */
+  install_ended: {
+    kind: word(["new", "update", "reinstall"]), script: word(["sh", "ps1"]),
+    result: word(["succeeded", "failed"]), failure_code: word(["download", "checksum", "unpack", "probe", "install"]),
+  },
   /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
   doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
   /** How often pairing an iPhone is begun. */

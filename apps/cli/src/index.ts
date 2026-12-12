@@ -3,7 +3,7 @@ import { stat } from "@manina/core"
 import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
-import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
+import { flush, installEnded, notice, send, SEND, sendStats } from "./telemetry.ts"
 import { CHECK, checkInBackground, updateNotice } from "./update.ts"
 import { format } from "node:util"
 import { useSystemProxy } from "./proxy.ts"
@@ -20,6 +20,10 @@ useSystemProxy()
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
+  process.exit(0)
+}
+if (argv[0] === "__install-ended") {
+  if (argv[1] && argv[2]) installEnded(argv[1], argv[2], argv[3])
   process.exit(0)
 }
 if (argv[0] === CHECK) {

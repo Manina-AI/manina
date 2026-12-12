@@ -11,6 +11,7 @@
 - iPhone Bluetooth retries back off when a link drops immediately. On Mac a series of short drops must
   last at least a minute before Manina tries removing a stale pairing.
 - The phone skill and command help guide coding agents through sign-in and giving Manina explicit steps.
+- The installers announce anonymous install stats before downloading. Set `DO_NOT_TRACK=1` before installing to opt out.
 - Usage stats distinguish approximate and missing pointer measurements, calibration and adb errors, client
   stops and server shutdowns. They also count sign-in, install method, doctor's checks, goal language
   and typing outcomes without sending goals or typed text. `manina telemetry internal on` marks a test computer.
