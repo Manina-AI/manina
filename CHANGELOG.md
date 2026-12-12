@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A tap Manina made though it was unsure of it says where it went (`at` in the run's steps), as other taps do.
 - Clearing what is typed in a text or search field (its × button, "Clear the text field", "清空搜索框") is not asked
   about as a step that deletes. Clearing a search history, a cache or a chat is still asked about.
 - The remote guide says that a goal ends on the screen that shows it done (a goal that types and then goes Home can
