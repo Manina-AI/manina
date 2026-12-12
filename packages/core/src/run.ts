@@ -237,9 +237,17 @@ function goalAskedBefore(goal: string, step: string): boolean {
   return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : finalBefore(goal)
 }
 
-/** A final step by the words above: any of them, unless it only goes to a place. */
+/**
+ * Clearing what is typed in a text or search field (its × button), which deletes nothing kept: "点搜索框右侧的清除按钮×",
+ * "Tap the clear button in the search field", "Clear the text field". Clearing a search history or a list is still asked.
+ */
+const FIELD_CLEAR =
+  /(?:搜索框|输入框|文本框|search (?:field|bar|box)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框)(?:中的|里的)?(?:文字|内容|文本)?/gi
+
+/** A final step by the words above: any of them, unless it only goes to a place or only clears a field's text. */
 function finalNow(step: string): boolean {
-  return !onlyGoes(step) && FINAL.some((word) => word.test(step))
+  const rest = step.replace(FIELD_CLEAR, " ")
+  return !onlyGoes(rest) && FINAL.some((word) => word.test(rest))
 }
 
 /**
