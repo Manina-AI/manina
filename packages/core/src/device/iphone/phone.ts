@@ -2023,6 +2023,10 @@ export class IPhone implements Device {
       const before = await this.read()
       const read = keyboardLanguage(before)
       if (want !== "pinyin" || !(read === "english" || (read === "pinyin" && !pinyinKeys(before)))) return read
+      // The 拼 mark in the space bar's corner says pinyin without typing: in an empty search field the probe's letters
+      // brought no candidates worth reading, and pinyin, already up, was taken for English six presses running (on our
+      // test 13 Pro, Spotlight after an English text). Any other mark is still asked by typing, as before.
+      if ((await this.frame().then((f) => this.gray(f)).then(spaceMark).catch(() => undefined)) === "pinyin") return "pinyin"
       // 你 over the keys already (the page's words, or the bar's guess after the last text) counts only if the bar changed.
       const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
       const there = bar(before)
@@ -2257,6 +2261,18 @@ export class IPhone implements Device {
             }
             found = sounds(bar) ?? sounds(again)
           }
+          // A character alone that the PC cannot read at all (玥, read as 明 at any size): among the bar's single
+          // characters, all of its pinyin but one, the one that is not is taken for it, typed but not confirmed.
+          if (!found && single) {
+            const char = [...wanted][0]!
+            const odd = again.flatMap((t, index) => (/^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) ? [index] : []))
+            const kin = again.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && readings(t.text).includes(letters(char))).length
+            if (odd.length === 1 && kin >= 2) {
+              found = { index: odd[0]!, token: { ...again[odd[0]!]!, text: char } }
+              this.placed.add(char)
+              this.unsure.add(char)
+            }
+          }
         }
         if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
@@ -2306,7 +2322,10 @@ export class IPhone implements Device {
       // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size. A
       // run whose characters are each read, placed by the model, or read only as another of the same pinyin (亡 for
       // 王) is typed, but not confirmed.
-      const read = await this.readSharp()
+      // Not the bar's candidates: 见 among them was taken for the 见 of 我们明天见 when its jian was still letters.
+      const all = await this.readSharp()
+      const bar = new Set(candidates(all))
+      const read = all.filter((t) => !bar.has(t))
       const sharp = read.map((t) => t.text).join("")
       missing = lost(read)
       const sounds = new Set([...sharp].filter((c) => /[㐀-䶿一-鿿]/.test(c)).map((c) => letters(c)))
