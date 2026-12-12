@@ -5,6 +5,10 @@
 - `GET /runs/:id` always has `status`: `running` until the run ends, then how it ended. It used to be missing
   while the run went on. The remote guide (`GET /docs`) lists the real values (`done`, `needs`, `error`, `stopped`,
   `max_steps`).
+- `GET /phones/screen` no longer answers `busy` while a run drives the phone: a look moves nothing, so it reads the
+  latest frame (and its text with `?text=1`). `GET /runs/:id?include_screen=1` adds the last frame the run read.
+- The phone is free as soon as a run ends. It stayed held until the run was synced to the account's History (up to
+  15 s), and `POST /phones/act` right after a run could be refused as `busy`.
 - Windows: a receiver that stops (its pairing window closed with nothing paired, a phone forgotten, the server
   stopped) leaves the iPhone's Screen Mirroring list within a second or two. Its goodbye could be lost on Wi-Fi, or
   undone by an answer to a query sent between two goodbyes, and the name then stayed listed for up to 75 minutes.

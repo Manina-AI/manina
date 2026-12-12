@@ -157,6 +157,17 @@ export interface Progress {
 }
 
 /**
+ * GET /runs/:id?include_screen=1 adds `screen`: the last picture of the screen the run read (base64 JPEG), and its
+ * size in its own pixels. Absent before the first look and once the run has ended. To tap by hand, take places
+ * from GET /phones/screen, whose picture may be of another size.
+ */
+export interface RunScreen {
+  picture: string
+  width: number
+  height: number
+}
+
+/**
  * POST /runs/:id/ask: a question about a run, answered in words from the goal, the plan, the steps so far and
  * the last picture of the screen the run took. It changes nothing in the run and does not touch the phone.
  */
