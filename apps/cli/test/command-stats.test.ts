@@ -35,7 +35,7 @@ test("a command is counted by name and subcommand only, with what failed as code
   // A run it followed that was not done: as the server counted it.
   expect(commandStat(["run", "g"], { code: 1, run: { code: "stopped", stage: "run.decide", error_class: "none" } })).toMatchObject({ ok: false, failure_code: "stopped", failure_stage: "run.decide", error_class: "none" })
   // A command that failed with nothing to say more: no codes are made up.
-  expect(commandStat(["runs"], { code: 1 })).toEqual({ command: "runs", subcommand: "", ok: false, agent: expect.any(String) })
+  expect(commandStat(["runs"], { code: 1 })).toEqual({ command: "runs", subcommand: "", via: "cli", ok: false, agent: expect.any(String) })
 })
 
 test("a server's free-text 409 and run outcome cannot become command properties", () => {
@@ -47,4 +47,19 @@ test("a server's free-text 409 and run outcome cannot become command properties"
   const run = commandStat(["run", text], { code: 1, run: { code: text, stage: text, error_class: text } })
   expect(run).toMatchObject({ failure_code: "other", failure_stage: "other", error_class: "other" })
   expect(JSON.stringify(run)).not.toContain(text)
+})
+
+test("a command with more than one form says which, from its options alone, with how long it took", () => {
+  const form = (argv: string[]) => commandStat(argv, { code: 0, ms: 1234.6 })
+  expect(form(["find", "--tap", "--", "the --ask button"])).toMatchObject({ command: "find", form: "find_tap", via: "cli", ms: 1235 })
+  expect(form(["find", "the --tap button"])).toMatchObject({ form: "find" })
+  expect(form(["run", "g", "--steps", "-"])).toMatchObject({ form: "run_steps" })
+  expect(form(["run", "--steps=/tmp/s.txt", "g"])).toMatchObject({ form: "run_steps" })
+  expect(form(["run", "g"])).toMatchObject({ form: "run" })
+  expect(form(["tap", "1", "2"])).toMatchObject({ form: "tap_xy" })
+  expect(form(["tap", "--text", "OK"])).toMatchObject({ form: "tap_text" })
+  expect(form(["screen", "--text"])).toMatchObject({ form: "screen_text" })
+  expect(form(["wait", "--gone", "--", "Loading"])).toMatchObject({ form: "wait_gone" })
+  expect(form(["doctor", "--ask"])).toMatchObject({ form: "doctor_ask" })
+  expect(form(["devices"])).not.toHaveProperty("form")
 })

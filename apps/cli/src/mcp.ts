@@ -3,8 +3,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { MODES } from "@manina/contracts"
-import { VERSION, writePrivate } from "@manina/core"
+import { stat, VERSION, writePrivate } from "@manina/core"
+import { commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
+import { ran } from "./ran.ts"
+import { runFailure } from "./tasks.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
 // call is the same command line `main` runs (the same phone chosen, the same checks and the same errors), with its
@@ -201,6 +204,8 @@ export class Kept extends Output {
   data: unknown
   text = ""
   error?: string
+  /** What the command failed with, for the usage stats (as codes, never its message). */
+  failed?: unknown
   lines: string[] = []
   constructor(private readonly onLine?: (text: string) => void) {
     super(true)
@@ -217,6 +222,7 @@ export class Kept extends Output {
     this.say(text)
   }
   override fail(error: unknown, data?: unknown): number {
+    this.failed = error
     this.error = error instanceof Error ? error.message : String(error)
     if (data !== undefined) this.data = data
     return 1
@@ -225,6 +231,20 @@ export class Kept extends Output {
 
 /** One command line run as `main` runs it, its answer in `out`. */
 export type Command = (argv: string[], out: Kept) => Promise<number>
+
+/**
+ * Each tool call counted in the usage stats as the command it is, like one typed (`cli_command`, via "mcp"): its
+ * name, form, time and whether it worked, never its arguments.
+ */
+export function counted(command: Command): Command {
+  return async (argv, out) => {
+    const started = performance.now()
+    const code = await command(argv, out)
+    const event = commandStat(argv.filter((arg) => arg !== "--json"), { code, ms: performance.now() - started, via: "mcp", failed: out.failed ?? (code !== 0 ? ran.failed : undefined), run: argv[0] === "run" ? runFailure() : undefined })
+    if (event) stat("cli_command", event)
+    return code
+  }
+}
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string }
 export type ToolResult = { content: Content[]; isError?: boolean }

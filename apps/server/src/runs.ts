@@ -551,6 +551,8 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     plan_ms: c.plan_ms,
     model_ms: c.model_ms,
     phone_ms: c.phone_ms,
+    act_calls: c.act_calls,
+    step_ms_p50: c.step_ms_p50,
   } as const
 }
 

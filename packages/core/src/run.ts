@@ -133,6 +133,18 @@ export interface RunStats {
   plan_ms: number
   model_ms: number
   phone_ms: number
+  /** Calls to the Manina account's model that looks at the screen (acts and lookups, retries too); 0 with another actor. */
+  act_calls: number
+  /** The median time of a step. */
+  step_ms_p50: number
+}
+
+/** The middle one of some numbers (the mean of the middle two when they are even), 0 for none. */
+function median(values: number[]): number {
+  if (!values.length) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
 }
 
 /** What the loop does to the phone; the time it takes is the run's time on the phone. */
@@ -600,8 +612,10 @@ class Loop {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
     steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, unchanged: 0, taps_unchanged: 0,
-    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0,
+    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0,
   }
+  /** How long each step took. */
+  private stepMs: number[] = []
   private planned = false
   /**
    * The model calls made and what the Manina account's act answers said of themselves, for the run's record (never
@@ -767,6 +781,7 @@ class Loop {
           if (!this.stopped) break
         } finally {
           this.counts.last_step_ms = Date.now() - stepStarted
+          this.stepMs.push(this.counts.last_step_ms)
         }
         if (this.stopped) {
           this.end("stopped", "stopped")
@@ -797,6 +812,8 @@ class Loop {
           model_ms: ms(c.model_ms),
           phone_ms: ms(c.phone_ms),
           last_step_ms: ms(c.last_step_ms),
+          act_calls: this.brain.actor.id === "manina" ? this.tally.actorCalls() : 0,
+          step_ms_p50: ms(median(this.stepMs)),
         })
       }
       this.result.calls = this.tally.written()

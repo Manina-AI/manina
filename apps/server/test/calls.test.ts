@@ -94,7 +94,7 @@ async function once(told: boolean, fails = false): Promise<{ result: RunResult; 
 }
 
 /** The times, which depend on how fast this computer is: the same keys, numbers either way (the last step's only for a run not done). */
-const TIMES = ["seconds", "screen_ms", "plan_ms", "model_ms", "phone_ms", "last_step_ms"]
+const TIMES = ["seconds", "screen_ms", "plan_ms", "model_ms", "phone_ms", "last_step_ms", "step_ms_p50"]
 const timeless = (stats: Record<string, unknown>) => Object.fromEntries(Object.entries(stats).filter(([key]) => !TIMES.includes(key)))
 
 // What main sent for these runs, word for word (checked by running this file on main at c3a12f5).
@@ -106,10 +106,12 @@ const DONE = {
   stalls: 0, messages: 0, late_messages: 0,
   // added since: what the goal is written in, what was typed
   goal_language: "en", typed: "none", types_failed: 0,
+  // and the calls to Manina's model that looks: its acts and its lookups (the record's act + locate)
+  act_calls: 6,
 }
 const ERROR = {
   ...DONE, status: "error", failure_code: "model_error", failure_stage: "run.model", error_class: "Error", http_status: 0, failed_step: 3,
-  failed_action: "none", call_retries: 0, step_attempts: 0, steps_done: 2, steps: 2, actions: 2, backs: 0, done_checks: 0,
+  failed_action: "none", call_retries: 0, step_attempts: 0, steps_done: 2, steps: 2, actions: 2, backs: 0, done_checks: 0, act_calls: 4,
 }
 
 test("the usage stats for a run are the same whether or not its models say what they cost, and the same as main's", async () => {

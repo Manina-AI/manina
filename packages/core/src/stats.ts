@@ -45,6 +45,13 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
 export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "iphone", "schedule", "history", "telemetry", "skill"]
+/**
+ * The form a command was run in, where it has more than one: find, or find that taps (`--tap`); run with the
+ * planner's steps, or with steps given (`--steps`); tap at x, y, or on a text (`--text`); screen alone, or with its
+ * text (`--text`); wait until a text is there, or gone (`--gone`); doctor's checks, or its model asked (`--ask`).
+ */
+export const FORMS = ["find", "find_tap", "run", "run_steps", "tap_xy", "tap_text", "screen", "screen_text", "wait", "wait_gone", "doctor", "doctor_ask"] as const
+export type Form = (typeof FORMS)[number]
 export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
 
 /**
@@ -242,7 +249,11 @@ const adbWord = word(ADB_COMMANDS)
 /** Every event, with every property it may carry. */
 export const EVENTS = {
   /** Which commands are run, from which coding agent, whether they work, and when not, what failed and where, as codes. */
-  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord },
+  /**
+   * `via`: typed on the command line, or a tool call of `manina mcp` (one event per call); `form`: which form of the
+   * command (FORMS), for those that have more than one; `ms`: how long it took, start to end (whole ms).
+   */
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
    * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
@@ -351,6 +362,12 @@ export const EVENTS = {
     plan_ms: number,
     model_ms: number,
     phone_ms: number,
+    /**
+     * Calls to Manina's model that looks at the screen (Manina-4B-Lite): each act and each lookup, every retry
+     * counted; 0 when that model is a provider of the person's own. And the median time of a step (ms, to 100).
+     */
+    act_calls: number,
+    step_ms_p50: number,
   },
   /**
    * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
