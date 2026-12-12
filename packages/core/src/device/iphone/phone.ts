@@ -14,7 +14,7 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
+import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -2396,7 +2396,7 @@ export class IPhone implements Device {
     // letters in the field (on our test iPhone 15), and typing was said to be done.
     let after = await this.read()
     const unbarred = (tokens: Token[]) => {
-      const onBar = new Set(candidates(tokens))
+      const onBar = new Set(barBoxes(tokens))
       return tokens.filter((t) => !onBar.has(t))
     }
     let missing = lost(unbarred(after))
@@ -2416,7 +2416,7 @@ export class IPhone implements Device {
       // 王) is typed, but not confirmed.
       // Not the bar's candidates: 见 among them was taken for the 见 of 我们明天见 when its jian was still letters.
       const all = await this.readSharp()
-      const bar = new Set(candidates(all))
+      const bar = new Set(barBoxes(all))
       const read = all.filter((t) => !bar.has(t))
       const sharp = read.map((t) => t.text).join("")
       missing = lost(read)
@@ -2487,6 +2487,7 @@ export class IPhone implements Device {
     return strip
       .map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
       .filter((t) => /[㐀-䶿一-鿿]/.test(t.text))
+      .flatMap(apart)
       .sort((a, b) => a.left - b.left)
   }
 

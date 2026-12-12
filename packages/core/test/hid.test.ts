@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
+import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, keyboardUp, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { codeOf } from "../src/stats.ts"
@@ -173,7 +173,10 @@ function typist(o: Sim = {}) {
   const sent: string[] = []
   const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0, y: 0, panel: false }
   const now = () => state.cycle[state.at % state.cycle.length]!
-  /** The candidates where they stand, and the boxes OCR reads them as: "玥|悦" is two candidates read as one box. */
+  /**
+   * The candidates where they stand, and the boxes OCR reads them as: "玥|悦" is two candidates read as one box, and
+   * "我们命题啊 我们" two read as one box with a space between them. A Han character is 0.05 wide, any other 0.028.
+   */
   const shelf = (): { each: Token[]; read: Token[] } => {
     const given = o.bars?.[state.composing]
     if (given?.length && typeof given[0] !== "string") return { each: given as Token[], read: given as Token[] }
@@ -183,8 +186,8 @@ function typist(o: Sim = {}) {
     let left = 0.02
     for (const group of list) {
       const start = left
-      for (const word of group.split("|")) {
-        const right = left + 0.05 * [...word].length
+      for (const word of group.split(/[| ]/)) {
+        const right = left + [...word].reduce((n, c) => n + (/[一-鿿]/.test(c) ? 0.05 : 0.028), 0)
         each.push(box(word, left, right))
         left = right + 0.04
       }
@@ -309,6 +312,27 @@ test("a character wanted by itself is found in a word OCR made of several candid
     const third = typist({ bars: { jia: ["架|加", "家", "假|价|佳"] } })
     await third.phone.type("佳")
     expect(third.state.field).toBe("佳")
+  }))
+
+test("a bar OCR reads as one box with spaces is split into its candidates, each where it stands", () => {
+  // Read so on our test phone in a long Chinese sentence: three candidates (the last the pinyin) as one box.
+  const box: Token = { text: "我们命题啊 我们 women", left: 0.02, top: 0.645, right: 0.59, bottom: 0.675 }
+  const bar = candidates([box, ...KEYS])
+  expect(bar.map((c) => c.text)).toEqual(["我们命题啊", "我们"])
+  // Where they stand: 我们命题啊 at 0.02-0.27, 我们 at 0.31-0.41, women at 0.45-0.59.
+  expect(bar[0]!.left).toBe(0.02)
+  expect((bar[1]!.left + bar[1]!.right) / 2).toBeGreaterThan(0.31)
+  expect((bar[1]!.left + bar[1]!.right) / 2).toBeLessThan(0.41)
+  expect(choose(bar, "我们明天见")).toMatchObject({ index: 1, token: { text: "我们" } })
+  // A box with no space is one candidate, as it was.
+  expect(apart(token("你好", 0.02))).toEqual([token("你好", 0.02)])
+})
+
+test("typing goes on when the bar is read as one box with spaces: the candidate in it is tapped where it stands", () =>
+  quick(async () => {
+    const run = typist({ bars: { womenmingtianjian: ["我们命题啊 我们 women"] } })
+    await run.phone.type("我们明天见")
+    expect(run.state.field).toBe("我们明天见")
   }))
 
 test("a rare character not on the bar is taken from the panel the arrow opens; not there either, the error says not to paste", () =>
