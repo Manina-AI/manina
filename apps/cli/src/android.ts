@@ -48,7 +48,7 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
       const authHint = sub === "connect" && /failed to authenticate|unauthorized/i.test(done.said)
         ? ` — unlock the phone, allow USB debugging on its prompt, and run \`manina android connect ${address}\` again`
         : ""
-      throw coded(new Error(`adb ${sub} ${address}: ${done.said}${authHint}`), adbSaid(done.said) ?? "adb_failed", "android.adb")
+      throw coded(new Error(`adb ${sub} ${address}: ${done.said}${authHint}`), adbSaid(done.said) ?? "adb_failed", "android.adb", { adb: sub })
     }
     const next = sub === "pair" ? "Paired. Now `manina android connect IP:PORT` with the address and port shown on the Wireless debugging page (not the pairing port)." : `Connected: use it with --phone android:${address}.`
     out.print({ ok: true, said: done.said }, next)
@@ -58,7 +58,7 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
     const [address] = rest
     if (rest.length > 1 || (address !== undefined && !/^[^:\s]+:\d+$/.test(address))) throw new UsageError(USAGE)
     const done = await adbHere(address ? ["disconnect", address] : ["disconnect"])
-    if (!done.ok) throw coded(new Error(`adb disconnect${address ? " " + address : ""}: ${done.said}`), "adb_failed", "android.adb")
+    if (!done.ok) throw coded(new Error(`adb disconnect${address ? " " + address : ""}: ${done.said}`), "adb_failed", "android.adb", { adb: "disconnect" })
     out.print({ ok: true, said: done.said }, done.said || (address ? `Disconnected ${address}.` : "Disconnected."))
     return 0
   }

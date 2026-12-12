@@ -185,16 +185,19 @@ agent to stop and ask you before it sends, posts, pays or deletes anything you d
 
 ### The agent acts itself
 
-The agent looks at the screen and decides each step; `manina` shows it the screen and does what it says.
+Without the Manina account (or for a part where it must read the screen and judge), the agent looks at the screen
+and decides each step itself:
 
 ```sh
-manina screen /tmp/phone.jpg --text   # a picture of the screen, and the text on it with where each piece is
-manina tap 211 405                    # a place on that picture
+manina find "the search field at the top" --tap   # signed in: Manina-4B-Lite finds it on the screen now and taps it
+manina screen /tmp/phone.jpg --text               # a picture of the screen, and the text on it with where each piece is
+manina tap 211 405                                # without the account: a place on that picture
 ```
 
-The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait "TEXT"`. No model of Manina's is involved, nothing is written to
-the history, and what the agent sees of your screen goes to the agent's own model, like anything else it reads.
-You can use these commands yourself, or from a script, the same way.
+The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait "TEXT"`. `find` is
+billed on the Manina account and sends the screen to Manina's model; with `screen` and `tap X Y` no model of
+Manina's is involved, and what the agent sees of your screen goes to the agent's own model, like anything else it
+reads. Nothing is written to the history either way. You can use these commands yourself, or from a script.
 
 ### The agent hands over the whole task
 
@@ -207,9 +210,11 @@ the current screen, and the phone does it. Each step says what was done on the p
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
 long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
-its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). The skill has the agent
-plan before it hands over: one specific goal per run, a bigger task split into several runs, its own steps
-(`--steps`) when it knows the way, and a look at the screen when a run ends.
+its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). It is the way the skill and
+`manina --help` give a coding agent first: the agent asks you to sign in when you are not (`manina login`; a new account
+gets free credits), plans the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
+run and a bigger task split into several runs; Manina's model decides and does each step; the agent looks at the
+screen when a run ends, and writes new steps or fixes one thing with `find --tap` when it is not done.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
 box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
@@ -250,11 +255,26 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
-With your own steps, the run can type a line that is `type` (in any case) or `输入`, then either a colon (`:` or
-`：`) and the text, or the text in quotes: `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`. Spaces before
-the colon or the quote are allowed, the colon form takes the rest of the line, trimmed, and nothing else may be on
-the line. Other forms, such as `Type TEXT` or the text alone, go as before. When the run types for such a line, it
-takes the text from the line if all of these hold:
+With your own steps, a line can carry the text it types. The line starts with `type` (in any case) or `输入`, then
+one of:
+
+| Form | Types |
+|---|---|
+| `type 你好`, `输入 你好` (a space after the word) | the rest of the line, trimmed |
+| `type: TEXT`, `输入：TEXT` (`:` or `：`) | the rest of the line, trimmed |
+| `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」` | what is inside the quotes, as written (`\"` and `\\` inside `"..."` for a quote and a backslash) |
+
+Nothing else may be on a quoted line (`type "tea" then tap "Search"` is not one), the rest of an unquoted line is all
+typed (`type the city name` types those words), and `输入你好` with no space or colon is not one (it could be
+`输入框`). Other lines, such as the text alone, go as before: the text comes from the planner, which your own steps
+turn off, so such a step is handed back to you. For example:
+
+```text
+tap the search field
+type 今天天气很好
+```
+
+When the run types for such a line, it takes the text from the line if all of these hold:
 
 - the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
   from your line);

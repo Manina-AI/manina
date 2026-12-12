@@ -1,7 +1,7 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
-import type { FailureCode, Way } from "@manina/core"
-import { BLUETOOTH_NAME, configDir, HELPER_OUTDATED, THIS_COMPUTER, VERSION } from "@manina/core"
+import type { FailureCode, Props, Way } from "@manina/core"
+import { BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, stat, THIS_COMPUTER, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
@@ -90,6 +90,7 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   const [checks, latest] = await Promise.all([diagnose(connectTo, chosen), version()])
   if (latest) checks.push(latest.check)
   const failed = checks.some((c) => !c.ok && !c.optional)
+  stat("doctor_ended", doctorStat(checks, !failed))
   // The report, with the mark of each check in its color where the stream takes colors: the rest stays plain.
   const report = (on: boolean, columns?: number) =>
     [
@@ -360,4 +361,15 @@ async function accountCheck(api: Connection): Promise<Check> {
     // Offline, or the account service did not answer: the balance is not known, and the sign-in is not the problem.
     return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${message(error)}`, next: "check this computer's network, then run `manina doctor` again; the direct commands still work" }
   }
+}
+
+/** How each check of a doctor came out, for the usage stats: the worst of its lines, "none" when it did not run. */
+export function doctorStat(checks: Check[], ready: boolean): Props<"doctor_ended"> {
+  const rank = { none: 0, ok: 1, warn: 2, fail: 3 } as const
+  const out: Record<string, (typeof CHECK_RESULTS)[number]> = Object.fromEntries(DOCTOR_CHECKS.map((name) => [name, "none"]))
+  for (const c of checks) {
+    const result = c.ok ? "ok" : c.optional ? "warn" : "fail"
+    if (rank[result] > rank[out[c.name] ?? "none"]) out[c.name] = result
+  }
+  return { ready, ...out }
 }

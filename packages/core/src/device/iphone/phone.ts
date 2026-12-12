@@ -14,13 +14,13 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
+import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
-import { coded, codeOf } from "../../stats.ts"
+import { CALIBRATION_REASONS, coded, codeOf, stat, type CalibrationReason } from "../../stats.ts"
 
 /**
  * One phone in iphone.json in the config dir: its name, this computer's identity towards it, and the phone it is
@@ -60,6 +60,8 @@ interface Saved {
   pointer?: [number, number, number]
   /** The pointer's travel on this phone as Manina measured it on the picture (`measure`). */
   measured?: [number, number, number]
+  /** That travel was measured only approximately: taps correct the rest (`measureOnce`). */
+  approximate?: boolean
   /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
   ways?: { home?: HomeWay; back?: BackWay }
 }
@@ -166,6 +168,14 @@ export function pointerTravel(name: string, saved?: readonly number[], measured?
   if (saved && travelOk(saved)) return { travel: [saved[0], saved[1], saved[2]], from: "saved" }
   if (measured && travelOk(measured)) return { travel: [measured[0], measured[1], measured[2]], from: "measured" }
   return { travel: POINTER, from: "default" }
+}
+/**
+ * For the usage stats: measuring the travel failed, when (CALIBRATION_WHEN), why (the reason `measureOnce` gave, else
+ * "error"), after how many tries, and whether the phone had a travel of its own before.
+ */
+function calibrationFailed(when: "run" | "tap" | "command", error: unknown, tries: number, hadTravel: boolean): void {
+  const reason = (error as { reason?: unknown } | undefined)?.reason
+  stat("calibration_failed", { when, reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error", tries, had_travel: hadTravel })
 }
 /** The swipes, in `move` units on the phone POINTER was measured on: another phone's travel scales them. */
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
@@ -609,9 +619,9 @@ export class IPhone implements Device {
    * Where this phone's pointer travel comes from, for the usage stats: measured by Manina (`auto`), set by hand or
    * in the environment (`manual`), still the default after a measurement failed (`failed`), or never measured (`default`).
    */
-  calibration(): "auto" | "manual" | "failed" | "default" {
+  calibration(): "auto" | "approx" | "manual" | "failed" | "default" {
     const { from } = this.travelNow()
-    if (from === "measured") return "auto"
+    if (from === "measured") return this.saved.approximate ? "approx" : "auto"
     if (from === "env" || from === "saved") return "manual"
     return this.measureFailed ? "failed" : "default"
   }
@@ -629,7 +639,7 @@ export class IPhone implements Device {
   setPointer(travel: [number, number, number] | undefined): void {
     if (travel && !travelOk(travel)) throw coded(new InputError("a pointer travel is three whole numbers, X0 WIDTH HEIGHT: WIDTH 100 to 4000, HEIGHT 100 to 8000, X0 less than WIDTH either way"), "input_invalid", "iphone.input")
     if (travel) return this.save({ pointer: travel })
-    this.save({ pointer: undefined, measured: undefined })
+    this.save({ pointer: undefined, measured: undefined, approximate: undefined })
     this.measureTries = this.farAims = 0
     this.measureAgainAt = 0
     this.drifted = false
@@ -1298,6 +1308,7 @@ export class IPhone implements Device {
     try {
       await this.measure(MEASURE_BUDGET)
     } catch (error) {
+      calibrationFailed("tap", error, 1, from !== "default")
       const left = MEASURE_TRIES - this.measureTries
       this.measureFailed = true
       this.measureAgainAt = Date.now() + MEASURE_AGAIN
@@ -1312,10 +1323,13 @@ export class IPhone implements Device {
    * the default travel, which it corrects on the picture as before.
    */
   async calibrate(signal?: AbortSignal): Promise<void> {
+    // For the usage stats: the task starts with no travel of this phone's (whether it is measured now, `calibration_failed` and `run_ended` say).
+    const calibration = this.calibration()
+    if (calibration === "failed" || calibration === "default") stat("uncalibrated", { when: "run", calibration })
     if (this.travelNow().from !== "default" || !this.measurable() || this.measureFailed || Date.now() < this.measureAgainAt) return
     try {
       // On a PC, on the Home Screen: in Settings, and back (`toSettings`); the task starts where it was.
-      await this.calibrated({ still: this.pc && (await this.onHomeScreen()), tries: 1, budget: MEASURE_BUDGET, signal })
+      await this.calibrated({ still: this.pc && (await this.onHomeScreen()), tries: 1, budget: MEASURE_BUDGET, signal, when: "run" })
     } catch (error) {
       if (!signal?.aborted) this.measureAgainAt = Date.now() + MEASURE_AGAIN
       throw error
@@ -1352,7 +1366,8 @@ export class IPhone implements Device {
    * first try; on a PC, Settings in its place (`toSettings`), and the Home Screen after. What came of it (`home`: the
    * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again.
    */
-  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: "run" | "command" }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+    const had = this.travelNow().from !== "default"
     this.calibrating = true
     let homed = false
     let opened = false
@@ -1373,7 +1388,11 @@ export class IPhone implements Device {
         try {
           return { ...(await this.measure(budget)), home: homed }
         } catch (error) {
-          if (!(error instanceof InputError)) throw error
+          if (!(error instanceof InputError)) {
+            if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had)
+            throw error
+          }
+          if (attempt === tries - 1) calibrationFailed(when, error, tries, had)
           why.push((error as Error).message.replace(/^the pointer travel was not measured: /, ""))
         }
       }
@@ -1401,7 +1420,7 @@ export class IPhone implements Device {
    */
   async remeasure(): Promise<{ travel: Travel; seconds: number; before: { travel: Travel; off: number[] }; off: number[] }> {
     if (!(await this.confirmed())) throw coded(new InputError(OTHER_DEVICE), "other_device", "phones.ready")
-    const { home: _, ...measured } = await this.calibrated({ still: true })
+    const { home: _, ...measured } = await this.calibrated({ still: true, when: "command" })
     return measured
   }
 
@@ -1432,7 +1451,7 @@ export class IPhone implements Device {
   private async measureOnce(budget = Infinity): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     let before: { travel: Travel; off: number[] } | undefined
-    const fail = (why: string) => coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input")
+    const fail = (why: string, reason: CalibrationReason) => Object.assign(coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input"), { reason })
     let travel = [...this.travel()] as Travel
     const first = travel
     const samples: Sample[] = []
@@ -1444,7 +1463,7 @@ export class IPhone implements Device {
     let best: Travel | undefined
     const approximate = (travel: Travel, why: string) => {
       const seconds = Math.round((Date.now() - started) / 100) / 10
-      this.save({ measured: travel })
+      this.save({ measured: travel, approximate: true })
       this.farAims = 0
       this.drifted = false
       this.measureFailed = false
@@ -1464,16 +1483,16 @@ export class IPhone implements Device {
       // Made by itself, it does not hold the command up for long (MEASURE_BUDGET).
       if (Date.now() - started > budget) {
         if (best) return approximate(best, `stopped after ${Math.round(budget / 1000)} s`)
-        throw fail(`it took over ${Math.round(budget / 1000)} s`)
+        throw fail(`it took over ${Math.round(budget / 1000)} s`, "timeout")
       }
       let aimed = await this.sweep(places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
-      if (aimed.moving) throw fail(aimed.moving)
+      if (aimed.moving) throw fail(aimed.moving, "screen_moving")
       // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
       // more places are looked at, between the icons, and the ones it shows at are measured with.
       if (round === 0 && places.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
         const more = AIM_MORE.map((_, i) => AIM.length + i)
         const extra = await this.sweep(more.map((i) => unitsTo(travel, SPOTS[i]!)))
-        if (extra.moving) throw fail(extra.moving)
+        if (extra.moving) throw fail(extra.moving, "screen_moving")
         places = [...places, ...more]
         aimed = { samples: [...aimed.samples, ...extra.samples] }
       }
@@ -1495,7 +1514,7 @@ export class IPhone implements Device {
       })()
       if (round > 0 && (landed(off, AIM_UNITS * slack) || agreeing)) {
         const seconds = Math.round((Date.now() - started) / 100) / 10
-        this.save({ measured: travel })
+        this.save({ measured: travel, approximate: undefined })
         this.farAims = 0
         this.drifted = false
         this.measureFailed = false
@@ -1520,16 +1539,18 @@ export class IPhone implements Device {
         // of them is kept as an approximate travel, as when the last aims miss; taps correct themselves from it.
         const loose = samples.length >= 5 ? fitTravel(samples) : undefined
         if (loose && plausible(loose.travel)) return approximate(best ?? loose.travel, `the pointer showed at ${samples.length} of ${aimedAt} places, not all on one line`)
-        throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`)
+        throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`, "pointer_unseen")
       }
-      if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`)
+      if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`, "implausible")
       // A look that is off the line (the pointer half melted into an icon) does not end the measurement while rounds
       // are left: the next aims with the line so far, and its looks, closer to where they were sent, say which was off.
       if (round === MEASURE_ROUNDS - 1) {
         if (best) return approximate(best, `the last aims landed up to ${Math.round(Math.max(...off.filter(Number.isFinite), 0))} units off`)
-        if (fit.off > FIT_UNITS * slack) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`)
+        if (fit.off > FIT_UNITS * slack) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`, "not_on_line")
         const worst = Math.max(...off)
-        throw fail(Number.isFinite(worst) ? `aimed with ${travel.join(" ")}, the pointer landed up to ${Math.round(worst)} units off` : `aimed with ${travel.join(" ")}, the pointer was not seen at enough places`)
+        throw Number.isFinite(worst)
+          ? fail(`aimed with ${travel.join(" ")}, the pointer landed up to ${Math.round(worst)} units off`, "aim_off")
+          : fail(`aimed with ${travel.join(" ")}, the pointer was not seen at enough places`, "pointer_unseen")
       }
       // The rounds after test the line at three places seen, two across and one down: a place less to go to.
       // They are aimed at where the pointer showed, not where it was sent: with a travel that was off, that is
@@ -1539,7 +1560,7 @@ export class IPhone implements Device {
       if (seen.length >= 3) places = spreadThree(seen, SPOTS)
       travel = fit.travel
     }
-    throw fail("no round was made")
+    throw fail("no round was made", "error")
   }
 
   /**
@@ -2375,7 +2396,7 @@ export class IPhone implements Device {
     // letters in the field (on our test iPhone 15), and typing was said to be done.
     let after = await this.read()
     const unbarred = (tokens: Token[]) => {
-      const onBar = new Set(candidates(tokens))
+      const onBar = new Set(barBoxes(tokens))
       return tokens.filter((t) => !onBar.has(t))
     }
     let missing = lost(unbarred(after))
@@ -2395,7 +2416,7 @@ export class IPhone implements Device {
       // 王) is typed, but not confirmed.
       // Not the bar's candidates: 见 among them was taken for the 见 of 我们明天见 when its jian was still letters.
       const all = await this.readSharp()
-      const bar = new Set(candidates(all))
+      const bar = new Set(barBoxes(all))
       const read = all.filter((t) => !bar.has(t))
       const sharp = read.map((t) => t.text).join("")
       missing = lost(read)
@@ -2466,6 +2487,7 @@ export class IPhone implements Device {
     return strip
       .map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
       .filter((t) => /[㐀-䶿一-鿿]/.test(t.text))
+      .flatMap(apart)
       .sort((a, b) => a.left - b.left)
   }
 

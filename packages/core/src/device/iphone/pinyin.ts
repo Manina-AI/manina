@@ -152,13 +152,39 @@ function pcKeysTop(tokens: Token[]): number | undefined {
   return middle.top - pitch
 }
 
-/** The candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
-export function candidates(tokens: Token[]): Token[] {
+/** The boxes OCR read on the candidate bar, left to right: the line of text just above the keyboard's top row of letters. */
+export function barBoxes(tokens: Token[]): Token[] {
   const keys = keysTop(tokens)
   if (keys === undefined) return []
   return tokens
     .filter((t) => keys - t.top >= 0.03 && keys - t.top <= 0.085 && han.test(t.text))
     .sort((a, b) => a.left - b.left)
+}
+
+/** The candidate bar, left to right: its boxes, each split into the candidates it holds (`apart`). */
+export function candidates(tokens: Token[]): Token[] {
+  return barBoxes(tokens).flatMap(apart)
+}
+
+/**
+ * The candidates in one box of the bar: OCR reads several that stand apart as one box with spaces between them (on
+ * our test phone, "我们命题啊 我们 women" for three), so a box is split at its spaces, and each part is placed in it by
+ * the width of its characters: a Han character as wide as the gap between two candidates, any other about half as
+ * wide. Parts with no Han character in them (the pinyin, "women") are left out. A box with no space is one candidate.
+ */
+export function apart(box: Token): Token[] {
+  const parts = box.text.trim().split(/\s+/u)
+  if (parts.length < 2) return [box]
+  const wide = (text: string) => [...text].reduce((n, c) => n + (han.test(c) ? 1 : 0.55), 0)
+  const unit = (box.right - box.left) / (parts.reduce((n, part) => n + wide(part), 0) + parts.length - 1)
+  let left = box.left
+  const out: Token[] = []
+  for (const part of parts) {
+    const right = left + wide(part) * unit
+    if (han.test(part)) out.push({ ...box, text: part, left, right })
+    left = right + unit
+  }
+  return out
 }
 
 /** The candidate to take for the characters still wanted: the longest that starts them, with its place in the bar. */
