@@ -22,19 +22,19 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 
 ## Sign in first
 
-If `manina doctor` says the Manina account is not signed in, ask the person to run `manina login` (it opens the
-browser; a new account gets free credits, so it works right after) before you start. Say why: Manina's own model
-then decides and does each step on the phone, faster and with fewer misses than taps placed off a screenshot, and
-no pictures go into your context. If they would rather not, do it yourself (see [Step by step](#step-by-step))
-and do not ask again.
+If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` (new accounts get
+free credits) and end your turn. Wait for them to sign in. If they explicitly choose to continue without an
+account, go [step by step](#step-by-step) and do not ask again.
 
 ## How to work
 
-You plan; Manina's model decides and does each step.
+Plan the route yourself. Start with `manina run "GOAL" --steps -` so Manina's model decides and does each step, including opening the app.
 
-1. **Plan the route yourself.** Settle what the person means (which app, which name, what counts as done), then
+1. **Plan.** Settle what the person means (which app, which name, what counts as done), then
    write the steps, one per line, from where the phone is now (`manina home` first when they start on the Home
-   Screen), and what the last screen shows. Read [references/runs.md](references/runs.md) before a first run.
+   Screen). Put the end state in the goal. Read [references/runs.md](references/runs.md) before a first run.
+   - Start the run with `Open Settings` (just the app name), even if the icon is out of sight. Let Manina find it.
+   - Focus the field in a separate step. Write exactly `type "TEXT"` on its own line, e.g. `type "测试 manina"`.
 2. **Hand the steps to Manina**:
 
    ```sh
@@ -50,7 +50,8 @@ You plan; Manina's model decides and does each step.
    run; carry values from one run to the next yourself.
 3. **Look at the end yourself** (`manina screen --text`, and the picture when it matters). Not done: write new
    steps from where the phone is and run again, or fix one thing step by step (below), tapping with
-   `find --tap`. Do not run the same steps again.
+   `find --tap`. If an app resumed on a subpage, check the heading and navigate from there.
+   Do not repeat the same steps. After a typing failure, check what landed and enter only missing text.
 4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
    Manina plan it too. To stop a run you started: `manina stop` (`--run ID` when several are going on).
 
@@ -73,7 +74,7 @@ or be careful (anything near [When to stop](#when-to-stop)).
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
-   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. All the text goes in at once, in a second or two. When it fails, do what its message says (tap the field, add the keyboard) and type again: never tap the keyboard's keys one by one, each tap takes seconds |
+   | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. If it fails, check the field and keyboard before retrying only the missing text. Never tap keys one by one |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
 
@@ -99,13 +100,13 @@ exactly before you use another way.
 
 `find` needs a signed-in Manina account (the free credits or a balance). When it says nothing is connected
 or the account is signed out, ask the person to sign up or sign in with `manina login`, then try again; when it
-says the credit is used up, tell them. Until then, or when `find` keeps
+says the credit is used up, tell them. If they choose to continue without an account, or when `find` keeps
 failing on a target, use `manina tap --text "Label"` for text, or `manina screen` and `manina tap X Y`.
 
 Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
 A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.
 
-**Open an app** on iPhone: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it
+**Open an app by hand** on iPhone, only when working step by step: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it
 (设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
 and look again. An app opens where it was left: look before acting. Buttons and rows are tapped with `find --tap` too.
 
