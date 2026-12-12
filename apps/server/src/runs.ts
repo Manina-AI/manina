@@ -122,7 +122,7 @@ export class Runs {
       // Said on the error too: the answer to the client (409, see REFUSALS) has the same code as these stats.
       coded(error, code, "run.start")
       const failure = describeFailure(error, { code, stage: "run.start" }, SERVER_ERRORS)
-      stat("run_not_started", { via: origin.way, agent: origin.agent, failure_code: failure.code, failure_stage: failure.stage, error_class: failure.errorClass })
+      stat("run_not_started", { via: origin.way, agent: origin.agent, failure_code: failure.code, failure_stage: failure.stage, error_class: failure.errorClass, ...(failure.adb ? { adb_command: failure.adb } : {}) })
       throw error
     }
     // Taken in a promise: one that throws at once is refused the same way.
@@ -442,6 +442,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
       : {
           error_class: c.error_class,
           http_status: c.http_status,
+          ...(c.adb_command ? { adb_command: c.adb_command } : {}),
           failed_step: c.failed_step,
           failed_action: c.failed_action,
           call_retries: c.call_retries,

@@ -68,9 +68,6 @@
             Move-Item "$stage\$name" "$stage\version"
             Move-Item "$stage\version" $target
         }
-        # What this install is, for the usage stats: none here before, one `manina update` asked for, or this script
-        # run again over one (an update from a version before 0.2.14 says nothing, and counts as that).
-        $kind = if (-not (Test-Path (Join-Path $home_ 'managed-install.json'))) { 'new' } elseif ($env:MANINA_INSTALL_REASON -eq 'update') { 'update' } else { 'reinstall' }
         Set-Content "$stage\current-version" $version -Encoding ascii -NoNewline
         Move-Item -Force "$stage\current-version" (Join-Path $home_ 'current-version')
         Set-Content (Join-Path $home_ 'managed-install.json') '{"kind":"manina-managed-install","schemaVersion":1,"layout":"versions-v1"}' -Encoding ascii
@@ -92,9 +89,6 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
     }
     $env:Path = "$env:Path;$bin"
     Write-Host "Installed manina $version in $home_."
-    # Anonymous: which of the three it was and that it was this script, after the notice of what is sent; never
-    # sent with DO_NOT_TRACK=1, MANINA_TELEMETRY=0, `manina telemetry off` or in CI (the program decides).
-    try { & (Join-Path $bin 'manina.cmd') __installed $kind ps1 | Out-Null } catch {}
     # Another manina found first on the PATH (an older build) would run instead of this one: said loudly, with the fix.
     $first = Get-Command manina -All -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($first -and $first.Source -and ((Split-Path $first.Source -Parent) -ne $bin)) {

@@ -177,7 +177,7 @@ export const realDeps = (): UpdateDeps => ({
   installer: (version) =>
     new Promise((done) => {
       const argv = WINDOWS ? ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", INSTALLER] : ["sh", "-c", INSTALLER]
-      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", ...(version && { MANINA_VERSION: version }) } })
+      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, ...(version && { MANINA_VERSION: version }) } })
       child.once("error", () => done(127))
       child.once("close", (code) => done(code ?? 1))
     }),

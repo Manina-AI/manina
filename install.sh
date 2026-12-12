@@ -175,12 +175,6 @@ main() {
     rm -rf "$target/version"
   fi
 
-  # What this install is, for the usage stats: none here before, one `manina update` asked for, or this script
-  # run again over one (an update from a version before 0.2.14 says nothing, and counts as that).
-  if [ ! -f "$home/managed-install.json" ]; then kind=new
-  elif [ "${MANINA_INSTALL_REASON:-}" = update ]; then kind=update
-  else kind=reinstall
-  fi
   printf '%s\n' "$version" >"$home/current-version.$$"
   mv -f "$home/current-version.$$" "$home/current-version"
   printf '{"kind":"manina-managed-install","schemaVersion":1,"layout":"versions-v1"}\n' >"$home/managed-install.json"
@@ -207,9 +201,6 @@ main() {
   fi
 
   say "Installed manina $version."
-  # Anonymous: which of the three it was and that it was this script, after the notice of what is sent; never
-  # sent with DO_NOT_TRACK=1, MANINA_TELEMETRY=0, `manina telemetry off` or in CI (the program decides).
-  "$home/bin/manina" __installed "$kind" sh </dev/null >/dev/null || :
   # ~/.local/bin is put on the PATH in the shell's startup file, as Windows' installer does with its own folder: a
   # new terminal then finds manina. MANINA_NO_MODIFY_PATH=1, or a shell or file this cannot write, says how instead.
   fresh=

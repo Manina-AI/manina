@@ -98,6 +98,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
                                    payments (auto); all (always)
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
+  telemetry internal [on | off]    show or change the test-machine flag for this computer
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)

@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { INSTALL_KINDS, oneOf, stat } from "@manina/core"
+import { stat } from "@manina/core"
 import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
-import { flush, INSTALLED, notice, send, SEND, sendStats } from "./telemetry.ts"
+import { flush, notice, send, SEND, sendStats } from "./telemetry.ts"
 import { CHECK, checkInBackground, updateNotice } from "./update.ts"
 import { format } from "node:util"
 import { useSystemProxy } from "./proxy.ts"
@@ -20,14 +20,6 @@ useSystemProxy()
 const argv = process.argv.slice(2)
 if (argv[0] === SEND) {
   await send()
-  process.exit(0)
-}
-// install.sh and install.ps1, once the program is in place: what the install was, after the notice of what is sent.
-if (argv[0] === INSTALLED) {
-  sendStats()
-  notice()
-  stat("installed", { kind: oneOf(INSTALL_KINDS, argv[1], "new"), script: oneOf(["sh", "ps1"] as const, argv[2], "sh") })
-  flush()
   process.exit(0)
 }
 if (argv[0] === CHECK) {
