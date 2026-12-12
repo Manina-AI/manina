@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Chinese typed on an iPhone goes in as Chinese more often: a run's first candidate before an English word is taken
+  with Space (a tap on the bar that missed put "wangyue" in for 王玥), a 王 just taken is no longer deleted when its
+  next letters are read late, a PC no longer types the 月 emoji for 玥, and Spotlight's results are no longer taken
+  for the keyboard. "王玥 hello 北京" in Spotlight on our test phones: 8/10 to 10/10 on the 13 Pro from a Mac,
+  6/10 to 10/10 on the iPhone 15 from a PC.
 - A run that ends because this computer could not reach a server says which host and why (`could not reach
   securetoken.googleapis.com (ECONNREFUSED)`, never the address's query) and has `"retryable": true` in its result and in
   `GET /runs/:id`. `POST /runs` checks the sign-in first and answers 503 with `host` and `"retryable": true` instead of
