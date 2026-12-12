@@ -38,6 +38,8 @@ export interface Step {
    * read back as typed.
    */
   unconfirmed?: string
+  /** A DONE the planner checked against the screen and found done (a check that agrees adds no CHECK step). */
+  checked?: boolean
 }
 
 /** What a run said while it went (a note, or why its plan was written again), after how many of its steps. */

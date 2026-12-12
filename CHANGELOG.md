@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A DONE that the planner checked against the screen says so in the run's steps (`checked`, and in `did`): a check
+  that agrees adds no CHECK step, so a DONE right after a tap looked unchecked.
 - A run on an iPhone that is on its Lock Screen or passcode ends as "needs" with "the iPhone is locked: unlock it on
   the phone, then give the task again", instead of swiping and tapping Cancel on it until it runs out of checks.
 - A step that became a CHECK (nothing was done on the phone) no longer says a place it tapped (`at`).
