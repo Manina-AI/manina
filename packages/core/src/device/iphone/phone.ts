@@ -465,6 +465,8 @@ export class IPhone implements Device {
   private measureAgainAt = 0
   /** A measurement is being made (`calibrated`): what it does to reach the Home Screen measures nothing. */
   private calibrating = false
+  /** Text is being typed: no measuring then (it leaves the field for Settings; typing went on into a list and opened mail there, on our test 13 Pro). */
+  private typing = false
   /** The check (`check`) is moving the pointer: nothing is measured meanwhile. */
   private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
@@ -1284,7 +1286,7 @@ export class IPhone implements Device {
    * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on with the travel it had.
    */
   private async measureIfDue(): Promise<void> {
-    if (!this.measurable() || Date.now() < this.measureAgainAt) return
+    if (this.typing || !this.measurable() || Date.now() < this.measureAgainAt) return
     const { from } = this.travelNow()
     this.measureTries ??= 0
     if (this.measureTries >= MEASURE_TRIES || !(from === "default" || (from === "measured" && this.drifted))) return
@@ -2159,6 +2161,15 @@ export class IPhone implements Device {
    * that reads as done.
    */
   async type(text: string): Promise<string | undefined> {
+    this.typing = true
+    try {
+      return await this.typeText(text)
+    } finally {
+      this.typing = false
+    }
+  }
+
+  private async typeText(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
