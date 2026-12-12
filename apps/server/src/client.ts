@@ -9,6 +9,7 @@ import { remoteEndpoint } from "./remote.ts"
 import { alive, endpoint, readServerInfo, type ServerInfo } from "./serve.ts"
 import { installService, servicePid } from "./service.ts"
 import { compiled } from "./web.ts"
+import { runTask, serverTask, sshWithoutTerminal } from "./windows-task.ts"
 
 /**
  * Said to a server that a program started (a command that needed one, or the login service), not a person: it is
@@ -91,17 +92,26 @@ async function start(): Promise<ServerInfo> {
   const old = await alive(readServerInfo())
   if (old && (await busy(old))) return old
   const service = old?.schedules && servicePid() === old.pid
+  // A Windows scheduled task that keeps the server is started (or waited for) in place of a server of this command's
+  // own: that one would run next to the task's, and the two would fight for the Bluetooth radio.
+  const task = service ? undefined : serverTask()
+  if (!service && !task && sshWithoutTerminal()) throw new Error("no Manina server is running, and one started from this ssh session would run outside the PC's desktop session: start `manina serve` on the PC, or set MANINA_START_SERVER=1 to start it from here anyway")
   if (old) await stopServer()
   if (service) installService(serveCommand(true))
-  else {
+  else if (task) {
+    // Looked at again once an old server is gone: it may have been the task's.
+    const now = old ? (serverTask() ?? task) : task
+    if (!now.running) runTask(now)
+  } else {
     const log = openSync(join(configDir(), "server.log"), "a", 0o600)
     Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true, windowsHide: true }).unref()
   }
-  for (let i = 0; i < 100; i++) {
+  // A task's server can take longer: the task starts a shell that starts it.
+  for (let i = 0; i < (task ? 600 : 100); i++) {
     await Bun.sleep(100)
     if ((info = await current())) return info
   }
-  throw new Error(`the manina server did not start: see ${join(configDir(), "server.log")}`)
+  throw new Error(task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log` : `the manina server did not start: see ${join(configDir(), "server.log")}`)
 }
 
 /** The running server, if there is one. */

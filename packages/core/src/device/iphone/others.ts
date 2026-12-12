@@ -13,13 +13,16 @@ export interface OtherManina {
   identity?: string
 }
 
-/** What a command line is, when it is Manina's. */
-function kind(command: string): OtherManina["what"] | undefined {
+/**
+ * What a command line is, when it is Manina's. A server run from a checkout, `bun run apps/cli/src/index.ts serve`,
+ * has no "manina" on its command line (only in the folder it runs in).
+ */
+export function kind(command: string): OtherManina["what"] | undefined {
   if (/manina-helper(\.exe)?"?\s+radio\b/i.test(command)) return "radio"
   if (/manina-helper(\.exe)?"?\s+video\b/i.test(command)) return "video"
   // receiver NAME IDENTITY KEYFILE …: the identity is "02:xx:xx:xx:xx:xx".
   if (/(^|[\\/])receiver(\.exe)?"?\s.*\s02(:[0-9a-f]{2}){5}\s/i.test(command)) return "receiver"
-  if (/(^|[\\/])manina(\.exe)?"?\s+serve\b(?!.*--(stop|ensure))/i.test(command) || /manina.*[\\/]index\.ts"?\s+serve\b(?!.*--(stop|ensure))/i.test(command)) return "server"
+  if (/(^|[\\/])manina(\.exe)?"?\s+serve\b(?!.*--(stop|ensure))/i.test(command) || /(manina.*|apps[\\/]cli[\\/]src)[\\/]index\.ts"?\s+serve\b(?!.*--(stop|ensure))/i.test(command)) return "server"
   return undefined
 }
 
