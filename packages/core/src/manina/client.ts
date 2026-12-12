@@ -14,9 +14,10 @@ const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_
 export class ApiError extends Error {
   /**
    * `timedOut`: no answer came in time. `answer`: present when `status` is the direct answer to the request made (not
-   * one after a redirect), with its Retry-After header as it came.
+   * one after a redirect), with its Retry-After header as it came. `waited`: which call it was and how long it was
+   * waited for, said with a timeout.
    */
-  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }) {
+  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }, waited?: string) {
     super(
       {
         signin: "signed out: run `manina login`",
@@ -24,7 +25,9 @@ export class ApiError extends Error {
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
         soon: "Run a task isn't open on this account yet",
         input: "the request was refused as malformed",
-        unavailable: timedOut ? "Manina did not answer in time" : `Manina is unavailable right now${status ? ` (${status})` : ""}`,
+        unavailable: timedOut
+          ? `Manina did not answer in time${waited ? ` (${waited})` : ""}: its answer was slow or lost, not a problem of the task, and it can be tried again`
+          : `Manina is unavailable right now${status ? ` (${status})` : ""}`,
       }[kind],
     )
     coded(this, timedOut ? "timeout" : CODES[kind], "manina.api", status ? { status } : {})
@@ -194,7 +197,7 @@ export class Client {
       answeredAt = Date.now()
       return text
     } catch (error) {
-      if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
+      if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true, undefined, `${path}, waited ${Math.round(timeoutMs / 1000)} s`)
       throw error
     }
   }

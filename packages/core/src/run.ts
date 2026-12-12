@@ -787,7 +787,8 @@ class Loop {
             // the task cut the Wi-Fi that carries an iPhone's screen).
             if (failure.code === "mirroring_lost") this.end("needs", `${(error as Error).message}. The phone's screen stopped coming to this computer: an iPhone's mirroring ends when its Wi-Fi goes off (Airplane Mode, Wi-Fi off)`, failure)
             else this.end("error", net ? new UnreachableError(net.host, net.code).message : (error as Error).message, failure)
-            if (net) this.result.retryable = true
+            // A network error, or Manina's service slow or unavailable for a moment: the same run may be started again.
+            if (net || (error instanceof ApiError && error.kind === "unavailable")) this.result.retryable = true
             this.o.onError?.(error)
           }
           more = false

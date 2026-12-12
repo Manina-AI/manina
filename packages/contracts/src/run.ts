@@ -67,7 +67,10 @@ export interface RunResult {
   late?: string[]
   /** What ended a run that was not done, as the usage stats name it (packages/core/src/stats.ts); runs from before it have none. */
   failure?: string
-  /** An error of the network (`text` names the host it could not reach): the same run may be started again. */
+  /**
+   * An error of the network (`text` names the host it could not reach), or Manina's service slow or unavailable for a
+   * moment (`text` says which call, and how long it was waited for): the same run may be started again.
+   */
   retryable?: boolean
   /** What it said while it went, as it said it: kept on this computer, for `manina feedback`; runs from before it have none. */
   notes?: RunNote[]

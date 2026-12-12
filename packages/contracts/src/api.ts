@@ -167,7 +167,7 @@ export interface Progress {
    */
   status: RunStatus | "running"
   text?: string
-  /** An `error` of the network (`text` names the host this computer could not reach): the run may be started again. */
+  /** An `error` of the network or of Manina's service for a moment (`text` says which): the run may be started again. */
   retryable?: boolean
 }
 
