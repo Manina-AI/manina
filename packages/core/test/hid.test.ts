@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { codeOf } from "../src/stats.ts"
 
@@ -556,3 +556,29 @@ test("on a PC, 玥 read as 明 is still taken when the bar read again at twice i
     expect(await run.phone.type("玥")).toBe("typed 玥, not confirmed on screen")
     expect(run.state.field).toBe("玥")
   }))
+
+test("the read-back looks for the whole text in order on the field's line, not for its parts anywhere on the screen", () =>
+  quick(async () => {
+    // 北京 went in as its letters while a Spotlight result below the field read 北京 (our test iPhone 15): each part was
+    // on the screen, and typing was said to be done.
+    const spotlight = typist({ ocr: (text) => text.replace("北京", "beijing"), page: [token("北京", 0.1, 0.4)], bars: { beijing: ["北京", "背景"] } })
+    const said = await spotlight.phone.type("北京 Beijing")
+    expect(said).toContain("not confirmed")
+    expect(said).toContain('the field reads "beijing Beijing"')
+    // A character more in the field: 王玥月 held all of 王玥 (our test 13 Pro).
+    const extra = typist({ ocr: (text) => text.replace("王玥", "王玥月"), bars: { wangyue: ["王玥"] } })
+    expect(await extra.phone.type("王玥 Manina2026")).toContain('the field reads "王玥月 Manina2026"')
+    // Typed as it should be, it is said to be done.
+    const right = typist({ page: [token("北京", 0.1, 0.4)], bars: { wangyue: ["王玥"] } })
+    expect(await right.phone.type("王玥 Manina2026")).toBeUndefined()
+  }))
+
+test("the field's text is found on a line read in several boxes, or wrapped onto the next line", () => {
+  const at = (text: string, left: number, top: number, right: number): Token => ({ text, left, top, right, bottom: top + 0.03 })
+  expect(inField([at("Manina2026", 0.3, 0.2, 0.5), at("王玥", 0.1, 0.205, 0.25)], "王玥 Manina2026")).toBe("seen")
+  expect(inField([at("今天天气很好我们", 0.1, 0.2, 0.9), at("一起去公园散步", 0.1, 0.235, 0.8)], "今天天气很好我们一起去公园散步")).toBe("seen")
+  // Not lines far apart, not with a character more, and a PC's misread is only near.
+  expect(inField([at("今天天气很好我们", 0.1, 0.2, 0.9), at("一起去公园散步", 0.1, 0.5, 0.8)], "今天天气很好我们一起去公园散步")).toBeUndefined()
+  expect(inField([at("王玥月 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBeUndefined()
+  expect(inField([at("亡玥 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("near")
+})

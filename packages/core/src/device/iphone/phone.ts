@@ -2532,8 +2532,14 @@ export class IPhone implements Device {
       after = await this.read()
       missing = lost(unbarred(after))
     }
+    // Each part read somewhere on the screen is not the text in the field: 北京 of "北京 Beijing" was read in a
+    // Spotlight result while the field held "beijing Beijing", and 王玥月 held all of 王玥 (our test phones). The
+    // whole text is looked for in order on the field's line, or the lines it wraps onto.
+    let held = inField(unbarred(after), text, this.placed)
+    const line = fieldReads(unbarred(after), text)
+    let reads = line?.text
     const unsure = new Set(this.unsure)
-    if (missing.length && this.pc) {
+    if ((missing.length || !held) && this.pc) {
       // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size. A
       // run whose characters are each read, placed by the model, or read only as another of the same pinyin (亡 for
       // 王) is typed, but not confirmed.
@@ -2549,8 +2555,24 @@ export class IPhone implements Device {
       const near = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && nearly(piece, this.placed).test(sharp))
       for (const piece of near) unsure.add(piece)
       missing = missing.filter((piece) => !near.includes(piece))
+      held ||= inField(read, text, this.placed)
+      reads ??= fieldReads(read, text)?.text
+    }
+    if (!missing.length && !held && line) {
+      // Read again by itself, the field's line: on the whole screen, our test 13 Pro's text recognition often missed
+      // 王玥 in the field of "王玥 Manina2026" (read alone, it did not).
+      const gray = await this.gray(await this.frame())
+      const tall = (line.bottom - line.top) * gray.height
+      const strip = await this.readStrip(gray, line.top * gray.height - tall, line.bottom * gray.height + tall)
+      held = inField(strip, text, this.placed)
+      if (!held) reads = fieldReads(strip, text)?.text ?? reads
     }
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+    if (!held) {
+      logLine(`typing: "${text}" not read in order on one line${reads === undefined ? "" : `; the field reads "${reads}"`}`)
+      return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
+    }
+    if (held === "near" && !unsure.size) unsure.add(text)
     return unsure.size ? `typed ${[...unsure].join(", ")}, not confirmed on screen` : undefined
   }
 
@@ -2735,13 +2757,77 @@ export function spaceMark(g: Gray): "english" | "pinyin" | undefined {
 /** Characters a PC's text recognition reads as another of the same pinyin, on our test phone at any size. */
 const MISREAD: Record<string, string> = { 王: "亡" }
 
+const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
 /**
  * A run as the PC may read it back: each character as itself or as the other one it is known to be misread as (亡 for
  * 王), one placed by the model (which the PC cannot read) as any one character or none, all in the run's order.
  */
 export function nearly(piece: string, placed: Set<string>): RegExp {
-  const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   return new RegExp([...piece].map((c) => (placed.has(c) ? ".?" : MISREAD[c] ? `[${escape(c)}${escape(MISREAD[c]!)}]` : escape(c))).join(""), "u")
+}
+
+/** Text as the read-back compares it: no spaces or marks, case and the letters OCR takes for one another aside. */
+function squash(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").replace(/0/g, "o").replace(/[1i]/g, "l")
+}
+
+/** The boxes read on the screen as lines, top to bottom, each left to right: a box is on the line its middle is in. */
+function linesOf(tokens: Token[]): Token[][] {
+  const lines: Token[][] = []
+  for (const t of [...tokens].sort((a, b) => a.top - b.top)) {
+    const middle = (t.top + t.bottom) / 2
+    const line = lines.find((l) => middle > l[0]!.top && middle < l[0]!.bottom)
+    if (line) line.push(t)
+    else lines.push([t])
+  }
+  return lines.map((l) => l.sort((a, b) => a.left - b.left))
+}
+
+/**
+ * The text of each line read on the screen, and of the lines that follow each other closely (a field's text wrapping)
+ * run together: lines i..j for every such stretch, squashed.
+ */
+function stretches(tokens: Token[]): string[] {
+  const lines = linesOf(tokens)
+  const texts = lines.map((l) => squash(l.map((t) => t.text).join("")))
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    let text = ""
+    for (let j = i; j < lines.length; j++) {
+      const [last, next] = [lines[j - 1]?.[0], lines[j]![0]!]
+      if (j > i && last && next.top - last.bottom > 1.2 * (last.bottom - last.top)) break
+      text += texts[j]
+      out.push(text)
+    }
+  }
+  return out
+}
+
+/**
+ * The whole of `text` read in order where it was typed: on one line, or on lines that follow each other closely, with
+ * nothing in between (王玥月 is not 王玥). "near" when only as the PC may read it back (`nearly`): 亡 for 王, a
+ * character placed by the model as any one or none.
+ */
+export function inField(tokens: Token[], text: string, placed: Set<string> = new Set()): "seen" | "near" | undefined {
+  const wanted = squash(text)
+  if (!wanted) return "seen"
+  const lines = stretches(tokens)
+  if (lines.some((line) => line.includes(wanted))) return "seen"
+  const model = new RegExp([...wanted].map((c) => (placed.has(c) ? ".?" : escape(c))).join(""), "u")
+  if (placed.size && lines.some((line) => model.test(line))) return "seen"
+  const near = nearly(wanted, placed)
+  return lines.some((line) => near.test(line)) ? "near" : undefined
+}
+
+/** The field typed into, read: the one line on the screen that ends as `text` does (its last characters), and where it is. */
+export function fieldReads(tokens: Token[], text: string): { text: string; top: number; bottom: number } | undefined {
+  const tail = squash(text).slice(-4)
+  if (!tail) return undefined
+  const ending = linesOf(tokens).filter((l) => squash(l.map((t) => t.text).join("")).endsWith(tail))
+  if (ending.length !== 1) return undefined
+  const line = ending[0]!
+  return { text: line.map((t) => t.text.trim()).join(" "), top: Math.min(...line.map((t) => t.top)), bottom: Math.max(...line.map((t) => t.bottom)) }
 }
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
