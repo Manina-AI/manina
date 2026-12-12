@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir } from "@manina/core"
+import { configDir, type DeviceInfo } from "@manina/core"
 import type { Endpoint } from "@manina/client"
 
 /** Short-lived onboarding link stored alongside host remote settings. */
@@ -135,6 +135,16 @@ export function matchesAllowedPhone(candidate: string, allowed: string[]): boole
   }
   const target = norm(candidate)
   return allowed.some((entry) => norm(entry) === target)
+}
+
+/**
+ * Whether a remote token that allows `allowed` may see `device` in GET /devices. The only iPhone is listed as
+ * "iphone" and is allowed by its name ("iphone:thirteen"): the same phone, so it is listed.
+ */
+export function deviceAllowed(device: DeviceInfo, allowed: string[]): boolean {
+  const spec = device.platform === "iphone" ? device.id : `${device.platform}:${device.id}`
+  const named = device.platform === "iphone" && device.iphone?.name ? `iphone:${device.iphone.name}` : undefined
+  return matchesAllowedPhone(spec, allowed) || matchesAllowedPhone(device.id, allowed) || Boolean(named && matchesAllowedPhone(named, allowed))
 }
 
 /**

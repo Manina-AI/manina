@@ -12,6 +12,7 @@ export {
   DEFAULT_SHORTLINK_API,
   generateOnboardLink,
   generateRemoteToken,
+  deviceAllowed,
   matchesAllowedPhone,
   normalizeHost,
   normalizeUrl,

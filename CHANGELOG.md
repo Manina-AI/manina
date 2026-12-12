@@ -8,6 +8,9 @@
 - A run that asked the person to do a step on the phone, was told it was done, and finds the same step left on a
   screen that has not changed ends as `needs` ("said done, but the screen did not change") instead of asking again.
   On our test iPhone, through the remote API, an agent that answered yes each time was asked 21 times in one run.
+- `GET /devices` through `manina remote` lists the iPhone the remote token allows when it is the only one paired.
+  It is listed as `iphone` and was allowed by its name (`iphone:thirteen`), so the list came back empty while runs on
+  that phone worked.
 - An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
   `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
   Manina AI API.
