@@ -1777,6 +1777,7 @@ class Loop {
         }
         const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal, next))
         if (typeof said === "string") this.note(said)
+        if (kind === "type" && typeof said === "string" && said) step.unconfirmed = said
       } catch (error) {
         if (this.stopped) throw error
         this.fail(step)
@@ -1835,6 +1836,7 @@ class Loop {
     try {
       const said = await this.device.type(text, signal)
       if (said) this.note(said)
+      if (said) step.unconfirmed = said
       step.value = text
       this.record({ action: "type", text })
       return { failed: false }

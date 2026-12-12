@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A TYPE step whose text the iPhone could not read back on the screen says so in the run's steps (`unconfirmed`,
+  with what the field reads when it could tell), not only in the run's notes.
 - A tap Manina made though it was unsure of it says where it went (`at` in the run's steps), as other taps do.
 - Clearing what is typed in a text or search field (its × button, "Clear the text field", "清空搜索框") is not asked
   about as a step that deletes. Clearing a search history, a cache or a chat is still asked about.
