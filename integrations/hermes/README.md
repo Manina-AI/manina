@@ -86,7 +86,9 @@ mcp_servers:
     trust: untrusted   # Hermes asks before each tool call
 ```
 
-The read-only tools (`devices`, `screen`, `wait`, `runs`) are marked `readOnlyHint`.
+The read-only tools (`devices`, `screen`, `wait`, `runs`) are marked `readOnlyHint`. Those that touch a control in an app
+(`tap`, `press`, `drag`, `type`, `find`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
+buy or delete.
 
 ## Development
 

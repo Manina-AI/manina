@@ -8,6 +8,10 @@
 - Homebrew: `brew install Manina-AI/tap/manina` on macOS or Linux, from the same release archives with their helpers in
   `native/`. Each stable release updates the formula in Manina-AI/homebrew-tap. `manina update` in a Homebrew install
   says `brew upgrade manina`, and the usage stats count it as installed by `brew`.
+- `manina mcp`: each tool now says when to use it rather than its neighbours (tap, find and press; swipe and drag;
+  wait and screen; run and the single actions), what it returns, its defaults and limits, and how it fails; every
+  argument has a description, every tool a title of its own and all four hints (`readOnlyHint`, `destructiveHint`,
+  `idempotentHint`, `openWorldHint`). Names, arguments and behaviour are unchanged.
 
 - `manina find --tap` (and `POST /find`) makes the sign-in and the connection to Manina ready while it reads the
   screen, instead of after: the first one after a pause took about 1 s less on our test Android phone (3.6 s where it

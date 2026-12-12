@@ -87,6 +87,137 @@ answer a run's question through MCP, so a question is answered no, as with `mani
 says how much it does without asking. A client that sends a progress token gets each line of the run as progress.
 Cancelling a call in the client does not stop a run: call `stop`.
 
+## What each tool says
+
+Each tool's title, description and argument descriptions, as `tools/list` gives them to the agent, and the hints
+that are true (the others are false). `phone` is left out: it is the same for every tool, as above.
+
+### `devices`: List connected phones
+
+List the phones this computer can drive now: Android phones and emulators over adb, paired iPhones, booted iOS Simulators. Returns one line per phone (platform, id, state, name), then any problem found (adb missing, an iPhone not reachable), or how to connect one when there is none. Call it first, or when another tool says no phone is available or several are connected; pass an id from it as phone to the other tools. Touches no phone.
+
+Hints: `readOnlyHint`, `idempotentHint`.
+
+### `screen`: Look at the phone's screen
+
+Take a picture of the phone's screen as it is now. Returns the image and a line `WIDTH x HEIGHT PHONE`: the x, y that tap, press and drag take are pixels of this picture from its top left (scale back if you see it smaller). With text: true it also lists each piece of text read off the screen as `x y text` lines. Call it before acting and after each action to check what happened; to wait for text to appear use wait, to locate a thing described in words use find. Nothing is touched and no model sees the picture. Fails when no phone is connected (see devices).
+
+- `text` (boolean): true: also list the text on the screen with the x y of each piece (default false).
+
+Hints: `readOnlyHint`, `idempotentHint`.
+
+### `tap`: Tap a point or a label
+
+Tap once on the phone, either at x, y or, with text, on the one piece of text on the screen now that reads it. x, y are pixels of the last picture screen returned, from its top left; it fails, doing nothing, if the screen's size changed since (call screen again). The text form matches ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. Use it for a point you read off the screen or a visible label; for a thing described in words (an icon, "the blue Continue button") find with tap: true aims more exactly; to hold use press. Returns `ok PHONE` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.
+
+- `x` (integer): Pixels from the left edge of the last screen picture.
+- `y` (integer): Pixels from the top edge of the last screen picture.
+- `text` (string): A label on the screen to tap instead of x, y, e.g. "Wi-Fi". Give either text or both x and y.
+
+Hints: `destructiveHint`, `openWorldHint`.
+
+### `press`: Long press (touch and hold)
+
+Touch and hold at x, y, then let go. x, y are pixels of the last picture screen returned, from its top left; it fails, doing nothing, if the screen's size changed since (call screen again). Use it to open a context menu, start moving Home Screen icons, or select text; for a short touch use tap, to hold and move use drag. Returns `ok PHONE`. What the hold opens depends on the app: check with screen.
+
+- `x` (integer, required): Pixels from the left edge of the last screen picture.
+- `y` (integer, required): Pixels from the top edge of the last screen picture.
+- `ms` (integer): How long to hold, in milliseconds (default 800).
+
+Hints: `destructiveHint`, `openWorldHint`.
+
+### `drag`: Drag from one point to another
+
+iPhone only (on Android it fails and does nothing): press at x, y, hold, move to to_x, to_y and let go. x, y are pixels of the last picture screen returned, from its top left; it fails, doing nothing, if the screen's size changed since (call screen again). Use it to move one thing (a slider, a list row, an app icon, a floating button); to scroll the content use swipe. Returns `ok PHONE`.
+
+- `x` (integer, required): Pixels from the left edge of the last screen picture.
+- `y` (integer, required): Pixels from the top edge of the last screen picture.
+- `to_x` (integer, required): Where to let go: pixels from the left edge of the last screen picture.
+- `to_y` (integer, required): Where to let go: pixels from the top edge of the last screen picture.
+- `hold` (integer): How long to hold before moving, in milliseconds (default 300; 800 picks up an app icon or a list row).
+
+Hints: `destructiveHint`, `openWorldHint`.
+
+### `swipe`: Swipe to scroll
+
+Scroll the content on the screen one way: up shows what is below, down what is above, left the next page (of the Home Screen, a carousel), right the previous one. Use it to bring something off the screen into view, then screen or find to see what came; to move one item use drag, to go back a page use back. Returns `ok PHONE`. It touches no control, but a swipe down at the top of some lists refreshes them.
+
+- `direction` (`up`, `down`, `left`, `right`, required): Which way the content moves: up (see below), down (see above), left (next page), right (previous page).
+
+Hints: none.
+
+### `type`: Type text into the focused field
+
+Type text into the field that has the keyboard. Tap the field first and see the keyboard with screen: with no field focused the text goes nowhere. On iPhone each newline presses Return, which can submit a form or send a message. Returns `ok PHONE`, or `not confirmed PHONE` with what the field reads when the text was typed but not read back in it; then look with screen and correct only what is missing or wrong, as some of it is already in the field.
+
+- `text` (string, required): The text to type, as is. Each newline presses Return.
+
+Hints: `destructiveHint`, `openWorldHint`.
+
+### `back`: Go back one screen
+
+Go back one screen in the app: the Back button on Android, the back action on iPhone. Use it to leave a page, close a sheet; to leave the app use home. Returns `ok PHONE`. Some apps ask before dropping an unsent draft: check with screen.
+
+Hints: none.
+
+### `home`: Go to the Home Screen
+
+Go to the phone's Home Screen. The app on the screen stays open in the background; nothing is closed or lost. Use it before opening another app (then tap its icon, or find it); to go back one page inside an app use back. Returns `ok PHONE`.
+
+Hints: `idempotentHint`.
+
+### `wait`: Wait for text to appear or go
+
+Wait until text is on the phone's screen, or with gone: true until it is not, reading the screen about once a second (case and spaces ignored; longer text containing it also counts). Use it after an action whose result takes time (a page loading, a message sending) instead of calling screen again and again; it reads text only, so for an icon or a picture use screen or find. Returns the text found and its x y with the seconds waited, or that it is gone. Fails after timeout seconds without the change. Touches nothing.
+
+- `text` (string, required): The text to wait for, as it reads on the screen, e.g. "Sent".
+- `gone` (boolean): true: wait until the text is no longer on the screen (default false: until it is).
+- `timeout` (integer): Seconds to wait before failing (default 10, at most 120).
+
+Hints: `readOnlyHint`, `idempotentHint`.
+
+### `find`: Find a described thing on screen (and tap it)
+
+Locate one thing described in words on the phone's screen as it is now, found by Manina-4B-Lite; with tap: true it also taps it, only when it is on the screen. Use it to tap anything you can describe, icons without a label included: it aims more exactly than x, y read off a scaled picture, and no picture enters your context. Use tap instead for a plain visible label, or when find is not available (no signed-in account). Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped; on screen false: swipe or go back, then try again. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).
+
+- `what` (string, required): The one thing, in words that pick it out: label, kind, colour or place, e.g. "the search field at the top", "Send next to the message box".
+- `tap` (boolean): true: tap it when it is found on the screen (default false: only say where it is).
+
+Hints: `destructiveHint`, `openWorldHint`.
+
+### `push`: Put a file on the phone
+
+Copy a file from this computer onto the phone, for an app there to open (a photo, a document). Android: saved into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome); the phone and the computer must be on the same Wi-Fi. Not on an iOS Simulator. Returns `ok PHONE NAME is in ...` with where it went. Fails, copying nothing, when there is no file at path.
+
+- `path` (string, required): The file on this computer: an absolute path.
+
+Hints: `openWorldHint`.
+
+### `run`: Run a whole task on the phone
+
+Hand a task to Manina's own phone model, which reads the screen, decides and does each step, and wait for it to end (often minutes; its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route; give only the goal for a route you cannot know, and Manina plans it. Use it for a task of several steps; for one action, or where you must judge each screen yourself, use tap, type, swipe and screen. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Returns the steps done and how it ended: done, needs (left to you or the person), error, stopped (by stop) or max_steps. See runs while it goes.
+
+- `goal` (string, required): The task in plain words with its end state, e.g. "Turn on Wi-Fi and see it connected" (at most 1000 characters).
+- `steps` (string): Your own steps, one action per line (e.g. "Open Settings", "tap Wi-Fi", type "hello"), done instead of Manina's plan. Omit to let Manina plan.
+- `mode` (`ask`, `auto`, `always`): How much it does without asking. ask (default): nothing unsure, nothing that publishes, sends, pays or deletes; auto: also sends, posts and deletes what the goal names; always: all of it.
+- `max_steps` (integer): Stop a run that goes nowhere after this many steps (default 100; 0: no limit).
+
+Hints: `destructiveHint`, `openWorldHint`.
+
+### `runs`: List runs going on
+
+List the tasks that run (or the manina command line) started and that are still going on this computer: each one's id start, phone, steps so far, goal, and the question it waits on, if any. Finished runs are not listed. Use it to see whether a run still goes, or to get the id stop takes. Returns `No run is going on.` when there is none. Touches no phone.
+
+Hints: `readOnlyHint`, `idempotentHint`.
+
+### `stop`: Stop a run going on
+
+Stop a task that run started and that still goes: the only one going, or with run, the one whose id starts with it. Steps already done on the phone are not undone, and the run ends as stopped. Fails, stopping nothing, when no run goes, when several go and none is named, or when it has already ended. Returns `Stopped ID (goal)`.
+
+- `run` (string): The start of the run's id as runs shows it (4 characters or more). Omit when one run is going.
+
+Hints: `destructiveHint`.
+
 The server tells the client, when it starts, what the skill says first: look again after each action, how to open
 an app, and to stop and ask before sending, paying, deleting or going past a passcode.
 
