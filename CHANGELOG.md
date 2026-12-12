@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.2.15 · 2026-12-12
+
+- iPhone typing tells the pinyin keyboard from the English one by the shape of the space bar's mark, wherever it
+  stands. On a phone with a larger screen pinyin could be read as English, and Chinese text was given up on after
+  switching keyboards back and forth.
+- iPhone typing from a PC no longer types a character twice (今天天气很很好 for 今天天气很好) when the picture read
+  after a candidate is taken is a late one: it is read again.
+- iPhone typing from a PC types 玥 again. Since 0.2.14 it could stop with `candidate_not_found` when the bar read at
+  twice its size showed a cell more than the bar has.
 - The remote guide and the phone skill recommend milestone runs with a screen check between them, and say that a
   run's `steps[].at` is 0-1000 of the screen while `/phones/screen` boxes and `/phones/act` take pixels.
 - After an iPhone pairs, `GET /devices` (`iphone.stage`) no longer keeps showing an earlier failed attempt
