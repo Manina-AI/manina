@@ -112,8 +112,8 @@ export type DirectDevice = Omit<Device, "open">
 
 export type { DeviceInfo } from "@manina/contracts"
 
-/** Where a swipe starts and ends on a w x h screen. */
+/** Where a swipe starts and ends on a w x h screen: more than half of it, so that a pager turns even unflung. */
 export function swipePath(direction: Direction, w: number, h: number): [number, number, number, number] {
-  const f = { up: [0.5, 0.72, 0.5, 0.3], down: [0.5, 0.3, 0.5, 0.72], left: [0.8, 0.5, 0.2, 0.5], right: [0.2, 0.5, 0.8, 0.5] }[direction]
+  const f = { up: [0.5, 0.78, 0.5, 0.23], down: [0.5, 0.23, 0.5, 0.78], left: [0.8, 0.5, 0.2, 0.5], right: [0.2, 0.5, 0.8, 0.5] }[direction]
   return [Math.trunc(f[0]! * w), Math.trunc(f[1]! * h), Math.trunc(f[2]! * w), Math.trunc(f[3]! * h)]
 }
