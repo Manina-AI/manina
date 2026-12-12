@@ -13,6 +13,9 @@
 - `GET /devices` through `manina remote` lists the iPhone the remote token allows when it is the only one paired.
   It is listed as `iphone` and was allowed by its name (`iphone:thirteen`), so the list came back empty while runs on
   that phone worked.
+- A run's question that only someone at the phone can answer ("Needs you: ... Do it on the phone, then continue?") says
+  so with `"onPhone": true` in `GET /runs/:id` and in the `ask` event. The remote guide says what an agent that cannot
+  touch the phone does with it: answer no, or send what to do instead with `POST /runs/:id/message` and then answer.
 - An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
   `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
   Manina AI API.

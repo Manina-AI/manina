@@ -119,6 +119,9 @@ export type RunEvent =
  */
 export type ServerEvent =
   | RunEvent
-  /** `action`: what a yes does, in words (the step, or that the person does it on the phone). */
-  | { type: "ask"; id: number; question: string; final?: boolean; action?: string }
+  /**
+   * `action`: what a yes does, in words (the step, or that the person does it on the phone). `onPhone`: only someone
+   * at the phone can do it, and a yes says it was done there.
+   */
+  | { type: "ask"; id: number; question: string; final?: boolean; action?: string; onPhone?: boolean }
   | { type: "answered"; id: number; yes: boolean }
