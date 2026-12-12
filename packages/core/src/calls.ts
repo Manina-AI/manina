@@ -66,6 +66,11 @@ export class Tally {
     this.counts.locate++
   }
 
+  /** The calls made to the model that looks at the screen: its acts and its lookups, each try counted. */
+  actorCalls(): number {
+    return this.counts.act + this.counts.locate
+  }
+
   /** What the actor gave the run back, an answer or an error: what Manina's client kept for that very object, if anything. */
   answered(answer: unknown): void {
     if (answer === null || (typeof answer !== "object" && typeof answer !== "function")) return

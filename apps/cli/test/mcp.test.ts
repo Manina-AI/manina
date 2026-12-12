@@ -2,8 +2,8 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { VERSION } from "@manina/core"
-import { TOOLS } from "../src/mcp.ts"
+import { setStatsSink, VERSION } from "@manina/core"
+import { callTool, counted, TOOLS } from "../src/mcp.ts"
 
 // `manina mcp` against a stand-in server: the tools it lists, and each call as the command line it is.
 
@@ -97,4 +97,24 @@ test("push's path becomes the file of manina push", () => {
   const push = TOOLS.find((t) => t.name === "push")!
   expect(push.argv({ path: "/tmp/--photo.jpg", phone: "iphone" })).toEqual(["push", "--phone=iphone", "--", "/tmp/--photo.jpg"])
   expect(() => push.argv({})).toThrow("path is required")
+})
+
+test("each tool call is counted as the command it is, via mcp, with its form and time and never its arguments", async () => {
+  const sent: Record<string, unknown>[] = []
+  setStatsSink((event, props) => void (event === "cli_command" && sent.push(props)))
+  try {
+    const secret = "the private label"
+    await callTool("find", { what: secret, tap: true }, counted(async () => 0))
+    await callTool("tap", { text: secret }, counted(async (_, out) => out.fail(new Error(secret))))
+    await callTool("run", { goal: secret, steps: "Open Notes" }, counted(async () => 0))
+    expect(sent).toMatchObject([
+      { command: "find", form: "find_tap", via: "mcp", ok: true },
+      { command: "tap", form: "tap_text", via: "mcp", ok: false, failure_code: "other", failure_stage: "cli" },
+      { command: "run", form: "run_steps", via: "mcp", ok: true },
+    ])
+    for (const props of sent) expect(Number.isInteger(props.ms)).toBe(true)
+    expect(JSON.stringify(sent)).not.toContain(secret)
+  } finally {
+    setStatsSink(undefined)
+  }
 })

@@ -1,7 +1,7 @@
 // The command run, for the usage stats: its name and subcommand only, never anything else typed, and when it
 // failed, what failed as codes.
 
-import { ADB_COMMANDS, codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, httpStatus, oneOf, STAGES, SUBCOMMANDS, WITH_SUBCOMMAND, type Props } from "@manina/core"
+import { ADB_COMMANDS, codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, type Form, httpStatus, oneOf, STAGES, SUBCOMMANDS, WITH_SUBCOMMAND, type Props } from "@manina/core"
 import { ServerError } from "@manina/client"
 import { UsageError } from "./args.ts"
 import { BACKGROUND } from "@manina/server"
@@ -48,17 +48,33 @@ export function commandFailure(error: unknown, run?: ReturnType<typeof runFailur
   return { failure_code: code, failure_stage: stage, error_class: oneOf(ERROR_CLASSES, errorClass, "other"), ...(status ? { http_status: status } : {}), ...(adb ? { adb_command: adb } : {}) }
 }
 
+/** For the commands that have more than one form, which one this is: from its options alone (before any "--"). */
+export function commandForm(argv: string[]): Form | undefined {
+  const [command, ...rest] = argv
+  const end = rest.indexOf("--")
+  const options = end < 0 ? rest : rest.slice(0, end)
+  const has = (name: string) => options.some((arg) => arg === `--${name}` || arg.startsWith(`--${name}=`))
+  if (command === "find") return has("tap") ? "find_tap" : "find"
+  if (command === "run") return has("steps") ? "run_steps" : "run"
+  if (command === "tap") return has("text") ? "tap_text" : "tap_xy"
+  if (command === "screen") return has("text") ? "screen_text" : "screen"
+  if (command === "wait") return has("gone") ? "wait_gone" : "wait"
+  if (command === "doctor") return has("ask") ? "doctor_ask" : "doctor"
+  return undefined
+}
+
 /**
  * The `cli_command` event for a command that ended with `code`, or undefined when none is noted: `manina telemetry`
  * unless it turned them on, and the server when a program started it (`--background`: it is not a command a
  * person ran, and the one that started or stopped it is counted already).
  */
-export function commandStat(argv: string[], o: { code: number; failed?: unknown; run?: ReturnType<typeof runFailure>; interfaceRan?: boolean }): Props<"cli_command"> | undefined {
+export function commandStat(argv: string[], o: { code: number; ms?: number; via?: "cli" | "mcp"; failed?: unknown; run?: ReturnType<typeof runFailure>; interfaceRan?: boolean }): Props<"cli_command"> | undefined {
   const [command = "help", sub = ""] = argv
   if (isServing(argv) && argv.includes(BACKGROUND)) return undefined
   if (command === "telemetry" && sub !== "on") return undefined
   const name = o.interfaceRan ? "tui" : aliases.get(command) ?? command
   const known = (COMMANDS as readonly string[]).includes(name)
   const subcommand = known && WITH_SUBCOMMAND.includes(name) && (SUBCOMMANDS as readonly string[]).includes(sub) ? (sub as (typeof SUBCOMMANDS)[number]) : ""
-  return { command: known ? (name as (typeof COMMANDS)[number]) : "unknown", subcommand, ok: o.code === 0, agent: codingAgent(), ...(o.code === 0 ? {} : commandFailure(o.failed, o.run)) }
+  const form = o.interfaceRan ? undefined : commandForm(argv)
+  return { command: known ? (name as (typeof COMMANDS)[number]) : "unknown", subcommand, ...(form ? { form } : {}), via: o.via ?? "cli", ...(o.ms !== undefined ? { ms: Math.max(0, Math.round(o.ms)) } : {}), ok: o.code === 0, agent: codingAgent(), ...(o.code === 0 ? {} : commandFailure(o.failed, o.run)) }
 }

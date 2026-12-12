@@ -37,9 +37,11 @@ const [command, sub] = args
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
 if (command !== "telemetry" && !isServing(args)) notice()
+const started = performance.now()
 const code = await main(argv)
+const ms = performance.now() - started
 if (command === "telemetry" && sub === "on") notice()
-const event = commandStat(args, { code, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
+const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
 if (event) stat("cli_command", event)
 flush()
 updateNotice(args, json(argv))

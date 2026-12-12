@@ -259,8 +259,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "mcp": {
         if (args.length) throw new UsageError("manina mcp   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)")
-        // Each tool call is one of the commands here, run as this function runs it.
-        await (await import("./mcp.ts")).mcp((line, kept) => main(line, connectTo, kept))
+        // Each tool call is one of the commands here, run as this function runs it, and counted as one.
+        const { mcp, counted } = await import("./mcp.ts")
+        await mcp(counted((line, kept) => main(line, connectTo, kept)))
         return 0
       }
       case "feedback":
