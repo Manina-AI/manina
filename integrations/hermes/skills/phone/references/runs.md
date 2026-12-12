@@ -19,8 +19,9 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
   plan the actor gets: it may still pick another step or finish early, and a message sent to it does not rewrite
   them. Such a run starts where the phone is, so get it to where your first step begins (`manina home` when
   that is the Home Screen). Its end is checked as any run's
-  is (above), and your steps are never rewritten. A line that is only `type "TEXT"` (or `输入「TEXT」`) can be typed
-  from the line itself; put the tap on the field in the step before it. `Type TEXT` or the text alone is not.
+  is (above), and your steps are never rewritten. A line that is only `type TEXT`, `type "TEXT"` (or `输入 TEXT`,
+  `输入「TEXT」`) is typed from the line itself: the rest of the line, or what is in the quotes. Put the tap on the
+  field in the step before it. The text alone, or `输入TEXT` with no space, is not; nothing else goes on a quoted line.
 - **When it ends other than `done`**, read the line it prints (with `--json`: `"status":"error"`, as exit code 1
   says; the run's own ending in `data.status`, what ended it in `code`). `stopped` that the person asked for (Ctrl-C, their
   `manina stop`) means they cancelled it: leave it stopped. On `needs`, `max_steps` or a stop of your own, for a

@@ -45,7 +45,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   android pair HOST:PORT CODE      Wi-Fi (Android 11+): pair with the code from Wireless debugging; then android connect HOST:PORT
   android connect | disconnect     connect HOST:PORT over Wi-Fi, or disconnect [HOST:PORT]
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
-      --steps FILE|-                 your own steps, one per line (- reads stdin)
+      --steps FILE|-                 your own steps, one per line (- reads stdin); a line \`type TEXT\` (or
+                                     \`type "TEXT"\`, \`输入 TEXT\`) types TEXT into the field the step before it tapped
       --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the Android phone, else the
                                      paired iPhone, else the booted iOS Simulator)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
