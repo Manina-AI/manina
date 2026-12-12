@@ -106,7 +106,8 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   }
   const done = await api.post<Acted>("/phones/act", body)
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
-  out.print(done, `ok  ${done.phone}${done.note ? `  ${done.note}` : ""}`)
+  // Typed but not read back as the text in the field: not said as ok.
+  out.print(done, done.note ? `not confirmed  ${done.phone}  ${done.note}` : `ok  ${done.phone}`)
 }
 
 /**
