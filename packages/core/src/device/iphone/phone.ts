@@ -2321,7 +2321,11 @@ export class IPhone implements Device {
       const read = (piece: string) => shown.includes(piece) || (this.placed.size > 0 && [...piece].every((c) => this.placed.has(c) || shown.includes(c)))
       return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !read(piece)).map(([, piece]) => piece)
     }
-    let missing = lost(await this.read())
+    // Not the bar's candidates: 你好 on the bar was taken for the 你好 of "Manina 你好" while its nihao was still
+    // letters in the field (on our test iPhone 15), and typing was said to be done.
+    const after = await this.read()
+    const onBar = new Set(candidates(after))
+    let missing = lost(after.filter((t) => !onBar.has(t)))
     const unsure = new Set(this.unsure)
     if (missing.length && this.pc) {
       // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size. A
