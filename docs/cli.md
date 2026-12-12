@@ -185,15 +185,19 @@ agent to stop and ask you before it sends, posts, pays or deletes anything you d
 
 ### The agent acts itself
 
-The agent looks at the screen and decides each step; `manina` shows it the screen and does what it says.
+The skill and `manina --help` have the agent ask you to sign in first (`manina login`), plan the route itself, and
+then do it a step at a time: Manina's model finds each thing to tap, and the agent looks and decides what comes next.
 
 ```sh
-manina screen /tmp/phone.jpg --text   # a picture of the screen, and the text on it with where each piece is
-manina tap 211 405                    # a place on that picture
+manina find "the search field at the top" --tap   # Manina-4B-Lite finds it on the screen now and taps it
+manina screen /tmp/phone.jpg --text               # a picture of the screen, and the text on it with where each piece is
 ```
 
-The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait "TEXT"`. No model of Manina's is involved, nothing is written to
-the history, and what the agent sees of your screen goes to the agent's own model, like anything else it reads.
+The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait "TEXT"`. `find` is
+billed on the Manina account and sends the screen to Manina's model. Without the account (or when you would rather
+not), the agent uses `screen` and `tap X Y` instead: then no model of Manina's is involved, and what the agent sees of
+your screen goes to the agent's own model, like anything else it reads. Nothing is written to the history either way.
+A route the agent already knows can go to `manina run "NAME" --steps -`, one step per line.
 You can use these commands yourself, or from a script, the same way.
 
 ### The agent hands over the whole task

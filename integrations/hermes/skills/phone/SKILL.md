@@ -23,16 +23,27 @@ When it says a newer manina is out (`update` in `--json`), tell the person, with
 With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
 `--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
 
-## Two ways to work
+## Sign in first
 
-- **Hand over the goal**: `manina run "Open Maps and search for Beijing West Station" --max-steps 30`.
-  Manina's own model (the Manina account, which bills each step) plans and does it. Good for a plain goal the
-  person just wants done. You plan what it gets: read [references/runs.md](references/runs.md) before a first
-  run. Check the end on screen yourself. To stop a run you started (it goes the wrong way, or the person asks):
-  `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
-- **Step by step**, with the commands below. Better when you must read things off the screen, judge what you
-  see, or be careful (anything near [When to stop](#when-to-stop)). Taps go through `find --tap` (see below),
-  which uses the Manina account; the other commands need none.
+If `manina doctor` says the Manina account is not signed in, ask the person to run `manina login` (it opens the
+browser; a new account gets free credits) before you start. Say why: with it, Manina's own model finds what to
+tap on the screen (`find --tap`), which hits more often and faster than places read off a screenshot, and keeps
+the pictures out of your context. If they would rather not, go on without it (see [Tapping](#tapping)) and do
+not ask again.
+
+## How to work
+
+1. **Plan the route yourself** before the first tap: which app, which screens, what to tap and type on each, and
+   how you will know it is done. Say it to the person in a line or two when the task is long.
+2. **Do it step by step** with the commands below: Manina's model does each tap (`find --tap`), you look and
+   decide what comes next. This is the usual way, and the one to use when you must read things off the screen,
+   judge what you see, or be careful (anything near [When to stop](#when-to-stop)).
+3. **A route that is fixed and known** (it worked before, the screens do not change): give the lines to
+   `manina run "NAME" --steps -`, one step per line, and check the end on screen.
+4. **Hand over the whole goal** only when the person just wants it done: `manina run "Open Maps and search for
+   Beijing West Station" --max-steps 30`. Manina's own model plans and does it, billed per step. Read
+   [references/runs.md](references/runs.md) before a first run, and check the end on screen yourself. To stop a
+   run you started: `manina stop`, with `--run ID` when several are going on (`manina runs` lists them).
 
 ## Step by step
 

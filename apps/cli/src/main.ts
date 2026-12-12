@@ -21,6 +21,17 @@ import { offBecause, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
+  For coding agents (Claude Code, Codex, ...):
+    1. Sign in first: when \`manina doctor\` says the account is not signed in, ask the person to run \`manina login\`
+       (new accounts get free credits). Manina's model then finds what to tap, which hits more often and faster than
+       places read off a screenshot, and keeps pictures out of your context.
+    2. Plan the route yourself: the app, the screens, what to tap and type, how you will know it is done.
+    3. Do it a step at a time: \`manina find "the blue Continue button" --tap\`, \`manina type "TEXT"\`, then
+       \`manina screen --text\` or \`manina wait "TEXT"\` to check. A fixed, known route: \`manina run "NAME" --steps -\`.
+    Not signed in, the person would rather not, or the credit is used up: say so, then use \`manina screen\` and
+    \`manina tap X Y\`.
+    \`manina skill install\` puts the full guide where Claude Code and Codex read skills.
+
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)

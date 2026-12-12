@@ -15,7 +15,7 @@ export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "202
 
 /** What the agent is told once, at the start: the skill's rules in short. */
 export const INSTRUCTIONS = `Manina drives a real iPhone or Android phone connected to this computer.
-Step by step: call screen, do one thing (tap, type, swipe, back, home...), then call screen again or wait for what should appear: never assume it worked.
+Plan the route yourself first (the app, the screens, what to tap and type, how you will know it is done), then go step by step: call screen, do one thing (tap, type, swipe, back, home...), then call screen again or wait for what should appear: never assume it worked.
 To tap something, call find with tap: true and a description ("the search field at the top", "the blue Continue button") first: Manina-4B-Lite finds it on the screen as it is now, which hits more often than coordinates read off a picture and keeps the picture out of your context. It needs a signed-in Manina account (free credits or a balance): when it says nothing is connected or signed out, ask the person to sign up or sign in with \`manina login\`. Only when find cannot be used, tap x, y: places are pixels of the last picture screen returned, from its top left (its size is in its text); scale back if you see it smaller.
 To open an app on iPhone: home, look, then tap the icon just above its label as the phone writes it; not on this page: swipe left and look again.
 run hands a whole goal to Manina's own phone model (needs \`manina login\`, billed per step); stop ends it.
