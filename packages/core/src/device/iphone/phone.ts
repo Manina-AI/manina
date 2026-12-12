@@ -2308,9 +2308,11 @@ export class IPhone implements Device {
         if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
           // had 这得真漂亮 and 者得真漂亮): that character is keyed by itself, taken, and the rest keyed after it.
+          // The letters after its own are taken back with Backspace, not Esc: with nothing composing after all (the
+          // bar not read), Esc closed Spotlight, and the letters went to the Home Screen's search (our test 13 Pro).
           alone = true
-          await this.input("key esc")
-          await this.input("type " + letters([...wanted][0]!))
+          const extra = letters(wanted).length - letters([...wanted][0]!).length
+          for (let i = 0; i < extra; i++) await this.input("key backspace")
           continue
         }
         // A rare character is not on the bar's first page: the panel of all candidates (the arrow at the bar's
