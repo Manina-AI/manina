@@ -104,4 +104,5 @@ command does ([data.md](data.md#usage-stats)).
 the npm package `manina`, started as `manina mcp` over stdio), `glama.json` and `smithery.yaml` are at the root of
 the repository. The npm package's `mcpName` is the name in `server.json`, `io.github.Manina-AI/manina`, which is how
 the registry checks that the package is this server's. `server.json` carries the release's version, like every
-`package.json` (`apps/cli/test/mcp-registry.test.ts` checks).
+`package.json` (`apps/cli/test/mcp-registry.test.ts` checks). Each release publishes it to the registry
+([registry.yml](../.github/workflows/registry.yml)).

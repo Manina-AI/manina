@@ -442,3 +442,14 @@ jobs:
           npm pack --dry-run --json | node -e 'const [p] = JSON.parse(require("fs").readFileSync(0)); if (!p.files.some((f) => f.path === "SHA256SUMS")) { console.error("SHA256SUMS is not in the package"); process.exit(1) }'
           # npm signs provenance only for a public repository: while this one is private, it publishes without it
           npm publish --access public ${{ github.event.repository.private && ' ' || '--provenance' }} --tag ${{ needs.preflight.outputs.prerelease == 'true' && 'next' || 'latest' }}
+
+  # server.json at this version, to the MCP Registry, once npm has the package whose mcpName it checks.
+  publish_registry:
+    name: Publish to the MCP Registry
+    needs: [preflight, publish_npm]
+    uses: ./.github/workflows/registry.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write

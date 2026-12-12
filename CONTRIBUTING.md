@@ -96,6 +96,9 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 - attests the archives' build provenance (`actions/attest-build-provenance`);
 - publishes the npm package with that `SHA256SUMS` inside: a launcher that fetches its version's archive from the
   release and checks it against the `SHA256SUMS` it carries, so an archive replaced on the release is refused.
+- once npm has that version, publishes `server.json` at it to the MCP Registry as `io.github.Manina-AI/manina`
+  ([registry.yml](.github/workflows/registry.yml), signed in with this repository's GitHub OIDC token; run it by
+  hand with `gh workflow run registry` to publish npm's latest version again).
 
 [`install.sh`](install.sh) is read from `main` by everyone who installs with it (https://manina.ai/install.sh serves
 that file), and fetches the newest release (or
