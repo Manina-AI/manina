@@ -157,7 +157,7 @@ export function usageOf(command: string): string {
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying

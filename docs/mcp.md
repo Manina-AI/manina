@@ -2,9 +2,9 @@
 
 `manina mcp` is an MCP server on stdin and stdout. It gives an agent that takes MCP servers (Claude Code, Codex,
 Cursor and others) the commands the [skill](agents.md) teaches: look at the screen, tap, type, swipe, go back or
-home, wait for text, list the phones, and hand a whole goal to Manina's own model with `run`. Each tool call runs
-the command of the same name (`apps/cli/src/mcp.ts` calls `main` in `apps/cli/src/main.ts`), so it picks the same
-phone, takes the same checks and fails with the same message. The skill and the MCP server are two ways to the
+home, wait for text, put a file on the phone, list the phones, and hand a whole goal to Manina's own model with
+`run`. Each tool call runs the command of the same name (`apps/cli/src/mcp.ts` calls `main` in
+`apps/cli/src/main.ts`), so it picks the same phone, takes the same checks and fails with the same message. The skill and the MCP server are two ways to the
 same commands: use the one your agent takes; both together work but say the same twice.
 
 ## Before you add it
@@ -72,6 +72,7 @@ start (see [cli.md](cli.md)), which takes a moment.
 | `back`, `home` | `manina back`, `manina home` | none |
 | `wait` | `manina wait [--gone] [--timeout S] -- TEXT` | `text`, `gone` (boolean), `timeout` (1 to 120 seconds, default 10) |
 | `find` | `manina find [--tap] -- WHAT` | `what`, `tap` (boolean) |
+| `push` | `manina push -- PATH` | `path`: the file on this computer, best given as an absolute path (a relative one is taken from where the server started). Android: into Download; iPhone: Files → Downloads, over the local Wi-Fi |
 | `run` | `manina run [--steps FILE] [--mode M] [--max-steps N] -- GOAL` | `goal`, `steps` (text, one step a line), `mode`: `ask`, `auto` or `always`, `max_steps` (0: no limit) |
 | `runs` | `manina runs` | none |
 | `stop` | `manina stop [--run ID]` | `run`: the start of a run's id |
