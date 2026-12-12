@@ -2032,7 +2032,10 @@ export class IPhone implements Device {
       // The 拼 mark in the space bar's corner says pinyin without typing: in an empty search field the probe's letters
       // brought no candidates worth reading, and pinyin, already up, was taken for English six presses running (on our
       // test 13 Pro, Spotlight after an English text). Any other mark is still asked by typing, as before.
-      if ((await this.frame().then((f) => this.gray(f)).then(spaceMark).catch(() => undefined)) === "pinyin") return "pinyin"
+      if ((await this.frame().then((f) => this.gray(f)).then(spaceMark).catch(() => undefined)) === "pinyin") {
+        logLine(`keyboard read as ${read}, its space bar marked pinyin`)
+        return "pinyin"
+      }
       // 你 over the keys already (the page's words, or the bar's guess after the last text) counts only if the bar changed.
       const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
       const there = bar(before)
@@ -2049,6 +2052,7 @@ export class IPhone implements Device {
       if (!kana && !pinyin && guessed(tokens) && !guessed(before)) await this.input("key backspace")
       await Bun.sleep(200)
       if (!kana) await this.emptyAgain(before)
+      logLine(`keyboard asked with ni: ${kana ? "other" : pinyin ? "pinyin" : "english"} (bar ${bar(tokens) || "none"})`)
       return kana ? "other" : pinyin ? "pinyin" : "english"
     }
     const start = await look()
@@ -2219,6 +2223,7 @@ export class IPhone implements Device {
           tokens = await this.read()
         }
         if (wanted === piece && !alone && !composing(tokens, piece)) {
+          logLine(`typing ${piece}: its letters went in as letters (bar ${candidates(tokens).map((t) => t.text).join(" ") || "none"})`)
           // The letters went in as letters: the keyboard was not pinyin after all (a change taken as known, or a
           // keyboard misread). They are deleted, and the keyboard looked at afresh before keying the run once more.
           for (let i = 0; i < letters(piece).length; i++) await this.input("key backspace")
