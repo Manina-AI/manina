@@ -7,6 +7,8 @@
 - Windows: `manina iphone pair` makes the receiver's firewall rule as it starts when there is none (installed from
   npm, or the prompt turned down): Windows asks for an administrator once. Without it the iPhone stayed on
   "Connecting…" and the pairing ended as not mirroring.
+- `manina iphone pair`: a phone that pairs over Bluetooth late in the window still has two minutes to start mirroring;
+  after the window it was refused ("Unable to Connect"), and the closing line now says to run the command again first.
 
 ## 0.2.13 · 2026-12-12
 
