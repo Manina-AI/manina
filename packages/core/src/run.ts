@@ -553,6 +553,8 @@ class Loop {
   private current?: Shot
   /** A hand-back already led to a new plan, with no action since. */
   private retried = false
+  /** The last step the person said they did when asked, and the screen it was asked on. */
+  private handed?: { message: string; shot?: Shot }
   /** Steps in a row with nothing done on the phone and the same screen. */
   private idle = 0
   /** How many actions were done on the phone, by Manina or the person. */
@@ -1547,6 +1549,13 @@ class Loop {
         return true
       }
     }
+    // Asked again for what the person said they did, on a screen that has not changed since: it was not done, and
+    // asking once more gets the same answer (on the real phone, through the remote API, 21 times in one run).
+    const was = this.handed
+    if (ask && was?.message === message && was.shot && this.current && !screenChanged(was.shot, this.current)) {
+      this.end("needs", `${message} (said done, but the screen did not change)`, failure)
+      return false
+    }
     const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`, false, `the person does it on the phone: ${message}`))
     if (did === "changed") return true
     if (!did) {
@@ -1554,6 +1563,7 @@ class Loop {
       return false
     }
     step.by = "you"
+    this.handed = { message, shot: this.current }
     this.counts.by_person++
     this.acted++
     return true
