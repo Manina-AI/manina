@@ -47,6 +47,11 @@ export function letters(text: string): string {
   return pinyin(text, { toneType: "none", type: "array", v: true }).join("")
 }
 
+/** Every reading of one character (乐: le, yue, yao, lao). */
+export function readings(char: string): string[] {
+  return pinyin(char, { toneType: "none", type: "array", multiple: true, v: true })
+}
+
 /** The on-screen keyboard's language from what is written on it; undefined when no keyboard is read. */
 export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other" | undefined {
   const words = new Set(tokens.filter((t) => t.top > 0.6).map((t) => t.text.toLowerCase()))

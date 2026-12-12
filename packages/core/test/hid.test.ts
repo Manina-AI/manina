@@ -323,6 +323,26 @@ test("a rare character not on the bar is taken from the panel the arrow opens; n
     expect(none.state).toMatchObject({ field: "", composing: "", panel: false })
   }))
 
+test("on a PC, a character its text recognition cannot read in the panel is placed by the screen model", () =>
+  quick(async () => {
+    // The PC reads 玥 as 明 wherever it stands.
+    const pcTypist = (locate?: (frame: Uint8Array, text: string) => Promise<[number, number] | undefined>) => {
+      const run = typist({ bars: { yue: ["月|越|约"] }, panels: { yue: ["月", "越", "约", "悦", "乐", "阅", "跃", "玥"] } })
+      const read = run.phone["read"].bind(run.phone) as () => Promise<Token[]>
+      // The keyboard is pinyin (how a PC tells is not what this is about).
+      Object.assign(run.phone, { pc: true, locate, pcLook: async () => "pinyin", read: async () => (await read()).map((t) => ({ ...t, text: t.text.replaceAll("玥", "明") })) })
+      return run
+    }
+    const asked: string[] = []
+    const model = pcTypist(async (_, text) => (asked.push(text), [735, 770]))
+    expect(await model.phone.type("玥")).toBeUndefined()
+    expect([model.state.field, asked.length]).toEqual(["玥", 1])
+    expect(asked[0]).toContain("玥")
+    // Not signed in: no model, and nothing read the PC could take for it; not typed.
+    const none = pcTypist()
+    expect(codeOf(await none.phone.type("玥").catch((e: unknown) => e))?.code).toBe("candidate_not_found")
+  }))
+
 test("the first candidate is taken with Space: Return puts in the letters keyed in some fields (Spotlight on iOS 26)", () =>
   quick(async () => {
     const run = typist({ rawEnter: true, bars: { zhangwei: ["张伟", "张维"] } })

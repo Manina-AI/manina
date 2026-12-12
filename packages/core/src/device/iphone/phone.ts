@@ -14,7 +14,7 @@ import { endStaleReceivers } from "./others.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
-import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, runs } from "./pinyin.ts"
+import { candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, movedShare, pointerAnywhere, pointerAt } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -473,6 +473,10 @@ export class IPhone implements Device {
   private pictureLag = 100
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
+  /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
+  private placed = new Set<string>()
+  /** Of those, the ones taken by a guess: the text is said to be typed but not confirmed. */
+  private unsure = new Set<string>()
 
   /**
    * The iPhone called `name` (MAIN_IPHONE unless there are several). Each phone has its own receiver and decoder;
@@ -1948,6 +1952,8 @@ export class IPhone implements Device {
     const read = keyboardLanguage(before)
     const said = read === "pinyin" ? pinyinKeys(before) : read === "english" && before.some((t) => t.top > 0.6 && /^space$/i.test(t.text.trim()))
     if (read === undefined || said || (read === "other" && letterKeys(before) < 5)) return read
+    const corner = spaceMark(await this.gray(shown))
+    if (corner) return corner
     // 你 first in the bar over the keys, a bar that changed (the bar's guesses after the last text may hold 你 too); with
     // no bar read, 你 more often over the keys than before.
     const ni = (tokens: Token[]) => tokens.filter((t) => t.top > 0.3 && t.text.includes("你")).length
@@ -1961,24 +1967,25 @@ export class IPhone implements Device {
     await this.input("key backspace")
     await this.input("key backspace")
     await Bun.sleep(300)
-    if (!kana && !pinyin) {
-      // Typed as letters into a search field, "ni" brings the field's guess after it (Spotlight: "ni — Nike"), and a
-      // guess that came again after a backspace took the next one: an n stayed in front of every text typed after (on
-      // our test phone, in Spotlight). So the line just over the keys is read at twice its size (one n is not read
-      // otherwise), and while an n or ni stands at its left that was not there before, one more, three at most.
-      const keys = keysTop(before) ?? 0.69
-      const left = async (frame: Uint8Array) => {
-        const gray = await this.gray(frame)
-        const strip = await this.readStrip(gray, (keys - 0.11) * gray.height, (keys - 0.025) * gray.height)
-        return strip.some((t) => t.left < 0.3 && /^ni?(\s|[—–-]|$)/i.test(t.text.trim()))
-      }
-      const was = await left(shown)
-      for (let more = 0; !was && more < 3 && (await left(await this.frame())); more++) {
-        await this.input("key backspace")
-        await Bun.sleep(400)
-      }
-    }
+    if (!kana) await this.emptyAgain(before)
     return kana ? "other" : pinyin ? "pinyin" : "english"
+  }
+
+  /**
+   * After the keyboard probe's two letters and two backspaces. Typed as letters into a search field, "ni" brings the
+   * field's guess after it (Spotlight: "ni — Nike"), and a guess that came again after a backspace took the next one:
+   * an n stayed in front of every text typed after (on our test phones, in Spotlight). The text recognition does not
+   * read one n, but it reads the field's grey word when the field is empty ("Search"): a field that showed it before
+   * is emptied until it shows it again, four more at most.
+   */
+  private async emptyAgain(before: Token[]): Promise<void> {
+    const keys = keysTop(before) ?? 0.69
+    const empty = (tokens: Token[]) => tokens.some((t) => t.top > keys - 0.13 && t.bottom < keys && /(earch|搜索)\s*$/i.test(t.text.trim()))
+    if (!empty(before)) return
+    for (let more = 0; more < 4 && !empty(await this.read()); more++) {
+      await this.input("key backspace")
+      await Bun.sleep(400)
+    }
   }
 
   /**
@@ -2031,6 +2038,7 @@ export class IPhone implements Device {
       // backspace takes the guess: an n stayed in the text (on our test 13 Pro, in Spotlight, every time).
       if (!kana && !pinyin && guessed(tokens) && !guessed(before)) await this.input("key backspace")
       await Bun.sleep(200)
+      if (!kana) await this.emptyAgain(before)
       return kana ? "other" : pinyin ? "pinyin" : "english"
     }
     const start = await look()
@@ -2136,11 +2144,13 @@ export class IPhone implements Device {
    * is in. Nothing is typed unless all of it can be: what no key makes would otherwise be left out of a text
    * that reads as done.
    */
-  async type(text: string): Promise<void> {
+  async type(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
+    this.placed = new Set()
+    this.unsure = new Set()
     if (/^[\x00-\x7f]*$/.test(text)) {
       // The keyboard up is the field's focus; it is looked for twice, as it may be coming up. Some keyboards show
       // nothing OCR reads: with none seen, the keys go in as they always did, and the read-back says if they landed.
@@ -2220,8 +2230,10 @@ export class IPhone implements Device {
           // A character taken by itself is checked in the text before going on: taken wrong, the letters of the
           // characters after it were composed into the wrong place.
           const top = keysTop(tokens) ?? 0.6
-          const inText = (list: Token[]) => list.some((t) => t.bottom < top - 0.09 && t.text.includes(taken!))
-          if (!inText(tokens) && !(this.pc && inText(await this.readSharp()))) {
+          // On a PC, read as another character of its pinyin (王 as 亡): the read-back says it is not confirmed.
+          const like = (text: string) => text.includes(taken!) || (this.pc && [...text].some((c) => /[㐀-䶿一-鿿]/.test(c) && letters(c) === letters(taken!)))
+          const inText = (list: Token[]) => list.some((t) => t.bottom < top - 0.09 && like(t.text))
+          if (!this.placed.has(taken) && !inText(tokens) && !(this.pc && inText(await this.readSharp()))) {
             await this.input("key esc")
             throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
           }
@@ -2236,6 +2248,15 @@ export class IPhone implements Device {
           // A PC's text recognition misreads small characters of the bar (王 as 亡): it is read again at twice its size.
           const again = await this.barAgain(tokens)
           found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
+          // Still not read right (王玥 as 亡月, on our test phone at either size): the one candidate as long as the whole
+          // run and of its pinyin is taken for it; the read-back says if it could not be confirmed.
+          if (!found && !single) {
+            const sounds = (list: Token[]) => {
+              const like = list.flatMap((t, index) => ([...t.text].length === [...wanted].length && letters(t.text) === letters(wanted) ? [index] : []))
+              return like.length === 1 ? { index: like[0]!, token: { ...list[like[0]!]!, text: wanted } } : undefined
+            }
+            found = sounds(bar) ?? sounds(again)
+          }
         }
         if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar
@@ -2275,12 +2296,26 @@ export class IPhone implements Device {
     await Bun.sleep(600)
     const lost = (tokens: Token[]) => {
       const shown = tokens.map((token) => token.text).join("")
-      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !shown.includes(piece)).map(([, piece]) => piece)
+      // A character the model placed is left out of the run looked for: the PC cannot read it.
+      const read = (piece: string) => shown.includes(piece) || (this.placed.size > 0 && [...piece].every((c) => this.placed.has(c) || shown.includes(c)))
+      return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !read(piece)).map(([, piece]) => piece)
     }
     let missing = lost(await this.read())
-    // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size.
-    if (missing.length && this.pc) missing = lost(await this.readSharp())
+    const unsure = new Set(this.unsure)
+    if (missing.length && this.pc) {
+      // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size. A
+      // run whose characters are each read, placed by the model, or read only as another of the same pinyin (亡 for
+      // 王) is typed, but not confirmed.
+      const read = await this.readSharp()
+      const sharp = read.map((t) => t.text).join("")
+      missing = lost(read)
+      const sounds = new Set([...sharp].filter((c) => /[㐀-䶿一-鿿]/.test(c)).map((c) => letters(c)))
+      const near = missing.filter((piece) => /[㐀-䶿一-鿿]/.test(piece) && [...piece].every((c) => sharp.includes(c) || this.placed.has(c) || sounds.has(letters(c))))
+      for (const piece of near) unsure.add(piece)
+      missing = missing.filter((piece) => !near.includes(piece))
+    }
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+    return unsure.size ? `typed ${[...unsure].join(", ")}, not confirmed on screen` : undefined
   }
 
   /**
@@ -2293,16 +2328,20 @@ export class IPhone implements Device {
    * by themselves, they do. Strips as tall as a character, overlapping by half, from the bar down; a piece of text
    * counts on the strip whose middle it is nearest.
    */
-  private async panelStrips(frame: Uint8Array, row: number, char: string): Promise<{ index: number; token: Token } | undefined> {
+  private async panelStrips(frame: Uint8Array, row: number, char: string, guesses: Token[] = []): Promise<{ index: number; token: Token } | undefined> {
     const gray = await this.gray(frame)
     const tall = 0.08 * gray.width
     const step = tall / 2
     for (let top = row * gray.height - tall / 2; top + step < gray.height; top += step) {
-      const strip = await this.readStrip(gray, top, top + tall)
+      // At three times its size on a PC: at twice, 岳 was read as 囱 (on our test phone).
+      const strip = await this.readStrip(gray, top, top + tall, 3)
       const inMiddle = strip.filter((t) => Math.abs((t.top + t.bottom) / 2 - 0.5) <= 0.25 + 1e-9)
       const placed = inMiddle.map((t) => ({ ...t, top: (top + t.top * tall) / gray.height, bottom: (top + t.bottom * tall) / gray.height }))
       const found = chooseChar(placed, char)
       if (found) return found
+      // On a PC, a cell of one character read with another pinyin is one it may not know (玥 read as 明); an emoji's
+      // cell is mostly mid grey, a character's mostly not.
+      if (this.pc) guesses.push(...placed.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) && !greyFilled(gray, t)))
     }
     return undefined
   }
@@ -2311,11 +2350,11 @@ export class IPhone implements Device {
    * The text on rows `top` to `bottom` (pixels) of a picture alone; on a PC at twice their size, where its text
    * recognition misread small characters (王 as 亡, on our test phone).
    */
-  private async readStrip(gray: Gray, top: number, bottom: number): Promise<Token[]> {
+  private async readStrip(gray: Gray, top: number, bottom: number, scale = 2): Promise<Token[]> {
     const png = pngOfRows(gray, top, bottom)
     if (!this.pc) return this.textOn(png)
     const rows = Math.max(1, Math.min(gray.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top)))
-    return this.textOn(await new Bun.Image(png).resize(gray.width * 2, rows * 2, { fit: "fill" }).png().bytes())
+    return this.textOn(await new Bun.Image(png).resize(gray.width * scale, rows * scale, { fit: "fill" }).png().bytes())
   }
 
   /** The whole screen read at twice its size on a PC (`readStrip`), in fractions of the screen as `read` gives them. */
@@ -2348,8 +2387,27 @@ export class IPhone implements Device {
     await this.tapAt(...at)
     await Bun.sleep(800)
     const shown = (await this.read()).filter((t) => t.top > row - 0.02).sort((a, b) => a.top - b.top || a.left - b.left)
-    const found = chooseChar(shown, char) ?? (await this.panelStrips(await this.frame(), row, char))
+    const frame = await this.frame()
+    const guesses: Token[] = []
+    const found = chooseChar(shown, char) ?? (await this.panelStrips(frame, row, char, guesses))
     if (found) return found
+    // A PC's text recognition does not know some rare characters at all (玥, read as 明 on our test phone): the model
+    // that finds things on the screen is asked for its cell.
+    const spot = this.pc && this.locate ? await this.locate(frame, `the cell with exactly the Chinese character ${char} in the open panel of candidates over the keyboard`).catch(() => undefined) : undefined
+    if (spot && spot[1] / 1000 > row - 0.03) {
+      this.placed.add(char)
+      const [x, y] = [spot[0] / 1000, spot[1] / 1000]
+      return { index: -1, token: { text: char, left: x - 0.01, right: x + 0.01, top: y - 0.01, bottom: y + 0.01 } as Token }
+    }
+    // With no model (not signed in), or none found: the one cell read as a character of none of its readings, which
+    // is not an emoji, is taken for it; the text is then said to be typed but not confirmed. With two such, neither
+    // (乐 has yue among its readings, and was taken for 玥 once by the first only).
+    const cells = guesses.filter((t, i) => !guesses.some((u, j) => j < i && Math.abs(u.left - t.left) < 0.02 && Math.abs(u.top - t.top) < 0.02))
+    if (cells.length === 1 && cells[0]) {
+      this.placed.add(char)
+      this.unsure.add(char)
+      return { index: -1, token: { ...cells[0], text: char } }
+    }
     await this.tapAt(...at)
     await Bun.sleep(500)
     return undefined
@@ -2360,6 +2418,34 @@ export class IPhone implements Device {
 export function guessed(tokens: Token[]): boolean {
   const ni = (t: Token) => /ni$/i.test(t.text.trim())
   return tokens.some((t) => /ni\s*[—–]/i.test(t.text) || (/^[—–]/.test(t.text.trim()) && tokens.some((o) => ni(o) && Math.abs(o.top - t.top) < 0.01 && o.right <= t.left + 0.02)))
+}
+
+/** Whether a token's cell is mostly mid grey, as an emoji's is (a moon, a face); a character's strokes are thin. */
+function greyFilled(g: Gray, t: Token): boolean {
+  const [cx, cy, r] = [((t.left + t.right) / 2) * g.width, ((t.top + t.bottom) / 2) * g.height, 0.035 * g.width]
+  let [mid, all] = [0, 0]
+  for (let y = Math.max(0, Math.round(cy - r)); y < Math.min(g.height, Math.round(cy + r)); y++) {
+    for (let x = Math.max(0, Math.round(cx - r)); x < Math.min(g.width, Math.round(cx + r)); x++) {
+      const v = g.data[y * g.width + x]!
+      if (v > 90 && v < 215) mid++
+      all++
+    }
+  }
+  return all > 0 && mid / all > 0.2
+}
+
+/**
+ * The keyboard a PC's text recognition cannot name, from the small mark in the space bar's right corner: A on the
+ * English keyboard, 拼 on pinyin's, which has more than twice the ink (on our test phone, 4.5% of the box against 11%).
+ * Undefined when the box shows neither clearly (another phone's layout, another keyboard): then it is asked by typing.
+ */
+function spaceMark(g: Gray): "english" | "pinyin" | undefined {
+  const [x0, x1, y0, y1] = [Math.floor(0.68 * g.width), Math.floor(0.73 * g.width), Math.floor(0.888 * g.height), Math.floor(0.915 * g.height)]
+  const box: number[] = []
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) box.push(g.data[y * g.width + x]!)
+  const bg = [...box].sort((a, b) => a - b)[box.length >> 1]!
+  const ink = box.filter((v) => Math.abs(v - bg) > 35).length / box.length
+  return ink > 0.025 && ink < 0.07 ? "english" : ink > 0.08 && ink < 0.16 ? "pinyin" : undefined
 }
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
