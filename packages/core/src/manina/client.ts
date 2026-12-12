@@ -142,14 +142,42 @@ export interface Located {
   present_prob: number
 }
 
+/** When the API last answered this process (`warm`). */
+let answeredAt = 0
+/** A connection the API answered on this long ago is taken to be still kept, in ms. */
+const WARM_MS = 30_000
+
 export class Client {
   constructor(readonly session: Session) {}
+
+  /** The ID token being made ready (`warm`): a call waits for it rather than refreshing it a second time. */
+  private warming?: Promise<unknown>
+
+  /**
+   * The ID token refreshed when due, and a connection to the API opened, while the caller reads the screen. After a
+   * few idle minutes the first `find` waited for each in turn after the picture (on our test Android phone, 4.6 s
+   * where the next took 1.2 s; a new connection to the API took 0.9 s of it, a kept one 0.2 s). The connection is
+   * opened by a small request of the API's front page, which bills nothing: `fetch.preconnect` refuses port 443.
+   */
+  warm(): void {
+    this.warming = this.session.token().catch(() => undefined)
+    // Answered within the last WARM_MS: the connection is still kept, and a request now would only hold it while the
+    // call that comes next opens another.
+    if (Date.now() - answeredAt < WARM_MS) return
+    answeredAt = Date.now()
+    void fetch(this.session.env.api + "/", { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "manina-cli/" + VERSION } })
+      .then((res) => res.arrayBuffer())
+      .catch(() => {})
+  }
 
   /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
   private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
     const timeout = AbortSignal.timeout(timeoutMs)
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
+      const warming = this.warming
+      this.warming = undefined
+      await warming
       const token = await this.session.token(both)
       const res = await fetch(this.session.env.api + path, {
         method,
@@ -162,7 +190,9 @@ export class Client {
         signal: both,
       })
       if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.redirected ? undefined : { retryAfter: res.headers.get("retry-after") })
-      return await res.text()
+      const text = await res.text()
+      answeredAt = Date.now()
+      return text
     } catch (error) {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true)
       throw error
@@ -249,7 +279,10 @@ export class Client {
   /** Find one element on a screen (billed as one call). */
   async locate(image: string, text: string, runId = "", signal?: AbortSignal): Promise<Located> {
     const body = { image, text, ...(runId ? { run_id: runId } : {}) }
-    return JSON.parse(await this.call("POST", "/api/playground/locate", body, 30_000, signal))
+    const ask = () => this.call("POST", "/api/playground/locate", body, 30_000, signal)
+    // A connection kept from minutes before, closed by the other end meanwhile: the request never reached it, and is
+    // sent again once on a new one (on our test Mac, the first find after a pause ended with ECONNRESET).
+    return JSON.parse(await ask().catch((error: { code?: string }) => ((error?.code === "ECONNRESET" || /ECONNRESET/.test(String((error as Error)?.message))) && !signal?.aborted ? ask() : Promise.reject(error))))
   }
 
   async intents(signal?: AbortSignal): Promise<Intent[]> {

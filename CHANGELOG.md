@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina find --tap` (and `POST /find`) makes the sign-in and the connection to Manina ready while it reads the
+  screen, instead of after: the first one after a pause took about 1 s less on our test Android phone (3.6 s where it
+  took 4.7 s). A request on a connection closed meanwhile (`ECONNRESET`) is sent again once instead of failing.
+
 - The usage stats count a direct iPhone tap, press, drag or swipe that starts with the pointer's travel not measured
   (`uncalibrated`, `when: tap`): it was never sent, the phone held for a direct command not being taken for an iPhone.
 - A run whose plan scrolls a list to a row it then taps by name (`Swipe up` three times, then `Tap "System Services"`)
