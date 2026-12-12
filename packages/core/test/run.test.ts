@@ -829,7 +829,8 @@ test("iPhone: the same place tapped four times for one step, the planner checks 
   const result = await run({ actor, planner }, device, { goal: "g", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(did).toHaveLength(4)
-  expect(asked).toEqual(["plan", "check round"])
+  expect(asked).toEqual(["plan", "check round"])  // The fifth, not tapped, says no place.
+  expect(result.steps.map((step) => [step.op, Boolean(step.at)])).toEqual([["TAP", true], ["TAP", true], ["TAP", true], ["TAP", true], ["CHECK", false]])
 })
 
 // On the real phone (2026-12-08): a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps.

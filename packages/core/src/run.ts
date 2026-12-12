@@ -1358,6 +1358,8 @@ class Loop {
     } finally {
       // The end of a plan done in order, from which the run goes on with the steps that come after: no step of the
       // run, and not one of --max-steps (a sum of twenty numbers lost five of its sixty to them, and ran out).
+      // A CHECK tapped nothing: no place on the screen is said for it.
+      if (step.op === "CHECK") delete step.at
       if (this.dueDone && more) this.free++
       else {
         this.result.steps.push(step)
