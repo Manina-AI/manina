@@ -155,6 +155,11 @@ interface Sim {
   /** Return puts in the letters composing, not a candidate. */
   rawEnter?: boolean
   rawSpace?: boolean
+  /** Space takes the candidate only by the time the screen is next looked at: a Ctrl+Space sent before puts the
+   * letters in as they are (Notes, ceshimanina for 测试 manina). */
+  slowSpace?: boolean
+  /** This many clicks on the bar miss its candidates, which puts the letters composing in as they are. */
+  missedClicks?: number
   /** On iOS a space after selecting a pinyin candidate can be consumed by the keyboard. */
   eatsSpace?: boolean
   /** Text of the page itself, on every look. */
@@ -177,7 +182,7 @@ function typist(o: Sim = {}) {
   const phone = Object.create(IPhone.prototype) as IPhone
   const { calls, pointer } = recorder()
   const sent: string[] = []
-  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0, y: 0, panel: false }
+  const state = { cycle: o.cycle ?? ["pinyin", "english"], at: 0, field: "", composing: "", lit: -1, reads: 0, short: o.short, pending: "", version: 0, x: 0, y: 0, panel: false, spaced: false }
   const now = () => state.cycle[state.at % state.cycle.length]!
   /**
    * The candidates where they stand, and the boxes OCR reads them as: "玥|悦" is two candidates read as one box, and
@@ -222,6 +227,7 @@ function typist(o: Sim = {}) {
   let stale = 0
   const look = (): Token[] => {
     flush()
+    if (state.spaced) (state.spaced = false), take(bar()[0]?.text)
     state.reads++
     if (stale > 0) {
       stale--
@@ -246,6 +252,7 @@ function typist(o: Sim = {}) {
     await pointer.run(space < 0 ? line : line.slice(0, space), space < 0 ? "" : line.slice(space + 1))
     state.version++
     if (line === "key ctrl+space") {
+      if (state.spaced) (state.spaced = false), (state.field += state.composing), (state.composing = "")
       state.at++
       flush() // a key sent before Ctrl+Space but not yet in lands on the keyboard it went to
     } else flush()
@@ -261,6 +268,7 @@ function typist(o: Sim = {}) {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
       else if ((o.rawEnter && line === "key enter") || (o.rawSpace && line === "key space")) (state.field += state.composing), (state.composing = "")
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
+      else if (o.slowSpace && state.lit <= 0) state.spaced = true
       else {
         if (o.staleAfterSpace) (stale = o.staleAfterSpace), (o.staleAfterSpace = 0)
         take(bar()[Math.max(state.lit, 0)]?.text)
@@ -271,6 +279,7 @@ function typist(o: Sim = {}) {
         state.panel = false
         take(panel().find(on)?.text)
       } else if (state.composing && on(ARROW)) state.panel = true
+      else if (o.missedClicks && state.composing) o.missedClicks--, (state.field += state.composing), (state.composing = "")
       else take(bar().find(on)?.text)
     } else if (line === "key esc") (state.composing = ""), (state.lit = -1), (state.panel = false)
     else if (line === "key backspace") state.composing ? (state.composing = state.composing.slice(0, -1)) : (state.field = [...state.field].slice(0, -1).join(""))
@@ -305,11 +314,18 @@ async function quick(body: () => Promise<void>) {
 
 test("the space between a Chinese word and an English word reaches the field", () =>
   quick(async () => {
-    for (const rawSpace of [false, true]) {
-      const run = typist({ rawSpace, eatsSpace: true, bars: { ceshi: ["测试"] } })
+    for (const slowSpace of [false, true]) {
+      const run = typist({ slowSpace, eatsSpace: true, bars: { ceshi: ["测试"] } })
       await run.phone.type("测试 manina")
       expect(run.state.field).toBe("测试 manina")
     }
+  }))
+
+test("the first candidate before an English word is taken with Space, not a tap that can miss and put its letters in", () =>
+  quick(async () => {
+    const run = typist({ slowSpace: true, missedClicks: 1, bars: { wangyue: ["王玥"], beijing: ["北京"] } })
+    await run.phone.type("王玥 hello 北京")
+    expect(run.state.field).toBe("王玥 hello 北京")
   }))
 
 test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
