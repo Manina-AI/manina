@@ -2400,7 +2400,11 @@ export class IPhone implements Device {
           // characters, all of its pinyin but one, the one that is not is taken for it, typed but not confirmed.
           if (!found && single && this.pc) {
             const char = [...wanted][0]!
-            const odd = again.flatMap((t, index) => (/^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) ? [index] : []))
+            const odd0 = again.flatMap((t, index) => (/^[㐀-䶿一-鿿]$/.test(t.text) && !readings(t.text).includes(letters(char)) ? [index] : []))
+            // The bar read at twice its size, its boxes split at their spaces, has a cell more that is not there (回,
+            // between two candidates, read only at that size, on our test iPhone 15): with more than one odd cell, only
+            // those the first read of the bar had too are counted.
+            const odd = odd0.length > 1 ? odd0.filter((index) => bar.some((t) => t.text === again[index]!.text)) : odd0
             const kin = again.filter((t) => /^[㐀-䶿一-鿿]$/.test(t.text) && readings(t.text).includes(letters(char))).length
             if (odd.length === 1 && kin >= 2) {
               found = { index: odd[0]!, token: { ...again[odd[0]!]!, text: char } }
