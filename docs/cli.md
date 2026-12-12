@@ -166,6 +166,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
   finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
   on such an alert it stops and says so (`needs you`), with the alert's question, in place of planning again.
+- **The Lock Screen or its passcode** is for the person only: where a run is stuck or checks the screen, it reads it,
+  and on "Enter Passcode" or the Lock Screen's swipe-up line it ends as `needs` ("the iPhone is locked: unlock it on
+  the phone, then give the task again"). Auto-Lock set to Never keeps a test phone from locking during runs.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
   candidate taken. If a Mac misses the candidates on the whole screen, it reads the bar alone at a larger size

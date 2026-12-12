@@ -497,6 +497,7 @@ const WHY: Record<string, string> = {
   notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
   round: "Manina keeps going round the plan, and the planner has no check left to say the goal is done",
   unchecked: "the planner could not check the screen against the goal, so Manina can't say it is done",
+  locked: "the iPhone is locked: unlock it on the phone, then give the task again",
 }
 
 /** What ended a run, as codes and numbers. */
@@ -1376,6 +1377,17 @@ class Loop {
   }
 
   /**
+   * The Lock Screen or its passcode, looked for where the run is stuck or checks the screen: only the person gets past
+   * it, and Manina neither plans nor taps its way through (on our test phone, 13 steps of swipes, Cancel and Open
+   * Settings on the passcode). The run ends as "needs", whoever could be asked: there is nothing to do it for them.
+   */
+  private async locked(): Promise<boolean> {
+    if (!(await this.device.locked?.(this.o.signal).catch(() => false))) return false
+    this.end("needs", WHY.locked!, { code: "needs_person", stage: "run.decide" })
+    return true
+  }
+
+  /**
    * Stop repeating on a screen that stays the same: go back the phone's own way when the step goes back, else plan
    * again from this screen, else ask the person (unattended, the run ends as "needs", stuck). Each once per screen.
    * Going back and forth between two screens: the planner checks the screen against the goal, which may be done
@@ -1383,6 +1395,7 @@ class Loop {
    */
   private async unstick(why: string, bouncing: boolean, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
     this.counts.stalls++
+    if (await this.locked()) return false
     // A permission alert of iOS: the pointer cannot answer it, and neither another plan nor going back gets past it.
     const alert = await this.device.blocked?.(this.o.signal).catch(() => undefined)
     if (alert) {
@@ -1424,6 +1437,7 @@ class Loop {
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
   private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen" | "blind", note: string): Promise<boolean> {
+    if (await this.locked()) return false
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
     if (checked === "done") {
       this.end("done", this.answer ?? "done")

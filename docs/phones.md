@@ -74,7 +74,7 @@ The rules that keep it this way:
 5. **The run loop never asks which phone it drives.** `packages/core/src/run.ts` has no `device.source` and no
    "on an iPhone": the checks against the goal, the look into an app just opened, the handling of repeats, plans
    done in order and the Home Screen first are one logic for every phone. What a phone cannot do, or does its own
-   way, is a member of `Device` that the loop asks for by what it does (`pressKey`, `settle`, `blocked`,
+   way, is a member of `Device` that the loop asks for by what it does (`pressKey`, `settle`, `blocked`, `locked`,
    `tapConfirmed`), or is inside that phone's own `open`, `back` or `home`. What a planner has to be told about a
    phone (an iPhone's time wheel is set by typing, not by swiping) is that phone's `ways`: the loop passes it on with
    each check and does not read it. A fix found on one phone is then a fix

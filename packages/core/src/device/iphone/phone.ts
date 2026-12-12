@@ -1857,6 +1857,10 @@ export class IPhone implements Device {
     await this.input("key " + key)
   }
 
+  async locked(signal?: AbortSignal): Promise<boolean> {
+    return lockScreen(await this.textOn(await this.frame(), signal))
+  }
+
   /** The question of an iOS permission alert on the screen now, or undefined. No tap of the pointer answers one. */
   async blocked(signal?: AbortSignal): Promise<string | undefined> {
     return permissionAlert(await this.textOn(await this.frame(), signal))
@@ -2973,6 +2977,16 @@ export function permissionAlert(tokens: Token[]): string | undefined {
     if (/[.。?？]$/.test(text)) break
   }
   return text
+}
+
+/**
+ * Whether text read off a screen is the Lock Screen's or its passcode's: "Enter Passcode" above the keypad, or the
+ * line at the bottom of the Lock Screen that says to swipe up.
+ */
+export function lockScreen(tokens: Token[]): boolean {
+  // Read a word at a time on some computers: the words are put together, in the order read.
+  const text = tokens.map((t) => t.text.trim()).join(" ")
+  return /\bEnter (?:iPhone )?Passcode\b|输入\s*(?:iPhone\s*)?密码|\bSwipe up to (?:open|unlock)\b|(?:向)?上\s*(?:滑|轻扫)\s*(?:以)?\s*(?:打开|解锁)/i.test(text)
 }
 
 /**
