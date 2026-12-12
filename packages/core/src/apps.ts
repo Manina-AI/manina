@@ -118,7 +118,7 @@ export function appFromGoal(goal: string): string {
  * 输入你好 (no space), nor a quote followed by more (`type "tea" then tap "Search"`), nor an empty text.
  */
 export function typedText(step: string): string {
-  const m = /^(?:type\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)")|type\s+(?!["“「])(.+)|输入\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)"|“([^”]*)”|「([^」]*)」)|输入\s+(?!["“「])(.+))$/iu.exec(step.trim())
+  const m = /^(?:type\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)")|type\s+([^\s"“「:：].*)|输入\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)"|“([^”]*)”|「([^」]*)」)|输入\s+([^\s"“「:：].*))$/iu.exec(step.trim())
   if (!m) return ""
   const [, typeRest, typeQuoted, typeBare, rest, quoted, curly, corner, bare] = m
   const line = typeRest ?? typeBare ?? rest ?? bare
