@@ -7,7 +7,7 @@ import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepText, usd } from "./faceplate.ts"
 import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
-import { allDone, checksText, connecting, connectSteps, currentStep, iphoneChecks, iphoneLabel, isReady, phoneSummary, STUCK_MS, turnedAway, type ConnectStep } from "./connect.ts"
+import { allDone, checksText, connecting, connectSteps, currentStep, guideSteps, hintAfterMs, iphoneChecks, iphoneLabel, isReady, phoneSummary, turnedAway, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
 export function whenNext(row: ScheduleState["schedules"][number]): string {
@@ -80,7 +80,7 @@ export interface Ended {
   feedback?: string
 }
 
-/** The steps to connect an iPhone, while they are shown: each ticks by itself when it is seen to be done. */
+/** The current instructions for connecting an iPhone, updated as it connects. */
 export interface Connecting {
   steps: ConnectStep[]
   /** The most common cause for the step waited on, once it has been waited on for a while. */
@@ -452,8 +452,8 @@ export class Session {
     const now = currentStep(steps)
     const at = this.now()
     if (now?.key !== this.waited?.key) this.waited = now ? { key: now.key, since: at } : undefined
-    const stuck = now && this.waited && at - this.waited.since > STUCK_MS ? now.stuck : undefined
-    this.set({ connect: { ...this.view.connect, steps, stuck } })
+    const stuck = now && this.waited && at - this.waited.since >= hintAfterMs(now) ? now.stuck : undefined
+    this.set({ connect: { ...this.view.connect, steps: guideSteps(steps, list?.mac), stuck } })
     // The window to pair ran out while the steps are still read: it is opened again, a few times, without /connect.
     const status = device?.iphone
     if (now?.key === "pair" && status && !status.paired && !status.pairingSeconds && !turnedAway(status) && this.reopened < 3 && !this.reopening) {
@@ -462,7 +462,8 @@ export class Session {
       void this.api.post("/iphone/pair", { phone: this.connectFor ?? device.id }).catch(() => {}).finally(() => (this.reopening = false))
     }
     // Where something is to be turned on or allowed on this Mac, its pane opens: once in a session.
-    const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
+    // Clicking Connect by hand needs no Accessibility permission.
+    const pane = now?.pane
     if (pane && !this.opened.has(pane)) {
       this.opened.add(pane)
       void this.api.post("/mac/settings", { pane }).catch(() => {})

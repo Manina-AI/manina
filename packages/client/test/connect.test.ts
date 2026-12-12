@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { DeviceList, IPhoneStatus } from "@manina/contracts"
-import { checksText, connectSteps, iphoneChecks, phoneSummary } from "../src/index.ts"
+import { checksText, connectSteps, guideSteps, hintAfterMs, iphoneChecks, phoneSummary } from "../src/index.ts"
 
 const iphone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
   name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: "192.168.1.9", pairingSeconds: 0, pointerSeen: true, ...change,
@@ -51,4 +51,16 @@ test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone
   expect(steps[0]).toMatchObject({ key: "bluetooth", where: "PC", mark: "now" })
   expect(steps[0]!.pane).toBeUndefined()
   expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
+})
+
+test("the first-run guide waits for Bluetooth before showing the mirroring steps and offers help sooner there", () => {
+  const mac = { app: "Terminal", accessibility: false }
+  const show = (s?: IPhoneStatus) => guideSteps(connectSteps(s, mac), mac)
+  expect(show().map((s) => s.key)).toEqual(["bluetooth"])
+  const pairing = show(iphone({ paired: false, keyboard: false, pointerSeen: false, mirroring: false, pairingSeconds: 90 }))
+  expect(pairing.map((s) => s.key)).toEqual(["pair"])
+  const mirror = show(iphone({ mirroring: false, pointerSeen: false }))
+  expect(mirror.map((s) => s.key)).toEqual(["assistive", "mirroring"])
+  expect(hintAfterMs(mirror[1]!)).toBe(5000)
+  expect(hintAfterMs(pairing[0]!)).toBe(20000)
 })

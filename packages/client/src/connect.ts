@@ -39,7 +39,7 @@ export interface PhoneSummary {
 }
 
 /** How long the step waited on is let be before its most common cause is said, in ms. */
-export const STUCK_MS = 20_000
+export const hintAfterMs = (step: ConnectStep) => step.key === "mirroring" ? 5_000 : 20_000
 
 /** The Bluetooth helper is older than this Manina (`HELPER_OUTDATED` in the core). */
 const outdated = (bluetooth: string) => bluetooth.startsWith("the Bluetooth helper is older")
@@ -124,7 +124,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
     ...(s?.mirroring ? {} : { aside: why ?? `on the same Wi-Fi as ${here}` }),
-    stuck: `${receiver} not listed? The iPhone and ${here} must be on the same Wi-Fi.`,
+    stuck: `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.
   if (!steps.some((step) => step.mark === "now" || step.mark === "fail")) {
@@ -136,6 +136,16 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
 
 /** The step waited on now, or the one that failed. */
 export const currentStep = (steps: ConnectStep[]) => steps.find((step) => step.mark === "now" || step.mark === "fail")
+
+/** The live guide advances by itself. Keep the prerequisite for mirroring beside it until the pointer is seen. */
+export function guideSteps(steps: ConnectStep[], mac?: MacState): ConnectStep[] {
+  const now = currentStep(steps)
+  if (now?.key === "pair" && now.mark === "now" && now.aside) {
+    if (mac?.windows) return [{ ...now, aside: "accept the pairing request on the PC too" }]
+    if (mac?.accessibility === false) return [{ ...now, aside: "click Connect on the Mac when asked" }]
+  }
+  return steps.filter((step) => step === now || (step.key === "assistive" && step.mark === "warn" && (!now || now.key === "mirroring")))
+}
 
 /** Whether every step that can be seen is done: the iPhone is ready. */
 export const allDone = (steps: ConnectStep[]) => steps.every((step) => step.mark === "done" || step.key === "accessibility")
