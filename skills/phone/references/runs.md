@@ -11,7 +11,9 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
     6:30 AM, ending on the Alarms list".
 - **One run per app or outcome.** Split a bigger task into milestone runs (each ends on a screen that shows one
   thing done: the item found, the cart filled, the checkout screen reached), and look at the screen after each
-  before you start the next.
+  before you start the next. Inside one app too: for an order in a shopping or delivery app, one run that finds and
+  opens the shop, one that adds the item with its options to the cart, one that goes to checkout. Say in each goal
+  where it starts ("In this shop's menu, ...") and what the end screen shows.
   Carry values across yourself: `manina screen`, read the picture at the path it prints (add `--text` where
   text reading is available), put the value into the next goal. When a goal asks to read information off a screen,
   let the run end on that screen rather than adding "then go back to the Home Screen" to the same run (`manina home`
