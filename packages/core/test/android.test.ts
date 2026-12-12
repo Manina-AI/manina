@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { adb, adbSaid, androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
-import { keyReport, touchReport } from "../src/device/android/touch.ts"
+import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
 import { adbCommand, codeOf, invalid } from "../src/stats.ts"
 
@@ -67,10 +67,22 @@ test("without a stream, taps, swipes and ASCII text go through `input`, and a dr
   expect(calls.slice(1)).toEqual([
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
-    "-s abc123 shell input swipe 500 1440 500 600 320",
+    "-s abc123 shell input swipe 500 1560 500 460 320",
     "-s abc123 shell input text a%sb\\$c",
   ])
   expect(phone.drag!(1, 2, 3, 4, 500)).rejects.toThrow(UnsupportedError)
+})
+
+test("a swipe goes over half the screen and lifts still moving, so a full-screen video feed turns to the next one", () => {
+  const steps = swipeSteps("up", 1080, 1920, () => 0.5)
+  const moves = steps.filter((step) => step.down)
+  const ms = moves.reduce((sum, step) => sum + step.wait, 0)
+  const tail = moves.slice(-6)
+  const tailSpeed = (tail[0]!.y - tail.at(-1)!.y) / tail.slice(1).reduce((sum, step) => sum + step.wait, 0)
+  expect(moves[0]!.y - moves.at(-1)!.y).toBeGreaterThan(1920 / 2)
+  // Lifted at about its mean speed (one that eased to a stop lifted at a few percent of it, and the feed sprang back).
+  expect(tailSpeed).toBeGreaterThan((0.9 * (moves[0]!.y - moves.at(-1)!.y)) / ms)
+  expect(steps.at(-1)).toMatchObject({ down: false, wait: 0 })
 })
 
 test("with a stream and the phone's own touch screen, gestures and keys are its reports", async () => {

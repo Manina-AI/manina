@@ -105,10 +105,11 @@ export function pressSteps(x: number, y: number, ms: number, random: Random = Ma
 }
 
 /**
- * A finger going from one place to another in `ms`: easing in and out along a slight arc, one point every 8 ms,
- * after holding still for `hold` ms first (a drag), or not (a swipe).
+ * A finger going from one place to another in `ms` along a slight arc, one point every 8 ms, after holding still
+ * for `hold` ms first. A drag eases in and out, so it stops where it lifts; a `flick` speeds up and lifts still
+ * moving, at about its mean speed, which is what makes a list glide on and a pager turn the page.
  */
-export function moveSteps(x: number, y: number, toX: number, toY: number, ms: number, hold = 0, random: Random = Math.random): Step[] {
+export function moveSteps(x: number, y: number, toX: number, toY: number, ms: number, hold = 0, random: Random = Math.random, flick = false): Step[] {
   const steps: Step[] = [{ wait: 0, x, y, down: true, pressure: 0.4 }]
   if (hold > 0) steps.push(...pressSteps(x, y, hold, random).slice(1, -1))
   const count = Math.max(4, Math.round(ms / 8))
@@ -116,17 +117,22 @@ export function moveSteps(x: number, y: number, toX: number, toY: number, ms: nu
   const [nx, ny] = [-(toY - y), toX - x].map((v) => v / Math.max(1, Math.hypot(toX - x, toY - y)))
   for (let i = 1; i <= count; i++) {
     const t = i / count
-    const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+    const eased = flick ? t * t * (2 - t) : t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
     const arc = Math.sin(Math.PI * t) * bow
     steps.push({ wait: ms / count, x: x + (toX - x) * eased + nx! * arc, y: y + (toY - y) * eased + ny! * arc, down: true, pressure: between(random, 0.35, 0.5) })
   }
-  steps.push({ wait: 8, x: toX, y: toY, down: false, pressure: 0 })
+  steps.push({ wait: flick ? 0 : 8, x: toX, y: toY, down: false, pressure: 0 })
   return steps
 }
 
-/** A swipe: the content moves `direction`, over 280 to 360 ms, from places a little off the exact ones. */
+/**
+ * A swipe: the content moves `direction`, flicked over 420 to 480 ms from places a little off the exact ones. It
+ * lifts at about one screen a second: fast enough for a full-screen video feed to turn (one that eased to a stop
+ * before lifting was a slow drag of less than half the screen, and the feed sprang back), and slow enough for a
+ * list to glide on to about one screen per swipe, so that nothing in it goes by unseen.
+ */
 export function swipeSteps(direction: Direction, w: number, h: number, random: Random = Math.random): Step[] {
   const [x, y, toX, toY] = swipePath(direction, w, h)
   const off = () => between(random, -0.015, 0.015)
-  return moveSteps(x + off() * w, y + off() * h, toX + off() * w, toY + off() * h, between(random, 280, 360), 0, random)
+  return moveSteps(x + off() * w, y + off() * h, toX + off() * w, toY + off() * h, between(random, 420, 480), 0, random, true)
 }
