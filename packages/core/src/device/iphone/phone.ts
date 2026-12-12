@@ -2355,6 +2355,7 @@ export class IPhone implements Device {
       logLine(`typing ${piece}: keyed ${letters(piece)} on ${this.pc ? "a PC" : "a Mac"}`)
       let wanted = piece
       let mended = false
+      let waited = false // the rest looked for once more before anything is deleted
       let alone = false // the first character of what is wanted was keyed by itself
       let taken: string | undefined // a character just taken by itself, to be seen in the text on the next look
       let tries = 0 // the run keyed again after its letters went in as letters
@@ -2400,7 +2401,17 @@ export class IPhone implements Device {
           // taken held more than was read of it (an emoji OCR does not see): that extra is deleted and the
           // rest keyed again, once.
           const shown = tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
-          if (!shown.includes(letters(wanted))) {
+          // A bar of candidates for the rest says it is composing, its letters read or not: a PC's text recognition
+          // did not read yue in the field after 王 was taken, and the Backspace that followed took 王 out ("chose 王
+          // ... did not show", 4 times in 10 for "王玥 hello 北京" in Spotlight on our test iPhone 15). Neither seen,
+          // the screen is looked at once more first: read too early, it showed Spotlight's results, or a bar from
+          // before yue was all in, and yue's bar a moment later.
+          if (!shown.includes(letters(wanted)) && !composing(tokens, wanted) && !waited) {
+            waited = true
+            logLine(`typing ${piece}: ${letters(wanted)} not read composing yet, looked at again`)
+            continue
+          }
+          if (!shown.includes(letters(wanted)) && !composing(tokens, wanted)) {
             // Read shorter than it was: 今天天气很 read as 今天天气 left only hao composing, and 很好 was taken for the
             // 很好 still wanted (今天天气很很好, on our test iPhone 15). What is left is the tail still composing.
             const chars = [...wanted]
