@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.2.16 · 2026-12-12
+
+- A run unsure of going to the Home Screen asks "Manina isn't sure: HOME ... Do it?" as it does for a tap, and presses
+  Home itself on a yes. Before, it asked the person to do it on the phone, a yes did nothing there, and the run chose
+  Home again: 21 times in one run on our test iPhone, driven through the remote API.
+- A run that asked the person to do a step on the phone, was told it was done, and finds the same step left on a
+  screen that has not changed ends as `needs` ("said done, but the screen did not change") instead of asking again.
+  On our test iPhone, through the remote API, an agent that answered yes each time was asked 21 times in one run.
+- `GET /devices` through `manina remote` lists the iPhone the remote token allows when it is the only one paired.
+  It is listed as `iphone` and was allowed by its name (`iphone:thirteen`), so the list came back empty while runs on
+  that phone worked.
+- A run's question that only someone at the phone can answer ("Needs you: ... Do it on the phone, then continue?") says
+  so with `"onPhone": true` in `GET /runs/:id` and in the `ask` event. The remote guide says what an agent that cannot
+  touch the phone does with it: answer no, or send what to do instead with `POST /runs/:id/message` and then answer.
+- The remote guide (`manina remote setup`'s link, `GET /docs`) writes the token once, in an `export MANINA_TOKEN=...`
+  line, and every example reads it from `$MANINA_TOKEN` instead of carrying it. It suggests `"mode": "auto"` with
+  `"attended": true` for fewer questions, says to check the screen before reporting a run's `done`, and says that a
+  step's `text` is the plan step it worked on while `op` and `at` are what it did.
 - An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
   `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
   Manina AI API.
@@ -12,11 +30,9 @@
   wait and screen; run and the single actions), what it returns, its defaults and limits, and how it fails; every
   argument has a description, every tool a title of its own and all four hints (`readOnlyHint`, `destructiveHint`,
   `idempotentHint`, `openWorldHint`). Names, arguments and behaviour are unchanged.
-
 - `manina find --tap` (and `POST /find`) makes the sign-in and the connection to Manina ready while it reads the
   screen, instead of after: the first one after a pause took about 1 s less on our test Android phone (3.6 s where it
   took 4.7 s). A request on a connection closed meanwhile (`ECONNRESET`) is sent again once instead of failing.
-
 - The usage stats count a direct iPhone tap, press, drag or swipe that starts with the pointer's travel not measured
   (`uncalibrated`, `when: tap`): it was never sent, the phone held for a direct command not being taken for an iPhone.
 - A run whose plan scrolls a list to a row it then taps by name (`Swipe up` three times, then `Tap "System Services"`)
@@ -27,6 +43,14 @@
   right after going home or back, and stopped at the right edge with part of its disc showing. On our test 13 Pro
   over a Mac, 16 of 34 aims in a round of Settings taps ended with the pointer "not seen" while it stood on the
   place; 0 of 35 and 1 of 34 in two rounds after.
+- `manina type` (and the `type` tool) looks for the whole text in order on the field's line, not its parts anywhere
+  on the screen. `北京 Beijing` typed as `beijing Beijing`, with 北京 shown in a Spotlight result, and `王玥月` for
+  `王玥` both said ok on our test iPhones. Now text not found in order is reported as typed but `not confirmed`, with
+  what the field reads when one line clearly is the field.
+- `manina mcp` is published to the MCP Registry as `io.github.Manina-AI/manina` with each release.
+- The usage stats say which form of a command ran (`find` or `find --tap`, `run` or `run --steps`, ...), how long it
+  took and whether it came from `manina mcp`, and for a run how many calls went to Manina's screen model and its
+  median step time. `docs/data.md` lists them.
 
 ## 0.2.15 · 2026-12-12
 

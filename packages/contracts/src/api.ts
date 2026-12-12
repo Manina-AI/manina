@@ -149,9 +149,11 @@ export interface Progress {
   asking?: { id: number; question: string; final?: boolean }
   /**
    * The question the run waits on (the same as `asking`): answer it with POST /runs/:id/answer and this `id`.
-   * `action` is what a yes does, in words; `final`: it publishes, sends, pays or deletes.
+   * `action` is what a yes does, in words; `final`: it publishes, sends, pays or deletes. `onPhone`: only someone at
+   * the phone can do it, and a yes says it was done there (Manina does nothing on a yes); a client that cannot act on
+   * the phone answers no, or sends POST /runs/:id/message with what to do instead and then answers.
    */
-  question?: { id: number; prompt: string; action?: string; final?: boolean }
+  question?: { id: number; prompt: string; action?: string; final?: boolean; onPhone?: boolean }
   /**
    * Whether a question waits for POST /runs/:id/answer now. A run that ended as "needs" has `answerable` false: it
    * is over, and what it left is for a person on the phone (said in `text`). A run started without `attended`

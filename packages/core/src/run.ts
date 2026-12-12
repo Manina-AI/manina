@@ -42,9 +42,10 @@ export interface RunOptions {
    * Asked before an action the actor is unsure of, and when the phone needs the person (false stops the run).
    * Absent: unattended, such a run ends as "needs". `final`: the question is about a step that publishes, sends,
    * pays or deletes, and only a plain yes should answer it. `action`: what would be done on a yes, in words (the
-   * step, or "the person does it on the phone"), for a client that shows it apart from the question.
+   * step, or "the person does it on the phone"), for a client that shows it apart from the question. `onPhone`: only
+   * someone at the phone can do what is asked, and a yes says it was done there; nothing is done on a yes.
    */
-  ask?: (question: string, final?: boolean, action?: string) => Promise<boolean>
+  ask?: (question: string, final?: boolean, action?: string, onPhone?: boolean) => Promise<boolean>
   /**
    * How much is done without asking (default "ask"). Other than "ask", it never waits for the person at a step
    * only they can do: that replans once from the screen, then ends as "needs".
@@ -553,6 +554,8 @@ class Loop {
   private current?: Shot
   /** A hand-back already led to a new plan, with no action since. */
   private retried = false
+  /** The last step the person said they did when asked, and the screen it was asked on. */
+  private handed?: { message: string; shot?: Shot }
   /** Steps in a row with nothing done on the phone and the same screen. */
   private idle = 0
   /** How many actions were done on the phone, by Manina or the person. */
@@ -1521,9 +1524,9 @@ class Loop {
    * was about: it is taken up before the run goes on, and the answer counts for nothing ("changed"), whether it was
    * yes or no. The run then decides again from the next screen, for the goal as it now stands.
    */
-  private async ask(question: string, final?: boolean, action?: string): Promise<boolean | "changed"> {
+  private async ask(question: string, final?: boolean, action?: string, onPhone?: boolean): Promise<boolean | "changed"> {
     this.ownTextOff = true
-    const yes = await this.o.ask!(question, final, action)
+    const yes = await this.o.ask!(question, final, action, onPhone)
     const sent = this.o.messages?.() ?? []
     if (sent.length === 0) return yes
     this.note("a message came while the question waited: the answer is set aside, and the run goes on with the message")
@@ -1547,13 +1550,21 @@ class Loop {
         return true
       }
     }
-    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`, false, `the person does it on the phone: ${message}`))
+    // Asked again for what the person said they did, on a screen that has not changed since: it was not done, and
+    // asking once more gets the same answer (on the real phone, through the remote API, 21 times in one run).
+    const was = this.handed
+    if (ask && was?.message === message && was.shot && this.current && !screenChanged(was.shot, this.current)) {
+      this.end("needs", `${message} (said done, but the screen did not change)`, failure)
+      return false
+    }
+    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`, false, `the person does it on the phone: ${message}`, true))
     if (did === "changed") return true
     if (!did) {
       this.end("needs", message, failure)
       return false
     }
     step.by = "you"
+    this.handed = { message, shot: this.current }
     this.counts.by_person++
     this.acted++
     return true
@@ -1683,17 +1694,11 @@ class Loop {
         return more
       }
     }
-    if (d.kind === "handback" && d.reason === "wait") return this.wait()
-    if (d.kind === "handback" && d.reason === "home") {
-      try {
-        await this.device.home(signal)
-        this.record({ action: "home" })
-        return true
-      } catch {}
-    }
+    // An unsure Home is asked about as a tap is, and done by Manina when the answer is yes: left to the person, a
+    // yes did nothing on the phone and the actor chose Home again (on the real phone, 21 times in one run).
     if (d.kind === "handback" && d.reason === "unsure") {
       const guess = decide(answer, 0)
-      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back") {
+      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back" || (guess.kind === "handback" && guess.reason === "home")) {
         if (this.mode === "ask") {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
@@ -1706,6 +1711,14 @@ class Loop {
         }
         d = guess
       }
+    }
+    if (d.kind === "handback" && d.reason === "wait") return this.wait()
+    if (d.kind === "handback" && d.reason === "home") {
+      try {
+        await this.device.home(signal)
+        this.record({ action: "home" })
+        return true
+      } catch {}
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
 

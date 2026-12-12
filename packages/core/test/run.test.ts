@@ -60,6 +60,21 @@ test("no mode answers for the person", async () => {
   expect(result.steps.some((step) => step.by === "you")).toBe(false)
 })
 
+test("a step the person said they did, asked again on a screen that did not change, ends the run", async () => {
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step_text: "点关于手机", point: null, present_prob: 0.1 }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const { device, did } = phone()
+  const questions: string[] = []
+  const result = await run({ actor }, device, { goal: "Open About phone", steps: "点关于手机", maxSteps: 30, ask: async (q) => (questions.push(q), true) })
+  expect(result.status).toBe("needs")
+  expect(questions.length).toBe(1)
+  expect(result.steps.length).toBeLessThanOrEqual(3)
+  expect(did).toEqual([])
+})
+
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
     answer({ step_text: "打开设置" }),
@@ -97,6 +112,18 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(result).toMatchObject({ status: "needs", planner: "own", plan: "1. Go back" })
   expect(questions).toEqual(["Manina isn't sure: BACK 1. Go back. Do it?"])
   expect(did).toEqual([])
+})
+
+test("an unsure Home is asked about, and a yes presses it", async () => {
+  const script = [answer({ op: "HOME", op_prob: 0.3, step_text: "Go home" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true)
+  const questions: string[] = []
+  const result = await run({ actor }, device, { goal: "g", steps: "Go home", ask: async (q) => (questions.push(q), true) })
+  expect(result.status).toBe("done")
+  expect(questions).toEqual(["Manina isn't sure: HOME Go home. Do it?"])
+  expect(did).toEqual(["home"])
+  expect(result.steps.some((step) => step.by === "you")).toBe(false)
 })
 
 test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {
