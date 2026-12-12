@@ -36,6 +36,11 @@
 - Windows: a receiver that stops (its pairing window closed with nothing paired, a phone forgotten, the server
   stopped) leaves the iPhone's Screen Mirroring list within a second or two. Its goodbye could be lost on Wi-Fi, or
   undone by an answer to a query sent between two goodbyes, and the name then stayed listed for up to 75 minutes.
+- Windows: a receiver ended by force (no goodbye sent) leaves the iPhone's Screen Mirroring list within about two
+  minutes; its services were announced for 75 minutes.
+- Windows: the PC keeps to one Manina server, the one its scheduled task starts. A command that finds no server starts
+  that task instead of a server of its own; over ssh without a terminal and with no such task it starts none
+  (`MANINA_START_SERVER=1` allows it). A second `manina serve` is refused.
 
 ## 0.2.14 · 2026-12-12
 
