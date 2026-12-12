@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -81,18 +81,34 @@ export function missing(s: IPhoneStatus): Missing {
 }
 
 /**
+ * How long a link must stay down before it counts as gone, in ms. An iPhone left idle or locked lets Bluetooth
+ * sleep and the helper links it again at once: a drop shorter than this is the same connection going on.
+ */
+export const GONE_MS = 45_000
+/** No input sent for this long before a link dropped: the phone was idle (it may have slept or locked), in ms. */
+const IDLE_MS = 60_000
+
+type Link = "mirroring" | "bluetooth"
+
+/**
  * Follows the iPhone for the usage stats, from its status: its two links (the mirroring, and Bluetooth as its
  * keyboard and pointer) coming up and going down, and how a pairing ends. Nothing of the status is sent but kinds.
+ * A link that drops and comes back within GONE_MS has not ended: the drop is counted in `drops`, said when it ends.
  */
 export class IPhoneWatch {
   /** When each link came up; absent while it is down. */
   private up: { mirroring?: number; bluetooth?: number } = {}
+  /** A link that went down and has not been down GONE_MS yet: when, why, and whether the phone was idle. */
+  private down: { [L in Link]?: { at: number; reason: Missing; idle: boolean } } = {}
+  /** Short drops each link came back from since it came up. */
+  private drops = { mirroring: 0, bluetooth: 0 }
   private seen = { mirroring: false, bluetooth: false }
   private pairing?: number
   private timer?: ReturnType<typeof setInterval>
   private stopped = false
 
-  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now) {}
+  /** `lastInput`: when input was last sent to the phone, to tell whether it was idle when a link dropped. */
+  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined) {}
 
   start(): void {
     this.timer ??= setInterval(() => this.check(), 1000)
@@ -101,19 +117,17 @@ export class IPhoneWatch {
 
   /**
    * Stopped with the server: each link still up has lasted until now, and is said to have ended so (that it
-   * goes down then is the server's doing, not lost).
+   * goes down then is the server's doing, not lost). One that was down a moment then is said lost when it dropped.
    */
   stop(): void {
     clearInterval(this.timer)
     this.timer = undefined
     if (this.stopped) return
     this.stopped = true
-    const now = this.now()
     for (const link of ["mirroring", "bluetooth"] as const) {
-      const since = this.up[link]
-      if (since === undefined) continue
-      stat("iphone_disconnected", { link, lasted: span(now - since), ended: "server_stopped" })
-      this.up[link] = undefined
+      if (this.up[link] === undefined) continue
+      if (this.down[link]) this.gone(link)
+      else this.ended(link, this.now(), { ended: "server_stopped" })
     }
   }
 
@@ -135,10 +149,31 @@ export class IPhoneWatch {
     this.stopped = true
   }
 
+  /**
+   * Whether a link that is down now may be back in a moment: it was up when last looked at, or dropped less than
+   * GONE_MS ago. A command then waits for it (LINK_BACK_MS) before it fails.
+   */
+  mayComeBack(link: Link): boolean {
+    return this.up[link] !== undefined
+  }
+
   private endPairing(result: "succeeded" | "timed_out" | "forgotten", lacking: Missing) {
     if (this.pairing === undefined) return
     stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing) })
     this.pairing = undefined
+  }
+
+  private ended(link: Link, at: number, how: { ended: "lost" | "server_stopped"; reason?: Missing; idle?: boolean }) {
+    stat("iphone_disconnected", { link, lasted: span(at - this.up[link]!), drops: this.drops[link], ...how })
+    this.up[link] = undefined
+    this.down[link] = undefined
+    this.drops[link] = 0
+  }
+
+  /** A link down GONE_MS: it ended when it dropped. */
+  private gone(link: Link) {
+    const { at, reason, idle } = this.down[link]!
+    this.ended(link, at, { ended: "lost", reason, idle })
   }
 
   check(): void {
@@ -151,9 +186,16 @@ export class IPhoneWatch {
         this.up[link] = now
         stat("iphone_connected", { link, first_since_start: !this.seen[link], while_pairing: this.pairing !== undefined })
         this.seen[link] = true
+      } else if (on && this.down[link]) {
+        // Back within GONE_MS: the same connection going on.
+        this.down[link] = undefined
+        this.drops[link]++
       } else if (!on && since !== undefined) {
-        stat("iphone_disconnected", { link, lasted: span(now - since), ended: "lost" })
-        this.up[link] = undefined
+        const down = this.down[link]
+        if (!down) {
+          const input = this.lastInput()
+          this.down[link] = { at: now, reason: missing(s), idle: input === undefined || now - input >= IDLE_MS }
+        } else if (now - down.at >= GONE_MS) this.gone(link)
       }
     }
     if (s.paired && s.keyboard && s.mirroring) this.endPairing("succeeded", "none")
@@ -229,7 +271,7 @@ export class Phones {
       using held = await this.holdFor({ id: phone.id, verify })
     }
     phone.gone = () => void this.release(name, phone)
-    const watch = new IPhoneWatch(() => phone.status())
+    const watch = new IPhoneWatch(() => phone.status(), Date.now, () => phone.lastInput)
     watch.start()
     this.held.set(name, { phone, watch })
     return phone
@@ -529,16 +571,33 @@ export class Phones {
     if (kind === "iphone") {
       const name = this.named(id ? iphoneName(id) : undefined)
       if (!this.held.has(name) && !(iphoneHost() && pairedIphones().includes(name))) throw new NotReadyError("not_paired", "no paired iPhone: see `manina devices`")
-      return { phone: chosen, device: this.ready(name).unaided() }
+      return { phone: chosen, device: (await this.ready(name)).unaided() }
     }
     if (kind !== "android" && kind !== "simulator") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
     const device = await this.pick(chosen)
     return { phone: device.id.replace(/^(android|simulator)-/, `${kind}:`), device }
   }
 
-  private ready(name?: string): IPhone {
-    const phone = this.iphone(name)
-    const status = phone.status()
+  /**
+   * A link that dropped a moment ago (the phone slept, or Bluetooth paused) is waited for, LINK_BACK_MS (8 s) at most,
+   * before a command fails with it: the status when it is back, or when the wait ends.
+   */
+  private async linksBack(name: string, phone: IPhone): Promise<IPhoneStatus> {
+    let status = phone.status()
+    const watch = this.held.get(name)?.watch
+    const waiting = (s: IPhoneStatus) => s.paired && s.bluetooth === "powered on" &&
+      ((!s.keyboard && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
+    for (const until = Date.now() + this.linkBackMs; waiting(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    return status
+  }
+
+  /** How long a command waits for a link that just dropped: LINK_BACK_MS, shorter in tests. */
+  linkBackMs = LINK_BACK_MS
+
+  private async ready(name?: string): Promise<IPhone> {
+    const named = this.named(name)
+    const phone = this.hold(named)
+    const status = await this.linksBack(named, phone)
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
     if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\``)
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)

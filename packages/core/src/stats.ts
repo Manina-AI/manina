@@ -297,9 +297,11 @@ export const EVENTS = {
   iphone_connected: { link, first_since_start: boolean, while_pairing: boolean },
   /**
    * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
-   * "server_stopped", it was still up when the server stopped (its time is how long it was used).
+   * "server_stopped", it was still up when the server stopped (its time is how long it was used). A link counts as
+   * lost only once it has been down 45 s; shorter drops it came back from are `drops`. When lost: what was missing
+   * then (`reason`), and whether no input had been sent for a minute before (`idle`: the phone may have slept).
    */
-  iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]) },
+  iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]), reason: word(MISSING), idle: boolean, drops: number },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
   funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean },
   /** Who comes back: the first event of each day, with the days since the first run. */

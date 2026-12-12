@@ -4,7 +4,7 @@
 
 一个 [Hermes Agent](https://github.com/NousResearch/hermes-agent) 插件，让 Agent 通过 [manina](https://github.com/Manina-AI/manina) 命令行使用一部真实的 iPhone 或 Android 手机。不需要额外硬件：iPhone 通过 AirPlay 把屏幕镜像到你的 Mac 或 Windows 电脑，并通过蓝牙接收点击；Android 手机通过 adb 连接。它是一个可移植的 Agent Plugins v1 包，提供：
 
-- `manina` MCP 服务器（`npx -y manina mcp`）：`devices`、`screen`、`tap`、`press`、`drag`、`swipe`、`type`、`back`、`home`、`wait`、`find`，以及把整个目标交给 Manina 自己的手机模型的 `run` / `runs` / `stop`。工具在 Hermes 里显示为 `mcp__manina__<tool>`；`screen` 直接返回截图。每个工具都对应同名的 `manina` 命令（[docs/mcp.md](../../docs/mcp.md)）。
+- `manina` MCP 服务器（`npx -y manina mcp`）：`devices`、`screen`、`tap`、`press`、`drag`、`swipe`、`type`、`back`、`home`、`wait`、`find`、`push`（把这台电脑上的文件放到手机上），以及把整个目标交给 Manina 自己的手机模型的 `run` / `runs` / `stop`。工具在 Hermes 里显示为 `mcp__manina__<tool>`；`screen` 直接返回截图。每个工具都对应同名的 `manina` 命令（[docs/mcp.md](../../docs/mcp.md)）。
 - `manina:phone` 技能：看屏幕、操作、再看的循环，以及什么时候必须停下来问你。内容和 [`skills/phone`](../../skills/phone) 相同。
 
 ## 快速上手
@@ -47,7 +47,7 @@
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.12, mcp]
+    args: [-y, manina@0.2.13, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # 每次调用工具前 Hermes 都会问你

@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { candidates, choose, keyboardLanguage, letters, PIECES, runs } from "../src/device/iphone/pinyin.ts"
+import { candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, keyboardUp, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { codeOf } from "../src/stats.ts"
@@ -82,6 +82,20 @@ test("the keyboard's language is read from its keys", () => {
   expect(keyboardLanguage([token("备忘录", 0.1, 0.1)])).toBeUndefined()
 })
 
+test("keys a PC's text recognition misreads still place the keyboard and its bar", () => {
+  readByPc(true)
+  // The top row read as "W《e" and "u《1" alone (marks between keys): the row of a s d f, l read as 丨, places it.
+  const row = (texts: string[], top: number) => texts.map((text, i) => token(text, 0.05 + 0.1 * i, top))
+  const keys = [...row(["W《e", "u《1"], 0.7), ...row(["a", "s", "《d", "f", "g", "h", "J", "k", "丨"], 0.76), ...row(["Z", "X", "C", "v", "b", "n", "m"], 0.826)]
+  expect(keysTop(keys)).toBeCloseTo(0.694, 2)
+  expect(candidates([token("你", 0.02), token("尼", 0.12), ...keys]).map((c) => c.text)).toEqual(["你", "尼"])
+  expect(keyboardLanguage([token("你", 0.02), token("尼", 0.12), ...keys])).toBe("pinyin")
+  expect(keyboardLanguage(keys)).toBe("english")
+  // The emoji keyboard, its search field not read: no letter keys, and its key back to the last keyboard says 拼音.
+  expect(keyboardLanguage([token("0", 0.1, 0.77), token("拼音", 0.03, 0.89)])).toBe("other")
+  readByPc(false)
+})
+
 test("candidates are the line above the keys, and the longest start of what is wanted is taken", () => {
   const tokens = [token("nihao", 0.06, 0.138), token("格式", 0.05, 0.581), token("你号", 0.51), token("你好", 0.02), token("v", 0.93), ...KEYS]
   expect(candidates(tokens).map((c) => c.text)).toEqual(["你好", "你号"])
@@ -123,7 +137,7 @@ const LOOKS: Record<Keyboard, Token[]> = {
 }
 
 /** Words the make-believe pinyin keyboard offers: for what is composing, those whose pinyin starts it, longest first. */
-const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频", "一下", "园"]
+const WORDS = ["今天天气很好", "今天天气不错", "今天", "天气", "很好", "不错", "我们", "一起去", "一起", "公园", "散步", "明天见", "明天", "见", "你好", "视频", "一下", "园", "你"]
 const box = (text: string, left: number, right: number, top = 0.645): Token => ({ text, left, top, right, bottom: top + 0.03 })
 
 interface Sim {
@@ -140,6 +154,7 @@ interface Sim {
   panels?: Record<string, string[]>
   /** Return puts in the letters composing, not a candidate. */
   rawEnter?: boolean
+  rawSpace?: boolean
   /** Text of the page itself, on every look. */
   page?: Token[]
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
@@ -223,7 +238,7 @@ function typist(o: Sim = {}) {
     else if (line === "key right") state.lit++
     else if (line === "key enter" || line === "key space") {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
-      else if (o.rawEnter && line === "key enter") (state.field += state.composing), (state.composing = "")
+      else if ((o.rawEnter && line === "key enter") || (o.rawSpace && line === "key space")) (state.field += state.composing), (state.composing = "")
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
       else take(bar()[Math.max(state.lit, 0)]?.text)
     } else if (line === "click") {
@@ -240,6 +255,7 @@ function typist(o: Sim = {}) {
     hops: new Map(),
     input,
     read: async () => look(),
+    textOn: async () => [],
     frame: async () => {
       flush()
       return new Uint8Array()
@@ -307,10 +323,37 @@ test("a rare character not on the bar is taken from the panel the arrow opens; n
     expect(none.state).toMatchObject({ field: "", composing: "", panel: false })
   }))
 
+test("on a PC, a character its text recognition cannot read in the panel is placed by the screen model", () =>
+  quick(async () => {
+    // The PC reads 玥 as 明 wherever it stands.
+    const pcTypist = (locate?: (frame: Uint8Array, text: string) => Promise<[number, number] | undefined>) => {
+      const run = typist({ bars: { yue: ["月|越|约"] }, panels: { yue: ["月", "越", "约", "悦", "乐", "阅", "跃", "玥"] } })
+      const read = run.phone["read"].bind(run.phone) as () => Promise<Token[]>
+      // The keyboard is pinyin (how a PC tells is not what this is about).
+      Object.assign(run.phone, { pc: true, locate, pcLook: async () => "pinyin", read: async () => (await read()).map((t) => ({ ...t, text: t.text.replaceAll("玥", "明") })) })
+      return run
+    }
+    const asked: string[] = []
+    const model = pcTypist(async (_, text) => (asked.push(text), [735, 770]))
+    expect(await model.phone.type("玥")).toBeUndefined()
+    expect([model.state.field, asked.length]).toEqual(["玥", 1])
+    expect(asked[0]).toContain("玥")
+    // Not signed in: no model, and nothing read the PC could take for it; not typed.
+    const none = pcTypist()
+    expect(codeOf(await none.phone.type("玥").catch((e: unknown) => e))?.code).toBe("candidate_not_found")
+  }))
+
+test("the first candidate is taken with Space: Return puts in the letters keyed in some fields (Spotlight on iOS 26)", () =>
+  quick(async () => {
+    const run = typist({ rawEnter: true, bars: { zhangwei: ["张伟", "张维"] } })
+    await run.phone.type("张伟")
+    expect(run.state.field).toBe("张伟")
+  }))
+
 test("a character taken by itself that does not show in the text stops the typing there", () =>
   quick(async () => {
-    // Return puts the letters in: "wo" would stand where 我 should, and the rest be composed after it.
-    const run = typist({ rawEnter: true, bars: { woaiyue: ["卧|窝"], wo: ["我|窝"], aiyue: ["爱玥"] } })
+    // Space puts the letters in: "wo" would stand where 我 should, and the rest be composed after it.
+    const run = typist({ rawSpace: true, bars: { woaiyue: ["卧|窝"], wo: ["我|窝"], aiyue: ["爱玥"] } })
     const error = await run.phone.type("我爱玥").catch((e: unknown) => e)
     expect(codeOf(error)?.code).toBe("typed_not_seen")
     expect(String(error)).toContain('chose "我"')

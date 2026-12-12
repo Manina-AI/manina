@@ -97,10 +97,10 @@ export function fitAmong(samples: Sample[]): { travel: Travel; off: number } | u
   }
 }
 
-/** Whether a round of aims tests a travel: three of the four places seen at least, and every one seen within AIM_UNITS. */
-export function landed(off: number[]): boolean {
+/** Whether a round of aims tests a travel: three of the four places seen at least, and every one seen within `within` units. */
+export function landed(off: number[], within = AIM_UNITS): boolean {
   const seen = off.filter(Number.isFinite)
-  return seen.length >= 3 && seen.every((units) => units < AIM_UNITS)
+  return seen.length >= 3 && seen.every((units) => units < within)
 }
 
 /**

@@ -8,7 +8,8 @@ mirrors its screen to your Mac or Windows PC over AirPlay and takes taps over Bl
 over adb. It is a portable Agent Plugins v1 package and adds:
 
 - the `manina` MCP server (`npx -y manina mcp`): `devices`, `screen`, `tap`, `press`, `drag`, `swipe`, `type`,
-  `back`, `home`, `wait`, `find`, and `run` / `runs` / `stop` to hand a whole goal to Manina's own phone model.
+  `back`, `home`, `wait`, `find`, `push` (a file from this computer onto the phone), and `run` / `runs` / `stop`
+  to hand a whole goal to Manina's own phone model.
   Tools show up as `mcp__manina__<tool>`; `screen` returns the picture itself. Every tool is the `manina` command
   of the same name ([docs/mcp.md](../../docs/mcp.md)).
 - the `manina:phone` skill: the look-act loop and when to stop and ask you. It is the same as
@@ -73,7 +74,7 @@ To approve every action yourself, override the server in `config.yaml` (a same-n
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.12, mcp]
+    args: [-y, manina@0.2.13, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # Hermes asks before each tool call

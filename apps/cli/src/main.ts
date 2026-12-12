@@ -11,6 +11,7 @@ import { android } from "./android.ts"
 import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
+import { push } from "./push.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
 import { update } from "./update.ts"
@@ -69,6 +70,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   type "TEXT"                      into the field that has the keyboard
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
                                    (all take --phone; with several phones it has to be said)
+  push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
+                                   once on the local Wi-Fi and saved by its browser in Files
   doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
                                    account), with the next step for each
   doctor --ask ["WHAT IS WRONG"]   Manina's model runs those checks itself and says what is wrong and what to do
@@ -138,7 +141,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -154,7 +157,7 @@ export function usageOf(command: string): string {
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -324,6 +327,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "type":
       case "wait":
         await phone(api, out, command, args)
+        return 0
+      case "push":
+        await push(api, out, args)
         return 0
       case "intents":
       case "intent":

@@ -1,4 +1,4 @@
-import { inflateSync } from "node:zlib"
+import { deflateSync, inflateSync } from "node:zlib"
 
 /** A picture as one gray level (0-255) per pixel, row by row. */
 export interface Gray {
@@ -61,4 +61,37 @@ export function grayFromPng(png: Uint8Array): Gray {
     prev = row
   }
   return { width, height, data }
+}
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+function chunk(type: string, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + body.length)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, body.length)
+  out.set([...type].map((ch) => ch.charCodeAt(0)), 4)
+  out.set(body, 8)
+  let crc = 0xffffffff
+  for (const byte of out.subarray(4, 8 + body.length)) crc = CRC[(crc ^ byte) & 255]! ^ (crc >>> 8)
+  view.setUint32(8 + body.length, (crc ^ 0xffffffff) >>> 0)
+  return out
+}
+
+/** Rows `top` to `bottom` (pixels) of a gray picture as a PNG, for reading the text on that strip alone. */
+export function pngOfRows(g: Gray, top: number, bottom: number): Uint8Array {
+  const [from, to] = [Math.max(0, Math.floor(top)), Math.min(g.height, Math.ceil(bottom))]
+  const rows = Math.max(1, to - from)
+  const raw = new Uint8Array(rows * (g.width + 1))
+  for (let y = 0; y < rows; y++) raw.set(g.data.subarray((from + y) * g.width, (from + y + 1) * g.width), y * (g.width + 1) + 1)
+  const header = new Uint8Array(13)
+  const view = new DataView(header.buffer)
+  view.setUint32(0, g.width)
+  view.setUint32(4, rows)
+  header.set([8, 0, 0, 0, 0], 8)
+  const signature = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+  const parts = [signature, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())]
+  return Buffer.concat(parts)
 }

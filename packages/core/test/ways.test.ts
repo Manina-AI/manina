@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { backButton, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
+import { backButton, guessed, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
 import { NoEffectError } from "../src/device/types.ts"
 import type { Token } from "../src/device/view.ts"
 import { fastClockInTests } from "./clock.ts"
@@ -90,19 +90,37 @@ test("home with the consumer key, as on iOS 26: from an app and from Spotlight, 
   expect([spot.screen(), spot.log.input]).toEqual(["home", ["consumer 64"]])
 })
 
-test("a phone where the key does nothing goes home with the flick, and the flick is kept and tried first afterwards", async () => {
+test("a phone where the key does nothing goes home with the flick, kept, and the key is still tried first afterwards", async () => {
   const first = phone("app", { flick: true })
   await first.fake.home()
   expect([first.screen(), first.log.input.filter((line) => line !== "move 0 120 10"), ways()]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"], { home: "flick" }])
   const next = phone("app", { flick: true })
   await next.fake.home()
-  expect([next.screen(), next.log.input]).toEqual(["home", ["move 0 120 10", "flick 0 -1000 40"]])
+  expect([next.screen(), next.log.input.filter((line) => line !== "move 0 120 10")]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"]])
 }, 10_000)
 
 test("home on the Home Screen already: nothing changes, the Search button is read there, and it is not a failure", async () => {
   const p = phone("home", { key: true })
   await p.fake.home()
   expect([p.screen(), p.log.input, p.log.reads, ways()]).toEqual(["home", ["consumer 64"], 1, undefined])
+})
+
+test("home on a phone where the flick was kept goes with the key where the key works, and keeps the key", async () => {
+  writeFileSync(file(), JSON.stringify({ ...JSON.parse(readFileSync(file(), "utf8")), ways: { home: "flick" } }))
+  const p = phone("app", { key: true, flick: true })
+  await p.fake.home()
+  expect([p.screen(), p.log.input, ways()]).toEqual(["home", ["consumer 64"], { home: "key" }])
+  // On the Home Screen already: the key changes nothing, the Search button is read, and no flick is made.
+  const home = phone("home", { flick: true })
+  await home.fake.home()
+  expect([home.screen(), home.log.input]).toEqual(["home", ["consumer 64"]])
+})
+
+test("on a phone where the key works, a key that changes nothing is the Home Screen even with its Search button unread: no flick", async () => {
+  writeFileSync(file(), JSON.stringify({ ...JSON.parse(readFileSync(file(), "utf8")), ways: { home: "key" } }))
+  const p = phone("sheet", { key: true, flick: true })
+  await p.fake.home()
+  expect(p.log.input).toEqual(["consumer 64"])
 })
 
 test("home that changes nothing anywhere else says so instead of ok", async () => {
@@ -215,3 +233,11 @@ test("an edge swipe given up is no way back either when the picture halfway come
   await p.fake.back()
   expect([p.screen(), p.log.taps.length]).toEqual(["settings", 1])
 }, 10_000)
+
+test("a search field's guess after the letters keyed to tell the keyboard is seen, so its n does not stay in the text", () => {
+  // As read on our test 13 Pro in Spotlight: "Manina ni — ..." in boxes, or in one.
+  expect(guessed([token("Manina", 0.14, 0.6, 0.25, 0.62), token("ni", 0.28, 0.6, 0.32, 0.62), token("—", 0.33, 0.6, 0.35, 0.62), token("Nike", 0.4, 0.6, 0.5, 0.62)])).toBe(true)
+  expect(guessed([token("ni — Nike", 0.1, 0.6, 0.4, 0.62)])).toBe(true)
+  // Letters with no guess, or a dash of the page elsewhere: none.
+  expect(guessed([token("Manina ni", 0.1, 0.6, 0.3, 0.62), token("—", 0.5, 0.3, 0.52, 0.32)])).toBe(false)
+})

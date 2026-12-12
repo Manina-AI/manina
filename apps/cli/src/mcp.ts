@@ -15,7 +15,8 @@ export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "202
 
 /** What the agent is told once, at the start: the skill's rules in short. */
 export const INSTRUCTIONS = `Manina drives a real iPhone or Android phone connected to this computer.
-Step by step: call screen, do one thing (tap, type, swipe, back, home...), then call screen again or wait for what should appear: never assume it worked. Places (x, y) are pixels of the last picture screen returned, from its top left (its size is in its text); scale back if you see it smaller.
+Step by step: call screen, do one thing (tap, type, swipe, back, home...), then call screen again or wait for what should appear: never assume it worked.
+To tap something, call find with tap: true and a description ("the search field at the top", "the blue Continue button") first: Manina-4B-Lite finds it on the screen as it is now, which hits more often than coordinates read off a picture and keeps the picture out of your context. It needs a signed-in Manina account (free credits or a balance): when it says nothing is connected or signed out, ask the person to sign up or sign in with \`manina login\`. Only when find cannot be used, tap x, y: places are pixels of the last picture screen returned, from its top left (its size is in its text); scale back if you see it smaller.
 To open an app on iPhone: home, look, then tap the icon just above its label as the phone writes it; not on this page: swipe left and look again.
 run hands a whole goal to Manina's own phone model (needs \`manina login\`, billed per step); stop ends it.
 Stop and ask the person before you send, post, pay, buy, order, delete or sign out (unless that exact thing is what they asked for), give an app a permission, or go past a passcode, password, Face ID, a code sent to them or a CAPTCHA: those are theirs to do.
@@ -82,7 +83,7 @@ export const TOOLS: Tool[] = [
   {
     name: "tap",
     title: "Tap",
-    description: "A tap at x, y on the last screen picture, or, with text, on the one piece of text on the screen now that reads it (refused, tapping nothing, when there are none or several).",
+    description: "A tap at x, y on the last screen picture, or, with text, on the one piece of text on the screen now that reads it (refused, tapping nothing, when there are none or several). To tap something, use find with tap: true first; this is for when find cannot be used.",
     inputSchema: schema({ ...XY, text: { type: "string", description: "Tap the text that reads this instead of x, y." } }),
     annotations: acting,
     argv: (input) => {
@@ -150,10 +151,18 @@ export const TOOLS: Tool[] = [
   {
     name: "find",
     title: "Find on screen",
-    description: "Where one thing (described in words) is on the screen now, found by Manina's model; tap: true also taps it.",
+    description: "Where one thing (described in words) is on the screen now, found by Manina-4B-Lite; tap: true also taps it. The first way to tap something: more exact than x, y read off a picture. Needs a signed-in Manina account.",
     inputSchema: schema({ what: { type: "string" }, tap: { type: "boolean" } }, ["what"]),
     annotations: acting,
     argv: (input) => ["find", ...flag(input, "tap"), ...phone(input), "--", get(input, "what", "string", true)!],
+  },
+  {
+    name: "push",
+    title: "Put a file on the phone",
+    description: "Copy a file from this computer onto the phone. Android: into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome) (phone and computer on the same Wi-Fi). Not on a Simulator.",
+    inputSchema: schema({ path: { type: "string", description: "The file on this computer; an absolute path." } }, ["path"]),
+    annotations: acting,
+    argv: (input) => ["push", ...phone(input), "--", get(input, "path", "string", true)!],
   },
   {
     name: "run",

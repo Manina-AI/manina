@@ -136,6 +136,9 @@ manina android connect HOST:PORT
 
 On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` to a command.
 
+`manina push FILE` puts a file from this computer onto the phone: on Android into Download, on an iPhone into
+Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). Not on a simulator: drag the file onto its window.
+
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.
 
@@ -176,8 +179,8 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 <details>
 <summary>Or add it as an MCP server (Claude Code, Codex, Cursor and others)</summary>
 
-`manina mcp` gives the same commands as MCP tools: look at the screen, tap, type, swipe, back, home, wait, list the
-phones, and `run` a whole goal with Manina's model. Use it or the skill, not both.
+`manina mcp` gives the same commands as MCP tools: look at the screen, tap, type, swipe, back, home, wait, put a file
+on the phone, list the phones, and `run` a whole goal with Manina's model. Use it or the skill, not both.
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code

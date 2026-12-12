@@ -254,9 +254,10 @@ runs on two phones go at once and two on one phone do not.
   once the phone's AirPlay id is known (`mirrors`), a receiver that is not mirroring admits the next sender on the
   local network instead (`admitKnown`), keeps it only when the session it begins has that id, and takes its address as
   the phone's: a phone on another Wi-Fi, or with a new lease, mirrors again with nothing done on the computer. A
-  sender from another address that begins no session in 5 seconds, or one with another id, is put out and the next
-  waited for; the status says to pair again in case it was this phone, or, when the id is another of this Mac's
-  phones, which receiver to choose on it. Another phone's remembered address is no reason to refuse a phone whose
+  sender from another address that begins no session in 5 seconds, or one with an id no phone here has, is put out
+  and the next waited for; the status says to pair again in case it was this phone. An id filed under another of this
+  Mac's phones is let in: two phones can come with one id (two of our test iPhones did, 2026-12-12), and the pointer
+  check says whose picture it is. Another phone's remembered address is no reason to refuse a phone whose
   id is known: addresses change hands. (Tried on a 15 Pro Max, 2026-12-10: with
   the address of another network remembered, choosing Manina mirrored at once and the new address was saved. It
   rests on the id staying the same from one network to the next, see the list below.)
@@ -312,13 +313,13 @@ runs on two phones go at once and two on one phone do not.
   with `pointer_unseen`, saying what was seen and what to do, and the next command checks again. (Before, a check
   after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
   open.) The check finds the pointer near the place aimed at, or as the one pointer-sized disc anywhere on the
-  picture (`pointerAnywhere`), so a travel that is another model's does not fail it. While the window is open, a sender
-  that turns out (by its AirPlay id) to be another of this Mac's phones gives the address back to what it was.
+  picture (`pointerAnywhere`), so a travel that is another model's does not fail it.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
   IPv4 address (`phoneIp`) and by the AirPlay id the receiver reports as a session
-  begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture). Nothing ties the two but
-  `verify`. A session from another phone's AirPlay id is not this phone's picture: it is not mirroring, and the
-  person is told which name to choose. The keyboard is turned away for the pointer not showing only when the
+  begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture, and taken off any other phone's
+  then). Nothing ties the two but `verify`: an AirPlay id does not always tell two phones apart (two on one Apple
+  Account came with the same one), so a session from another phone's id is let in, and when this phone's pointer does
+  not show on it the person is told to choose this phone's name on it and the right one on the other. The keyboard is turned away for the pointer not showing only when the
   session is surely this phone's: the only phone, or its own AirPlay id, or (pairing for the first time) every other
   phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
 - **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
@@ -374,8 +375,8 @@ To do, with two phones in hand:
 - [ ] `manina iphone pair work` with the first phone connected and mirroring: the second pairs and mirrors to
       **Manina work**; the first is not disturbed.
 - [ ] A run on each at once (`--phone iphone:main`, `--phone iphone:work`): each pointer moves its own phone only.
-- [ ] The first phone choosing **Manina work** by mistake, after each has mirrored once: `work` says the picture is
-      `main`'s, and nothing is turned away.
+- [ ] The first phone choosing **Manina work** by mistake, after each has mirrored once: `work`'s pointer does not
+      show on it, the status says which name to choose on which phone, and nothing is turned away.
 - [ ] The AirPlay id (`D`) is the same for a phone from one session to the next, on Wi-Fi and on a cable, and from one
       Wi-Fi network to another (a phone coming back from another address is let in by it).
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).

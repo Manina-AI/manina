@@ -92,3 +92,9 @@ test("run's arguments become the command line of manina run", () => {
   expect(run.argv({ goal: "--open Maps", mode: "auto", max_steps: 0, phone: "android" })).toEqual(["run", "--mode=auto", "--max-steps=0", "--phone=android", "--", "--open Maps"])
   expect(() => run.argv({})).toThrow("goal is required")
 })
+
+test("push's path becomes the file of manina push", () => {
+  const push = TOOLS.find((t) => t.name === "push")!
+  expect(push.argv({ path: "/tmp/--photo.jpg", phone: "iphone" })).toEqual(["push", "--phone=iphone", "--", "/tmp/--photo.jpg"])
+  expect(() => push.argv({})).toThrow("path is required")
+})

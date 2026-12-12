@@ -367,6 +367,8 @@ export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
   ok: true
   phone: string
+  /** Typed text that went in but could not all be confirmed on the screen: what, in a sentence. */
+  note?: string
   /** A tap on a label: the text that was tapped, and its middle on the picture. */
   text?: string
   x?: number

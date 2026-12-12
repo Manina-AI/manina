@@ -1615,7 +1615,8 @@ class Loop {
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
       try {
-        await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
+        const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal))
+        if (typeof said === "string") this.note(said)
       } catch (error) {
         if (this.stopped) throw error
         this.fail(step)
@@ -1672,7 +1673,8 @@ class Loop {
    */
   private async typeQuoted(text: string, step: Step, signal: AbortSignal | undefined): Promise<{ failed: false } | { failed: true; error: unknown }> {
     try {
-      await this.device.type(text, signal)
+      const said = await this.device.type(text, signal)
+      if (said) this.note(said)
       step.value = text
       this.record({ action: "type", text })
       return { failed: false }

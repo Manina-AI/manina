@@ -88,7 +88,8 @@ export interface Device {
   blocked?(signal?: AbortSignal): Promise<string | undefined>
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
-  type(text: string, signal?: AbortSignal): Promise<void>
+  /** A note when the text went in but could not all be confirmed on the screen (an iPhone on a PC). */
+  type(text: string, signal?: AbortSignal): Promise<string | void>
   open(app: string, signal?: AbortSignal): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>

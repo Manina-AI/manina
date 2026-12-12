@@ -9,6 +9,12 @@ export class SignedOutError extends Error {
 }
 
 /**
+ * Tokens good for an hour, by the sign-in they came from, for this process: each command makes its own Session
+ * (resolveBrain), and without this every `find` asked for a new token first, a round trip before the model's.
+ */
+const issued = new Map<string, { token: string; expires: number }>()
+
+/**
  * The signed-in Manina account: a refresh token from the sign-in page; tokens good for an hour come from it. Google
  * and Apple sign-ins hand over a Firebase refresh token, email and GitHub sign-ins the site's own session token.
  */
@@ -42,7 +48,24 @@ export class Session {
 
   /** A fresh ID token (or Manina access token), refreshed five minutes before it runs out. */
   async token(signal?: AbortSignal): Promise<string> {
+    const key = this.key()
+    const known = issued.get(key)
+    if (!this.idToken && known && this.persist) [this.idToken, this.expires] = [known.token, known.expires]
     if (this.idToken && this.expires - Date.now() > 5 * 60_000) return this.idToken
+    const token = await this.fresh(signal).catch((error) => {
+      if (error instanceof SignedOutError) issued.delete(key)
+      throw error
+    })
+    // Under the sign-in as it is now: a Firebase refresh may hand over a new refresh token, saved for the next Session.
+    if (this.persist) issued.set(this.key(), { token, expires: this.expires })
+    return token
+  }
+
+  private key(): string {
+    return `${this.account.env.api}\n${this.account.refresh}`
+  }
+
+  private async fresh(signal?: AbortSignal): Promise<string> {
     if (this.account.tokenKind === "manina") return this.maninaToken(signal)
     const res = await fetch(
       "https://securetoken.googleapis.com/v1/token?key=" + encodeURIComponent(this.account.firebaseApiKey),
