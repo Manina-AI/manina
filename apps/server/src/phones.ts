@@ -500,7 +500,7 @@ export class Phones {
         try {
           const status = this.hold(name).status()
           const state = !status.keyboard ? "not connected" : !status.mirroring ? "not mirroring" : "device"
-          devices.push({ id, platform: "iphone", name: status.model || undefined, state, iphone: status })
+          devices.push({ id, phone: `iphone:${name}`, platform: "iphone", name: status.model || undefined, state, iphone: status })
           statuses.push(status)
         } catch (error) {
           problems.push(`${id}: ` + (error as Error).message)
