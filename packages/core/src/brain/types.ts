@@ -23,6 +23,8 @@ export interface Actor {
   readonly id: string
   act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
+  /** Get ready for a call that comes next (sign-in and connection), while the screen is read: nothing waits on it. */
+  warm?(): void
 }
 
 /** What a run thinks with. */

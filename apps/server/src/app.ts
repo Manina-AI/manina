@@ -725,9 +725,12 @@ export function createApp(options: AppOptions) {
     const body = findBody.parse(await jsonBody(c))
     const device = await deps.pickDevice(resolvePhoneFor(c, body.phone))
     using held = await runs.hold(device)
+    // The sign-in and the connection are made ready while the screen is read, not after.
+    const brain = await deps.resolveBrain()
+    brain.actor.warm?.()
     const shot = await makeShot(await device.frame())
     frames.set(device.id, [shot.frameWidth, shot.frameHeight])
-    const hit = await (await deps.resolveBrain()).actor.locate({ shot, text: body.what })
+    const hit = await brain.actor.locate({ shot, text: body.what })
     const [frameX, frameY] = toDevice(shot, hit.point.x, hit.point.y)
     const [viewWidth, viewHeight] = viewSize(shot.frameWidth, shot.frameHeight)
     const x = Math.min(viewWidth - 1, Math.max(0, Math.round((hit.point.x * viewWidth) / shot.width)))
