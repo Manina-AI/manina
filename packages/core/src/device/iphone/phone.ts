@@ -2356,6 +2356,7 @@ export class IPhone implements Device {
       let wanted = piece
       let mended = false
       let waited = false // the rest looked for once more before anything is deleted
+      let barWaited = false // a bar for fewer letters than keyed looked at once more
       let alone = false // the first character of what is wanted was keyed by itself
       let taken: string | undefined // a character just taken by itself, to be seen in the text on the next look
       let tries = 0 // the run keyed again after its letters went in as letters
@@ -2473,6 +2474,13 @@ export class IPhone implements Device {
               this.unsure.add(char)
             }
           }
+        }
+        // A bar whose first candidate takes fewer letters than were keyed was read while they were still coming: it
+        // had 辈 被 for "bei" of beijing, 北 was keyed alone, and its tap missed (our test 13 Pro). It is read once more.
+        if (!found && !single && !barWaited && wanted === piece && letters(bar[0]?.text ?? "").length < letters(wanted).length) {
+          barWaited = true
+          logLine(`typing ${piece}: the bar is for fewer letters than keyed, looked at again`)
+          continue
         }
         if (!found && !single) {
           // No candidate for the whole run begins with its first character (on the real phone, 折得真漂亮: the bar

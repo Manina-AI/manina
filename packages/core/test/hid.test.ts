@@ -340,6 +340,24 @@ test("the rest of a run is not keyed again while the bar has candidates for it, 
     expect(run.state.field).toBe("今天天气")
   }))
 
+test("a bar read while the run's letters are still coming is read again before its first character is keyed alone", () =>
+  quick(async () => {
+    // The first look shows the bar for bei of beijing: 辈 被, and no 北京.
+    const run = typist({ bars: { beijing: ["北京", "背景"] } })
+    const read = run.phone["read"].bind(run.phone) as () => Promise<Token[]>
+    let early = true
+    const late = async () => {
+      const tokens = await read()
+      if (!early || !tokens.some((t) => t.text === "北京")) return tokens
+      early = false
+      return tokens.map((t) => (t.text === "北京" ? { ...t, text: "辈" } : t.text === "背景" ? { ...t, text: "被" } : t))
+    }
+    Object.assign(run.phone, { read: late })
+    await run.phone.type("北京")
+    expect(run.state.field).toBe("北京")
+    expect(run.sent).not.toContain("key backspace")
+  }))
+
 test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
   quick(async () => {
     const chinese = typist()
