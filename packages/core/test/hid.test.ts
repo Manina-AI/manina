@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, keyboardUp, permissionAlert, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, keyboardUp, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { codeOf } from "../src/stats.ts"
 
@@ -468,4 +468,36 @@ test("the app's own place in Spotlight: its row under Apps, or the Top Hit as a 
   expect(appPlace(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
   expect(underSettings(tile, 0.47)).toBe(true)
   expect(underSettings(tile, 0.18)).toBe(false)
+})
+
+/**
+ * A screen with a space bar across its lower part and a mark drawn in the bar's right corner: `strokes` upright
+ * strokes joined by one line across (one for the bar of an A-like mark, three or more for 拼's many strokes).
+ */
+function spaceBar(width: number, height: number, mark?: { left: number; top: number; wide: number; high: number; strokes: number }, [bar, around, ink] = [255, 225, 150]) {
+  const data = new Uint8Array(width * height).fill(around)
+  for (let y = Math.floor(0.87 * height); y < Math.floor(0.915 * height); y++) {
+    for (let x = Math.floor(0.26 * width); x < Math.floor(0.737 * width); x++) data[y * width + x] = bar
+  }
+  if (mark) {
+    const [x0, y0] = [Math.floor(mark.left * width), Math.floor(mark.top * height)]
+    for (let y = 0; y < mark.high; y++) {
+      for (let x = 0; x < mark.wide; x++) {
+        const stroke = mark.strokes === 1 ? x >= mark.wide / 2 - 1 && x <= mark.wide / 2 : Math.floor((x * (2 * mark.strokes - 1)) / mark.wide) % 2 === 0
+        if (stroke || y === Math.floor(mark.high / 2)) data[(y0 + y) * width + x0 + x] = ink
+      }
+    }
+  }
+  return { width, height, data }
+}
+
+test("the space bar's mark is told by its shape, at any size and place in the corner", () => {
+  // A small light 拼 low in the corner, as a phone with a larger screen shows it: it inks as little of the corner as an A.
+  expect(spaceMark(spaceBar(718, 1560, { left: 0.697, top: 0.896, wide: 18, high: 18, strokes: 4 }))).toBe("pinyin")
+  // A larger one on a dark keyboard.
+  expect(spaceMark(spaceBar(720, 1558, { left: 0.685, top: 0.892, wide: 32, high: 32, strokes: 4 }, [70, 35, 150]))).toBe("pinyin")
+  // An A-like mark: narrower than high, no line across it with three strokes.
+  expect(spaceMark(spaceBar(720, 1558, { left: 0.7, top: 0.893, wide: 12, high: 29, strokes: 1 }, [70, 35, 150]))).toBe("english")
+  // No mark in the bar: not known, so the keyboard is asked by typing.
+  expect(spaceMark(spaceBar(718, 1560))).toBeUndefined()
 })
