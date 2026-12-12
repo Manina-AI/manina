@@ -150,6 +150,14 @@ test("a phone that pairs over Bluetooth late in the window still has two minutes
   ;(main.fake as any).closeWindow()
 })
 
+test("the first phone's window closes with nothing paired: its receiver is no longer announced", () => {
+  write({ identity: MAIN.identity })
+  const main = phone("main", { listening: null, mirroring: false })
+  main.fake.pair()
+  ;(main.fake as any).closeWindow()
+  expect(main.log.admitted).toContain("stopped")
+})
+
 test("a new device in the window: a first miss of its pointer is only 'not yet'; the second turns it away and gives the phone back its own", async () => {
   write(MAIN)
   // The phone's own device does not listen (out of range): another that paired in the window takes its place.
