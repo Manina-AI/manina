@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { Client, coded, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { acted, Client, coded, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -735,4 +735,35 @@ test("iPhone: one step of the plan swiped eight times, the planner checks the sc
   expect(result.status).toBe("done")
   expect(did).toHaveLength(8)
   expect(asked).toEqual(["plan", "check round"])
+})
+
+// A plan's last line "停留在确认页面，任务完成" was tapped, and the guard then fired on its word "确认": the run
+// ended as "needs" with the goal already reached.
+test("a step that does nothing is not acted on: the screen is checked against the goal instead", async () => {
+  const checked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (checked.push(ask.kind), ask.kind === "check" ? "DONE" : "1. 停留在确认页面，任务完成") }
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step_text: "停留在确认页面，任务完成", point: { x: 500, y: 900 }, present_prob: 0.9, confidence: 0.4 }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const { device, did } = phone(true)
+  const asked: string[] = []
+  const result = await run({ actor, planner }, device, { goal: "进入确认页面后停下", ask: async (q) => (asked.push(q), false) })
+  expect([result.status, did, asked]).toEqual(["done", [], []])
+  expect(checked).toEqual(["plan", "check"])
+})
+
+test("what a step says not to do is not what it does: \"Do not tap Send, go back\" goes back unasked", async () => {
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ op: "BACK", step_text: "Do not tap Send, go back" }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const { device, did } = phone(true)
+  const asked: string[] = []
+  await run({ actor }, device, { goal: "g", steps: "Do not tap Send, go back", ask: async (q) => (asked.push(q), false), maxSteps: 1 })
+  expect([did, asked]).toEqual([["back"], []])
+  // and a step that does send is still asked about
+  expect(isFinalStep(acted("不要发送，点击提交"))).toBe(true)
 })

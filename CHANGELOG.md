@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A plan step that does nothing ("停留在确认页面，任务完成", "Stay on this screen", "Do not tap Send") is no
+  longer acted on: the screen is checked against the goal instead. The guard before a step that publishes, sends,
+  pays or deletes no longer fires on what a step says not to do ("Do not tap Send, go back").
+- A run started with `attended` keeps its question open for a client that only polls `GET /runs/:id` (up to 30
+  minutes, then it is a no). The answer has `question` (`id`, `prompt`, `action`) and `answerable`; a run that ended
+  as `needs` has `answerable: false`.
 - `GET /runs/:id` always has `status`: `running` until the run ends, then how it ended. It used to be missing
   while the run went on. The remote guide (`GET /docs`) lists the real values (`done`, `needs`, `error`, `stopped`,
   `max_steps`).

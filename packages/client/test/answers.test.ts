@@ -34,6 +34,7 @@ test("progress is told in a few lines: the goal, what was sent, the plan, each s
     plan: "1. Tap the second result",
     steps: [{ n: 1, op: "TAP", text: "Tap the first result", capture_ms: 1, act_ms: 1 }, { n: 2, op: "TYPE", text: "Type", by: "you", capture_ms: 1, act_ms: 1 }],
     status: "running",
+    answerable: true,
     phase: "asking",
     asking: { id: 3, question: "Do it?" },
     seconds: 12.4,
@@ -47,7 +48,7 @@ test("progress is told in a few lines: the goal, what was sent, the plan, each s
     " 2 Type · you did it",
     "now: waiting for your answer: Do it? · 2 steps · 12s",
   ])
-  expect(describeProgress({ id: "0123456789", at: "", goal: "g", messages: [], phone: "p", plan: "", steps: [], phase: "ended", status: "needs", text: "stuck", seconds: 3 })).toBe("01234567 · p · g\nended: needs · stuck · 0 steps · 3s")
+  expect(describeProgress({ id: "0123456789", at: "", goal: "g", messages: [], phone: "p", plan: "", steps: [], phase: "ended", status: "needs", answerable: false, text: "stuck", seconds: 3 })).toBe("01234567 · p · g\nended: needs · stuck · 0 steps · 3s")
 })
 
 test("what a model or the phone wrote is printed without the characters a terminal acts on", () => {
