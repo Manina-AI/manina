@@ -425,6 +425,15 @@ const SAME_PLACE = 30
  * limit bounds them.
  */
 const MAX_CHECKS = 3
+/**
+ * The same for the checks asked because the executor says the plan is done ("done"), counted by themselves: the
+ * account's planner writes a task of several pages page by page (a plan ends where a page it cannot see yet comes
+ * up), and the next page's plan is asked for by such a check. A task of five pages (a search, its results, a shop's
+ * menu, an option sheet, a cart) asks for more of them than the 3 above allow. 30 is several times the pages of
+ * the longest task tried; a done said again with nothing done since is not asked at all
+ * (`disputed`), and the run's step limit bounds them all the same.
+ */
+const MAX_DONE_CHECKS = 30
 /** A step that names a key: a quoted label of three characters at most. */
 const KEY = /["“「'][^"“”「」']{1,3}["”」']/
 /** A step that taps the keyboard's key that searches, goes or makes a new line (not one that sends, which is asked about first, nor one that hides the keyboard). */
@@ -620,6 +629,8 @@ class Loop {
   private due: { plan?: Tagged; at: number; acted: boolean } = { at: 0, acted: false }
   /** This step found every step of such a plan done, with no word of the actor's. */
   private dueDone = false
+  /** Checks asked because the executor said done (MAX_DONE_CHECKS). */
+  private doneChecks = 0
   /** The planner was asked once what the app holds from before (see step). */
   private lookedIn = false
   /** In the plan `due` is of: the step the actor chose last (0 for none), and how often it chose an earlier one than the one before. */
@@ -1407,7 +1418,10 @@ class Loop {
   private async check(shot: Shot, why: NonNullable<Ask["why"]>, note: string): Promise<"done" | "go" | "failed" | "spent" | "off"> {
     if (!this.brain.planner?.sees) return "off"
     if (this.out) return "failed"
-    if (why !== "next") {
+    if (why === "done") {
+      if (this.doneChecks >= MAX_DONE_CHECKS) return "spent"
+      this.doneChecks++
+    } else if (why !== "next") {
       if (this.checks >= MAX_CHECKS) return "spent"
       this.checks++
     }
