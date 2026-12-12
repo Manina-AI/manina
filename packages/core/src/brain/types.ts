@@ -25,6 +25,8 @@ export interface Actor {
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
   /** Get ready for a call that comes next (sign-in and connection), while the screen is read: nothing waits on it. */
   warm?(): void
+  /** The sign-in made ready now, before a run starts: throws what the run's first call would (a network error too). */
+  ready?(signal?: AbortSignal): Promise<void>
 }
 
 /** What a run thinks with. */

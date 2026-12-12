@@ -75,6 +75,14 @@ test("a step the person said they did, asked again on a screen that did not chan
   expect(did).toEqual([])
 })
 
+test("a run that cannot reach a server says which, and that it may be started again", async () => {
+  const offline = Object.assign(new TypeError("Unable to connect. Is the computer able to access the url?"), { code: "ECONNREFUSED", path: "https://securetoken.googleapis.com/v1/token?key=SECRET" })
+  const actor: Actor = { id: "a", act: async () => Promise.reject(offline), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })
+  expect(result).toMatchObject({ status: "error", retryable: true, text: expect.stringContaining("securetoken.googleapis.com (ECONNREFUSED)") })
+  expect(String(result.text).includes("SECRET")).toBe(false)
+})
+
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
     answer({ step_text: "打开设置" }),

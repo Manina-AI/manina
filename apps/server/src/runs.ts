@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -143,6 +143,12 @@ export class Runs {
     const brain = await Promise.resolve()
       .then(() => this.deps.resolveBrain())
       .catch(refused("no_model"))
+    // Its service reached before the run is taken: a computer that cannot reach it is told so now, with the host,
+    // instead of a run that ends in an error at its first step. Any other failure is left to the run, as before.
+    await Promise.resolve(brain.actor.ready?.(AbortSignal.timeout(15_000))).catch((error) => {
+      const net = unreachable(error)
+      if (net) refused("model_unreachable")(new UnreachableError(net.host, net.code, { cause: error }))
+    })
     let device: Device, held: Disposable, chosen: string | undefined
     if (isAny(request.phone)) ({ device, held, chosen } = await this.holdAny().catch(refused("no_phone")))
     else {
@@ -375,6 +381,7 @@ export class Runs {
       seconds: result?.seconds ?? (Date.now() - Date.parse(live.at)) / 1000,
       status: result?.status ?? "running",
       ...(result ? { text: result.text } : {}),
+      ...(result?.retryable ? { retryable: true } : {}),
     }
   }
 

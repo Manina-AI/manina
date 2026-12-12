@@ -12,7 +12,7 @@ import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
-import { describeFailure } from "./failure.ts"
+import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { makeShot, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
@@ -779,7 +779,10 @@ class Loop {
           }
         } catch (error) {
           if (!this.stopped) {
-            this.end("error", (error as Error).message, describeFailure(error, PHASES[this.phase]))
+            // A network error says the host it could not reach, and that the run can be started again.
+            const net = unreachable(error)
+            this.end("error", net ? new UnreachableError(net.host, net.code).message : (error as Error).message, describeFailure(error, PHASES[this.phase]))
+            if (net) this.result.retryable = true
             this.o.onError?.(error)
           }
           more = false

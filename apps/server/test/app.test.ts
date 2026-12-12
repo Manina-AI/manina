@@ -594,6 +594,15 @@ test("a run's record for the account maps the statuses it knows", () => {
   expect(goal(`  ${"g".repeat(1000)}  `)).toBe("g".repeat(1000))
 })
 
+test("a run this computer cannot reach the sign-in for is refused at once with the host, and may be tried again", async () => {
+  const offline = Object.assign(new TypeError("Unable to connect. Is the computer able to access the url?"), { code: "ECONNREFUSED", path: "https://securetoken.googleapis.com/v1/token?key=SECRET" })
+  const { app: cut } = createApp({ token: "secret", pickDevice: async () => device, resolveBrain: () => ({ actor: { ...actor, ready: async () => Promise.reject(offline) } }) })
+  const res = await cut.request("http://127.0.0.1/runs", { method: "POST", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: JSON.stringify({ goal: "g" }) })
+  const body = (await res.json()) as { error: string; host: string; retryable: boolean; code: string }
+  expect([res.status, body.host, body.retryable, body.code]).toEqual([503, "securetoken.googleapis.com", true, "model_unreachable"])
+  expect(body.error).not.toContain("SECRET")
+})
+
 test("a request refused for what the person can see to (no phone, a phone not ready, no model, busy) is a 409 with its code, never a 500", async () => {
   let pick: () => Promise<Device> = async () => device
   let brain: () => { actor: Actor } = () => ({ actor })

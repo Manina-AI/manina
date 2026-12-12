@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
 import {
-  account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -244,6 +244,12 @@ export function createApp(options: AppOptions) {
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
     if (error instanceof BadBody) return c.json({ error: error.message }, 400)
     if (error instanceof ForbiddenPhoneError) return c.json({ error: error.message }, 403)
+    // This computer could not reach a service it needs: the host, and that the request can be sent again.
+    const net = error instanceof UnreachableError ? error : undefined
+    if (net) {
+      const { code, stage } = describeFailure(error, { code: "model_unreachable", stage: "server" }, SERVER_ERRORS)
+      return c.json({ error: net.message, code, stage, host: net.host, retryable: true }, 503)
+    }
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage, adb } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.

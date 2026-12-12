@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A run that ends because this computer could not reach a server says which host and why (`could not reach
+  securetoken.googleapis.com (ECONNREFUSED)`, never the address's query) and has `"retryable": true` in its result and in
+  `GET /runs/:id`. `POST /runs` checks the sign-in first and answers 503 with `host` and `"retryable": true` instead of
+  starting a run that would end in an error at once. Seen on our Windows test PC with its proxy not running.
 - The first-run guide shows the current connection step and waits for Bluetooth before showing AssistiveTouch
   and Screen Mirroring. If mirroring does not start, a hint appears after 5 seconds instead of 20.
 
