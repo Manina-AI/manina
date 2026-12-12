@@ -137,7 +137,7 @@ manina android connect HOST:PORT
 On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` to a command.
 
 `manina push FILE` puts a file from this computer onto the phone: on Android into Download, on an iPhone into
-Files → Downloads (the phone and the computer on the same Wi-Fi). Not on a simulator: drag the file onto its window.
+Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). Not on a simulator: drag the file onto its window.
 
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.

@@ -86,8 +86,8 @@ A refusal exits with code 1 and says what to do next on stderr. `--json` on any 
 and look again. An app opens where it was left: look before acting. `tap --text` is for buttons and rows.
 
 **Put a file on the phone** (a photo, PDF or document the task needs there): `manina push FILE`. On Android
-it lands in Download. On iPhone the computer serves it once on the local Wi-Fi and the phone's Safari downloads
-it into Files → Downloads: the phone and the computer must be on the same Wi-Fi (on Windows the firewall must
+it lands in Download. On iPhone the computer serves it once on the local Wi-Fi and the phone's default browser
+(Safari or Chrome) saves it in Files (Safari: Downloads; Chrome: On My iPhone → Chrome): the phone and the computer must be on the same Wi-Fi (on Windows the firewall must
 allow manina on private networks). It is done when the phone has fetched all of it. Not on a Simulator: ask the
 person to drag the file onto its window.
 

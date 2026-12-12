@@ -71,7 +71,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
                                    (all take --phone; with several phones it has to be said)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
-                                   once on the local Wi-Fi and downloaded by Safari into Files → Downloads
+                                   once on the local Wi-Fi and saved by its browser in Files
   doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
                                    account), with the next step for each
   doctor --ask ["WHAT IS WRONG"]   Manina's model runs those checks itself and says what is wrong and what to do

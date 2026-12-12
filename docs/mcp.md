@@ -72,7 +72,7 @@ start (see [cli.md](cli.md)), which takes a moment.
 | `back`, `home` | `manina back`, `manina home` | none |
 | `wait` | `manina wait [--gone] [--timeout S] -- TEXT` | `text`, `gone` (boolean), `timeout` (1 to 120 seconds, default 10) |
 | `find` | `manina find [--tap] -- WHAT` | `what`, `tap` (boolean) |
-| `push` | `manina push -- PATH` | `path`: the file on this computer, best given as an absolute path (a relative one is taken from where the server started). Android: into Download; iPhone: Files → Downloads, over the local Wi-Fi |
+| `push` | `manina push -- PATH` | `path`: the file on this computer, best given as an absolute path (a relative one is taken from where the server started). Android: into Download; iPhone: Files (Safari: Downloads; Chrome: On My iPhone → Chrome), over the local Wi-Fi |
 | `run` | `manina run [--steps FILE] [--mode M] [--max-steps N] -- GOAL` | `goal`, `steps` (text, one step a line), `mode`: `ask`, `auto` or `always`, `max_steps` (0: no limit) |
 | `runs` | `manina runs` | none |
 | `stop` | `manina stop [--run ID]` | `run`: the start of a run's id |

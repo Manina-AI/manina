@@ -9,9 +9,9 @@ import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { pushPage } from "./push-page.ts"
 
-export const PUSH_USAGE = "manina push FILE [--phone P]   a file from this computer onto the phone (Android: Download; iPhone: Files → Downloads)"
+export const PUSH_USAGE = "manina push FILE [--phone P]   a file from this computer onto the phone (Android: Download; iPhone: Files, through its browser)"
 
-/** How long the iPhone gets to fetch the file once Safari is asked for it: 2 minutes, and more for a big file. */
+/** How long the iPhone gets to fetch the file once its browser is asked for it: 2 minutes, and more for a big file. */
 const fetchSeconds = (bytes: number) => 120 + Math.ceil(bytes / 1_000_000)
 
 /**
@@ -29,8 +29,8 @@ export function lanAddress(interfaces = networkInterfaces()): string | undefined
 
 /**
  * `manina push FILE`: the file onto the phone. Android: adb pushes it into Download. iPhone: this computer serves it
- * once on the local network, at an address no one can guess: Safari opens a small Manina page that names the file,
- * its "Download" button and then Safari's own "Download" prompt are tapped, and Safari saves it (Files → Downloads);
+ * once on the local network, at an address no one can guess: the phone's default browser opens a small Manina page that names the file,
+ * its "Download" button and then the browser's own steps are tapped, and the browser saves it in Files;
  * it is done when the phone has fetched all of it.
  */
 export async function push(api: Connection, out: Output, args: string[]): Promise<void> {
@@ -111,20 +111,24 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     },
   })
   const url = `http://${host}:${server.port}${page}`
+  let saved = "Files → Downloads"
   try {
     const act = (line: string) => api.post("/iphone/input", { line, phone })
-    // Safari, from the Home Screen's search; its address bar with Command-L.
+    // The Home Screen's search opens the phone's default browser (Safari, or Chrome on our test 13 Pro) on a web
+    // search for what was typed, the address among it; the address is then typed into that browser's own address bar
+    // (Command-L), where it opens as an address.
     await api.post<Acted>("/phones/act", { op: "home", phone })
-    await act("key cmd+space")
-    await Bun.sleep(1200)
-    await api.post<Acted>("/phones/act", { op: "type", text: "Safari", phone })
     await Bun.sleep(800)
-    await act("key return")
+    await act("key cmd+space")
+    await Bun.sleep(1500)
+    await api.post<Acted>("/phones/act", { op: "type", text: url, phone })
+    await Bun.sleep(800)
+    await act("key enter")
     await Bun.sleep(2500)
     await act("key cmd+l")
     await Bun.sleep(800)
     await api.post<Acted>("/phones/act", { op: "type", text: url, phone })
-    await act("key return")
+    await act("key enter")
     const end = Date.now() + fetchSeconds(size) * 1000
     // "Download" is tapped twice: the page's button, then Safari's prompt (Safari may open the file before it asks,
     // so a fetch that has started does not end the taps). A tap that finds no "Download" yet is tried again.
@@ -135,6 +139,9 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
       if (taps < 2) await api.post<Acted>("/phones/act", { op: "tap", text: "Download", phone }).then(() => taps++, () => {})
     }
     const finished = await Promise.race([done.then(() => true), Bun.sleep(0).then(() => false)])
+    // Chrome keeps a download until its "Save…" and its sheet's Files and Save: those are tapped too (`keep`). Safari
+    // has already put it in Downloads.
+    if (finished) saved = await keep(api, phone)
     if (!finished) {
       throw coded(
         new Error(
@@ -152,5 +159,37 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     server.stop(true)
   }
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
-  out.print({ phone, file: name, on: "Files > Downloads" }, `ok  ${phone}  ${name} is on the iPhone in Files → Downloads (Safari downloaded it)`)
+  out.print({ phone, file: name, on: saved }, `ok  ${phone}  ${name} is on the iPhone in ${saved}`)
+}
+
+/**
+ * After the phone fetched the file. Safari has put it in Files → Downloads. Chrome keeps it until its banner's
+ * "Save…" (live once the download is done), then its own sheet: Files, Save; it says "Download complete" after, and
+ * the file is in Files → On My iPhone → Chrome. Each is tapped where the screen's text has it: at the screen's foot a
+ * tap by its label could not see the pointer on our test 13 Pro.
+ */
+async function keep(api: Connection, phone: string): Promise<string> {
+  const look = async () => (await api.get<Screen>("/phones/screen?" + new URLSearchParams({ text: "1", phone }))).text ?? []
+  const at = (t: { x: number; y: number }) => api.post<Acted>("/phones/act", { op: "tap", x: t.x, y: t.y, phone })
+  const find = async (test: (text: string) => boolean, seconds: number) => {
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await Bun.sleep(700)) {
+      const hits = (await look()).filter((t) => test(t.text.trim()))
+      if (hits.length) return hits.sort((a, b) => b.y - a.y)[0]
+    }
+    return undefined
+  }
+  await Bun.sleep(1500)
+  const save = await find((t) => /^Save\s*(…|\.\.\.?)$/.test(t), 3)
+  if (!save) return "Files → Downloads"
+  const failed = (what: string) => coded(new Error(`the browser fetched the file, but ${what}: look with \`manina screen\` and save it there`), "other", "iphone.open")
+  await at(save)
+  const files = await find((t) => t === "Files", 5)
+  if (!files) throw failed('its "Save in" sheet did not show Files')
+  await at(files)
+  await Bun.sleep(800)
+  const button = await find((t) => t === "Save", 3)
+  if (!button) throw failed("its sheet had no Save")
+  await at(button)
+  if (!(await find((t) => /complete/i.test(t), 8))) throw failed('it did not say "Download complete"')
+  return "Files → On My iPhone → Chrome"
 }

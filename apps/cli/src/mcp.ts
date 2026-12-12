@@ -159,7 +159,7 @@ export const TOOLS: Tool[] = [
   {
     name: "push",
     title: "Put a file on the phone",
-    description: "Copy a file from this computer onto the phone. Android: into Download. iPhone: served once on the local Wi-Fi and downloaded by its Safari into Files → Downloads (phone and computer on the same Wi-Fi). Not on a Simulator.",
+    description: "Copy a file from this computer onto the phone. Android: into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome) (phone and computer on the same Wi-Fi). Not on a Simulator.",
     inputSchema: schema({ path: { type: "string", description: "The file on this computer; an absolute path." } }, ["path"]),
     annotations: acting,
     argv: (input) => ["push", ...phone(input), "--", get(input, "path", "string", true)!],

@@ -27,7 +27,7 @@ a place on a picture is one phone's; only a run takes it. `wait` is the CLI
   `verify`/`check` in `packages/core/src/device/iphone/phone.ts`. `doctor --phone iphone` (or `iphone:NAME` among several) limits its checks to that phone. Text recognition is optional for coordinate-based control; not being signed in to the Manina account fails doctor, as no task can run, though the direct commands work without it. A phone a task is driving shows as `busy` (the task and how to end it), not as a failure.
   `push FILE` (`apps/cli/src/push.ts`) puts a file from this computer onto the phone:
   on Android `adb push` into Download and a media scan; on iPhone the CLI serves the file once on the local
-  network at an unguessable address and opens it in the phone's Safari, which downloads it into Files → Downloads.
+  network at an unguessable address and opens it in the phone's default browser, which saves it in Files (Safari: Downloads; Chrome: On My iPhone → Chrome).
 - **The skill** in `skills/phone/`: one `SKILL.md` and what it links to under `references/`. It tells the agent
   how to use those commands, when to hand the task to `manina run` instead and how to plan what it hands over
   (`references/runs.md`: one specific goal per run, several runs for a bigger task, its own `--steps`, what to do
