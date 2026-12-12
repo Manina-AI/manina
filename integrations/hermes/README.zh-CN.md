@@ -54,7 +54,8 @@ mcp_servers:
     trust: untrusted   # 每次调用工具前 Hermes 都会问你
 ```
 
-只读工具（`devices`、`screen`、`wait`、`runs`）都标了 `readOnlyHint`。
+只读工具（`devices`、`screen`、`wait`、`runs`）都标了 `readOnlyHint`。会碰到 App 里控件的工具（`tap`、`press`、`drag`、`type`、`find`、`run`）和 `stop`
+标了 `destructiveHint`：它们碰到的东西可能会发送、购买或删除。
 
 ## 开发
 
