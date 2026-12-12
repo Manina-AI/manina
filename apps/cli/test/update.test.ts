@@ -142,6 +142,8 @@ test("only an install made by the installer updates itself; npm, an archive and 
   writeFileSync(npmProgram, "")
   expect(howInstalled({}, true, npmProgram, npmHome)).toEqual({ kind: "npm" })
   expect(howInstalled({}, true, "/somewhere/manina", npmHome)).toEqual({ kind: "archive" })
+  const brewProgram = join(temp(), "Cellar", "manina", VERSION, "libexec", "manina")
+  expect(howInstalled({}, true, brewProgram, npmHome)).toEqual({ kind: "brew" })
   expect(howInstalled({}, false)).toEqual({ kind: "source" })
   for (const [o, kind, says] of [
     [{ marker: "{}" }, "archive", "manina update --install"],
@@ -157,6 +159,9 @@ test("only an install made by the installer updates itself; npm, an archive and 
   const npm = fake()
   const said = await updated({ ...npm.deps, env: {}, program: npmProgram, home: npmHome })
   expect(said.error).toContain("npm i -g manina@latest")
+  const brew = fake()
+  expect((await updated({ ...brew.deps, env: {}, program: brewProgram, home: npmHome })).error).toContain("brew upgrade manina")
+  expect(await updated({ ...brew.deps, env: {}, program: brewProgram, home: npmHome }, ["--check"])).toMatchObject({ data: { install: "brew" } })
   const source = fake()
   expect((await updated({ ...source.deps, compiled: false })).error).toContain("git pull")
 })

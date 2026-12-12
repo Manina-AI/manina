@@ -5,6 +5,9 @@
 - An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
   `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
   Manina AI API.
+- Homebrew: `brew install Manina-AI/tap/manina` on macOS or Linux, from the same release archives with their helpers in
+  `native/`. Each stable release updates the formula in Manina-AI/homebrew-tap. `manina update` in a Homebrew install
+  says `brew upgrade manina`, and the usage stats count it as installed by `brew`.
 
 - `manina find --tap` (and `POST /find`) makes the sign-in and the connection to Manina ready while it reads the
   screen, instead of after: the first one after a pause took about 1 s less on our test Android phone (3.6 s where it

@@ -106,16 +106,18 @@ const inside = (at: string, dir: string) => folded(at).startsWith(folded(dir) + 
 /**
  * How this program came here. Managed: by install.sh, whose command says where the install is
  * (MANINA_MANAGED_INSTALL_ROOT), which has its marker, and this program is one of its versions. Npm: one of the npm
- * launcher's programs (~/.manina/versions, which the launcher shares, or its MANINA_INSTALL_DIR). Else an
- * archive unpacked by hand, or Bun running the source.
+ * launcher's programs (~/.manina/versions, which the launcher shares, or its MANINA_INSTALL_DIR). Brew: the formula
+ * in Manina-AI/homebrew-tap, which keeps the program in Homebrew's Cellar/manina. Else an archive unpacked by hand,
+ * or Bun running the source.
  */
-export type Install = { kind: "managed"; root: string } | { kind: "npm" } | { kind: "archive" } | { kind: "source" }
+export type Install = { kind: "managed"; root: string } | { kind: "npm" } | { kind: "brew" } | { kind: "archive" } | { kind: "source" }
 
 export function howInstalled(env: Env, isCompiled: boolean, program: string = process.execPath, home: string = homedir()): Install {
   if (!isCompiled) return { kind: "source" }
   const root = env.MANINA_MANAGED_INSTALL_ROOT
   if (root && marked(root) && inside(program, join(root, "versions"))) return { kind: "managed", root: real(root) }
   if (inside(program, join(home, ".manina", "versions")) || (env.MANINA_INSTALL_DIR && inside(program, env.MANINA_INSTALL_DIR))) return { kind: "npm" }
+  if (real(program).includes(`${sep}Cellar${sep}manina${sep}`)) return { kind: "brew" }
   return { kind: "archive" }
 }
 
@@ -132,12 +134,13 @@ function marked(root: string): boolean {
 /** What to do to update an install that `manina update` does not. */
 function howElse(install: Install): string {
   if (install.kind === "npm") return `this manina came from npm: \`npm i -g manina@latest\` updates it (or install it with \`${INSTALLER}\`, which \`manina update\` keeps up to date)`
+  if (install.kind === "brew") return "this manina came from Homebrew: `brew upgrade manina` updates it"
   if (install.kind === "source") return "this is manina run from source: `git pull` (then `bun install`) brings it up to date"
   return `this manina was unpacked from an archive, which \`manina update\` does not change. \`manina update --install\` installs it the official way in one step (it runs \`${INSTALLER}\`); from then on \`manina update\` keeps it up to date`
 }
 
 /** What gets the newest release, for the line about it: a command, or where to download it. */
-const nextStep = (install: Install) => (install.kind === "managed" ? "manina update" : install.kind === "npm" ? "npm i -g manina@latest" : install.kind === "archive" ? "manina update --install" : RELEASES)
+const nextStep = (install: Install) => (install.kind === "managed" ? "manina update" : install.kind === "npm" ? "npm i -g manina@latest" : install.kind === "brew" ? "brew upgrade manina" : install.kind === "archive" ? "manina update --install" : RELEASES)
 
 /** Run a program, its output kept, what it writes on stderr passed through unless `quiet`. */
 function exec(argv: string[], o: { quiet?: boolean; env?: Env } = {}): Promise<{ code: number; stdout: string; stderr: string }> {

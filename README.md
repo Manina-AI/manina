@@ -57,6 +57,12 @@ On macOS or Linux:
 curl -fsSL https://manina.ai/install.sh | sh
 ```
 
+Or with [Homebrew](https://brew.sh), on macOS or Linux (`brew upgrade manina` updates it):
+
+```sh
+brew install Manina-AI/tap/manina
+```
+
 On Windows 10 or 11 (x64), in PowerShell:
 
 ```powershell

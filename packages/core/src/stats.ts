@@ -211,8 +211,8 @@ export type Span = (typeof SPANS)[number]
 export const FUNNEL = ["first_run", "signed_in", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
 export type FunnelStep = (typeof FUNNEL)[number]
 
-/** How this program came to the computer: install.sh or install.ps1, the npm package, an archive unpacked by hand, the source. */
-export const INSTALLS = ["managed", "npm", "archive", "source"] as const
+/** How this program came to the computer: install.sh or install.ps1, the npm package, Homebrew, an archive unpacked by hand, the source. */
+export const INSTALLS = ["managed", "npm", "brew", "archive", "source"] as const
 export type InstallWord = (typeof INSTALLS)[number]
 
 /** The checks of `manina doctor`, by name (apps/cli/src/doctor.ts), and how each came out: the worst of its lines. */
