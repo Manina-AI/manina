@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An n8n workflow template (`integrations/n8n`: screenshot to `/v1/act` and `/v1/locate`, branching on `op` and
+  `on_screen`) and a Postman collection with an environment and saved examples (`integrations/postman`) for the
+  Manina AI API.
+
 - `manina find --tap` (and `POST /find`) makes the sign-in and the connection to Manina ready while it reads the
   screen, instead of after: the first one after a pause took about 1 s less on our test Android phone (3.6 s where it
   took 4.7 s). A request on a connection closed meanwhile (`ECONNRESET`) is sent again once instead of failing.
