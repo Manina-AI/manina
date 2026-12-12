@@ -27,6 +27,11 @@ export interface Step {
   failed?: boolean
   /** Where a tap went: the place on the picture of the screen, each 0 to 1000 of its width and height. */
   at?: { x: number; y: number }
+  /**
+   * What was done, in words of its own (`tap at 276,168`, `swipe down`, `type "About"`): `text` is the step of the
+   * plan it was for, and stays the same over several actions. Given by GET /runs/:id.
+   */
+  did?: string
 }
 
 /** What a run said while it went (a note, or why its plan was written again), after how many of its steps. */

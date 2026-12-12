@@ -371,7 +371,7 @@ export class Runs {
       messages,
       phone: live.phone,
       plan: result?.plan || plan,
-      steps,
+      steps: steps.map((step) => ({ ...step, did: didWords(step) })),
       phase: result ? "ended" : asked ? "asking" : planning ? "planning" : "acting",
       ...(asked?.type === "ask" && !result ? {
         asking: { id: asked.id, question: asked.question, final: asked.final },
@@ -626,4 +626,18 @@ export function progressText(p: Progress): string {
     `Now: ${doing}`,
     `${p.phase === "ended" ? "It ran" : "Running"} for ${Math.round(p.seconds)} seconds.`,
   ].join("\n")
+}
+
+/** A step's action in words of its own, apart from the plan's step it was for (`text`). */
+export function didWords(step: Step): string {
+  const op = step.op.toUpperCase()
+  const by = step.by === "you" ? " (by the person)" : ""
+  const failed = step.failed ? " (failed)" : ""
+  if (op === "TAP") return (step.at ? `tap at ${step.at.x},${step.at.y}` : "tap") + by + failed
+  if (op.startsWith("SWIPE_")) return `swipe ${op.slice(6).toLowerCase()}` + by + failed
+  if (op === "TYPE") return (step.value !== undefined ? `type ${JSON.stringify(step.value)}` : "type") + by + failed
+  if (op === "OPEN") return (step.value ? `open ${step.value}` : "open an app") + by + failed
+  if (op === "CHECK") return "check the screen against the goal (nothing done on the phone)"
+  if (op === "DONE") return "said the goal is done"
+  return op.toLowerCase() + by + failed
 }

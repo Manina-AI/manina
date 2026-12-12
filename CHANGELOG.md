@@ -7,6 +7,8 @@
   (Airplane Mode). On our test iPhone 15, a task that turned on Airplane Mode ended in an error.
 - `GET /devices` gives each iPhone `phone`: its name as `--phone` and `POST /runs` take it (`iphone:fifteen`), also when
   its `id` is `iphone` because it is the only one.
+- `GET /runs/:id` gives each step `did`, the action in words of its own (`swipe down`, `tap at 276,168`,
+  `type "About"`). A step's `text` is the plan's step it was for, so a swipe made for "Tap General" read as a tap.
 - Chinese typed on an iPhone goes in as Chinese more often: a run's first candidate before an English word is taken
   with Space (a tap on the bar that missed put "wangyue" in for 王玥), a 王 just taken is no longer deleted when its
   next letters are read late, a PC no longer types the 月 emoji for 玥, and Spotlight's results are no longer taken
