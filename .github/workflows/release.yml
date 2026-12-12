@@ -34,6 +34,7 @@ jobs:
         with:
           # a pull request is checked out as its merge with the base, whose first parent is the base
           fetch-depth: 2
+      - run: sh scripts/check-merge-markers.sh
       - id: meta
         name: Resolve the version
         run: |

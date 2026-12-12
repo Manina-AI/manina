@@ -101,7 +101,8 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 that file), and fetches the newest release (or
 the one asked for): it has to keep installing every release from 0.2.1 on.
 
-CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
+CI and the release preflight check tracked source files and documentation for leftover merge markers
+(`sh scripts/check-merge-markers.sh`). CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
 the release workflow, `scripts/`, `native/`, `npm/`, `install.sh` or `third-party-licenses/` also builds and runs the Linux x64
 program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
 
