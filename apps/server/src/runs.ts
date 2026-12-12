@@ -335,7 +335,8 @@ export class Runs {
       phase: result ? "ended" : asked ? "asking" : planning ? "planning" : "acting",
       ...(asked?.type === "ask" && !result ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
       seconds: result?.seconds ?? (Date.now() - Date.parse(live.at)) / 1000,
-      ...(result ? { status: result.status, text: result.text } : {}),
+      status: result?.status ?? "running",
+      ...(result ? { text: result.text } : {}),
     }
   }
 
