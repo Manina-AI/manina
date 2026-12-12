@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { aimOff, fitAmong, fitTravel, landed, plausible, unitsTo, type Travel } from "../src/device/iphone/travel.ts"
 import type { Gray } from "../src/pixels.ts"
-import { codeOf } from "../src/stats.ts"
+import { codeOf, setStatsSink, type Value } from "../src/stats.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -219,6 +219,32 @@ test("before a task, the default travel is measured once where the screen is, an
   expect(byHand.state.homes).toBe(0)
   expect(byHand.fake.calibration()).toBe("manual")
 })
+
+test("for the usage stats, a task that starts unmeasured says so, and a measurement that fails says when and why", async () => {
+  const sent: [string, Record<string, Value>][] = []
+  setStatsSink((event, props) => sent.push([event, props]))
+  try {
+    writeFileSync(file(), JSON.stringify(MAIN))
+    const kept = phone(X, "moving")
+    expect(await kept.fake.verify()).toBe(true)
+    await kept.fake.calibrate().catch(() => {})
+    await kept.fake.calibrate()
+    expect(sent).toEqual([
+      ["uncalibrated", { when: "run", calibration: "default" }],
+      ["calibration_failed", { when: "run", reason: "screen_moving", tries: 1, had_travel: false }],
+      ["uncalibrated", { when: "run", calibration: "failed" }],
+    ])
+    // At a tap, by itself: the same, said to be a tap's.
+    sent.length = 0
+    writeFileSync(file(), JSON.stringify(MAIN))
+    const tapped = phone(X, "moving")
+    expect(await tapped.fake.verify()).toBe(true)
+    await aim(tapped.fake).catch(() => {})
+    expect(sent).toContainEqual(["calibration_failed", { when: "tap", reason: "screen_moving", tries: 1, had_travel: false }])
+  } finally {
+    setStatsSink(undefined)
+  }
+}, 20_000)
 
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))

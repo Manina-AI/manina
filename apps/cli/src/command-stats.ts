@@ -1,7 +1,7 @@
 // The command run, for the usage stats: its name and subcommand only, never anything else typed, and when it
 // failed, what failed as codes.
 
-import { codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, httpStatus, oneOf, STAGES, SUBCOMMANDS, WITH_SUBCOMMAND, type Props } from "@manina/core"
+import { ADB_COMMANDS, codingAgent, COMMANDS, describeFailure, ERROR_CLASSES, FAILURES, httpStatus, oneOf, STAGES, SUBCOMMANDS, WITH_SUBCOMMAND, type Props } from "@manina/core"
 import { ServerError } from "@manina/client"
 import { UsageError } from "./args.ts"
 import { BACKGROUND } from "@manina/server"
@@ -39,12 +39,13 @@ export function commandFailure(error: unknown, run?: ReturnType<typeof runFailur
       failure_stage: oneOf(STAGES, error.stage, "server"),
       error_class: "ServerError",
       ...(status ? { http_status: status } : {}),
+      ...(error.adb ? { adb_command: oneOf(ADB_COMMANDS, error.adb, "other") } : {}),
     } as const
   }
   // fetch's own failure: nothing answered.
   if (error instanceof TypeError) return { failure_code: "server_unreachable", failure_stage: "cli", error_class: "TypeError" } as const
-  const { code, stage, errorClass, status } = describeFailure(error, { code: "other", stage: "cli" })
-  return { failure_code: code, failure_stage: stage, error_class: oneOf(ERROR_CLASSES, errorClass, "other"), ...(status ? { http_status: status } : {}) }
+  const { code, stage, errorClass, status, adb } = describeFailure(error, { code: "other", stage: "cli" })
+  return { failure_code: code, failure_stage: stage, error_class: oneOf(ERROR_CLASSES, errorClass, "other"), ...(status ? { http_status: status } : {}), ...(adb ? { adb_command: adb } : {}) }
 }
 
 /**

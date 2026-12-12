@@ -4,7 +4,7 @@ import { networkInterfaces } from "node:os"
 import { basename, resolve } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, Screen } from "@manina/contracts"
-import { ADB_NOT_FOUND, codingAgent, coded, stat } from "@manina/core"
+import { ADB_NOT_FOUND, adbCommand, adbSaid, codingAgent, coded, stat } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { pushPage } from "./push-page.ts"
@@ -96,7 +96,7 @@ async function adb(args: string[]): Promise<void> {
     throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   }
   const [said, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-  if (code !== 0) throw coded(new Error(`adb ${args.filter((x) => x !== "-s").slice(-3).join(" ")}: ${(said + err).trim()}`), "adb_failed", "android.adb")
+  if (code !== 0) throw coded(new Error(`adb ${args.filter((x) => x !== "-s").slice(-3).join(" ")}: ${(said + err).trim()}`), adbSaid(err) ?? "adb_failed", "android.adb", { adb: adbCommand(args) })
 }
 
 async function toIphone(api: Connection, out: Output, phone: string, file: string, name: string): Promise<void> {

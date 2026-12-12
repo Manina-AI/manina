@@ -3,7 +3,7 @@ import { adb, adbSaid, androidDevices, openAndroid, pictureSize, type Adb, type 
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
-import { codeOf, invalid } from "../src/stats.ts"
+import { adbCommand, codeOf, invalid } from "../src/stats.ts"
 
 function fake(devices: string, replies: Record<string, string> = {}) {
   const calls: string[] = []
@@ -126,6 +126,13 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(await codeIn((await openAndroid("", fake(one).run)).texts!())).toBe("ui_dump_failed@android.adb")
   const refusing = await openAndroid("", fake(one, { "input tap": "java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission" }).run)
   expect(await codeIn(refusing.tap(1, 2))).toBe("inject_refused@android.adb")
+  // With the adb command that failed: the program run on the phone, never its arguments.
+  const adbIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error)?.adb)
+  expect(await adbIn(plain.tap(1, 2))).toBe("input")
+  expect(await adbIn(plain.frame())).toBe("screencap")
+  const noList: Adb = async () => Promise.reject(new Error("adb devices -l: exit 1 cannot connect to daemon"))
+  expect(codeOf(await openAndroid("", noList).catch((e: unknown) => e))).toEqual({ code: "adb_failed", stage: "android.adb", adb: "devices" })
+  expect([["-s", "R5CT", "shell", "input", "tap", "1", "2"], ["shell", "[ -w /dev/uhid ] && echo yes"], ["exec-out", "screencap", "-p"], ["push", "a", "b"], ["reboot"]].map(adbCommand)).toEqual(["input", "shell", "screencap", "push", "other"])
   // Every code is a declared word: a command that failed so can be counted.
   for (const code of ["adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
     expect(invalid("cli_command", { command: "tap", ok: false, failure_code: code, failure_stage: "android.adb" })).toBeUndefined()
