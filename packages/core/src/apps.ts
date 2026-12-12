@@ -113,15 +113,16 @@ export function appFromGoal(goal: string): string {
 
 /**
  * The text a step of the person's own types, only when the whole step says so: `type "TEXT"` (\" and \\ inside
- * for a quote and a backslash), `type: TEXT` (the rest of the line), 输入"TEXT", 输入“TEXT”, 输入「TEXT」 or
- * 输入：TEXT. Else "": not "type" or 输入 later in a step, nor a word of 输入框, nor a quote followed by more
- * (`type "tea" then tap "Search"`), nor an empty text.
+ * for a quote and a backslash), `type: TEXT` or `type TEXT` (the rest of the line), 输入"TEXT", 输入“TEXT”,
+ * 输入「TEXT」, 输入：TEXT or 输入 TEXT (a space after 输入). Else "": not "type" or 输入 later in a step, nor 输入框 or
+ * 输入你好 (no space), nor a quote followed by more (`type "tea" then tap "Search"`), nor an empty text.
  */
 export function typedText(step: string): string {
-  const m = /^(?:type\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)")|输入\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)"|“([^”]*)”|「([^」]*)」))$/iu.exec(step.trim())
+  const m = /^(?:type\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)")|type\s+(?!["“「])(.+)|输入\s*(?:[:：]\s*(.*)|"((?:[^"\\]|\\.)*)"|“([^”]*)”|「([^」]*)」)|输入\s+(?!["“「])(.+))$/iu.exec(step.trim())
   if (!m) return ""
-  const [, typeRest, typeQuoted, rest, quoted, curly, corner] = m
-  if (typeRest !== undefined || rest !== undefined) return (typeRest ?? rest)!.trim()
+  const [, typeRest, typeQuoted, typeBare, rest, quoted, curly, corner, bare] = m
+  const line = typeRest ?? typeBare ?? rest ?? bare
+  if (line !== undefined) return line.trim()
   const escaped = typeQuoted ?? quoted
   return escaped !== undefined ? escaped.replace(/\\(["\\])/g, "$1") : (curly ?? corner ?? "")
 }

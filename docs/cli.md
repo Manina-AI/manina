@@ -255,11 +255,26 @@ on this computer sends it. It is one more client too, so the terminal and the pa
 
 `--json` makes a command print its result as JSON. See the [command reference](#commands) for flags and other commands.
 
-With your own steps, the run can type a line that is `type` (in any case) or `输入`, then either a colon (`:` or
-`：`) and the text, or the text in quotes: `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”` or `输入「TEXT」`. Spaces before
-the colon or the quote are allowed, the colon form takes the rest of the line, trimmed, and nothing else may be on
-the line. Other forms, such as `Type TEXT` or the text alone, go as before. When the run types for such a line, it
-takes the text from the line if all of these hold:
+With your own steps, a line can carry the text it types. The line starts with `type` (in any case) or `输入`, then
+one of:
+
+| Form | Types |
+|---|---|
+| `type 你好`, `输入 你好` (a space after the word) | the rest of the line, trimmed |
+| `type: TEXT`, `输入：TEXT` (`:` or `：`) | the rest of the line, trimmed |
+| `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」` | what is inside the quotes, as written (`\"` and `\\` inside `"..."` for a quote and a backslash) |
+
+Nothing else may be on a quoted line (`type "tea" then tap "Search"` is not one), the rest of an unquoted line is all
+typed (`type the city name` types those words), and `输入你好` with no space or colon is not one (it could be
+`输入框`). Other lines, such as the text alone, go as before: the text comes from the planner, which your own steps
+turn off, so such a step is handed back to you. For example:
+
+```text
+tap the search field
+type 今天天气很好
+```
+
+When the run types for such a line, it takes the text from the line if all of these hold:
 
 - the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
   from your line);
