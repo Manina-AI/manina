@@ -762,6 +762,12 @@ export class IPhone implements Device {
       this.gone?.()
       return
     }
+    if (!this.saved.owner && !this.saved.pending && !this.mirroring) {
+      // The first phone, and nothing paired as it: its receiver is no longer announced, as before the window opened
+      // (else the iPhone lists this computer twice beside another phone's receiver). `pair` starts it again.
+      this.stopAir()
+      return
+    }
     if (this.saved.phoneIp || this.saved.mirrors?.length) this.admitKnown()
     else this.air.close()
   }
