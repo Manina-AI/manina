@@ -94,7 +94,7 @@ export function stepText(step: Step): string {
 
 /** One action in columns: its number, the plan line it was for, what was done when that does not say it, and how long looking and acting took. */
 export function stepParts(step: Step): { n: string; text: string; aside: string; time: string } {
-  return { n: String(step.n).padStart(2, "0"), ...stepSaid(step), time: ((step.capture_ms + step.act_ms) / 1000).toFixed(1) + "s" }
+  return { n: String(step.n).padStart(2, "0"), ...stepSaid(step), time: ((step.capture_ms + (step.plan_ms ?? 0) + step.act_ms) / 1000).toFixed(1) + "s" }
 }
 
 /** The line a plan comes under: why it was written, as a person reads it. */

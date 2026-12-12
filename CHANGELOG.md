@@ -8,6 +8,11 @@
 - A run started with `attended` keeps its question open for a client that only polls `GET /runs/:id` (up to 30
   minutes, then it is a no). The answer has `question` (`id`, `prompt`, `action`) and `answerable`; a run that ended
   as `needs` has `answerable: false`.
+- A run that taps two places in turn (A B A B) for one step, or whose actor is unsure of three taps in a row
+  (confidence under 0.5), has the planner look at the screen at once, instead of going on until another check
+  noticed.
+- A step's `capture_ms` is the time to read the screen. The first step's also counted the writing of the first plan
+  (often many seconds), which looked like a slow first frame; that time is now in `plan_ms`.
 - `GET /runs/:id` always has `status`: `running` until the run ends, then how it ended. It used to be missing
   while the run went on. The remote guide (`GET /docs`) lists the real values (`done`, `needs`, `error`, `stopped`,
   `max_steps`).

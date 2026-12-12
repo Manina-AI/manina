@@ -15,7 +15,10 @@ export interface Step {
   op: string
   text?: string
   confidence?: number
+  /** Reading the screen. Before 0.2.15 the first step's also had the first plan's writing in it. */
   capture_ms: number
+  /** Writing a plan before the model chose the action (the first plan, or one for a message), when it took any time. */
+  plan_ms?: number
   act_ms: number
   /** "you" when the person did it. */
   by?: string

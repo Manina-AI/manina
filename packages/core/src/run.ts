@@ -439,6 +439,13 @@ const BACKWARD = 2
 const PRESSED = 4
 /** Actions in a row for one step of the plan before the planner checks the screen. */
 const SAME_STEP = 8
+/**
+ * A tap at a confidence under this is unsure (GUESSING is lower: a guess). An actor that taps two places in turn,
+ * each unsure, changes the screen at every tap, and nothing else here notices it for many steps.
+ */
+const LOW_CONFIDENCE = 0.5
+/** Unsure taps in a row before the planner looks at the screen and writes the rest of the plan from it. */
+const LOW_TAPS = 3
 /** Steps in a row that came back to the screen of two steps before (A B A B A) before it is going back and forth. */
 const BOUNCES = 3
 /** Shares of the screen that differ: from this much it is another page; up to this much, the same page. */
@@ -548,6 +555,10 @@ class Loop {
   /** Taps in a row at about the same place after which the screen stayed the same, and that place. */
   private repeats = 0
   private spot?: { x: number; y: number }
+  /** The last taps in a row (none between them), each with the plan step it was for and whether it was unsure. */
+  private taps: { x: number; y: number; step: string; low: boolean }[] = []
+  /** Taps in a row each at a confidence under LOW_CONFIDENCE. */
+  private lowTaps = 0
   /** Steps in a row the actor was guessing on a screen that stayed the same. */
   /** The step said already, before the run's turn ended. */
   private shown?: Step
@@ -997,6 +1008,8 @@ class Loop {
     } finally {
       this.counts.screen_ms += Date.now() - captureStart
     }
+    // The screen read alone: the first plan, and a message taken up, are planning (plan_ms).
+    const captureMs = Date.now() - captureStart
     this.current = shot
     this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
@@ -1026,6 +1039,7 @@ class Loop {
     // and what it did is in the history.
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) await this.take(fresh, shot)
+    const planning = fresh.length > 0 || !this.plan.plan
     if (!this.plan.plan) {
       let first = await this.planner(shot, { kind: "plan" })
       // The run starts from the Home Screen to open the goal's app (fromHome), and the plan has no line that opens it
@@ -1047,7 +1061,7 @@ class Loop {
       const late = this.o.messages?.() ?? []
       if (late.length > 0) await this.take(late, shot)
     }
-    const captureMs = Date.now() - captureStart
+    const planMs = planning ? Date.now() - captureStart - captureMs : 0
     const actStart = Date.now()
     const debug = process.env.MANINA_DEBUG
     if (debug) {
@@ -1142,7 +1156,7 @@ class Loop {
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
-    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart }
+    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(planMs > 0 ? { plan_ms: planMs } : {}) }
     this.phase = "phone"
     // The text of "other" is the model's own description of that choice ("Something the plan does not cover."), no line of the plan.
     if (answer.stepText && answer.step !== "other") step.text = answer.stepText
@@ -1185,7 +1199,19 @@ class Loop {
     if (there?.action === "tap") step.at = { x: there.x, y: there.y }
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
-    const repeating = bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : ""
+    // Two places tapped in turn, twice (A B A B), for one step of the plan or each tap unsure: the screen may change
+    // at each tap, so nothing above sees it. A plan done in order may tap two keys in turn ("1 + 1 +"), and is left so.
+    const low = there?.action === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
+    this.taps = there?.action === "tap" ? [...this.taps.slice(-3), { x: there.x, y: there.y, step: answer.step, low }] : []
+    this.lowTaps = low ? this.lowTaps + 1 : 0
+    const [a, b, c, d] = this.taps
+    const alternating = !ordered && Boolean(d) && near(a!, c!) && near(b!, d!) && !near(a!, b!) && (this.taps.every((tap) => tap.step === a!.step) || this.taps.every((tap) => tap.low))
+    const unsure = !ordered && this.lowTaps >= LOW_TAPS
+    if (alternating || unsure) {
+      this.taps = []
+      this.lowTaps = 0
+    }
+    const repeating = bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : alternating ? "it is tapping two places in turn" : ""
     // The same place tapped for the same step, PRESSED times in a row, and about to be tapped once more: a button
     // that opens and closes what it opens changes the screen each time, so nothing above sees it (on the real phone,
     // a web page's menu button, 55 times until max_steps).
@@ -1245,6 +1271,19 @@ class Loop {
         more = await this.checkRepeat(shot, step, "round", "Manina has been on one step of the plan for eight actions")
       }
       else if (unsureWait) more = await this.wait()
+      else if (unsure && this.auto) {
+        // Unsure taps in a row: the planner looks at the screen and writes the rest of the plan from it, at once.
+        // With no new plan, the tap is made as it was chosen.
+        const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+        if (next) {
+          this.plan = next
+          this.same = 0
+          this.tried.replan = true
+          this.emit({ type: "plan", plan: next.plan, why: `replanned (Manina was unsure of ${LOW_TAPS} taps in a row)` })
+          step.op = "CHECK"
+          more = true
+        } else more = await this.act(decision, answer, shot, step, line, tag)
+      }
       else {
         if (this.auto && shouldReplan(decision, this.same)) {
           const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
