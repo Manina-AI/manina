@@ -2182,6 +2182,7 @@ export class IPhone implements Device {
     let field: { top: number; bottom: number } | undefined // the line the last part of Chinese composed on
     // A candidate was tapped in this text: from then on Space moves the highlight on instead of taking one.
     let tapped = false
+    let spaced: string | undefined // the candidate last taken with Space
     // ASCII with Chinese next on another keyboard: Ctrl+Space follows, so its last key is seen in first.
     const keyed = (i: number, piece: string) => (pieces[i + 1]?.[0] === "han" && this.keyboardNow !== "pinyin" ? this.keysShown(piece, field) : this.keys(piece))
     for (const [i, [kind, piece]] of pieces.entries()) {
@@ -2232,8 +2233,16 @@ export class IPhone implements Device {
           // Part is in. The rest shows as its letters while it is still being composed; gone, the candidate
           // taken held more than was read of it (an emoji OCR does not see): that extra is deleted and the
           // rest keyed again, once.
-          const shown = tokens.map((token) => token.text).join("").toLowerCase()
+          const shown = tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
           if (!shown.includes(letters(wanted))) {
+            // Read shorter than it was: 今天天气很 read as 今天天气 left only hao composing, and 很好 was taken for the
+            // 很好 still wanted (今天天气很很好, on our test iPhone 15). What is left is the tail still composing.
+            const chars = [...wanted]
+            const tail = chars.slice(1).map((_, i) => chars.slice(i + 1).join("")).find((rest) => shown.includes(letters(rest)))
+            if (tail) {
+              wanted = tail
+              continue
+            }
             mended = true
             await this.input("key backspace")
             await this.input("type " + letters(wanted))
@@ -2261,7 +2270,7 @@ export class IPhone implements Device {
         if (!found) {
           // A PC's text recognition misreads small characters of the bar (王 as 亡), and a Mac's skips the first
           // candidate when it is highlighted (王 for wang on our test 13 Pro, read as nothing): the bar is read again
-          // at twice its size.
+          // by itself (at twice its size on a PC).
           const again = await this.barAgain(tokens)
           found = choose(again, wanted) ?? (single ? chooseChar(again, [...wanted][0]!) : undefined)
           // A run read as other characters of its pinyin is not taken for it: 王悦 was taken for 王玥 on our test phone,
@@ -2299,8 +2308,10 @@ export class IPhone implements Device {
         // phone (iOS 26) Return put in the letters keyed instead ("zhangwei" for 张伟). After a candidate was
         // tapped, Space moves the highlight on instead: from then on each is tapped. An emoji OCR does not
         // read can sit before the first candidate read: then it is tapped, not keyed.
+        spaced = undefined
         if (found.index === 0 && found.token.left < 0.08 && !panel && !tapped) {
           await this.input("key space")
+          spaced = found.token.text
         } else {
           await this.tapAt(Math.round(500 * (found.token.left + found.token.right)), Math.round(500 * (found.token.top + found.token.bottom)))
           tapped = true
@@ -2323,9 +2334,21 @@ export class IPhone implements Device {
     }
     // Not the bar's candidates: 你好 on the bar was taken for the 你好 of "Manina 你好" while its nihao was still
     // letters in the field (on our test iPhone 15), and typing was said to be done.
-    const after = await this.read()
-    const onBar = new Set(candidates(after))
-    let missing = lost(after.filter((t) => !onBar.has(t)))
+    let after = await this.read()
+    const unbarred = (tokens: Token[]) => {
+      const onBar = new Set(candidates(tokens))
+      return tokens.filter((t) => !onBar.has(t))
+    }
+    let missing = lost(unbarred(after))
+    // The Space that took the last candidate was once lost (on our test iPhone 15): its letters still composing, it is
+    // pressed again.
+    const composed = (tokens: Token[]) => tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
+    if (missing.length && spaced && composed(after).includes(letters(spaced))) {
+      await this.input("key space")
+      await Bun.sleep(600)
+      after = await this.read()
+      missing = lost(unbarred(after))
+    }
     const unsure = new Set(this.unsure)
     if (missing.length && this.pc) {
       // A PC's text recognition misreads small characters (王 as 亡): the screen is read again at twice its size. A
