@@ -114,4 +114,8 @@ export type RunEvent =
  * A run's events as clients follow them: the run's own, a question for the person, and what that question was
  * answered (by any client, or with a no when nobody is left to answer or the run is stopped).
  */
-export type ServerEvent = RunEvent | { type: "ask"; id: number; question: string; final?: boolean } | { type: "answered"; id: number; yes: boolean }
+export type ServerEvent =
+  | RunEvent
+  /** `action`: what a yes does, in words (the step, or that the person does it on the phone). */
+  | { type: "ask"; id: number; question: string; final?: boolean; action?: string }
+  | { type: "answered"; id: number; yes: boolean }

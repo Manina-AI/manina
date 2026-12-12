@@ -639,3 +639,21 @@ test("a request refused for what the person can see to (no phone, a phone not re
   const account = await refusing.request("http://127.0.0.1/account", { headers: { Authorization: "Bearer secret" } })
   expect([account.status, ((await account.json()) as { code: string }).code]).toEqual([409, "signed_out"])
 })
+
+test("a question waits for an answer from a client that only polls, and says what a yes does", async () => {
+  script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back", attended: true })
+  let progress = await api.get(`/runs/${id}`)
+  for (let i = 0; i < 100 && progress.phase !== "asking"; i++) {
+    await Bun.sleep(20)
+    progress = await api.get(`/runs/${id}`)
+  }
+  expect(progress).toMatchObject({ status: "running", answerable: true, question: { prompt: "Manina isn't sure: BACK Go back. Do it?", action: "BACK Go back" } })
+  const before = did.length
+  await api.post(`/runs/${id}/answer`, { id: progress.question.id, yes: true })
+  const events = await follow(id)
+  expect(did.slice(before)).toEqual(["back"])
+  expect(events.at(-1)).toMatchObject({ result: { status: "done" } })
+  expect(await api.get(`/runs/${id}`)).toMatchObject({ phase: "ended", answerable: false })
+  expect((await api.get(`/runs/${id}`)).question).toBeUndefined()
+})

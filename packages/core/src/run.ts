@@ -41,9 +41,10 @@ export interface RunOptions {
   /**
    * Asked before an action the actor is unsure of, and when the phone needs the person (false stops the run).
    * Absent: unattended, such a run ends as "needs". `final`: the question is about a step that publishes, sends,
-   * pays or deletes, and only a plain yes should answer it.
+   * pays or deletes, and only a plain yes should answer it. `action`: what would be done on a yes, in words (the
+   * step, or "the person does it on the phone"), for a client that shows it apart from the question.
    */
-  ask?: (question: string, final?: boolean) => Promise<boolean>
+  ask?: (question: string, final?: boolean, action?: string) => Promise<boolean>
   /**
    * How much is done without asking (default "ask"). Other than "ask", it never waits for the person at a step
    * only they can do: that replans once from the screen, then ends as "needs".
@@ -352,9 +353,36 @@ export function asksFirst(goal: string, step: string, mode: Mode, risk?: Risk, w
  * actor was shown it, `written` that line as the planner wrote it, `text` the actor's words for it, `risk` its tag.
  */
 export function finalQuestion(goal: string, mode: Mode, line: string, text: string, written = line, risk?: Risk): string {
-  const finals = [[line, written], [text, text]].filter((seen) => seen.some(isFinalStep)) as [string, string][]
-  const asked = finals.some(([step, as]) => asksFirst(goal, step, mode, risk, as))
+  const finals = [[line, written], [text, text]].filter((seen) => seen.some((words) => isFinalStep(acted(words)))) as [string, string][]
+  const asked = finals.some(([step, as]) => asksFirst(goal, acted(step), mode, risk, acted(as)))
   return asked ? [...new Set(finals.map(([step]) => step))].join(" / ") : ""
+}
+
+/**
+ * What a step says not to do, or to stay where it is: no action of the step. A line like "停留在确认页面，任务完成"
+ * (stay on the confirmation page: done) was asked about, or left for the person, for its word "确认", and "Do not
+ * tap Send, go back" for "Send". Only such clauses are taken out: "在确认页面点击…" is still judged whole, as the
+ * button tapped there may be that one.
+ */
+const NOT_DONE =
+  /(?:不要|别|勿|无需|不用|不必|切勿)再?(?:点击?|按|触碰|提交|支付|付款|发送|发布|删除|下单|购买|确认|操作)[^，,。；;]*|(?:停留|停|保持|留)在[^，,。；;]*|\b(?:do not|don['’]t|never)\s+(?:tap|click|press|touch|submit|pay|send|post|publish|delete|buy|order|purchase|confirm)\b[^,.;]*|\b(?:stay|remain)\s+(?:on|at|in)\b[^,.;]*/gi
+export function acted(step: string): string {
+  return step.normalize("NFKC").replace(NOT_DONE, " ").trim()
+}
+
+/**
+ * A step of a plan that does nothing on the phone: stay where it is, do not tap something, or the task is done
+ * ("停留在确认页面，任务完成", "Stay on this screen", "Do not tap Submit"). Nothing is done for it: it is taken as
+ * the actor saying done, and the screen is checked against the goal. A step that goes on to an action after it
+ * ("不要点广告，点击跳过", "Stay on the list and then tap the first one") is not one.
+ */
+const NO_OP =
+  /^(?:(?:停留|停|保持|留)在|(?:不要|别|勿|无需|不用|不必|切勿)再?(?:点击?|按|触碰|提交|支付|付款|发送|发布|删除|下单|购买|确认|操作|做)|(?:stay|remain)\b|stop (?:here|there|on|at)\b|do(?: not|n['’]t) (?:tap|click|press|touch|submit|pay|send|post|publish|delete|buy|order|purchase|confirm|do|proceed|continue|change)\b|leave (?:it|the (?:page|screen))\b|(?:完成任务|任务完成)[。.!！]?$)/i
+const THEN =
+  /然后|接着|之后|并(?!不)|再(?!次确认)|[，,;；]\s*(?:点|按|输入|打开|开启|关闭|滑|选|返回|进入|搜索|tap|click|press|type|open|turn|toggle|swipe|scroll|select|go|enter|search)|\b(?:then|and (?!do not|don['’]t|never|nothing|wait)\w+)/i
+export function noOpStep(step: string): boolean {
+  const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
+  return NO_OP.test(text) && !THEN.test(text)
 }
 
 /**
@@ -1134,7 +1162,10 @@ class Loop {
     const way = WAY[(/向?([上下左右])滑|swipe\s+(up|down|left|right)\b/i.exec(line)?.slice(1).find(Boolean) ?? "").toLowerCase()]
     const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && (!way || answer.op === way) && this.plannedAt === this.acted && !this.tried.swipe
     if (told) this.tried.swipe = true
-    const decision = told ? decide(answer, 0) : decide(answer)
+    let decision = told ? decide(answer, 0) : decide(answer)
+    // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
+    // actor said done, and the screen is checked against the goal.
+    if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
     // Said done with another op beside it (a tap with the step "done"): it is the check that is made, and shown.
     if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
@@ -1410,9 +1441,9 @@ class Loop {
    * was about: it is taken up before the run goes on, and the answer counts for nothing ("changed"), whether it was
    * yes or no. The run then decides again from the next screen, for the goal as it now stands.
    */
-  private async ask(question: string, final?: boolean): Promise<boolean | "changed"> {
+  private async ask(question: string, final?: boolean, action?: string): Promise<boolean | "changed"> {
     this.ownTextOff = true
-    const yes = await this.o.ask!(question, final)
+    const yes = await this.o.ask!(question, final, action)
     const sent = this.o.messages?.() ?? []
     if (sent.length === 0) return yes
     this.note("a message came while the question waited: the answer is set aside, and the run goes on with the message")
@@ -1436,7 +1467,7 @@ class Loop {
         return true
       }
     }
-    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`))
+    const did = ask && (await this.ask(`Needs you: ${message}. Do it on the phone, then continue?`, false, `the person does it on the phone: ${message}`))
     if (did === "changed") return true
     if (!did) {
       this.end("needs", message, failure)
@@ -1479,7 +1510,7 @@ class Loop {
       if (verdict !== "disputed") {
         this.retried = true
         // No check is left to say it is done: the person, who sees the phone, can. Unattended, it is not done.
-        const done = this.mode === "ask" && this.o.ask && (await this.ask(`Is the goal done? Manina can't confirm it: ${WHY[why]}.`))
+        const done = this.mode === "ask" && this.o.ask && (await this.ask(`Is the goal done? Manina can't confirm it: ${WHY[why]}.`, false, "end the run as done"))
         if (done === "changed") return true
         if (done) {
           this.counts.done_by_person = true
@@ -1530,7 +1561,7 @@ class Loop {
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
       const final = finalQuestion(this.o.goal, this.said.length === 0 ? this.mode : "ask", line, text, tag.written, tag.risk)
       if (final) {
-        const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true))
+        const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true, `${answer.op} ${text || line}`.trim()))
         if (yes === "changed") return true
         if (!yes) {
           this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`, { code: "final_step", stage: "run.decide" })
@@ -1586,7 +1617,7 @@ class Loop {
         if (this.mode === "ask") {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
-          const yes = await this.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`)
+          const yes = await this.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`, false, `${answer.op} ${text}`.trim())
           if (yes === "changed") return true
           if (!yes) {
             this.end("needs", `${WHY.unsure}: ${answer.op} ${text}`, { code: "unsure", stage: "run.decide" })
@@ -1648,7 +1679,7 @@ class Loop {
 
     try {
       if (d.kind === "tap") {
-        const final = irreversibleTap(text || line)
+        const final = irreversibleTap(acted(text || line))
         const tapped = final && this.finals.get(final.key)
         if (final && tapped && (final.money || !screenChanged(tapped, shot))) {
           const why = final.money ? "it places an order or pays, and is tapped once a run" : "the screen has not changed since that tap"
