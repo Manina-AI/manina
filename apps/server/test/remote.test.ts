@@ -224,7 +224,9 @@ test("/onboard/:code serves short-lived credentials + Planner docs, expires with
   expect(onboard.status).toBe(200)
   const md = await onboard.text()
   expect(md).toContain("https://my-mac.tail1234.ts.net")
-  expect(md).toContain("remote-secret")
+  // Written once, for the shell; the examples read it from there.
+  expect(md.split("remote-secret").length - 1).toBe(1)
+  expect(md).toContain('-H "Authorization: Bearer $MANINA_TOKEN"')
   expect(md).toContain("iphone:15pro")
   expect(md).toContain("POST /runs")
 
