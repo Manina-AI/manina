@@ -211,7 +211,8 @@ test("a phone a run is driving is not acted on by hand", async () => {
   gate = new Promise((resolve) => (open = resolve))
   const { id } = await api.post("/runs", { goal: "hold the phone", mode: "always" })
   await expect(api.post("/phones/act", { op: "home" })).rejects.toThrow("another manina run")
-  await expect(api.get("/phones/screen")).rejects.toThrow("another manina run")
+  // a look moves nothing: it is answered under the run, never busy
+  expect((await api.get("/phones/screen")).picture).toBeString()
   expect((await api.get("/phones/screen?phone=android:big")).phone).toBe("android:big")
   gate = undefined
   open()
@@ -263,7 +264,8 @@ test("a tap on a label reads, checks and taps it while the phone is held: nothin
   const statuses: number[] = []
   const phone = readable([[piece("Open", 40, 40), piece("Cancel", 200, 40)]], async (n) => {
     if (n !== 2) return
-    // another client, between the reads: it waits for the phone instead of changing the page under the tap
+    // another client, between the reads: it waits for the phone instead of changing the page under the tap (a
+    // look changes nothing, and is answered)
     statuses.push((await phone.request("POST", "/phones/act", { op: "home" })).status)
     statuses.push((await phone.request("GET", "/phones/screen")).status)
     statuses.push((await phone.request("POST", "/runs", { goal: "go home" })).status)
@@ -272,7 +274,7 @@ test("a tap on a label reads, checks and taps it while the phone is held: nothin
   })
   const done = await phone.tap(" Open ")
   expect([done.status, await done.json()]).toEqual([200, { ok: true, phone: "iphone", text: "Open", x: 40, y: 40 }])
-  expect([statuses, phone.inputs]).toEqual([[409, 409, 409, 409], []])
+  expect([statuses, phone.inputs]).toEqual([[409, 200, 409, 409], []])
   // two looks that agree (on an iPhone the second is the last before the pointer moves), and one of the picture
   // with the pointer there
   expect([phone.reads(), phone.taps]).toEqual([3, ["exact 40 40"]])
@@ -486,10 +488,13 @@ test("a run says how far it is, and a question about it is answered beside it, f
     // it waits on a question: nothing more happens on the phone until that is answered
     const before = did.length
     const progress = await api.get(`/runs/${id}`)
-    expect(progress).toMatchObject({ id, goal: "go back twice", phone: "test phone", phase: "asking", plan: "1. Go back\n2. Go back again", asking: { id: ask.id }, steps: [{ n: 1, op: "BACK", text: "Go back" }] })
+    expect(progress).toMatchObject({ id, goal: "go back twice", phone: "test phone", status: "running", phase: "asking", plan: "1. Go back\n2. Go back again", asking: { id: ask.id }, steps: [{ n: 1, op: "BACK", text: "Go back" }] })
     expect(await api.post(`/runs/${id}/ask`, { question: " how far are you? " })).toEqual({ answer: "one step done, one to go", model: "test/seer", sawScreen: true })
     // the question changed nothing: the run still waits on the same thing, and the phone was not touched
     expect((await api.get(`/runs/${id}`)).asking.id).toBe(ask.id)
+    // asked for, the last picture the run read comes with it
+    const { screen } = await api.get(`/runs/${id}?include_screen=1`)
+    expect([Buffer.from(screen.picture, "base64").subarray(0, 2), screen.width > 0]).toEqual([Buffer.from([0xff, 0xd8]), true])
     expect(did.length).toBe(before)
     await api.post(`/runs/${id}/answer`, { id: ask.id, yes: false })
   })
@@ -514,6 +519,7 @@ test("a run says how far it is, and a question about it is answered beside it, f
   // after its end the picture is let go
   expect(first.asked[1]!.image).toBeUndefined()
   expect(await api.get(`/runs/${id}`)).toMatchObject({ phase: "ended", status: "needs", steps: [{ n: 1 }, { n: 2 }] })
+  expect((await api.get(`/runs/${id}?include_screen=1`)).screen).toBeUndefined()
   expect(api.get("/runs/nothing")).rejects.toThrow("no such run")
   answerer = undefined
 })

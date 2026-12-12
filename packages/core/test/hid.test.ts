@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, keyboardUp, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { codeOf } from "../src/stats.ts"
 
@@ -162,6 +162,10 @@ interface Sim {
   /** The last key of ASCII typed lands only when the screen is next looked at or another key comes: after a
    * Ctrl+Space sent at once, on the keyboard it went to. */
   lag?: boolean
+  /** How OCR reads a candidate of the bar, when not as it is (今天天气很 read as 今天天气). */
+  misread?: Record<string, string>
+  /** After the first Space that takes a candidate, this many looks still show the screen from before it. */
+  staleAfterSpace?: number
 }
 
 /**
@@ -193,7 +197,8 @@ function typist(o: Sim = {}) {
         each.push(box(word, left, right))
         left = right + 0.04
       }
-      read.push(box(group.replaceAll("|", ""), start, left - 0.04))
+      const seen = group.replaceAll("|", "")
+      read.push(box(o.misread?.[seen] ?? seen, start, left - 0.04))
     }
     return { each, read }
   }
@@ -213,9 +218,19 @@ function typist(o: Sim = {}) {
     state.pending = ""
     if (key) typeText(key), state.version++
   }
+  let shown: Token[] = []
+  let stale = 0
   const look = (): Token[] => {
     flush()
     state.reads++
+    if (stale > 0) {
+      stale--
+      return shown
+    }
+    shown = fresh()
+    return shown
+  }
+  const fresh = (): Token[] => {
     const text = state.field + state.composing
     const shown = o.ocr ? o.ocr(text) : text
     return [
@@ -246,7 +261,10 @@ function typist(o: Sim = {}) {
       if (!state.composing) state.field += line === "key enter" ? "\n" : " "
       else if ((o.rawEnter && line === "key enter") || (o.rawSpace && line === "key space")) (state.field += state.composing), (state.composing = "")
       else if (state.short && state.lit <= 0) take(...state.short), (state.short = undefined)
-      else take(bar()[Math.max(state.lit, 0)]?.text)
+      else {
+        if (o.staleAfterSpace) (stale = o.staleAfterSpace), (o.staleAfterSpace = 0)
+        take(bar()[Math.max(state.lit, 0)]?.text)
+      }
     } else if (line === "click") {
       const on = (t: Token) => t.left <= state.x && state.x <= t.right && t.top <= state.y && state.y <= t.bottom
       if (state.panel) {
@@ -500,4 +518,25 @@ test("the space bar's mark is told by its shape, at any size and place in the co
   expect(spaceMark(spaceBar(720, 1558, { left: 0.7, top: 0.893, wide: 12, high: 29, strokes: 1 }, [70, 35, 150]))).toBe("english")
   // No mark in the bar: not known, so the keyboard is asked by typing.
   expect(spaceMark(spaceBar(718, 1560))).toBeUndefined()
+})
+
+test("a candidate read shorter than it was, on a late picture after the Space, is not typed twice", () =>
+  quick(async () => {
+    // 今天天气很 read as 今天天气, and the first look after the Space still the one from before it (our test iPhone 15).
+    const bars = { jintiantianqihenhao: ["今天天气很", "今天天气", "今天"], hao: ["好", "号"], henhao: ["很好", "很"], hen: ["很", "恨"] }
+    for (const pc of [false, true]) {
+      const run = typist({ bars, misread: { 今天天气很: "今天天气" }, staleAfterSpace: 1 })
+      // Before: the late picture showed jintiantianqihenhao still composing, and the field came to 今天天气很很好.
+      if (pc) Object.assign(run.phone, { pc: true, pcLook: async () => "pinyin" })
+      await run.phone.type("今天天气很好")
+      expect([pc, run.state.field]).toEqual([pc, "今天天气很好"])
+    }
+  }))
+
+test("on a PC the read-back finds a run only in order: every character read, but doubled, is not it", () => {
+  expect(nearly("今天天气很好", new Set()).test("今天天气很很好")).toBe(false)
+  expect(nearly("今天天气很好", new Set()).test("Q今天天气很好")).toBe(true)
+  // 亡 for 王, and 玥 placed by the model and read as 明.
+  expect(nearly("王玥", new Set(["玥"])).test("亡明")).toBe(true)
+  expect(nearly("王悦", new Set()).test("王玥")).toBe(false)
 })

@@ -465,7 +465,9 @@ export function createApp(options: AppOptions) {
     const { phone, device } = await pickOne(resolvePhoneFor(c, c.req.query("phone")))
     const signal = c.req.raw.signal
     signal.throwIfAborted()
-    using held = await runs.hold(device)
+    // Only a look: it moves nothing, so it never waits for a run or a command on the phone, and reads the latest
+    // frame under them. A phone nothing has is held while it is read, and checked first as any use of it is.
+    using held = runs.holding(device.id) ? undefined : await runs.hold(device)
     signal.throwIfAborted()
     const view = await makeView(await device.frame(signal))
     const text = c.req.query("text") ? await readView(view, signal, device) : undefined
@@ -675,7 +677,13 @@ export function createApp(options: AppOptions) {
   app.get("/runs", (c) => c.json({ runs: runs.going() }))
   // A message changes the task from the run's next step on. It is never an answer to a question the run asked.
   app.post("/runs/:id/message", async (c) => c.json({ waiting: runs.message(liveRun(c.req.param("id")), messageBody.parse(await jsonBody(c)).text) }))
-  app.get("/runs/:id", (c) => c.json(runs.progress(liveRun(c.req.param("id")))))
+  // With ?include_screen=1, the last picture of the screen the run read (none once it has ended).
+  app.get("/runs/:id", (c) => {
+    const live = liveRun(c.req.param("id"))
+    const progress = runs.progress(live)
+    const screen = c.req.query("include_screen") && runs.screen(live)
+    return c.json(screen ? { ...progress, screen } : progress)
+  })
   // A question about a run, answered by a model call of its own from what the run has done and last saw. The
   // run is not paused and gets nothing of it, and the phone is not read again: the actor may count its calls.
   app.post("/runs/:id/ask", async (c) => {

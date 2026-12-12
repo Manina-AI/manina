@@ -148,9 +148,23 @@ export interface Progress {
   phase: "planning" | "acting" | "asking" | "ended"
   asking?: { id: number; question: string; final?: boolean }
   seconds: number
-  /** How it ended, once it has. */
-  status?: RunStatus
+  /**
+   * "running" until it ends (whatever `phase` says), then how it ended: done, needs, error, stopped or max_steps.
+   * Always there; a server before 0.2.15 sent it only once the run had ended.
+   */
+  status: RunStatus | "running"
   text?: string
+}
+
+/**
+ * GET /runs/:id?include_screen=1 adds `screen`: the last picture of the screen the run read (base64 JPEG), and its
+ * size in its own pixels. Absent before the first look and once the run has ended. To tap by hand, take places
+ * from GET /phones/screen, whose picture may be of another size.
+ */
+export interface RunScreen {
+  picture: string
+  width: number
+  height: number
 }
 
 /**
