@@ -85,6 +85,20 @@ export class Pointer {
     return this.send(2, Uint8Array.of(this.held, int8(dx), int8(dy), int8(wheel), int8(pan)))
   }
 
+  /**
+   * A report that goes down (a button, a key) and fails: it may have reached the phone all the same (an ACK that
+   * timed out), so one report that lets go is sent before the error is thrown. Without it the next move carried the
+   * button down, a drag the phone kept after Manina had stopped. Its own failure does not hide the first error.
+   */
+  private async lettingGo(down: Promise<void>, up: () => Promise<void>) {
+    try {
+      await down
+    } catch (error) {
+      await up().catch(() => {})
+      throw error
+    }
+  }
+
   private async release() {
     clearTimeout(this.timer)
     this.timer = undefined
@@ -108,7 +122,7 @@ export class Pointer {
   }
 
   private async stroke(report: 1 | 3, data: Uint8Array, ms: number) {
-    await this.send(report, data)
+    await this.lettingGo(this.send(report, data), () => this.send(report, new Uint8Array(data.length)))
     try {
       await Bun.sleep(ms)
     } finally {
@@ -132,7 +146,7 @@ export class Pointer {
       const [dx = 0, dy = 0, speed = 10] = command === "flick" ? numbers(arg, 2, 3) : []
       clearTimeout(this.timer)
       this.held = 1
-      await this.mouse()
+      await this.lettingGo(this.mouse(), () => this.release())
       if (command === "press_for") this.timer = setTimeout(() => void this.release().catch(() => {}), delay)
       else if (command === "click" || command === "flick") {
         try {

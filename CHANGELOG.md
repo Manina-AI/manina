@@ -13,6 +13,9 @@
   SHA-256) into Manina's config directory, and every Manina command uses that adb when none is on the PATH.
   `manina doctor`, the first steps in `manina` and the page say the next step for an Android phone: get adb, turn on
   USB debugging, tap Allow on the phone's prompt, or plug it in again.
+- On an iPhone, a click, press or key whose first report the phone refused or did not acknowledge is let go at once
+  (one report with nothing held) before the error comes back. The next move carried the button down, a drag the
+  phone could keep after Manina had stopped. Reported in #307.
 - On Android, a swipe is a flick that goes over half the screen and lifts still moving, so a full-screen video
   feed turns to the next video (it sprang back from every swipe on our test phone), and a list moves about one screen
   per swipe instead of under half of one.
