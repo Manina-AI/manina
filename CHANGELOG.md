@@ -8,6 +8,7 @@
 - Runs: the check before a run ends as done takes a page of the name the goal says for it only when it is the page the goal means. On our test phone, Settings' search led to Privacy & Security > Bluetooth, and "open the Bluetooth page" ended there as done.
 - iPhone typing on a PC: 玥, which the PC reads as 明 or 圳 (neither is a "yue" candidate), is confirmed when the field reads the text in place, so `type` says ok instead of "not confirmed" or an error; and a run does not type again a text the screen already shows.
 - `tap --text` on an iPhone: a pointer stopped within a quarter of the label's height above or below it is on it (it stopped 1.5 pixels below "Bluetooth" and nothing was tapped).
+- `manina doctor`: when an older Google or Apple sign-in cannot reach Google, the hint says to run `manina login`, not to check the network.
 
 ## 0.2.17 · 2026-12-13
 
