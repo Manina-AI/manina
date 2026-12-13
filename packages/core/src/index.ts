@@ -27,6 +27,7 @@ export { BLUETOOTH_NAME, iphoneHost, THIS_COMPUTER } from "./device/iphone/host.
 export { InputError } from "./device/iphone/hid.ts"
 export { browseAirPlay } from "./device/iphone/bonjour.ts"
 export { allowReceiverRule, receiverProgram, receiverRule, receiverRuleCommand, type ReceiverFirewall } from "./device/iphone/firewall.ts"
-export { describeOthers, runningManinas, stopCommand, type OtherManina } from "./device/iphone/others.ts"
+export { describeOthers, maninasNow, runningManinas, stopCommand, type OtherManina } from "./device/iphone/others.ts"
+export { keptPids } from "./device/iphone/keep.ts"
 export * from "./stats.ts"
 export { describeFailure, errorClass, unreachable, UnreachableError } from "./failure.ts"

@@ -17,6 +17,7 @@ import { skillCommand } from "./skill.ts"
 import { serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
+import { restart } from "./restart.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -116,6 +117,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   telemetry internal [on | off]    show or change the test-machine flag for this computer
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
+  serve --restart                  start it again now; an iPhone that mirrors goes on mirroring (on a Mac)
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   remote setup [--phone P]         expose this computer's phones to remote agents via Tailscale Serve and print a short-lived
@@ -213,6 +215,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           out.print({ stopped }, stopped ? "The server has stopped." : "The server is not running.")
           return 0
         }
+        if (args.includes("--restart")) return await restart(out)
         if (args.includes("--ensure")) {
           // For a program that is a client without being this one: the server is started
           // when it is not running, and where it is and its token are printed, as JSON, for that program alone.

@@ -15,10 +15,11 @@ const publicKey = (type: "ed25519" | "x25519", bytes: Uint8Array) =>
   createPublicKey({ key: Buffer.concat([Buffer.from(type === "ed25519" ? "302a300506032b6570032100" : "302a300506032b656e032100", "hex"), bytes]), format: "der", type: "spki" })
 
 /** A receiver on its own identity, and a way to wait for its next event of a kind. */
-function receiver() {
+function receiver(adopt?: { socket: string; pid: number; fallback: () => void }) {
   const events: AirPlayEvent[] = []
   let wake = () => {}
   const air = new AirPlay({
+    ...(adopt ? { adopt } : {}),
     program: nativePath(program!),
     name: "Manina Protocol Test",
     identity: "02:00:00:00:AE:01",
@@ -67,6 +68,24 @@ async function rtsp(host: string, port: number) {
   }
   return { request, close: () => socket.destroy() }
 }
+
+test.skipIf(!built || process.platform === "win32")("a receiver kept by a server that goes is taken over by the next one, still listening on its port", async () => {
+  const first = receiver()
+  const { port } = await first.next("ready")
+  const pid = first.air.pid!
+  const socket = join(mkdtempSync(join(tmpdir(), "manina-")), "r.sock")
+  await first.air.stop({ seconds: 5, socket })
+  let fell = false
+  const second = receiver({ socket, pid, fallback: () => (fell = true) })
+  try {
+    expect((await second.next("ready")).port).toBe(port)
+    expect([fell, second.air.kept, second.air.pid]).toEqual([false, true, pid])
+  } finally {
+    await second.air.stop()
+  }
+  // Ended with the server that took it over: nothing is left to take over.
+  expect(() => process.kill(pid, 0)).toThrow()
+})
 
 test.skipIf(!built)("the receiver pairs with a sender over RTSP", async () => {
   const { air, next } = receiver()

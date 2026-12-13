@@ -5,6 +5,8 @@
 /** A Manina process that is not this server's. */
 export interface OtherManina {
   pid: number
+  /** Its parent's pid: whether it was a server's own helper. */
+  ppid?: number
   what: "server" | "radio" | "video" | "receiver"
   /** The program's path, and its version when the path names one (`…/versions/0.2.6/…`). */
   path: string
@@ -53,14 +55,14 @@ export function otherManinas(listing: string, self: number): OtherManina[] {
     return false
   }
   const found: OtherManina[] = []
-  for (const { pid, command } of rows) {
+  for (const { pid, ppid, command } of rows) {
     if (ownTree.has(pid) || startedBySelf(pid)) continue
     const what = kind(command)
     if (!what) continue
     const path = (/^"([^"]+)"/.exec(command)?.[1] ?? command.split(/\s+/)[0])!
     const version = /[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/]*)[\\/]/.exec(command)?.[1]
     const identity = what === "receiver" ? /\s(02(?::[0-9a-f]{2}){5})\s/i.exec(command)?.[1]?.toLowerCase() : undefined
-    found.push({ pid, what, path, ...(version ? { version } : {}), ...(identity ? { identity } : {}) })
+    found.push({ pid, ppid, what, path, ...(version ? { version } : {}), ...(identity ? { identity } : {}) })
   }
   return found
 }
@@ -106,6 +108,11 @@ function readNow(): string {
 export async function runningManinas(self = process.pid): Promise<OtherManina[]> {
   const text = fresh() ?? (await (pending ??= read().finally(() => (pending = undefined))))
   return otherManinas(text, self)
+}
+
+/** The same, listed now rather than a few seconds ago: whether processes that were asked to end have. */
+export async function maninasNow(self = process.pid): Promise<OtherManina[]> {
+  return otherManinas(await read(), self)
 }
 
 /** The one command that stops them. */

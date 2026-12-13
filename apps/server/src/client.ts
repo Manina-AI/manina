@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
 import { openSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, VERSION, type Way } from "@manina/core"
+import { configDir, keptPids, maninasNow, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
@@ -91,12 +91,21 @@ async function start(): Promise<ServerInfo> {
   if (info) return info
   const old = await alive(readServerInfo())
   if (old && (await busy(old))) return old
+  return replace(old)
+}
+
+/**
+ * Start a new server in place of `old` (or of none). What the old one did in the background goes on: one that ran
+ * schedules is started with them, by the installed service when it was the service's (it ended cleanly, so the
+ * service would not start it again before the next login). `keep`: see `stopServer`.
+ */
+async function replace(old: ServerInfo | undefined, keep = false): Promise<ServerInfo> {
   const service = old?.schedules && servicePid() === old.pid
   // A Windows scheduled task that keeps the server is started (or waited for) in place of a server of this command's
   // own: that one would run next to the task's, and the two would fight for the Bluetooth radio.
   const task = service ? undefined : serverTask()
   if (!service && !task && sshWithoutTerminal()) throw new Error("no Manina server is running, and one started from this ssh session would run outside the PC's desktop session: start `manina serve` on the PC, or set MANINA_START_SERVER=1 to start it from here anyway")
-  if (old) await stopServer()
+  if (old) await stopServer(keep)
   if (service) installService(serveCommand(true))
   else if (task) {
     // Looked at again once an old server is gone: it may have been the task's.
@@ -107,6 +116,7 @@ async function start(): Promise<ServerInfo> {
     Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", log, log], detached: true, windowsHide: true }).unref()
   }
   // A task's server can take longer: the task starts a shell that starts it.
+  let info: ServerInfo | undefined
   for (let i = 0; i < (task ? 600 : 100); i++) {
     await Bun.sleep(100)
     if ((info = await current())) return info
@@ -114,19 +124,41 @@ async function start(): Promise<ServerInfo> {
   throw new Error(task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log` : `the manina server did not start: see ${join(configDir(), "server.log")}`)
 }
 
+/**
+ * Start the server again now, whatever its version (`manina serve --restart`): the old one is gone, with its
+ * helpers, before the new one starts. The receiver of an iPhone that mirrors is kept running for the new one, which
+ * takes it over: the phone mirrors on, and nothing is chosen again on it.
+ */
+export function restartServer(): Promise<ServerInfo> {
+  return alone(async () => replace(await alive(readServerInfo()), true))
+}
 /** The running server, if there is one. */
 export function running(): Promise<ServerInfo | undefined> {
   return alive(readServerInfo())
 }
 
-/** Ask the running server to end, and wait until it has. False when none was running; it throws when it stays. */
-export async function stopServer(): Promise<boolean> {
+/**
+ * Ask the running server to end, and wait until it has, with the helpers it started (Bluetooth, video, receivers).
+ * False when none was running; it throws when one stays. `keep`: the receiver of an iPhone that mirrors is left
+ * running for the next server (`restartServer`), and is the one thing that stays.
+ */
+export async function stopServer(keep = false): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
-  await new Connection(endpoint(info), statsHeaders()).post("/shutdown", {}, AbortSignal.timeout(2000)).catch(() => {})
+  const helpers = (await maninasNow()).filter((o) => o.ppid === info.pid)
+  await new Connection(endpoint(info), statsHeaders()).post("/shutdown", keep ? { keep } : {}, AbortSignal.timeout(2000)).catch(() => {})
   // Its process is what has to be gone: a server that is slow to answer is still there.
   for (let i = 0; i < 100 && exists(info.pid); i++) await Bun.sleep(100)
   if (exists(info.pid)) throw new Error(`the manina server did not end (pid ${info.pid})`)
+  // Its helpers end with it (a receiver left behind would be listed twice on the phone, a radio would hold the
+  // Bluetooth name), but for the receivers it kept.
+  const stays = () => {
+    const kept = new Set(keptPids())
+    return helpers.filter((o) => exists(o.pid) && !kept.has(o.pid))
+  }
+  for (let i = 0; i < 50 && stays().length; i++) await Bun.sleep(100)
+  const left = stays()
+  if (left.length) throw new Error(`the manina server ended, but not its ${left.map((o) => `${o.what} (pid ${o.pid})`).join(", ")}`)
   return true
 }
 

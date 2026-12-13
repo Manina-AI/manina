@@ -11,6 +11,7 @@ import { logLine } from "../../log.ts"
 import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
+import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
@@ -436,7 +437,11 @@ export class IPhone implements Device {
   private keyName = "airplay.pem"
   private helper: string
   private radio: RadioView
-  private air: Pick<AirPlay, "admit" | "close" | "stop">
+  private air: Pick<AirPlay, "admit" | "close" | "stop"> & { pid?: number }
+  /** What became of a receiver the server before this one kept (`keptReceiver`). */
+  private receiverKept?: "taken" | "replaced"
+  /** The receiver program as it was when the receiver running now started (`keepReceiver`). */
+  private airStamp?: Stamp
   private video: Video
   private pointer: Pointer
   /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
@@ -560,8 +565,19 @@ export class IPhone implements Device {
    * first: two of them would make Bonjour rename this one "Manina (2)", which the phone then has to find.
    */
   private startAir(): AirPlay {
-    endStaleReceivers(this.saved.identity)
-    return new AirPlay({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity })
+    const identity = this.saved.identity
+    const options = { ...this.airOptions!, name: this.receiver, identity }
+    // One the server before this one kept running for this one (`stop(true)`): taken over, so the phone mirrors on.
+    const { kept, replaced } = canKeep() && process.env.NODE_ENV !== "test" ? keptReceiver(identity, options.program) : {}
+    this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
+    if (kept) {
+      this.airStamp = { size: kept.size, mtimeMs: kept.mtimeMs }
+      const fallback = () => ((this.receiverKept = undefined), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
+      return new AirPlay({ ...options, adopt: { socket: kept.socket, pid: kept.pid, fallback } })
+    }
+    endStaleReceivers(identity)
+    this.airStamp = stamp(options.program)
+    return new AirPlay(options)
   }
 
   /** The receiver stopped: none is announced until the phone pairs again. */
@@ -708,6 +724,7 @@ export class IPhone implements Device {
       keyboard: radio.ready,
       stage: this.checkNote || radio.stage,
       mirroring: this.mirroring,
+      ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
       // A mirroring session began and ended in this server; else one before it started (its address is known).
       ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
@@ -832,14 +849,20 @@ export class IPhone implements Device {
     if (others) this.gone?.()
   }
 
-  async stop(): Promise<void> {
+  /**
+   * With `keep` (the server starts again at once: `manina serve --restart`), a receiver the phone mirrors to is left
+   * running for the next server to take over (`startAir`), and the mirroring goes on.
+   */
+  async stop(keep = false): Promise<void> {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     clearInterval(this.pairingCheck)
     // Nothing is left held on the phone (a button down stayed down after the server ended): after the command in
     // hand, a second and a half at most. The Mac helper sends the same again as it ends.
     if (this.radio.status.ready) await Promise.race([this.input("reset").catch(() => {}), Bun.sleep(1500)])
-    await Promise.all([this.radio.stop(), this.air.stop(), this.video.stop()])
+    const pid = keep && canKeep() && this.mirroring && this.airStamp ? this.air.pid : undefined
+    const kept = pid ? keepReceiver(this.saved.identity, pid, this.airOptions!.program, this.airStamp!) : undefined
+    await Promise.all([this.radio.stop(), this.air.stop(kept), this.video.stop()])
   }
 
   /**
