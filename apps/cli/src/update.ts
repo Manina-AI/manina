@@ -5,7 +5,10 @@
 // leaves the version in use as it was. One update at a time (update.lock). No package manager is involved.
 //
 // And the line that says, after each command at a terminal while one is out, that there is a newer release; the
-// interface (`manina`) and `manina doctor` say it too. GitHub is asked about once a day (doctor asks each time).
+// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well: once a day, an
+// `update` field in --json output and a line in an MCP tool's result (updateHint); and while one is out, an `update`
+// field in the server's GET /devices.
+// GitHub is asked about once a day (doctor asks each time).
 // What asks GitHub which release is the newest carries nothing but a user agent that says "manina": no account,
 // device or use. It is off with MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
 
@@ -14,6 +17,7 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
+import type { UpdateHint } from "@manina/contracts"
 import { configDir, VERSION, writePrivate } from "@manina/core"
 import { compiled } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
@@ -458,8 +462,11 @@ function parsed(text: string): any {
   }
 }
 
-/** update-check.json in the config dir: when GitHub was last asked, and the newest release it named. */
-type Check = { checked?: number; latest?: string }
+/**
+ * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; and when the
+ * hint (updateHint) was last given on each way that is not a terminal.
+ */
+type Check = { checked?: number; latest?: string; hinted?: Partial<Record<HintWay, number>> }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -494,8 +501,11 @@ export function updateCheckOn(env: Env, isCompiled: boolean): boolean {
  */
 export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
   if (!o.tty || o.json || !updateCheckOn(o.env, o.compiled)) return false
-  return !["update", "doctor", "serve", "version", "--version", "help", "-h", "--help", CHECK].includes(args[0] ?? "")
+  return !SAYS_ITSELF.includes(args[0] ?? "")
 }
+
+/** The commands that say the version themselves, or the server: no line or hint after them. */
+const SAYS_ITSELF = ["update", "doctor", "serve", "version", "--version", "help", "-h", "--help", CHECK]
 
 /** A newer release than this one: its version, what gets it (`command`, and said as a step), and the line that says so. */
 export type Newer = { latest: string; current: string; command: string; step: string; line: string }
@@ -533,6 +543,41 @@ export function updateNotice(args: string[], json: boolean, o: Parameters<typeof
     const newer = newerRelease(o)
     if (newer) (o.say ?? ((line) => process.stderr.write(line + "\n")))(newer.line)
   } catch {}
+}
+
+/** The ways a command's answer reaches an agent or a program instead of a person at a terminal. */
+export type HintWay = "json" | "mcp"
+
+/** The hint `newer` is, as it is given in --json output, MCP results and the server's GET /devices. */
+export const hintOf = (newer: Newer): UpdateHint => ({ latest: newer.latest, current: newer.current, command: newer.command, message: newer.line })
+
+/**
+ * The hint about a newer release for whoever reads a command's answer instead of a person at a terminal (--json,
+ * MCP): at most once a day on each `way`, so an agent hears of it without it in every answer. It comes from what
+ * newerRelease knows (the daily check): nothing is asked here, and nothing waits. Not after the commands that say
+ * the version themselves (noticeWanted's), and not when releases are not looked for.
+ */
+export function updateHint(way: HintWay, args: string[] = [], o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
+  try {
+    if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
+    const newer = newerRelease(o)
+    if (!newer) return undefined
+    const file = o.file ?? checkFile()
+    const now = o.now ?? Date.now()
+    const hinted = readCheck(file).hinted
+    const last = hinted && typeof hinted === "object" ? hinted[way] : undefined
+    if (typeof last === "number" && last <= now && now - last < DAY_MS) return undefined
+    // Given only when noted: else it would come with every answer.
+    return noteCheck(file, { hinted: { ...(hinted && typeof hinted === "object" ? hinted : {}), [way]: now } }) ? hintOf(newer) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** For the server's GET /devices: the newer release, each time while one is out (a program reads it, not a person). */
+export function serverUpdate(o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
+  const newer = newerRelease(o)
+  return newer && hintOf(newer)
 }
 
 function askInBackground(): void {

@@ -9,13 +9,33 @@ export const colors = (stream: { isTTY?: boolean }): boolean => Boolean(stream.i
 /** `text` in a signal's color (theme.ts) when `on`, else as it is. Plain output keeps to the 16 basic colors. */
 export const paint = (color: "good" | "turn" | "bad", text: string, on: boolean): string => (on ? `\x1b[${tone[color].ansi}m${text}\x1b[39m` : text)
 
+let hint: (() => unknown) | undefined
+
+/**
+ * What goes beside `status` and `data` as `update` in --json output when there is something to say: a newer
+ * release (update.ts). Asked for by each answer, so what it gives is spent only when written.
+ */
+export function hintWith(give: (() => unknown) | undefined): void {
+  hint = give
+}
+
+/** `update` for a JSON answer, when there is one. */
+function hinted(): { update?: unknown } {
+  try {
+    const update = hint?.()
+    return update === undefined ? {} : { update }
+  } catch {
+    return {}
+  }
+}
+
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {
   constructor(readonly json: boolean) {}
 
   /** The command's result: `data` as JSON with --json, else the text. */
   print(data: unknown, text: string): void {
-    if (this.json) console.log(JSON.stringify({ status: "ok", data }))
+    if (this.json) console.log(JSON.stringify({ status: "ok", data, ...hinted() }))
     else if (text) console.log(printable(text))
   }
 
@@ -33,7 +53,7 @@ export class Output {
     const message = error instanceof Error ? error.message : String(error)
     // The server's failure code (no_phone, busy, signed_out...) when it gave one, so a script need not read the words.
     const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : undefined
-    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), data }))
+    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), data, ...hinted() }))
     // Only the name is red: the message is what to read, and often says what to do next.
     else console.error(paint("bad", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1

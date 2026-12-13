@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An agent hears of a newer release too: the line after a command was for a terminal only, so `--json`, `manina mcp`
+  and the server's API never said one was out. Once a day, `--json` output carries an `update` field
+  (`latest`, `current`, `command`, `message`) and an MCP tool's result ends with the line; `GET /devices` has the
+  `update` field while one is out. All of it comes from the daily check: nothing waits for it.
 - iPhone on Windows: the firewall rule that lets the iPhone's screen in to the receiver is made by the server as an
   iPhone pairs, or connects over Bluetooth without mirroring, whichever way it is connected: /connect in `manina`,
   the page and agents got none before, only `manina iphone pair` did, so a PC set up from npm (a new receiver for each

@@ -8,6 +8,7 @@ import { commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
 import { ran } from "./ran.ts"
 import { runFailure } from "./tasks.ts"
+import { updateHint } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
 // call is the same command line `main` runs (the same phone chosen, the same checks and the same errors), with its
@@ -274,8 +275,21 @@ export type ToolResult = { content: Content[]; isError?: boolean }
 
 let shots = 0
 
-/** One tool call: the tool's command line, run, and what it answered as the tool's result. */
-export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void): Promise<ToolResult> {
+/**
+ * One tool call: the tool's command line, run, and what it answered as the tool's result; with `hint`'s line (a
+ * newer release, once a day) as a text of its own after the answer, when it has one.
+ */
+export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void, hint?: () => string | undefined): Promise<ToolResult> {
+  const result = await answerTool(name, input, command, onLine)
+  let line: string | undefined
+  try {
+    line = hint?.()
+  } catch {}
+  if (line) result.content.push({ type: "text", text: line })
+  return result
+}
+
+async function answerTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void): Promise<ToolResult> {
   const tool = TOOLS.find((t) => t.name === name)
   if (!tool) throw Object.assign(new Error(`unknown tool ${JSON.stringify(name)}`), { rpc: -32602 })
   const failed = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true })
@@ -320,7 +334,7 @@ type Message = { jsonrpc?: string; id?: string | number | null; method?: string;
  * Serve MCP: one JSON-RPC message a line from `lines`, each answer to `send`. Calls run side by side, as two
  * commands in two terminals would; it ends with its input.
  */
-export async function serveMcp(lines: AsyncIterable<string>, send: (message: object) => void, command: Command): Promise<void> {
+export async function serveMcp(lines: AsyncIterable<string>, send: (message: object) => void, command: Command, hint?: () => string | undefined): Promise<void> {
   const going = new Set<Promise<void>>()
   const answer = (id: Message["id"], result: object) => send({ jsonrpc: "2.0", id, result })
   const refuse = (id: Message["id"], code: number, message: string) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } })
@@ -342,7 +356,7 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
         const token = (params._meta as { progressToken?: unknown } | undefined)?.progressToken
         let progress = 0
         const onLine = token === undefined ? undefined : (text: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++progress, message: text } })
-        answer(id, await callTool(params.name, params.arguments, command, onLine))
+        answer(id, await callTool(params.name, params.arguments, command, onLine, hint))
       } else refuse(id, -32601, `no method ${JSON.stringify(method)}`)
     } catch (error) {
       const rpc = (error as { rpc?: number }).rpc
@@ -368,10 +382,16 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
   await Promise.allSettled([...going])
 }
 
+/** The line a tool result ends with, once a day, while a newer release is out (the agent can tell the person). */
+export function mcpHint(o?: Parameters<typeof updateHint>[2]): string | undefined {
+  const hint = updateHint("mcp", [], o)
+  return hint && `${hint.message}. Nothing has to wait for it: tell the person when it suits.`
+}
+
 /** `manina mcp`: serve on stdin and stdout until stdin ends. */
 export async function mcp(command: Command): Promise<void> {
   // Whatever else would print to stdout (a command's own console.log) goes to stderr: stdout is the protocol's.
   console.log = console.error
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
-  await serveMcp(lines, (message) => void process.stdout.write(JSON.stringify(message) + "\n"), command)
+  await serveMcp(lines, (message) => void process.stdout.write(JSON.stringify(message) + "\n"), command, mcpHint)
 }

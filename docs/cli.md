@@ -547,10 +547,10 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). Once a day, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` (the same line ends an MCP tool's result, and the server's `GET /devices` has the `update` field while one is out) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
-| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line about one |
+| `MANINA_NO_UPDATE_CHECK=1` | no daily check for a newer release, and no line or `update` field about one |
 
 ## Advanced: models of your own
 
