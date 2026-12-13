@@ -1,7 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.2.17 · 2026-12-13
 
+- iPhone on Windows: the PC pairs with the iPhone by itself. Tapping the PC under the iPhone's Bluetooth devices
+  often ended in "Connection Unsuccessful", or the link dropped after about 30 s, because Windows waited for someone
+  at the PC to allow the pairing. The setup reads no longer need encryption, the helper starts and accepts the
+  pairing itself, runs one pairing at a time, sees a pairing removed in Windows' settings, and never asks a nearby
+  computer to pair. The pairing step says to open Settings → Bluetooth again when the PC is listed twice. On our test
+  PC and iPhone 15, paired and listening to the keyboard and pointer 15–21 s after the tap.
+- iPhone on Windows: the server sees to the receiver's firewall rule every second for an iPhone connected over
+  Bluetooth and not mirroring, so it is made with no page, `manina` or pair command open (an agent's run alone left
+  the iPhone at "Unable to Connect").
+- iPhone on Windows: a first advertising of the keyboard that Windows aborted is tried again by itself (in 5 s, then
+  twice as long each time up to a minute), instead of staying at "could not advertise: Aborted" until the server
+  restarted.
+- iPhone on Windows: each line of the helper in `server.log` starts with the time, and each pairing stage (requested,
+  accepted, failed and why, complete) is logged.
+- Mac: `server.log` says what the link to the iPhone did (made, ended and why, which phones are listening, suspend
+  and exit suspend from the phone), each line starting with the time, as on Windows. No screen or input content is
+  written.
+- `server.log` says each step of typing Chinese on an iPhone: how the keyboard was reached, what the candidate bar
+  read, the candidate taken and how, and what the screen read after. The start and an error give only the length,
+  as a password is typed here too (`docs/data.md`).
+- Remote: a bare phone name is that iPhone (`fifteen` = `iphone:fifteen`) in a remote token's allowlist and in its
+  requests. `manina remote setup --phone` refuses a phone this computer does not have, saying which it has, and a
+  remote agent's `GET /devices` says under `problems` when an allowed phone is not connected now.
+- A sign-in that cannot be renewed from this computer is said up front: `manina doctor`, `GET /account` (`renewal`)
+  and `GET /devices` `problems` name the host it could not reach (`securetoken.googleapis.com` for a Google or Apple
+  sign-in) and what to do, instead of every run failing with `model_unreachable` within the hour. Checked on our
+  Windows test PC with no proxy.
+- n8n template: one overview sticky note, a note around each group of nodes and Title Case node names, as the n8n
+  template library asks. The requests and branches are unchanged.
 - An agent hears of a newer release too: the line after a command was for a terminal only, so `--json`, `manina mcp`
   and the server's API never said one was out. Once a day, `--json` output carries an `update` field
   (`latest`, `current`, `command`, `message`) and an MCP tool's result ends with the line; `GET /devices` has the
@@ -72,7 +101,6 @@
   starting a run that would end in an error at once. Seen on our Windows test PC with its proxy not running.
 - The first-run guide shows the current connection step and waits for Bluetooth before showing AssistiveTouch
   and Screen Mirroring. If mirroring does not start, a hint appears after 5 seconds instead of 20.
-
 - The shell and PowerShell installers explain anonymous install and usage stats once before downloading.
   Starting Manina immediately afterwards no longer repeats the notice.
 
