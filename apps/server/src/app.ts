@@ -10,7 +10,7 @@ import {
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
-import { deviceAllowed, matchesAllowedPhone, normalizeHost, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
+import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
@@ -192,11 +192,11 @@ export function createApp(options: AppOptions) {
   const resolvePhoneFor = (c: Context, requested?: string): string | undefined => {
     const allowed = c.get("allowedPhones") as string[] | undefined
     if (!c.get("isRemote") || !allowed?.length) return requested
-    if (!requested) return allowed.length === 1 ? allowed[0] : undefined
+    if (!requested) return allowed.length === 1 ? phoneSpec(allowed[0]!) : undefined
     if (!matchesAllowedPhone(requested, allowed)) {
       throw new ForbiddenPhoneError(`phone "${requested}" is not allowed for this remote token (allowed: ${allowed.join(", ")})`)
     }
-    return requested
+    return phoneSpec(requested)
   }
 
   // Asked for by another name, the request came from a page that had that name pointed at this computer (the
@@ -391,10 +391,13 @@ export function createApp(options: AppOptions) {
     const list = withUpdate(await phones.list(), options.update)
     const allowed = c.get("allowedPhones") as string[] | undefined
     if (c.get("isRemote") && allowed?.length) {
-      return c.json({
-        ...list,
-        devices: list.devices.filter((d) => deviceAllowed(d, allowed)),
-      })
+      const devices = list.devices.filter((d) => deviceAllowed(d, allowed))
+      // An allowed phone that is not here is said, not left out: the remote agent cannot see the computer.
+      const missing = allowed.filter((a) => !devices.some((d) => deviceAllowed(d, [a]))).map(phoneSpec)
+      const problems = missing.map(
+        (p) => `${p} is not connected to this computer now (not paired, or not mirroring): on the computer, \`manina devices\` says which`,
+      )
+      return c.json({ ...list, devices, problems: [...list.problems, ...problems] })
     }
     return c.json(list)
   })
