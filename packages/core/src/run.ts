@@ -577,6 +577,8 @@ class Loop {
   private ownTextOff = false
   /** Lines whose text `typed` gave once, and every line with the same text: it gives none of them again. */
   private ownTyped = new Set<number>()
+  /** The texts typed in this run. */
+  private typedTexts = new Set<string>()
   /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
   private out = false
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
@@ -1950,6 +1952,13 @@ class Loop {
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
+      // A text typed once already in this run, and the screen shows it: it is in the field, and is not typed again
+      // (on our test PC, a read-back that missed 玥 said "not confirmed", and the text went in twice).
+      if (kind === "type" && this.typedTexts.has(value) && (await this.device.shows?.(value, signal).catch(() => false))) {
+        this.note(`"${value}" is on the screen already: not typed again`)
+        this.record({ action: "type", text: value })
+        return true
+      }
       try {
         let next = this.own && !this.ownTextOff && line === this.ownSteps[0] && appFromStep(line) === value ? this.ownSteps[1] : undefined
         // The planner may put a swipe before Battery. Use the destination the person named, only on the first open.
@@ -1970,6 +1979,7 @@ class Loop {
         if (step.by !== "you") return more
       }
       this.record(kind === "type" ? { action: "type", text: value } : { action: "open", app: value }, step.by === "you")
+      if (kind === "type") this.typedTexts.add(value)
       if (kind === "open") {
         this.lastOpen = value
         this.openedAt = this.acted

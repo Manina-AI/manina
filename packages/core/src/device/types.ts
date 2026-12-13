@@ -92,6 +92,11 @@ export interface Device {
   locked?(signal?: AbortSignal): Promise<boolean>
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: whether the screen shows `text` in order on one line now, as typing reads it back: a text typed once
+   * already in a run is not typed again where it is (on our test PC, a read-back that missed 玥 had it typed twice).
+   */
+  shows?(text: string, signal?: AbortSignal): Promise<boolean>
   /** A note when the text went in but could not all be confirmed on the screen (an iPhone on a PC). */
   type(text: string, signal?: AbortSignal): Promise<string | void>
   /** A next step explicitly supplied by the caller can tell the phone which page the app should open on. */

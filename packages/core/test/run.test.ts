@@ -948,3 +948,13 @@ test("a tap at the back button that left the page as it was is not made again: t
   expect(asked).toContain("replan told")
   expect(result.status).toBe("max_steps")
 })
+
+// On our test PC, a read-back that missed 玥 said "not confirmed", and the text was typed a second time.
+test("a text typed once in the run is not typed again when the screen shows it", async () => {
+  const { device, did } = phone(true, "iphone")
+  const field: Device = { ...device, shows: async (text) => text === "王玥 Manina2026" && did.some((d) => d.startsWith("type ")) }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "TYPE", step: "step 1", step_text: 'type "王玥 Manina2026"' }), locate: nowhere }
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (ask.kind === "type" ? "王玥 Manina2026" : '1. type "王玥 Manina2026"') }
+  await run({ actor, planner }, field, { goal: "type 王玥 Manina2026", maxSteps: 3 })
+  expect(did.filter((d) => d.startsWith("type "))).toEqual(["type 王玥 Manina2026"])
+})

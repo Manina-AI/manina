@@ -1865,6 +1865,10 @@ export class IPhone implements Device {
     return lockScreen(await this.textOn(await this.frame(), signal))
   }
 
+  async shows(text: string, signal?: AbortSignal): Promise<boolean> {
+    return inField(await this.textOn(await this.frame(), signal), text.normalize("NFC"), this.placed) === "seen"
+  }
+
   /** The question of an iOS permission alert on the screen now, or undefined. No tap of the pointer answers one. */
   async blocked(signal?: AbortSignal): Promise<string | undefined> {
     return permissionAlert(await this.textOn(await this.frame(), signal))
@@ -2558,7 +2562,7 @@ export class IPhone implements Device {
     const lost = (tokens: Token[]) => {
       const shown = tokens.map((token) => token.text).join("")
       // A character the model placed is left out of the run looked for: the PC cannot read it.
-      const read = (piece: string) => shown.includes(piece) || (this.placed.size > 0 && [...piece].every((c) => this.placed.has(c) || shown.includes(c)))
+      const read = (piece: string) => readAs(piece).test(shown) || (this.placed.size > 0 && [...piece].every((c) => this.placed.has(c) || shown.includes(c)))
       return pieces.filter(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && !read(piece)).map(([, piece]) => piece)
     }
     // Not the bar's candidates: 你好 on the bar was taken for the 你好 of "Manina 你好" while its nihao was still
@@ -2624,6 +2628,9 @@ export class IPhone implements Device {
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     }
     if (held === "near" && !unsure.size) unsure.add(text)
+    // Taken by a guess because the PC reads it as another character no candidate of its pinyin is (玥 as 明 on the
+    // bar too), and the field reads the whole text in place: it is the one typed.
+    if (held === "seen") for (const char of unsure) if (SEEN_AS[char]) unsure.delete(char)
     return unsure.size ? `typed ${[...unsure].join(", ")}, not confirmed on screen` : undefined
   }
 
@@ -2807,6 +2814,16 @@ export function spaceMark(g: Gray): "english" | "pinyin" | undefined {
 
 /** Characters a PC's text recognition reads as another of the same pinyin, on our test phone at any size. */
 const MISREAD: Record<string, string> = { 王: "亡" }
+/**
+ * Characters the PC's text recognition reads as another that typing them cannot give (not one of their pinyin's
+ * candidates): read so, the character is there. On our test PC, 玥 came back as 明 or 圳 (ming, zhen; not
+ * yue): typing said it was not confirmed, or failed, and the text was typed twice.
+ */
+const SEEN_AS: Record<string, string> = { 玥: "明圳" }
+/** `text` as it may be read back, each character of SEEN_AS as itself or as what it is read as. */
+function readAs(text: string): RegExp {
+  return new RegExp([...text].map((c) => (SEEN_AS[c] ? `[${escape(c)}${[...SEEN_AS[c]!].map(escape).join("")}]` : escape(c))).join(""), "u")
+}
 
 const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
@@ -2864,7 +2881,8 @@ export function inField(tokens: Token[], text: string, placed: Set<string> = new
   const wanted = squash(text)
   if (!wanted) return "seen"
   const lines = stretches(tokens)
-  if (lines.some((line) => line.includes(wanted))) return "seen"
+  const read = readAs(wanted)
+  if (lines.some((line) => read.test(line))) return "seen"
   const model = new RegExp([...wanted].map((c) => (placed.has(c) ? ".?" : escape(c))).join(""), "u")
   if (placed.size && lines.some((line) => model.test(line))) return "seen"
   const near = nearly(wanted, placed)

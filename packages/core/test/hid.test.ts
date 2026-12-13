@@ -631,7 +631,9 @@ test("on a PC, 玥 read as 明 is still taken when the bar read again at twice i
       return [...bar.slice(0, 1), box("回", bar[0]!.right, bar[0]!.right + 0.02), ...bar.slice(1)]
     }
     Object.assign(run.phone, { pc: true, pcLook: async () => "pinyin", read: misread, readSharp: misread, barAgain: again })
-    expect(await run.phone.type("玥")).toBe("typed 玥, not confirmed on screen")
+    // Read as 明 in the field too, which no "yue" candidate is: it is 玥, confirmed (said "not confirmed", it was
+    // typed a second time on our test PC).
+    expect(await run.phone.type("玥")).toBeUndefined()
     expect(run.state.field).toBe("玥")
   }))
 
@@ -672,4 +674,6 @@ test("the field's text is found on a line read in several boxes, or wrapped onto
   expect(inField([at("今天天气很好我们", 0.1, 0.2, 0.9), at("一起去公园散步", 0.1, 0.5, 0.8)], "今天天气很好我们一起去公园散步")).toBeUndefined()
   expect(inField([at("王玥月 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBeUndefined()
   expect(inField([at("亡玥 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("near")
+  // 玥 read as 明 on our test PC: typing "yue" cannot give 明, so it is 玥 there.
+  expect(inField([at("王明 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("seen")
 })
