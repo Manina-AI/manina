@@ -182,7 +182,8 @@ has to be installed; it listens on a port derived from `IDENTITY` (7100 to 7999)
 receiver that is ended by force cannot take back what its responder announced (for 2 minutes, the announcement's
 TTL, which `peer.patch` lowers from UxPlay's 75 so that phones drop a receiver ended by force soon). Its input closed, it sends goodbyes before anything else, three times, so the phones on the network stop
 listing it within a second or two. Windows Firewall has to let it in
-(`install.ps1` and `manina update` make the rule; `manina iphone pair` makes it when there is none).
+(`install.ps1` and `manina update` make the rule; when there is none, the server asks Windows for an administrator to
+make it as an iPhone pairs, or connects over Bluetooth without mirroring).
 
 **In:** lines.
 

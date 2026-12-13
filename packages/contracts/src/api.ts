@@ -278,8 +278,12 @@ export interface MacState {
   app: string
   /** Where that app is, when known: what is turned on (or dragged in) under Accessibility. */
   appPath?: string
-  /** This computer is a Windows PC, not a Mac: the name an iPhone lists it under in Settings > Bluetooth (the PC's own). */
-  windows?: { name: string }
+  /**
+   * This computer is a Windows PC, not a Mac: the name an iPhone lists it under in Settings > Bluetooth (the PC's own),
+   * and once looked at (as an iPhone pairs, or connects without mirroring), whether Windows Firewall lets the iPhone's
+   * screen in to the receiver: a rule does, Windows' administrator prompt to make one is up, or none was made.
+   */
+  windows?: { name: string; firewall?: "allowed" | "asking" | "not_allowed" }
   /** The name an iPhone lists this Mac under in Settings > Bluetooth: its computer name (System Settings > General > Sharing). */
   bluetoothName?: string
 }

@@ -168,7 +168,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     // With several, each check says which iPhone it is about.
     const which = (check: Check) => (iphones.length > 1 ? { ...check, saw: `${spec(iphone)}: ${check.saw}` } : check)
     try {
-      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) })), lan).map(which))
+      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) })), lan, list.mac?.windows?.firewall).map(which))
     } catch (error) {
       checks.push(which({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" }))
     }
@@ -327,7 +327,7 @@ export function localAddresses(nets: ReturnType<typeof networkInterfaces> = netw
  * The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. `lan`:
  * this computer's addresses on a local network, when the server runs here (undefined when not known).
  */
-export function iphoneChecks(s: IPhoneStatus, lan?: string[]): Check[] {
+export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowed" | "asking" | "not_allowed"): Check[] {
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
@@ -345,6 +345,8 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[]): Check[] {
       : s.otherPicture
         ? // Nothing was turned away for it: the right name is to be chosen on each phone.
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `on the iPhone "${s.otherPicture}": Control Centre → Screen Mirroring → ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)}; on this one: Control Centre → Screen Mirroring → ${s.receiver}` }
+        : firewall === "not_allowed" || firewall === "asking"
+          ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}: Windows Firewall does not let the iPhone's screen in to the receiver`, next: firewall === "asking" ? "choose Yes on Windows' administrator prompt on this PC: it makes the receiver's rule" : "run `manina iphone pair` and choose Yes on Windows' administrator prompt (or install Manina again: its installer makes the rule)" }
         : lan && !lan.length
           ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}, and ${THIS_COMPUTER} is on no Wi-Fi or local network`, next: `connect ${THIS_COMPUTER} to the Wi-Fi the iPhone is on, then ${mirrorAgain(s)}` }
           : { name: "mirroring", ok: false, saw: mirroringOff(s), next: `${mirrorAgain(s)}. The iPhone must be on the same Wi-Fi as ${THIS_COMPUTER}${lan ? ` (${THIS_COMPUTER} is at ${lan.join(", ")})` : ""}: on the iPhone, Settings → Wi-Fi` },

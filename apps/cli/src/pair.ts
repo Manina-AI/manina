@@ -3,11 +3,11 @@
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once.
 import { allDone, connectSteps, currentStep, hintAfterMs, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
-import { BLUETOOTH_NAME } from "@manina/core"
+import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
-import { allowReceiver, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts, windowsFacts } from "./mirrorcheck.ts"
+import { MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
 
 /** How the block is drawn: colours and bold on a terminal, plain when piped. */
@@ -117,6 +117,19 @@ export function hintFor(v: PairView, st: Style): string | undefined {
 }
 
 /** What the phone itself reported that is worth a line (another phone took the receiver, an address was refused). */
+const FIREWALL_ASKING = "Windows Firewall does not let the receiver in yet: Windows asks for an administrator once, to make its rule (Yes on its prompt)."
+const FIREWALL_MADE = "The firewall rule for the receiver is made: the iPhone's screen can come in."
+
+/** Windows: what the server found of the firewall rule that lets the iPhone's screen in to the receiver, as a note. */
+export function firewallNote(mac?: MacState): string | undefined {
+  const firewall = mac?.windows?.firewall
+  if (firewall === "asking") return FIREWALL_ASKING
+  if (firewall === "allowed") return FIREWALL_MADE
+  if (firewall !== "not_allowed") return undefined
+  const receiver = remoteEndpoint() ? undefined : receiverProgram()
+  return `No firewall rule was made, so the iPhone's screen cannot come in. ${receiver ? `In PowerShell as administrator: ${receiverRuleCommand(receiver)}` : "Run `manina iphone pair` again and choose Yes on Windows' administrator prompt."}`
+}
+
 export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|the picture on|did not show|which was forgotten/.test(s.stage) ? s.stage : undefined)
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
@@ -284,21 +297,12 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   let waiting: { key: string; since: number; told?: boolean } | undefined
   // Connected over Bluetooth with no picture for a while: what keeps it away is looked for on this computer, once.
   let checked: "no" | "checking" | "done" = remoteEndpoint() ? "done" : "no"
-  // A PC whose firewall does not let the receiver in never gets the picture: the rule is made now, before the iPhone
-  // is mirrored, as installing Manina makes it (an npm install, or a prompt turned down, leaves none).
-  if (mac?.windows && !remoteEndpoint() && !status.mirroring)
-    void windowsFacts().then(async (facts) => {
-      if (!facts.receiverPath || (facts.firewall !== "no_rule" && facts.firewall !== "blocked")) return
-      note(`Windows Firewall does not let the receiver in yet: Windows asks for an administrator once, to make its rule (Yes on its prompt).`)
-      note(
-        (await allowReceiver(facts.receiverPath))
-          ? "The firewall rule for the receiver is made: the iPhone's screen can come in."
-          : `No firewall rule was made, so the iPhone's screen cannot come in. In PowerShell as administrator: New-NetFirewallRule -DisplayName 'Manina AirPlay receiver' -Direction Inbound -Program '${facts.receiverPath}' -Action Allow -Profile Any -RemoteAddress LocalSubnet`,
-      )
-    })
   for (;;) {
     if (status.receiver !== listedFirst) note(`${here(mac) === "this PC" ? "This PC" : "This Mac"} is now listed as ${st.name(status.receiver)} under Screen Mirroring: choose that.`)
     note(noteOf(status))
+    // Windows: the server makes the receiver's firewall rule as the window opens, asking for an administrator.
+    const wall = firewallNote(mac)
+    if (wall === FIREWALL_MADE ? notes.includes(FIREWALL_ASKING) : wall) note(wall)
     if (!status.paired) for (const p of otherPhones.filter((p) => p.keyboard && !connectedBefore.has(p.name))) note(connectedAs(p.name, status.name))
     const steps = connectSteps(status, mac)
     const now = currentStep(steps)

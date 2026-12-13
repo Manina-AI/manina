@@ -55,6 +55,14 @@ export function iphoneLabel(device: Pick<DeviceInfo, "id">): string {
   return device.id === "iphone" ? "iPhone" : `iPhone ${device.id.slice("iphone:".length)}`
 }
 
+/** Windows: what keeps the iPhone's screen out at the firewall, said beside the step to mirror. */
+const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
+  firewall === "asking"
+    ? "first Yes on Windows' administrator prompt on this PC: it lets the iPhone's screen in"
+    : firewall === "not_allowed"
+      ? "Windows Firewall keeps the screen out: run `manina iphone pair` and choose Yes on Windows' administrator prompt"
+      : undefined
+
 /** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
   const app = mac?.app ?? "your terminal"
@@ -123,7 +131,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     where: "iPhone",
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
-    ...(s?.mirroring ? {} : { aside: why ?? `on the same Wi-Fi as ${here}` }),
+    ...(s?.mirroring ? {} : { aside: firewallAside(pc?.firewall) ?? why ?? `on the same Wi-Fi as ${here}` }),
     stuck: `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.
