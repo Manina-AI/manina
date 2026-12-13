@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Runs: a goal that says not to go to the Home Screen ("do not go Home", "without going to the Home Screen", 不要回主屏幕) no longer starts from it, and the actor's Home is not pressed: the planner writes another way.
+- `find`: a row, tab or item whose label is read nowhere on the screen is said to be off it (`on screen false`), and `--tap` taps nothing. On our test phone the model placed rows below the fold at present 1.00 on another row or at the bottom edge, and `find --tap` tapped there.
 
 ## 0.2.17 · 2026-12-13
 
