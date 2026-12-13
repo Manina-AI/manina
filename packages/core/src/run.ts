@@ -402,6 +402,17 @@ const NO_OP =
   /^(?:(?:停留|停|保持|留)在|(?:不要|别|勿|无需|不用|不必|切勿)再?(?:点击?|按|触碰|提交|支付|付款|发送|发布|删除|下单|购买|确认|操作|做)|(?:stay|remain)\b|stop (?:here|there|on|at)\b|do(?: not|n['’]t) (?:tap|click|press|touch|submit|pay|send|post|publish|delete|buy|order|purchase|confirm|do|proceed|continue|change)\b|leave (?:it|the (?:page|screen))\b|(?:完成任务|任务完成)[。.!！]?$)/i
 const THEN =
   /然后|接着|之后|并(?!不)|再(?!次确认)|[，,;；]\s*(?:点|按|输入|打开|开启|关闭|滑|选|返回|进入|搜索|tap|click|press|type|open|turn|toggle|swipe|scroll|select|go|enter|search)|\b(?:then|and (?!do not|don['’]t|never|nothing|wait)\w+)/i
+/**
+ * A goal that says not to go to the Home Screen ("do not go Home", "without going to the Home Screen", 不要回主屏幕):
+ * the run neither starts from it (fromHome) nor presses Home for the actor (on our test phone, a goal begun in
+ * Spotlight that said so went Home first all the same).
+ */
+const NO_HOME =
+  /\b(?:do(?:es)?\s*n['’]?o?t|never|without|no)\b(?:(?!\b(?:and|then)\b)[^.。;；!！,，]){0,40}?\b(?:home\s*screen|home\s*button|(?:go|going|goes|return|returning|press|pressing|tap|tapping|back)\s+(?:to\s+)?(?:the\s+)?home)\b|(?:不要|别|不用|勿|不准|不能|不)[^。；;，,]{0,8}?(?:主屏幕?|桌面|主页|主界面|home)/i
+export function homeForbidden(goal: string): boolean {
+  return NO_HOME.test(goal)
+}
+
 export function noOpStep(step: string): boolean {
   const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
   return NO_OP.test(text) && !THEN.test(text)
@@ -918,7 +929,7 @@ class Loop {
 
   private async fromHome(): Promise<void> {
     const app = this.result.planner === "own" ? "" : appFromGoal(this.o.goal)
-    if (!app || this.stopped) return
+    if (!app || this.stopped || homeForbidden(this.o.goal)) return
     this.note(`the goal opens ${app}: starting from the Home Screen, not from what was left on the screen`)
     try {
       await this.device.home(this.o.signal)
@@ -1809,6 +1820,8 @@ class Loop {
       }
     }
     if (d.kind === "handback" && d.reason === "wait") return this.wait()
+    // Home where the goal says not to go there: not pressed; the planner writes another way from this screen.
+    if (d.kind === "handback" && d.reason === "home" && homeForbidden(this.o.goal)) return this.unstick("the goal says not to go to the Home Screen", false, answer, shot, step, line)
     if (d.kind === "handback" && d.reason === "home") {
       try {
         await this.device.home(signal)
