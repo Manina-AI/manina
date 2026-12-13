@@ -11,10 +11,13 @@ API and branches on the answer:
 - **`POST /v1/locate`**: whether one described control is on the screen, and where (`on_screen`).
 
 ```
-Manual trigger → Settings → Gateway status → Download screenshot → Screenshot to base64
-  ├─ Manina: next action → Confident? ─ yes → Route by op → Tap | Type text | Open app | Goal done | Other op
-  │                                    └ no  → Hand back to a person
-  └─ Manina: is it on screen? → On screen? → Tap target | Not on screen
+When Clicking Execute Workflow → Set Goal and Screenshot URL → Check Gateway Status
+  → Download Screenshot → Convert Screenshot to Base64
+  ├─ Ask Manina for Next Action → If Answer Is Confident
+  │    ├ yes → Route by Operation → Build Tap Step | Build Type Text Step | Build Open App Step
+  │    │                            | Build Goal Done Result | Build Other Operation Step
+  │    └ no  → Hand Back to a Person
+  └─ Ask Manina to Locate Target → If Target Is on Screen → Build Tap Target Step | Build Not on Screen Result
 ```
 
 ## Quick start
@@ -25,11 +28,11 @@ Manual trigger → Settings → Gateway status → Download screenshot → Scree
    [`manina-phone-use.json`](manina-phone-use.json). Self-hosted from the command line:
    `n8n import:workflow --input=manina-phone-use.json`.
 3. **Add the credential.** **Credentials → New → Header Auth**: name `Authorization`, value
-   `Bearer hsk_live_...`. Select it in **Manina: next action** and **Manina: is it on screen?**.
+   `Bearer hsk_live_...`. Select it in **Ask Manina for Next Action** and **Ask Manina to Locate Target**.
 4. **Run it.** **Execute workflow**. The default screenshot is [a sample Settings screen](sample-screen.jpg):
-   the act branch should end in **Tap** (Wi-Fi) and the locate branch in **Tap target** (Bluetooth).
+   the act branch should end in **Build Tap Step** (Wi-Fi) and the locate branch in **Build Tap Target Step** (Bluetooth).
 
-Edit the **Settings** node for your own `goal`, `target` and `screenshotUrl`, or replace **Download screenshot** with
+Edit the **Set Goal and Screenshot URL** node for your own `goal`, `target` and `screenshotUrl`, or replace **Download Screenshot** with
 any node that outputs a binary field `data` (Read/Write Files from Disk, a form upload, a chat app's photo). To act
 on a phone, add a node after the end nodes, for example **Execute Command** with `adb shell input tap X Y`, or with
 [Manina CLI](https://manina.ai/docs/manina-cli): `manina screen /tmp/phone.jpg` for the picture and
@@ -45,7 +48,7 @@ which covers `503 busy`.
 
 Imported with `n8n import:workflow` into n8n 3.5.6 and run with `n8n execute`: against a local stand-in that answers
 like the API, every end node was reached once (TAP, TYPE, OPEN, DONE, a swipe, a low-confidence answer, and a control
-not on screen); against `https://llm.manina.ai`, **Gateway status** answered and both Manina nodes sent the header
+not on screen); against `https://llm.manina.ai`, **Check Gateway Status** answered and both Manina nodes sent the header
 credential and the screenshot.
 
 Docs: [quickstart](https://manina.ai/docs/quickstart) · [act](https://manina.ai/docs/api-act) ·

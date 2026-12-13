@@ -265,6 +265,23 @@ export interface DeviceList {
   problems: string[]
   /** This computer can drive an iPhone (a Mac): what it has for that. Absent elsewhere, and from an older server. */
   mac?: MacState
+  /**
+   * A newer Manina release than the server's, while one is out (from the check made about once a day). Absent when
+   * there is none, when release checks are off, and from an older server.
+   */
+  update?: UpdateHint
+}
+
+/** A newer release, for an agent or a program: in GET /devices, `manina … --json` output and MCP tool results. */
+export interface UpdateHint {
+  /** The newer release ("0.2.0"). */
+  latest: string
+  /** The version in use. */
+  current: string
+  /** What gets it: a command ("manina update", "npm i -g manina@latest"…), or the releases page. */
+  command: string
+  /** The same in a sentence, for a person. */
+  message: string
 }
 
 /** What a Mac has for driving an iPhone, beside each iPhone's own status. */
