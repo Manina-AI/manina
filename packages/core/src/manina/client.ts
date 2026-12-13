@@ -59,10 +59,18 @@ export interface Ask {
 /** A goal that asks for something to be found out is answered with the DONE: the run ends with it. */
 const TELL =
   ' When the goal asks to find out, read or tell something (a number, a name, a price, a title, whether something is so), it is done only once the screen shows that, and the answer goes after DONE, as the screen shows it, in the language of the goal: {"plan": ["DONE: 4.0, 975 ratings"]}.'
+/**
+ * A page of the name the goal says is not always the page it means: a search's results list other pages of that
+ * name too (on our test phone, Settings' search for Bluetooth gave Privacy & Security > Bluetooth first, a list of
+ * apps, and a run ended there as done).
+ */
+const SAME_NAME =
+  ' A page with the name the goal says is the one it means only when it shows what that page is for: another page of the same name elsewhere in the app (one a search result opens, under Privacy, Accessibility or another section) is not it, and the plan for what is left goes back and opens the page the goal means from where it lives.'
 /** A check, as the account's planner reads it: one more line of the run's actions, in their form. */
 export const CHECK =
   '{"action": "done"} -> the executor says the goal is done. Check the screen against the goal: if it shows the whole goal done by the actions above, ' +
   'not something left on the phone from before, answer {"plan": ["DONE"]}; otherwise write the plan for what is left.' +
+  SAME_NAME +
   TELL
 /** The same, when the executor did the plan's last step and goes back to an earlier one. */
 export const CHECK_AGAIN =
@@ -89,6 +97,7 @@ export const CHECK_BLIND =
 export const CHECK_NEXT =
   '{"action": "check"} -> every step of the plan above was done, in order, one by one, and the screen shows what they made. Check the screen against the goal: if it shows the whole goal done, ' +
   'answer {"plan": ["DONE"]}; otherwise the plan above was only the first part: write the steps that come after its last step, going on from this screen. Keep what is on the screen: do not clear it, and do not do any step of the plan above again.' +
+  SAME_NAME +
   TELL
 /** The plan was written before the app was seen: what the app holds from before is kept when the goal goes on from it, and cleared first only when it would spoil the result. `plan` is what is left of it. */
 export const CHECK_OPENED =
