@@ -96,7 +96,7 @@ export const connectedAs = (other: string, name: string) =>
 
 /** The one next step when nothing has paired over Bluetooth for a while. */
 export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
-  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)} (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).`
+  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)} (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).${v.mac?.windows ? ` Tapping it fails at once (“Connection Unsuccessful”)? Go back, open Settings → Bluetooth again and tap it again: an old entry for ${here(v.mac)} no longer works.` : ""}`
 }
 
 /** The phone's Bluetooth device was another iPhone's, which was forgotten: it is not taken under this name. */
