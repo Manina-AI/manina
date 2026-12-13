@@ -593,7 +593,10 @@ export function createApp(options: AppOptions) {
         const hidden = !last.hits.length && partly && (await sameLabel(before.frame, frame, box, pointer, last.view.frameWidth * 0.0225))
         const label = hidden ? hit : stillThere(last.hits, (piece) => covers(piece, hit.x, hit.y))
         const [x, y] = [(pointer[0] * last.view.width) / last.view.frameWidth, (pointer[1] * last.view.height) / last.view.frameHeight]
-        if (covers(label, x, y)) return
+        // A quarter of the label's height above or below it is still on it, on the row it lit up (on our test 13 Pro,
+        // the pointer stopped 1.5 pixels below "Bluetooth" after three corrections, and nothing was tapped).
+        const slack = (label.bottom - label.top) / 4
+        if (covers({ ...label, top: label.top - slack, bottom: label.bottom + slack }, x, y)) return
         throw coded(
           new InputError(
             `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
