@@ -2813,13 +2813,13 @@ export function spaceMark(g: Gray): "english" | "pinyin" | undefined {
 const MISREAD: Record<string, string> = { 王: "亡" }
 /**
  * Characters the PC's text recognition reads as another that typing them cannot give (not one of their pinyin's
- * candidates): read so, the character is there. On our test PC, 玥 of "王玥 Manina2026" came back as 明 (ming, not
+ * candidates): read so, the character is there. On our test PC, 玥 came back as 明 or 圳 (ming, zhen; not
  * yue): typing said it was not confirmed, or failed, and the text was typed twice.
  */
-const SEEN_AS: Record<string, string> = { 玥: "明" }
+const SEEN_AS: Record<string, string> = { 玥: "明圳" }
 /** `text` as it may be read back, each character of SEEN_AS as itself or as what it is read as. */
 function readAs(text: string): RegExp {
-  return new RegExp([...text].map((c) => (SEEN_AS[c] ? `[${escape(c)}${escape(SEEN_AS[c]!)}]` : escape(c))).join(""), "u")
+  return new RegExp([...text].map((c) => (SEEN_AS[c] ? `[${escape(c)}${[...SEEN_AS[c]!].map(escape).join("")}]` : escape(c))).join(""), "u")
 }
 
 const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
