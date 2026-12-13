@@ -438,13 +438,20 @@ test("before it ends as done the planner checks the screen, and a plan for what 
 test("a goal that begins by opening an app starts from the Home Screen, unless the person wrote the steps", async () => {
   const first: string[][] = []
   const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
-  for (const [goal, steps] of [["打开地图，搜索附近的咖啡店", undefined], ["Open Settings and go to Wi-Fi", undefined], ["Open About phone", undefined], ["打开地图，搜索咖啡店", "点搜索框"], ["打开Safari，访问 en.wikipedia.org", undefined]] as const) {
+  for (const [goal, steps] of [["打开地图，搜索附近的咖啡店", undefined], ["Open Settings and go to Wi-Fi", undefined], ["Open About phone", undefined], ["打开地图，搜索咖啡店", "点搜索框"], ["打开Safari，访问 en.wikipedia.org", undefined], ["Open Settings and show Bluetooth. Do not go to the Home Screen.", undefined], ["打开设置，不要回到主屏幕", undefined]] as const) {
     const { device, did } = phone(true, "iphone")
     let stats: RunStats | undefined
     await run({ actor }, device, { goal, steps, onStats: (s) => (stats = s) })
     first.push([...did, `homes ${stats!.homes}`])
   }
-  expect(first).toEqual([["home", "homes 1"], ["home", "homes 1"], ["homes 0"], ["homes 0"], ["home", "homes 1"]])
+  expect(first).toEqual([["home", "homes 1"], ["home", "homes 1"], ["homes 0"], ["homes 0"], ["home", "homes 1"], ["homes 0"], ["homes 0"]])
+  // Nor does the actor's Home get pressed there: the planner writes another way.
+  const homing: Actor = { id: "a", act: async () => answer({ op: "HOME", step: "step 1" }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. Tap Bluetooth") }
+  const { device, did } = phone(true, "iphone")
+  await run({ actor: homing, planner }, device, { goal: "Open Bluetooth in Settings without going to the Home Screen", maxSteps: 3 })
+  expect([did.filter((d) => d === "home"), asked.includes("replan")]).toEqual([[], true])
 })
 
 test("a planned route to Battery opens Settings for that row even if the plan first suggests scrolling", async () => {
