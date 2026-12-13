@@ -5,6 +5,7 @@ import { parseDump } from "./android/texts.ts"
 import { BACK, HOME, keyReport, KEYS_DESCRIPTOR, KEYS_NAME, moveSteps, pressSteps, swipeSteps, tapSteps, TOUCH_DESCRIPTOR, TOUCH_NAME, touchReport, type Step } from "./android/touch.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { Video } from "./iphone/video.ts"
+import { ADB_NOT_FOUND, adbProgram, USB_DEBUGGING } from "./android/program.ts"
 import type { AndroidStatus } from "@manina/contracts"
 import { swipePath, UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
 import { adbCommand, coded, type FailureCode } from "../stats.ts"
@@ -29,7 +30,7 @@ const refusedError = () => coded(new Error(REFUSED_HELP), "inject_refused", "and
 /** Runs adb with these arguments and returns its output; throws with what adb said when it fails. */
 export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
 
-export const ADB_NOT_FOUND = "adb not found: install Android platform-tools and put adb on the PATH (developer.android.com/tools/adb)"
+export { ADB_NOT_FOUND, adbProgram, ownPlatformTools, PLATFORM_TOOLS, USB_DEBUGGING } from "./android/program.ts"
 
 /**
  * The usage stats' code for what adb said when it failed: the phone not allowing this computer, or gone offline
@@ -42,9 +43,11 @@ export function adbSaid(said: string): FailureCode | undefined {
 }
 
 export const adb: Adb = async (args, signal) => {
+  const program = adbProgram()
+  if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   let child
   try {
-    child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
+    child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
   } catch {
     throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   }
@@ -109,7 +112,7 @@ export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSig
       throw coded(new Error(`Android phone ${serial || meant.find((p) => p.state === "offline")!.id} is offline: unplug it and plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb")
     }
     if (serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb")
-    throw coded(new Error("no Android phone: plug it in with USB debugging on (Settings > Developer options)"), "no_phone", "android.adb")
+    throw coded(new Error(`no Android phone: ${USB_DEBUGGING}, then plug it in with a USB cable that carries data and tap Allow when it asks`), "no_phone", "android.adb")
   }
   if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)"), "several_phones", "android.adb")
   const { id, name = "" } = ready[0]!

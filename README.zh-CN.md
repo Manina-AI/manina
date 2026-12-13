@@ -112,7 +112,8 @@ Connect your iPhone
 ### Android
 
 可以从 Mac 或 Windows 电脑使用（屏幕以视频流传回），也可以从 Linux 使用（截图方式，尚未测试）。
-安装 [platform-tools](https://developer.android.com/tools/adb)，打开 USB 调试，插上手机。或者通过 Wi-Fi（Android 11
+还没有 adb？`manina android setup` 会为 Manina 下载 Google 的 [platform-tools](https://developer.android.com/tools/adb)。
+打开 USB 调试，插上手机，在手机弹出的提示上点「允许」（`manina doctor` 会说还缺哪一步）。或者通过 Wi-Fi（Android 11
 及以上），用 **无线调试** 里的配对码：
 
 ```sh

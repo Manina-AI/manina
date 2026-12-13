@@ -1,7 +1,7 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
-import { BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, stat, THIS_COMPUTER, VERSION } from "@manina/core"
+import { ADB_NOT_FOUND, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
@@ -61,6 +61,9 @@ export function wrapped(text: string, width: number): string[] {
 
 /** The first failed check, for the usage stats: which one, and for some of them which way it failed. */
 function failureOf(c: Check): FailureCode {
+  if (c.name === "phone" && c.saw === NO_ADB.saw) return "adb_not_found"
+  if (c.name === "phone" && / is (unauthorized|no permissions)$/.test(c.saw)) return "unauthorized"
+  if (c.name === "phone" && / is offline$/.test(c.saw)) return "offline"
   if (c.name === "phone") return c.saw.startsWith("several") ? "several_phones" : c.saw.startsWith("could not list") ? "server_refused" : "no_phone"
   if (c.name === "iphone") return c.saw.startsWith("not paired") ? "not_paired" : c.saw.startsWith("paired, not connected") ? "bluetooth_not_connected" : "phone_error"
   if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : "bluetooth_not_connected"
@@ -170,13 +173,19 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
       checks.push(which({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" }))
     }
   }
-  for (const d of devices.filter((d) => d.platform === "android" && d.state !== "device")) {
-    checks.push({ name: "phone", ok: false, saw: `${d.id} is ${d.state ?? "not ready"}`, next: d.state === "unauthorized" ? "unlock the phone and tap Allow on the USB debugging prompt" : "plug it in again with USB debugging on" })
-  }
+  // An Android phone not ready: what it lacks, and the step that gives it.
+  for (const d of devices.filter((d) => d.platform === "android" && d.state !== "device")) checks.push(androidNotReady(d))
+  const adbMissing = list.problems.some((p) => p.startsWith(`android: ${ADB_NOT_FOUND}`))
   if (chosen && !devices.length) {
-    checks.push({ name: "phone", ok: false, saw: `${chosen} was not found`, next: "check the phone name and connection with `manina devices`" })
+    checks.push(
+      chosen.startsWith("android") && adbMissing
+        ? NO_ADB
+        : { name: "phone", ok: false, saw: `${chosen} was not found`, next: chosen.startsWith("android") ? ANDROID_STEPS : "check the phone name and connection with `manina devices`" },
+    )
   } else if (devices.length === 0) {
-    checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: "on a Mac or a Windows PC, pair an iPhone: run `manina` and type /connect (or `manina iphone pair`); an Android phone needs a USB cable and USB debugging on" })
+    // Where no iPhone can be driven, an Android phone is the only way: its steps, from adb on.
+    if (!list.mac) checks.push(adbMissing ? NO_ADB : { name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: ANDROID_STEPS })
+    else checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: `pair an iPhone: run \`manina\` and type /connect (or \`manina iphone pair\`). An Android phone: ${adbMissing ? "first `manina android setup` (adb is not installed), then " : ""}${ANDROID_STEPS}` })
   }
 
   // An Android phone that is ready: whether it takes input from here (Xiaomi phones refuse it until a setting is on),
@@ -262,6 +271,24 @@ async function busyCheck(api: Connection, phone: string, said: string): Promise<
     saw: `${phone}: busy: task ${run.id.slice(0, 8)} is running (${run.goal}), ${run.steps} steps so far`,
     next: "`manina ask` says how far it is; `manina stop` ends it, from any terminal",
   }
+}
+
+/** The steps that make an Android phone seen by adb. */
+const ANDROID_STEPS = `${USB_DEBUGGING}; plug it in with a USB cable that carries data, unlock it and tap Allow on "Allow USB debugging?"${process.platform === "win32" ? "; still not seen: install the phone maker's USB driver" : ""}`
+
+const NO_ADB: Check = {
+  name: "phone",
+  ok: false,
+  saw: "adb is not installed: an Android phone is driven through it",
+  next: `run \`manina android setup\` (it downloads Google's platform-tools for Manina); then ${ANDROID_STEPS}`,
+}
+
+/** An Android phone adb lists, not ready: what it lacks and what gives it. */
+function androidNotReady(d: DeviceInfo): Check {
+  const saw = `android:${d.id} is ${d.state ?? "not ready"}`
+  if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: 'unlock the phone and tap Allow on "Allow USB debugging?"; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)' }
+  if (d.state === "no permissions") return { name: "phone", ok: false, saw, next: "this computer may not open the phone's USB port: add the udev rules for Android phones (the android-udev-rules package), then plug it in again" }
+  return { name: "phone", ok: false, saw, next: "unplug the phone and plug it in again, with USB debugging on" }
 }
 
 /** An Android phone: input from this computer, and the stream. */

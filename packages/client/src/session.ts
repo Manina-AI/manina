@@ -7,7 +7,7 @@ import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepText, usd } from "./faceplate.ts"
 import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
-import { allDone, checksText, connecting, connectSteps, currentStep, guideSteps, hintAfterMs, iphoneChecks, iphoneLabel, isReady, phoneSummary, turnedAway, type ConnectStep } from "./connect.ts"
+import { allDone, androidStep, checksText, connecting, connectSteps, currentStep, guideSteps, hintAfterMs, iphoneChecks, iphoneLabel, isReady, phoneSummary, turnedAway, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
 export function whenNext(row: ScheduleState["schedules"][number]): string {
@@ -302,7 +302,7 @@ export class Session {
     if (!list || list.devices.some(isReady)) return
     if (list.mac) return this.connect(undefined, true)
     // The list of first steps says it, where it is shown.
-    if (!list.devices.length && !this.view.guide) this.say("info", "No phone yet: plug in an Android phone with USB debugging on.")
+    if (!list.devices.length && !this.view.guide) this.say("info", `No phone yet. ${androidStep(list)}.`)
   }
 
   /**
@@ -404,7 +404,7 @@ export class Session {
   async connect(name?: string, itself = false): Promise<void> {
     const list = await this.api.get<DeviceList>("/devices")
     this.phones(list)
-    if (!list.mac) return this.say("problem", "an iPhone is connected from a Mac or a Windows PC; plug in an Android phone with USB debugging on")
+    if (!list.mac) return this.say("problem", `an iPhone is connected from a Mac or a Windows PC. ${androidStep(list)}`)
     const spec = name ? `iphone:${name}` : undefined
     const device = name ? list.devices.find((d) => d.platform === "iphone" && d.iphone?.name === name) : connecting(list)
     const status = device?.iphone
@@ -758,7 +758,7 @@ export class Session {
           d.iphone ? checksText(iphoneLabel(d), iphoneChecks(d.iphone, found.mac)) : [`${d.platform.padEnd(8)} ${d.id.padEnd(20)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`],
         )
         lines.push(...found.problems.map((p) => `(${p})`))
-        return this.say("info", lines.join("\n") || (found.mac ? "No phones. /connect connects an iPhone, step by step; an Android phone needs USB debugging on." : "No phones. Plug in an Android phone with USB debugging on."))
+        return this.say("info", lines.join("\n") || (found.mac ? `No phones. /connect connects an iPhone, step by step. ${androidStep(found)}.` : `No phones. ${androidStep(found)}.`))
       }
       case "diagnose": {
         const diagnose = this.options.diagnose

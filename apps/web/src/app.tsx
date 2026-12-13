@@ -6,7 +6,7 @@
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // ready and done, red for stop and for what broke.
 
-import { clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line, type SigningIn } from "@manina/client"
+import { androidStep, clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line, type SigningIn } from "@manina/client"
 import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
@@ -373,7 +373,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                 </div>
               )
             })}
-            {view.devices && devices.length === 0 && <p>{view.devices.mac ? "No phone. Connect an iPhone step by step, or plug in an Android phone with USB debugging on." : "No phone. Plug in an Android phone with USB debugging on."}</p>}
+            {view.devices && devices.length === 0 && <p>{view.devices.mac ? `No phone. Connect an iPhone step by step. ${androidStep(view.devices)}.` : `No phone. ${androidStep(view.devices)}.`}</p>}
             {view.devices?.mac && !ready.length && !view.connect && !run && (
               <p>
                 <button className="btn" onClick={() => say("/connect")}>

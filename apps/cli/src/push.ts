@@ -4,7 +4,7 @@ import { networkInterfaces } from "node:os"
 import { basename, resolve } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, Screen } from "@manina/contracts"
-import { ADB_NOT_FOUND, adbCommand, adbSaid, codingAgent, coded, stat } from "@manina/core"
+import { ADB_NOT_FOUND, adbCommand, adbProgram, adbSaid, codingAgent, coded, stat } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { pushPage } from "./push-page.ts"
@@ -89,9 +89,11 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
 }
 
 async function adb(args: string[]): Promise<void> {
+  const program = adbProgram()
+  if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   let child
   try {
-    child = Bun.spawn(["adb", ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
+    child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
   } catch {
     throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   }

@@ -7,7 +7,7 @@
 // models and the keys that work now. Everything it knows comes from the Session.
 
 import { Container, ProcessTerminal, TuiMainScreen, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui"
-import { clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
+import { androidStep, clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
 import { auth } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
@@ -81,7 +81,7 @@ export function guideBlock(view: View, width: number, tick: number): string[] {
   if (signIn?.error) rows.push(...wrap(`${signIn.error}: press enter to try again`, width, under, under, (row) => signal("bad")(row)))
 
   if (at === 2 && connect) rows.push(...step(2, "Connect your iPhone", dim("advances automatically")), ...connectRows(connect, width, tick, "         "))
-  else if (at === 2) rows.push(...step(2, "Connect your phone", devices?.mac ? `${bold("/connect")}${dim(" shows the steps for an iPhone; an Android phone needs USB debugging on")}` : dim("plug in an Android phone with USB debugging on: it is seen by itself")))
+  else if (at === 2) rows.push(...step(2, "Connect your phone", devices?.mac ? `${bold("/connect")}${dim(` shows the steps for an iPhone. ${androidStep(devices)}`)}` : dim(`${androidStep(devices)}: it is seen by itself`)))
   else rows.push(...step(2, "Connect your phone", dim(at === 3 ? (setup?.phone ?? "ready") : "step by step, each one ticks by itself")))
 
   rows.push(...step(3, "Give it a goal", at === 3 ? `type it below${dim(", in a sentence: “Open Settings and go to Wi-Fi”")}` : dim("in a sentence: “Open Settings and go to Wi-Fi”")))
