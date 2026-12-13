@@ -75,6 +75,9 @@ sealed class Radio
     bool published;
     /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
     readonly SemaphoreSlim advertiseGate = new(1, 1);
+    /// First publishings that failed in a row, for the wait before the next; whether one is waiting to be tried.
+    int publishFailures;
+    bool publishWaiting;
 
     public async Task Run()
     {
@@ -445,7 +448,8 @@ sealed class Radio
                     if (State() == 5) Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"could not publish the keyboard: {e.Message}" });
                     else Program.Log($"publish: {e.Message}");
                 }
-                if (!published) { Unpublish(); return false; }
+                if (!published) { Unpublish(); PublishLater(); return false; }
+                publishFailures = 0;
             }
             else
             {
@@ -469,6 +473,24 @@ sealed class Radio
             return true;
         }
         finally { advertiseGate.Release(); }
+    }
+
+    /// A first publishing that failed with Bluetooth on is tried again by itself: right after the PC starts or signs in,
+    /// Windows can take longer than the wait to start advertising (it said Aborted and nothing more), and with
+    /// nothing advertised the iPhone connects but finds no keyboard (paired, not connected) until the server restarts.
+    /// 5 s, then twice as long each time up to a minute, for as long as it fails.
+    void PublishLater()
+    {
+        if (State() != 5 || publishWaiting) return;
+        publishWaiting = true;
+        var wait = Math.Min(60, 5 << Math.Min(publishFailures++, 4));
+        Program.Log($"publishing again in {wait} s");
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(wait * 1000);
+            publishWaiting = false;
+            await Advertise();
+        });
     }
 
     /// What a failed publishing made, dropped.
