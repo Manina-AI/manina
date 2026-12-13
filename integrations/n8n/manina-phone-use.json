@@ -2,93 +2,109 @@
   "name": "Phone screenshot to next tap with the Manina AI API",
   "nodes": [
     {
-      "parameters": {
-        "content": "## Manina AI phone-use API: screenshot in, next tap out\n\nSends one phone screenshot to the [Manina AI](https://manina.ai) API and branches on the answer:\n\n- **/v1/act**: the next operation for a goal (`TAP`, `TYPE`, `OPEN`, `DONE`, swipes, ...) with the pixel to tap.\n- **/v1/locate**: whether one described control is on the screen, and where.\n\n### Set up (2 minutes)\n1. Sign up at [manina.ai/login](https://manina.ai/login) (new accounts get $0.10 free credit, about 330 calls) and create a key at [manina.ai/account/api-keys](https://manina.ai/account/api-keys).\n2. **Credentials → New → Header Auth**. Name: `Authorization`. Value: `Bearer hsk_live_...` (your key). Pick it in the two Manina nodes.\n3. Edit **Settings**: your `goal`, the `target` to look for, and `screenshotUrl` (a sample Settings screen by default).\n4. Click **Execute workflow**.\n\n### Cost\n`/v1/act` and `/v1/locate`: $0.0003 per answered call (HTTP 200). `/v1/status`, `/v1/balance` and every error are free. One run of this workflow = 2 calls.\n\nDocs: [quickstart](https://manina.ai/docs/quickstart) · [act](https://manina.ai/docs/api-act) · [locate](https://manina.ai/docs/api-locate) · [errors](https://manina.ai/docs/api-errors)",
-        "height": 760,
-        "width": 560
-      },
-      "id": "4375618b-6bd4-5ccb-bbac-559375b0bb1d",
-      "name": "Note: overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
+      "parameters": {
+        "content": "## Detect the next phone UI action from a screenshot with Manina AI\n\n### How it works\n1. Holds a goal, a target control and a screenshot URL, and checks that the Manina AI gateway is up.\n2. Downloads the phone screenshot and converts it to base64.\n3. Asks `/v1/act` for the next operation toward the goal (tap, type, open app, done, swipe) and the pixel to tap.\n4. Runs the step only when the answer is confident, otherwise hands it back to a person.\n5. Asks `/v1/locate` whether the target control is on the screen, and where.\n\n### Setup steps\n- [ ] Sign up at [manina.ai/login](https://manina.ai/login) and create a key at [manina.ai/account/api-keys](https://manina.ai/account/api-keys).\n- [ ] Create a **Header Auth** credential: name `Authorization`, value `Bearer hsk_live_...`.\n- [ ] Select that credential in **Ask Manina for Next Action** and **Ask Manina to Locate Target**.\n- [ ] Edit **Set Goal and Screenshot URL** with your `goal`, `target` and `screenshotUrl`.\n- [ ] Click **Execute workflow**.\n\n### Customization\nReplace **Download Screenshot** with a file, form upload or chat photo. To act on a real phone, add an **Execute Command** node after the end nodes, for example `adb shell input tap X Y` or [Manina CLI](https://manina.ai/docs/manina-cli) `manina tap X Y`, then loop until the operation is `DONE`. Ask a person before a send, post, payment or deletion.\n\nEach `/v1/act` and `/v1/locate` answer costs $0.0003. Docs: [quickstart](https://manina.ai/docs/quickstart) · [act](https://manina.ai/docs/api-act) · [locate](https://manina.ai/docs/api-locate)",
+        "height": 920,
+        "width": 620
+      },
+      "name": "Sticky Note Overview",
       "position": [
-        -420,
-        -260
-      ]
+        -760,
+        -420
+      ],
+      "id": "4375618b-6bd4-5ccb-bbac-559375b0bb1d"
     },
     {
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "parameters": {
-        "content": "### Your own screenshot\nReplace **Download screenshot** with any node that outputs a binary field named `data`: **Read/Write Files from Disk**, a form upload, a Telegram photo, S3, ...\n\nBest input: a JPEG 540 px wide (quality 75-85). PNG, JPEG and WebP are all accepted. Coordinates come back in the pixels of the picture you send.",
-        "height": 300,
-        "width": 500,
+        "content": "## Set the goal and check the gateway\n\nStarts the run, holds your `goal`, `target` and `screenshotUrl`, and checks that the API is up (free call).",
+        "height": 340,
+        "width": 660,
         "color": 7
       },
-      "id": "4ba0e95f-2485-5f0e-aeff-61e1bba28f36",
-      "name": "Note: screenshot",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
+      "name": "Sticky Note Set the goal and check the gateway",
       "position": [
-        380,
-        -40
-      ]
+        -60,
+        220
+      ],
+      "id": "4ba0e95f-2485-5f0e-aeff-61e1bba28f36"
     },
     {
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "parameters": {
-        "content": "### Next action (`POST /v1/act`)\nSend `{image, goal}` for one step. **Confident?** follows the docs' gate: run the step on its own only when `op_prob >= 0.75`, `present_prob >= 0.5` (when a box is returned) and the screen is on-plan (`step` is not `other`). Everything else goes back to a person or your planner.\n\nBefore a send, post, payment or deletion, ask a person first, even on a confident step.",
-        "height": 250,
-        "width": 1040,
-        "color": 5
+        "content": "## Load the phone screenshot\n\nDownloads the screenshot and turns it into base64. Swap in any node that outputs a binary field named `data`.",
+        "height": 340,
+        "width": 440,
+        "color": 7
       },
-      "id": "103a3b07-674c-51c9-910b-1df019e74691",
-      "name": "Note: act",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
+      "name": "Sticky Note Load the phone screenshot",
       "position": [
-        1100,
-        -260
-      ]
+        720,
+        220
+      ],
+      "id": "103a3b07-674c-51c9-910b-1df019e74691"
     },
     {
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "parameters": {
-        "content": "### Is it on the screen? (`POST /v1/locate`)\nUse it to check for one specific control, a banner or a dialog. Trust `on_screen` as it is: never tap `point` when `on_screen` is `false` (scroll, wait or rephrase instead). For a step toward a goal, use `/v1/act`.",
-        "height": 200,
-        "width": 760,
-        "color": 6
+        "content": "## Ask for the next action\n\nCalls `POST /v1/act` with the image and goal, then checks that the answer is confident enough to run on its own.",
+        "height": 340,
+        "width": 440,
+        "color": 7
       },
-      "id": "12c800e1-b23a-5330-ad90-99caa339b1e4",
-      "name": "Note: locate",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
+      "name": "Sticky Note Ask for the next action",
       "position": [
-        1100,
-        500
-      ]
+        1280,
+        -120
+      ],
+      "id": "12c800e1-b23a-5330-ad90-99caa339b1e4"
     },
     {
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "parameters": {
-        "content": "### Drive a real phone\nThe end nodes only describe the step. To do it on a phone, add a node after them, for example **Execute Command** (self-hosted n8n):\n\n- Android over adb: `adb shell input tap {{ $json.x }} {{ $json.y }}`\n- iPhone or Android with [Manina CLI](https://manina.ai/docs/manina-cli): take the screenshot with `manina screen /tmp/phone.jpg`, then `manina tap {{ $json.x }} {{ $json.y }}`\n\nThen take a new screenshot and loop until `op` is `DONE`.\n\nBad answer? `POST /v1/report` with the `id` flags it for free.",
-        "height": 420,
+        "content": "## Route the step or hand back\n\nBuilds one step per operation (tap, type, open app, done, other). A low-confidence answer goes back to a person.",
+        "height": 1140,
         "width": 460,
-        "color": 4
+        "color": 7
       },
-      "id": "7713004a-d4f8-53df-9c83-6acfdb1d9616",
-      "name": "Note: drive a phone",
+      "name": "Sticky Note Route the step or hand back",
+      "position": [
+        1840,
+        -600
+      ],
+      "id": "7713004a-d4f8-53df-9c83-6acfdb1d9616"
+    },
+    {
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
+      "parameters": {
+        "content": "## Check one control with locate\n\nCalls `POST /v1/locate` for the `target` and only builds a tap when `on_screen` is true.",
+        "height": 500,
+        "width": 660,
+        "color": 7
+      },
+      "name": "Sticky Note Check one control with locate",
       "position": [
-        2180,
-        -260
-      ]
+        1280,
+        600
+      ],
+      "id": "c5bce046-5118-5cd0-b558-862be49e941a"
     },
     {
       "parameters": {},
       "id": "d59a1824-744c-5170-9d09-498c57e3bbd1",
-      "name": "When clicking 'Execute workflow'",
+      "name": "When Clicking Execute Workflow",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        -120,
-        600
+        0,
+        400
       ]
     },
     {
@@ -124,26 +140,26 @@
         "options": {}
       },
       "id": "343bd9a4-2ed4-5d3a-904e-03c296d4ba6e",
-      "name": "Settings",
+      "name": "Set Goal and Screenshot URL",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        100,
-        600
+        220,
+        400
       ]
     },
     {
       "parameters": {
-        "url": "={{ $('Settings').item.json.baseUrl }}/v1/status",
+        "url": "={{ $('Set Goal and Screenshot URL').item.json.baseUrl }}/v1/status",
         "options": {}
       },
       "id": "5dce2d0b-b1bd-55e5-9254-fb8ff7b3a6aa",
-      "name": "Gateway status",
+      "name": "Check Gateway Status",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        320,
-        600
+        440,
+        400
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -151,7 +167,7 @@
     },
     {
       "parameters": {
-        "url": "={{ $('Settings').item.json.screenshotUrl }}",
+        "url": "={{ $('Set Goal and Screenshot URL').item.json.screenshotUrl }}",
         "options": {
           "response": {
             "response": {
@@ -161,12 +177,12 @@
         }
       },
       "id": "a7e93d7c-92af-58d4-b847-a3934b9735aa",
-      "name": "Download screenshot",
+      "name": "Download Screenshot",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        540,
-        600
+        780,
+        400
       ]
     },
     {
@@ -176,32 +192,32 @@
         "options": {}
       },
       "id": "fd072a54-015d-5b05-93bc-a75db6621c4e",
-      "name": "Screenshot to base64",
+      "name": "Convert Screenshot to Base64",
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1,
       "position": [
-        760,
-        600
+        1000,
+        400
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Settings').item.json.baseUrl }}/v1/act",
+        "url": "={{ $('Set Goal and Screenshot URL').item.json.baseUrl }}/v1/act",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ image: $json.image, goal: $('Settings').item.json.goal }) }}",
+        "jsonBody": "={{ JSON.stringify({ image: $json.image, goal: $('Set Goal and Screenshot URL').item.json.goal }) }}",
         "options": {}
       },
       "id": "b1526539-921d-5047-8145-c2cd2e8d0e89",
-      "name": "Manina: next action",
+      "name": "Ask Manina for Next Action",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
-        300
+        1340,
+        60
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -233,12 +249,12 @@
         "options": {}
       },
       "id": "6ca9450a-f48a-5662-9ffb-94b321d593e5",
-      "name": "Confident?",
+      "name": "If Answer Is Confident",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1220,
-        300
+        1560,
+        60
       ]
     },
     {
@@ -349,12 +365,12 @@
         }
       },
       "id": "882f0db1-63aa-5691-9a51-2cc2e89d4577",
-      "name": "Route by op",
+      "name": "Route by Operation",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        1460,
-        200
+        1900,
+        -100
       ]
     },
     {
@@ -396,12 +412,12 @@
         "options": {}
       },
       "id": "5ec98ef5-f077-5015-8d97-05459ff9d985",
-      "name": "Tap",
+      "name": "Build Tap Step",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1720,
-        0
+        2140,
+        -420
       ]
     },
     {
@@ -449,12 +465,12 @@
         "options": {}
       },
       "id": "95852a35-c642-5a80-980a-6c4403aafeb3",
-      "name": "Type text",
+      "name": "Build Type Text Step",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1720,
-        160
+        2140,
+        -260
       ]
     },
     {
@@ -490,12 +506,12 @@
         "options": {}
       },
       "id": "9e65d8f2-e266-5db3-80c7-824fac227906",
-      "name": "Open app",
+      "name": "Build Open App Step",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1720,
-        320
+        2140,
+        -100
       ]
     },
     {
@@ -531,12 +547,12 @@
         "options": {}
       },
       "id": "7bd1a846-72ed-5046-9a4a-bd0f26a767d6",
-      "name": "Goal done",
+      "name": "Build Goal Done Result",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1720,
-        480
+        2140,
+        60
       ]
     },
     {
@@ -584,12 +600,12 @@
         "options": {}
       },
       "id": "157948ea-d479-55c9-8146-bd2382411b32",
-      "name": "Other op (swipe, back, key, wait...)",
+      "name": "Build Other Operation Step",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1720,
-        640
+        2140,
+        220
       ]
     },
     {
@@ -625,32 +641,32 @@
         "options": {}
       },
       "id": "da50cde5-d8b5-5c46-a01c-c113ff31482a",
-      "name": "Hand back to a person",
+      "name": "Hand Back to a Person",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1460,
-        440
+        1900,
+        380
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Settings').item.json.baseUrl }}/v1/locate",
+        "url": "={{ $('Set Goal and Screenshot URL').item.json.baseUrl }}/v1/locate",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ image: $json.image, text: $('Settings').item.json.target }) }}",
+        "jsonBody": "={{ JSON.stringify({ image: $json.image, text: $('Set Goal and Screenshot URL').item.json.target }) }}",
         "options": {}
       },
       "id": "18335a75-92a2-5d00-b328-4e1bf6b3451b",
-      "name": "Manina: is it on screen?",
+      "name": "Ask Manina to Locate Target",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
-        760
+        1340,
+        860
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -682,12 +698,12 @@
         "options": {}
       },
       "id": "7c1824ad-5567-5a39-8b70-980608fd70a0",
-      "name": "On screen?",
+      "name": "If Target Is on Screen",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1220,
-        760
+        1560,
+        860
       ]
     },
     {
@@ -723,12 +739,12 @@
         "options": {}
       },
       "id": "cc306128-dd4f-5525-8420-96ab1c3eea08",
-      "name": "Tap target",
+      "name": "Build Tap Target Step",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1460,
-        700
+        1780,
+        780
       ]
     },
     {
@@ -758,167 +774,167 @@
         "options": {}
       },
       "id": "784f3c22-e980-567d-85f1-bf51608a2869",
-      "name": "Not on screen",
+      "name": "Build Not on Screen Result",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1460,
-        860
+        1780,
+        940
       ]
     }
   ],
   "connections": {
-    "When clicking 'Execute workflow'": {
+    "When Clicking Execute Workflow": {
       "main": [
         [
           {
-            "node": "Settings",
+            "node": "Set Goal and Screenshot URL",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Settings": {
+    "Set Goal and Screenshot URL": {
       "main": [
         [
           {
-            "node": "Gateway status",
+            "node": "Check Gateway Status",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Gateway status": {
+    "Check Gateway Status": {
       "main": [
         [
           {
-            "node": "Download screenshot",
+            "node": "Download Screenshot",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Download screenshot": {
+    "Download Screenshot": {
       "main": [
         [
           {
-            "node": "Screenshot to base64",
+            "node": "Convert Screenshot to Base64",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Screenshot to base64": {
+    "Convert Screenshot to Base64": {
       "main": [
         [
           {
-            "node": "Manina: next action",
+            "node": "Ask Manina for Next Action",
             "type": "main",
             "index": 0
           },
           {
-            "node": "Manina: is it on screen?",
+            "node": "Ask Manina to Locate Target",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Manina: next action": {
+    "Ask Manina for Next Action": {
       "main": [
         [
           {
-            "node": "Confident?",
+            "node": "If Answer Is Confident",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Confident?": {
+    "If Answer Is Confident": {
       "main": [
         [
           {
-            "node": "Route by op",
+            "node": "Route by Operation",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Hand back to a person",
+            "node": "Hand Back to a Person",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Route by op": {
+    "Route by Operation": {
       "main": [
         [
           {
-            "node": "Tap",
+            "node": "Build Tap Step",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Type text",
+            "node": "Build Type Text Step",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Open app",
+            "node": "Build Open App Step",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Goal done",
+            "node": "Build Goal Done Result",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Other op (swipe, back, key, wait...)",
+            "node": "Build Other Operation Step",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Manina: is it on screen?": {
+    "Ask Manina to Locate Target": {
       "main": [
         [
           {
-            "node": "On screen?",
+            "node": "If Target Is on Screen",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "On screen?": {
+    "If Target Is on Screen": {
       "main": [
         [
           {
-            "node": "Tap target",
+            "node": "Build Tap Target Step",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Not on screen",
+            "node": "Build Not on Screen Result",
             "type": "main",
             "index": 0
           }
