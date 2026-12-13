@@ -1358,8 +1358,12 @@ class Loop {
     // About to tap again where taps left the page as it was: once at a back button, twice anywhere else. A plan done
     // in order may tap one key twice ("1 1"), but no key is at the back button: there it counts all the same (on our
     // test phone the plan "Tap the back button \"<\"" twice was taken for keys done in order).
-    const backSpot = there?.action === "tap" && there.x <= BACK_SPOT.x && there.y <= BACK_SPOT.y
-    const stillTap = there?.action === "tap" && Boolean(this.stillSpot) && near(this.stillSpot!, there) && (backSpot ? this.stillTaps >= 1 : !ordered && this.stillTaps >= 2)
+    // An unsure tap is made all the same where the run goes on without asking (`act`): it counts here too (on our test
+    // phone, the taps at the back button that changed nothing were at 0.2-0.7).
+    const guessed = decision.kind === "handback" && decision.reason === "unsure" ? decide(answer, 0) : undefined
+    const aim = there ?? (guessed?.kind === "tap" ? tapAction(guessed.x, guessed.y, shot.width, shot.height) : undefined)
+    const backSpot = aim?.action === "tap" && aim.x <= BACK_SPOT.x && aim.y <= BACK_SPOT.y
+    const stillTap = aim?.action === "tap" && Boolean(this.stillSpot) && near(this.stillSpot!, aim) && (backSpot ? this.stillTaps >= 1 : !ordered && this.stillTaps >= 2)
     // Two places tapped in turn, twice (A B A B), for one step of the plan or each tap unsure: the screen may change
     // at each tap, so nothing above sees it. A plan done in order may tap two keys in turn ("1 + 1 +"), and is left so.
     const low = there?.action === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
