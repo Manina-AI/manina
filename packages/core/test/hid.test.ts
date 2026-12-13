@@ -672,4 +672,6 @@ test("the field's text is found on a line read in several boxes, or wrapped onto
   expect(inField([at("今天天气很好我们", 0.1, 0.2, 0.9), at("一起去公园散步", 0.1, 0.5, 0.8)], "今天天气很好我们一起去公园散步")).toBeUndefined()
   expect(inField([at("王玥月 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBeUndefined()
   expect(inField([at("亡玥 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("near")
+  // 玥 read as 明 on our test PC: typing "yue" cannot give 明, so it is 玥 there.
+  expect(inField([at("王明 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("seen")
 })
