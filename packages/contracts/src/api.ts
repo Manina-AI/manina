@@ -251,6 +251,8 @@ export interface Account {
   env: string
   balanceMicroUsd: number | null
   freeCredit: { remainingMicroUsd?: number } | null
+  /** Set when this computer cannot reach where the sign-in is renewed: what to do, as a sentence. */
+  renewal?: string
 }
 
 /** GET /models */

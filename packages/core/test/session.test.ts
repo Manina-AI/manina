@@ -88,3 +88,14 @@ test("each command's Session takes the access token the last one got: one refres
   expect(await new Session({ ...credential, env: { ...env, api: "http://apart.test" } }, false).token()).toBe("access-1")
   expect(refreshes.length - before).toBe(4)
 })
+
+test("a sign-in says when this computer cannot reach where it is renewed, and nothing when it can", async () => {
+  const credential = { type: "oauth" as const, refresh: "good", access: "", expires: 0, email: "a@b.c", firebaseApiKey: "", tokenKind: "manina" as const }
+  const open = Bun.serve({ port: 0, fetch: () => new Response("", { status: 405 }) })
+  expect(await new Session({ ...credential, env: { ...env, site: `http://127.0.0.1:${open.port}` } }, false).renewal()).toBeUndefined()
+  open.stop(true)
+  const closed = Bun.serve({ port: 0, fetch: () => new Response("") })
+  const port = closed.port
+  closed.stop(true)
+  expect(await new Session({ ...credential, env: { ...env, site: `http://127.0.0.1:${port}` } }, false).renewal()).toContain(`could not reach 127.0.0.1:${port}`)
+})

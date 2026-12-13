@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
+import { unreachable } from "../failure.ts"
 import { coded } from "../stats.ts"
 import { account as savedAccount, removeCredential, saveCredential, type AccountCredential, type Env } from "../auth.ts"
 
@@ -59,6 +60,25 @@ export class Session {
     // Under the sign-in as it is now: a Firebase refresh may hand over a new refresh token, saved for the next Session.
     if (this.persist) issued.set(this.key(), { token, expires: this.expires })
     return token
+  }
+
+  /**
+   * Said when this computer cannot reach where this sign-in is renewed (Google's token service for a Google or Apple
+   * sign-in, the site for email and GitHub): runs still start until the token in hand runs out, within the hour, and
+   * then none does. Undefined when it is reachable, whatever it answers.
+   */
+  async renewal(signal: AbortSignal = AbortSignal.timeout(5000)): Promise<string | undefined> {
+    const url = this.account.tokenKind === "manina" ? `${this.account.env.site}/api/auth/cli/refresh` : "https://securetoken.googleapis.com/v1/token"
+    try {
+      await fetch(url, { method: "HEAD", signal })
+      return undefined
+    } catch (error) {
+      const timedOut = (error as Error).name === "TimeoutError"
+      const net = unreachable(error)
+      if (!net && !timedOut) return undefined
+      const host = new URL(url).host
+      return `the sign-in cannot be renewed: this computer could not reach ${host} (${net?.code ?? "no answer in 5 s"}), so no task starts once the current sign-in runs out, within the hour. Set a proxy that reaches ${host} (HTTPS_PROXY) for the Manina server, or check the network`
+    }
   }
 
   private key(): string {
