@@ -364,7 +364,7 @@ export const mirroringOff = (s: IPhoneStatus) =>
 
 /** What brings an iPhone's picture back: its receiver chosen on the phone, which a locked phone cannot do. */
 export const mirrorAgain = (s: IPhoneStatus) =>
-  `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after every server restart; if the phone is locked or asleep, wake and unlock it first)`
+  `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
 
 async function accountCheck(api: Connection): Promise<Check> {
   const optional = true

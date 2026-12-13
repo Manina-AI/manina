@@ -6,6 +6,8 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
+#include <sddl.h>
 #include <fcntl.h>
 #include <io.h>
 #else
@@ -144,9 +146,42 @@ static void announce_on_cables(dnssd_t *dns, unsigned short port, const char *ip
 #endif
 
 // Type, payload length, a number, then payload. One writer at a time.
+#ifdef _WIN32
+/* Taken over (`keep`): the named pipe the server connected to, instead of `media`. Opened for overlapped I/O, so
+ * a write from the video thread is not held up by the main thread's read waiting on the same pipe. */
+static HANDLE pipe_out = INVALID_HANDLE_VALUE;
+
+static int pipe_io(HANDLE h, int writing, void *buffer, DWORD n, DWORD *done) {
+    OVERLAPPED o = {0};
+    if (!(o.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL))) return 0;
+    BOOL ok = writing ? WriteFile(h, buffer, n, NULL, &o) : ReadFile(h, buffer, n, NULL, &o);
+    if (!ok && GetLastError() == ERROR_IO_PENDING) ok = TRUE;
+    ok = ok && GetOverlappedResult(h, &o, done, TRUE);
+    CloseHandle(o.hEvent);
+    return ok;
+}
+#endif
+
+static int emit(const void *p, size_t n) {
+#ifdef _WIN32
+    if (pipe_out != INVALID_HANDLE_VALUE) {
+        for (DWORD done; n; p = (const char *)p + done, n -= done)
+            if (!pipe_io(pipe_out, 1, (void *)p, n > (1u << 20) ? 1u << 20 : (DWORD)n, &done) || !done) return 0;
+        return 1;
+    }
+#endif
+    return fwrite(p, 1, n, media) == n;
+}
+
 static int put(char type, const void *data, uint32_t n, uint32_t ts) {
-    return fputc(type, media) != EOF && fwrite(&n, 4, 1, media) == 1 &&
-           fwrite(&ts, 4, 1, media) == 1 && (!n || fwrite(data, 1, n, media) == n) && fflush(media) == 0;
+    unsigned char head[9] = {(unsigned char)type};
+    memcpy(head + 1, &n, 4);
+    memcpy(head + 5, &ts, 4);
+    int ok = emit(head, 9) && (!n || emit(data, n));
+#ifdef _WIN32
+    if (pipe_out != INVALID_HANDLE_VALUE) return ok;
+#endif
+    return ok && fflush(media) == 0;
 }
 
 static void event(char type, const void *data, uint32_t n, uint32_t ts) {
@@ -247,18 +282,26 @@ static void command(raop_t *r, const char *line) {
     char ip[INET_ADDRSTRLEN];
     int w, h, fps, seconds;
     char path[sizeof keep_path];
-#ifndef _WIN32
-    // "keep SECONDS PATH": when this server goes, wait SECONDS for the next one to connect to PATH (a Unix socket).
-    if (sscanf(line, "keep %d %103[^\n]", &seconds, path) == 2 && seconds > 0 && seconds <= 120) {
+    // "keep SECONDS PATH": when this server goes, wait SECONDS for the next one to connect to PATH (a Unix socket;
+    // on Windows a named pipe, \\.\pipe\NAME).
+    if (sscanf(line, "keep %d %103[^\r\n]", &seconds, path) == 2 && seconds > 0 && seconds <= 120) {
         snprintf(keep_path, sizeof keep_path, "%s", path);
         keep_seconds = seconds;
+        // Nothing of the server's is held: its error output may be a pipe that whoever started the server waits
+        // on until every writer is gone (a Windows scheduled task's shell did, and so stayed running).
+#ifdef _WIN32
+        freopen("NUL", "w", stderr);
+#else
+        freopen("/dev/null", "w", stderr);
+#endif
+#ifndef _WIN32
         // Out of the server's process group: what ends the server (a terminal's Ctrl-C, a service stopping) leaves it.
         setsid();
         signal(SIGHUP, SIG_IGN);
         signal(SIGINT, SIG_IGN);
+#endif
         return;
     }
-#endif
     if (sscanf(line, "owner %15s", ip) == 1) {
         struct in_addr a = {htonl(INADDR_ANY)};  // "owner any": the next sender on the LAN
         if ((!strcmp(ip, "any") || inet_pton(AF_INET, ip, &a)) && atomic_exchange(&owner, a.s_addr) != a.s_addr)
@@ -268,6 +311,29 @@ static void command(raop_t *r, const char *line) {
         raop_set_plist(r, "height", h);
         raop_set_plist(r, "maxFPS", fps);
     }
+}
+
+/* A new server took this receiver over: from now on it gets the events. What it missed comes first, as a new
+ * session would bring it: the phone's address, id and model, the session going on, the picture so far, then ready.
+ * Called with `kept` and `output` held, once the new output is in place. */
+static int replay(unsigned short port) {
+    int ok = 1;
+    uint32_t a = atomic_load(&owner);
+    char ip[INET_ADDRSTRLEN] = "";
+    if (ok && a != htonl(INADDR_ANY) && a != htonl(INADDR_LOOPBACK) && inet_ntop(AF_INET, &a, ip, sizeof ip))
+        ok = put('P', ip, strlen(ip), 0);
+    if (ok && *sender_id) ok = put('D', sender_id, strlen(sender_id), 0);
+    if (ok && *sender_model) ok = put('M', sender_model, strlen(sender_model), 0);
+    if (ok && mirror_on) {
+        ok = put('B', NULL, 0, 0);
+        for (size_t at = 0; ok && gop_whole && at < gop_len;) {
+            uint32_t n;
+            memcpy(&n, gop + at, 4);
+            ok = put('V', gop + at + 4, n, 0);
+            at += 4 + n;
+        }
+    }
+    return ok && put('R', NULL, 0, port);
 }
 
 #ifndef _WIN32
@@ -286,34 +352,83 @@ static int wait_for_server(const char *path) {
     return fd;
 }
 
-/* A new server took this receiver over: from now on it gets the events. What it missed comes first, as a new
- * session would bring it: the phone's address, id and model, the session going on, the picture so far, then ready. */
+
 static void take_over(FILE *to, unsigned short port) {
     pthread_mutex_lock(&kept);
     pthread_mutex_lock(&output);
     FILE *was = media;
     media = to;
-    int ok = media != NULL;
-    uint32_t a = atomic_load(&owner);
-    char ip[INET_ADDRSTRLEN] = "";
-    if (ok && a != htonl(INADDR_ANY) && a != htonl(INADDR_LOOPBACK) && inet_ntop(AF_INET, &a, ip, sizeof ip))
-        ok = put('P', ip, strlen(ip), 0);
-    if (ok && *sender_id) ok = put('D', sender_id, strlen(sender_id), 0);
-    if (ok && *sender_model) ok = put('M', sender_model, strlen(sender_model), 0);
-    if (ok && mirror_on) {
-        ok = put('B', NULL, 0, 0);
-        for (size_t at = 0; ok && gop_whole && at < gop_len;) {
-            uint32_t n;
-            memcpy(&n, gop + at, 4);
-            ok = put('V', gop + at + 4, n, 0);
-            at += 4 + n;
-        }
-    }
-    if (ok) ok = put('R', NULL, 0, port);
+    int ok = media != NULL && replay(port);
     atomic_store(&detached, !ok);
     pthread_mutex_unlock(&output);
     pthread_mutex_unlock(&kept);
     if (was && was != to) fclose(was);
+    if (!ok) _exit(0);
+}
+#else
+/* The pipe the next server connects to, only this user's (by the SID of this process' user) and only from this
+ * computer: INVALID_HANDLE_VALUE when it cannot be made or nobody came within `seconds`. */
+static HANDLE wait_for_server(const char *name, int seconds) {
+    HANDLE token, pipe = INVALID_HANDLE_VALUE;
+    char user[256], *sid = NULL, sddl[320];
+    DWORD n;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return pipe;
+    BOOL ok = GetTokenInformation(token, TokenUser, user, sizeof user, &n) &&
+              ConvertSidToStringSidA(((TOKEN_USER *)user)->User.Sid, &sid);
+    CloseHandle(token);
+    if (!ok) return pipe;
+    snprintf(sddl, sizeof sddl, "D:P(A;;GA;;;%s)", sid);
+    LocalFree(sid);
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, FALSE};
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(sddl, SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL))
+        return pipe;
+    pipe = CreateNamedPipeA(name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1,
+                            1 << 16, 1 << 16, 0, &sa);
+    LocalFree(sa.lpSecurityDescriptor);
+    if (pipe == INVALID_HANDLE_VALUE) return pipe;
+    OVERLAPPED o = {0};
+    if (!(o.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL))) { CloseHandle(pipe); return INVALID_HANDLE_VALUE; }
+    ok = ConnectNamedPipe(pipe, &o);
+    DWORD why = GetLastError();
+    if (!ok && why == ERROR_PIPE_CONNECTED) ok = TRUE;
+    else if (!ok && why == ERROR_IO_PENDING) {
+        ok = WaitForSingleObject(o.hEvent, (DWORD)seconds * 1000) == WAIT_OBJECT_0 && GetOverlappedResult(pipe, &o, &n, FALSE);
+        if (!ok) CancelIo(pipe), GetOverlappedResult(pipe, &o, &n, TRUE);
+    }
+    CloseHandle(o.hEvent);
+    if (!ok) CloseHandle(pipe), pipe = INVALID_HANDLE_VALUE;
+    return pipe;
+}
+
+/* One command line from the pipe, at most `size` - 1 characters; 0 when the server is gone. */
+static int pipe_line(HANDLE pipe, char *line, int size) {
+    int at = 0;
+    for (DWORD done; at < size - 1;) {
+        if (!pipe_io(pipe, 0, line + at, 1, &done) || !done) return 0;
+        if (line[at++] == '\n') break;
+    }
+    line[at] = 0;
+    return 1;
+}
+
+/* The server is gone from the pipe: events are dropped until the next one, and the pipe is let go. */
+static void let_go(HANDLE pipe) {
+    pthread_mutex_lock(&output);
+    atomic_store(&detached, 1);
+    pipe_out = INVALID_HANDLE_VALUE;
+    pthread_mutex_unlock(&output);
+    CloseHandle(pipe);
+}
+
+static void take_over(HANDLE pipe, unsigned short port) {
+    pthread_mutex_lock(&kept);
+    pthread_mutex_lock(&output);
+    pipe_out = pipe;
+    int ok = replay(port);
+    atomic_store(&detached, !ok);
+    pthread_mutex_unlock(&output);
+    pthread_mutex_unlock(&kept);
     if (!ok) _exit(0);
 }
 #endif
@@ -373,8 +488,22 @@ int main(int argc, char **argv) {
 
     // Commands are short complete lines sent atomically by our single pipe writer.
 #ifdef _WIN32
-    char line[100];
-    while (fgets(line, sizeof line, stdin)) command(r, line);
+    char line[200];
+    HANDLE pipe = INVALID_HANDLE_VALUE;
+    for (;;) {
+        if (pipe == INVALID_HANDLE_VALUE ? fgets(line, sizeof line, stdin) != NULL : pipe_line(pipe, line, sizeof line)) {
+            command(r, line);
+            continue;
+        }
+        // The server is gone. Kept (`keep`): wait for the next one on the pipe; else end.
+        if (pipe != INVALID_HANDLE_VALUE) let_go(pipe), pipe = INVALID_HANDLE_VALUE;
+        if (!keep_seconds) break;
+        atomic_store(&detached, 1);
+        pipe = wait_for_server(keep_path, keep_seconds);
+        keep_seconds = 0;
+        if (pipe == INVALID_HANDLE_VALUE) break;
+        take_over(pipe, port);
+    }
     // Goodbyes first (peer.patch sends each three times): should raop_destroy be slow (a mirroring session), the
     // server ends a receiver that is not gone 3 s after its input closed, before a goodbye later would go out. A
     // receiver that leaves without one stays listed under Screen Mirroring for its TTL, 2 minutes (peer.patch).

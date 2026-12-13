@@ -571,7 +571,7 @@ export class IPhone implements Device {
     const { kept, replaced } = canKeep() && process.env.NODE_ENV !== "test" ? keptReceiver(identity, options.program) : {}
     this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
     if (kept) {
-      this.airStamp = { size: kept.size, mtimeMs: kept.mtimeMs }
+      this.airStamp = { sha256: kept.sha256 }
       const fallback = () => ((this.receiverKept = undefined), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
       return new AirPlay({ ...options, adopt: { socket: kept.socket, pid: kept.pid, fallback } })
     }

@@ -69,11 +69,11 @@ async function rtsp(host: string, port: number) {
   return { request, close: () => socket.destroy() }
 }
 
-test.skipIf(!built || process.platform === "win32")("a receiver kept by a server that goes is taken over by the next one, still listening on its port", async () => {
+test.skipIf(!built)("a receiver kept by a server that goes is taken over by the next one, still listening on its port", async () => {
   const first = receiver()
   const { port } = await first.next("ready")
   const pid = first.air.pid!
-  const socket = join(mkdtempSync(join(tmpdir(), "manina-")), "r.sock")
+  const socket = process.platform === "win32" ? `\\\\.\\pipe\\manina-test-${process.pid}` : join(mkdtempSync(join(tmpdir(), "manina-")), "r.sock")
   await first.air.stop({ seconds: 5, socket })
   let fell = false
   const second = receiver({ socket, pid, fallback: () => (fell = true) })

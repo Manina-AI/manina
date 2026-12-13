@@ -30,6 +30,6 @@ target_include_directories(receiver PRIVATE ${ux_SOURCE_DIR}/lib)
 target_link_libraries(receiver PRIVATE airplay)
 if(WIN32)
     # One self-contained receiver.exe: no MinGW runtime DLLs beside it.
-    target_link_libraries(receiver PRIVATE ws2_32 iphlpapi -static)
+    target_link_libraries(receiver PRIVATE ws2_32 iphlpapi advapi32 -static)
     target_link_libraries(airplay bcrypt) # after the static OpenSSL, which takes its random numbers from it
 endif()

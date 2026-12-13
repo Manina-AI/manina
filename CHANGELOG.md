@@ -15,6 +15,12 @@
   mirroring, the picture back 0.6–1.8 s after the command. When the receiver itself was replaced (an update), or the
   new server does not come within 30 s, the receiver ends and the command names the one row to choose under Screen
   Mirroring. Before the new server starts, the old one is gone with its Bluetooth and video helpers.
+- Windows: `manina serve --restart` keeps an iPhone mirroring too. The receiver waits on a named pipe only this user
+  can open, from this PC only, and the new server takes it over. On our test PC and iPhone 15, 10 restarts of 10
+  kept mirroring, the picture back 4.9–5.8 s after the command (the scheduled task starts the new server); before,
+  0 of 10. A restart run from the PC is no longer taken by the new server for a rival server.
+- `manina update` keeps an iPhone mirroring when the new version's receiver is the same build: the receiver is told
+  apart by what its file holds, not where it is.
 
 ## 0.2.17 · 2026-12-13
 
