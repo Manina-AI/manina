@@ -338,6 +338,9 @@ sealed class Radio
         if (seen.Add(id)) Program.Log($"seen: {Short(id)} read before pairing (accepting {accepting}, allowed {Allowed(id)})");
         if (!accepting || !Allowed(id)) return Task.CompletedTask;
         if (pairing.TryGetValue(id, out var running)) return running;
+        // One pairing at a time: an iPhone forgotten and found again comes back under a new address while its old one
+        // is still seen, and two pairings with the one phone both fail (reproduced on our test PC and phone).
+        if (pairing.Count > 0) return Task.CompletedTask;
         var (count, last) = asked.GetValueOrDefault(id);
         if (count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return Task.CompletedTask;
         asked[id] = (count + 1, DateTime.UtcNow);
@@ -360,8 +363,12 @@ sealed class Radio
     {
         var d = await Device(id);
         if (d == null) return;
-        var pairing = d.DeviceInformation.Pairing;
+        // Read afresh: the device kept from before still says paired after the pairing was removed in Windows'
+        // settings, and nothing would pair that iPhone again until the helper restarts.
+        var pairing = (await DeviceInformation.CreateFromIdAsync(id)).Pairing;
         if (pairing.IsPaired) { Paired(id); return; }
+        // Only a device on a link now: an address the phone left (it took a new one) is never asked.
+        if (d.ConnectionStatus != BluetoothConnectionStatus.Connected) return;
         var appearance = d.Appearance?.RawValue ?? 0;
         if (!MayBePhone(appearance))
         {
