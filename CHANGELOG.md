@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Runs: a goal that says not to go to the Home Screen ("do not go Home", "without going to the Home Screen", 不要回主屏幕) no longer starts from it, and the actor's Home is not pressed: the planner writes another way.
+
 ## 0.2.17 · 2026-12-13
 
 - iPhone on Windows: the PC pairs with the iPhone by itself. Tapping the PC under the iPhone's Bluetooth devices
