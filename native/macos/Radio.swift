@@ -32,6 +32,18 @@ func emit(_ value: Message) {
   try? FileHandle.standardOutput.write(contentsOf: data)
 }
 
+/// A line for server.log (the helper's stderr goes there), with the time, as the Windows helper writes them: what the
+/// link to a phone did, so that a link that ended can be told from a phone that only stopped listening on it.
+let clock: DateFormatter = {
+  let f = DateFormatter()
+  f.dateFormat = "HH:mm:ss.SSS"
+  return f
+}()
+func logLine(_ line: String) {
+  try? FileHandle.standardError.write(contentsOf: Data("\(clock.string(from: Date())) \(line)\n".utf8))
+}
+func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)) }
+
 // CoreBluetooth rejects the 16-bit form of Bluetooth SIG UUIDs for local services. The full form is accepted.
 func sig(_ n: Int) -> CBUUID {
   CBUUID(string: String(format: "0000%04X-0000-1000-8000-00805F9B34FB", n))
@@ -85,12 +97,19 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   var reachAfter: [UUID: Date] = [:]
   var repaired: [UUID: Date] = [:]
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-    if owners.contains(p.identifier.uuidString) { emit(["event": "setup", "stage": "reached the iPhone"]) }
+    guard owners.contains(p.identifier.uuidString) else { return }
+    logLine("link: \(short(p.identifier)) up")
+    emit(["event": "setup", "stage": "reached the iPhone"])
   }
   func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+    if owners.contains(p.identifier.uuidString) { logLine("link: \(short(p.identifier)) not made: \(error?.localizedDescription ?? "no error")") }
     linkEnded(p)
   }
   func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+    if owners.contains(p.identifier.uuidString) {
+      let code = (error as NSError?).map { " (\($0.domain) \($0.code))" } ?? ""
+      logLine("link: \(short(p.identifier)) ended: \(error?.localizedDescription ?? "no error")\(code)")
+    }
     linkEnded(p)
   }
   // The keys this Mac keeps for the phone go out of date (the phone slept, or forgot this Mac): every link then
@@ -196,6 +215,14 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       reachAfter[id] = nil
     }
     guard always || lastReady != now else { return }
+    if lastReady != now {
+      // Why each owner is not listening: whether it subscribed to the reports, and whether its host said it is suspended.
+      let why = owners.compactMap(UUID.init(uuidString:)).filter { !now.contains($0.uuidString) }.map { id in
+        "\(short(id)): subscribed \((subscriptions[id] ?? []).sorted())\(suspended.contains(id) ? ", suspended" : "")"
+      }
+      logLine("listening: [\(now.map { String($0.prefix(8)) }.joined(separator: ", "))]")
+      if !why.isEmpty { logLine("not listening: \(why.joined(separator: "; "))") }
+    }
     lastReady = now
     if single {
       emit([
@@ -430,6 +457,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     for req in requests {
       guard let d = req.value, d.count == 1 else { continue }
       if req.characteristic.uuid == sig(0x2A4C) {
+        logLine("control point: \(short(req.central.identifier)) \(d[0] == 0 ? "suspend" : "exit suspend")")
         if d[0] == 0 { suspended.insert(req.central.identifier) } else { suspended.remove(req.central.identifier) }
       } else {
         own[req.central.identifier, default: [:]][ObjectIdentifier(req.characteristic)] = d
