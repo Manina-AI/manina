@@ -381,6 +381,8 @@ async function accountCheck(api: Connection): Promise<Check> {
     const account = await api.get<Account>("/account")
     const left = (account.balanceMicroUsd ?? 0) + (account.freeCredit?.remainingMicroUsd ?? 0)
     const usd = `$${(left / 1e6).toFixed(2)} left`
+    // Fine now, but not for long: a run started after the token in hand runs out fails.
+    if (account.renewal) return { name: "account", ok: false, saw: `signed in to Manina, ${usd}, but ${account.renewal}`, next: "then run `manina doctor` again" }
     return left > 0
       ? { name: "account", ok: true, saw: `signed in to Manina, ${usd}` }
       : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}: no task can run`, next: "top up at manina.ai/account; the direct commands still work" }

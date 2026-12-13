@@ -381,14 +381,32 @@ export function createApp(options: AppOptions) {
     const body = diagnoseBody.parse(await jsonBody(c))
     return c.json(await new Client(Session.load()).diagnose(body.problem, body.turns, c.req.raw.signal))
   })
+  // Whether the sign-in can be renewed from here, looked at once a minute at most: a run started without it works only
+  // until the token in hand runs out, so this is said up front (GET /account, GET /devices, doctor).
+  let renewalSeen: { at: number; problem?: string } | undefined
+  const renewal = async (): Promise<string | undefined> => {
+    if (renewalSeen && Date.now() - renewalSeen.at < 60_000) return renewalSeen.problem
+    let problem: string | undefined
+    try {
+      problem = await Session.load().renewal()
+    } catch {} // not signed in: GET /account says so
+    renewalSeen = { at: Date.now(), problem }
+    return problem
+  }
+
   app.get("/account", async (c) => {
     const session = Session.load()
-    const account = await new Client(session).account()
-    return c.json({ email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null })
+    const problem = await renewal()
+    // With no route to where the sign-in is renewed, the account cannot be read either: that is what to say.
+    const account = await new Client(session).account().catch((error: unknown) => {
+      throw problem ? new Error(problem, { cause: error }) : error
+    })
+    return c.json({ email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null, ...(problem ? { renewal: problem } : {}) })
   })
 
   app.get("/devices", async (c) => {
-    const list = withUpdate(await phones.list(), options.update)
+    const [listed, problem] = await Promise.all([phones.list(), renewal()])
+    const list = withUpdate(problem ? { ...listed, problems: [...listed.problems, problem] } : listed, options.update)
     const allowed = c.get("allowedPhones") as string[] | undefined
     if (c.get("isRemote") && allowed?.length) {
       const devices = list.devices.filter((d) => deviceAllowed(d, allowed))
