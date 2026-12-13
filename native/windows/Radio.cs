@@ -333,7 +333,7 @@ sealed class Radio
 
     /// Asked for while a phone may pair, and again while it is not bonded (iOS ignores a request that follows a
     /// failed pairing too closely).
-    Task RequestPairing(string id)
+    Task RequestPairing(string id, bool read = false)
     {
         if (seen.Add(id)) Program.Log($"seen: {Short(id)} read before pairing (accepting {accepting}, allowed {Allowed(id)})");
         if (!accepting || !Allowed(id)) return Task.CompletedTask;
@@ -342,7 +342,13 @@ sealed class Radio
         // is still seen, and two pairings with the one phone both fail (reproduced on our test PC and phone).
         if (pairing.Count > 0) return Task.CompletedTask;
         var (count, last) = asked.GetValueOrDefault(id);
-        if (count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return Task.CompletedTask;
+        // A read is the phone itself asking now (it was tapped): it is not kept waiting for the spacing a failed
+        // attempt left, which may have come from a sweep over phones seen before.
+        if (count >= 10 || (!read && DateTime.UtcNow - last < TimeSpan.FromSeconds(12)))
+        {
+            if (read) Program.Log($"pairing {Short(id)} not asked again: asked {count} times");
+            return Task.CompletedTask;
+        }
         asked[id] = (count + 1, DateTime.UtcNow);
         var task = Task.Run(async () =>
         {
@@ -390,7 +396,11 @@ sealed class Radio
             var kinds = DevicePairingKinds.ConfirmOnly | DevicePairingKinds.ConfirmPinMatch | DevicePairingKinds.DisplayPin;
             var result = await custom.PairAsync(kinds, DevicePairingProtectionLevel.Encryption);
             if (result.Status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired) Paired(id);
-            else Setup($"Bluetooth pairing failed: {result.Status}");
+            else
+            {
+                Setup($"Bluetooth pairing failed: {result.Status}");
+                Program.Log($"pairing {Short(id)}: {result.Status}");
+            }
         }
         finally { custom.PairingRequested -= accept; }
     }
@@ -688,7 +698,7 @@ sealed class Radio
                 // for that (20 s at most, under the phone's 30 s): the phone reads in order, so it asks nothing that
                 // needs encryption, and never starts a pairing of its own, until this one is done.
                 Task first;
-                lock (gate) first = owners.Contains(id) ? Task.CompletedTask : RequestPairing(id);
+                lock (gate) first = owners.Contains(id) ? Task.CompletedTask : RequestPairing(id, read: true);
                 if (!first.IsCompleted) await Task.WhenAny(first, Task.Delay(20_000));
                 byte[] bytes;
                 lock (gate) bytes = own.GetValueOrDefault(id)?.GetValueOrDefault(ch) ?? initial;
