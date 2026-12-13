@@ -128,6 +128,9 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(await codeIn(openAndroid("zzz", fake(one + "zzz  unauthorized usb:2\n").run))).toBe("unauthorized@android.adb")
   expect(await codeIn(openAndroid("zzz", fake(one + "zzz  offline usb:2\n").run))).toBe("offline@android.adb")
   expect(await codeIn(openAndroid("", fake("List of devices attached\n").run))).toBe("no_phone@android.adb")
+  // The only phone plugged in, not allowed or offline, with none named: what it lacks, not "no phone".
+  expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  unauthorized usb:2\n").run))).toBe("unauthorized@android.adb")
+  expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  offline usb:2\n").run))).toBe("offline@android.adb")
   expect(await codeIn(openAndroid("", fake(one + "def456  device usb:2\n").run))).toBe("several_phones@android.adb")
   // What adb said when it failed; when it said nothing known, the code of what was asked of it.
   expect(["error: device offline", "adb: device 'R5CT' not found", "error: device unauthorized.", "error: closed"].map(adbSaid)).toEqual(["offline", "offline", "unauthorized", undefined])

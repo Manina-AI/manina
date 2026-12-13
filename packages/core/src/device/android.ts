@@ -94,15 +94,23 @@ const held = new Map<string, Android>()
 /** The Android phone with this serial, or the only one plugged in. `connect` is for tests. */
 export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect): Promise<Device> {
   const phones = await androidDevices(run, signal)
-  if (phones.some((p) => p.id === serial && p.state === "unauthorized")) {
-    throw coded(new Error("this computer isn't allowed yet: unlock the phone and tap Allow on the USB debugging prompt"), "unauthorized", "android.adb")
+  // The phone named, or with none named every phone: when none of them is ready, what the first not ready lacks.
+  const meant = phones.filter((p) => !serial || p.id === serial)
+  const ready = meant.filter((p) => p.state === "device")
+  if (!ready.length) {
+    const state = (s: string) => meant.some((p) => p.state === s)
+    if (state("unauthorized")) {
+      throw coded(new Error("this computer isn't allowed yet: unlock the phone and tap Allow on its USB debugging prompt (no prompt: unplug the phone and plug it in again)"), "unauthorized", "android.adb")
+    }
+    if (state("no permissions")) {
+      throw coded(new Error("this computer may not open the phone's USB port (adb: no permissions): add the udev rules for Android phones (the android-udev-rules package), then plug the phone in again"), "unauthorized", "android.adb")
+    }
+    if (state("offline")) {
+      throw coded(new Error(`Android phone ${serial || meant.find((p) => p.state === "offline")!.id} is offline: unplug it and plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb")
+    }
+    if (serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb")
+    throw coded(new Error("no Android phone: plug it in with USB debugging on (Settings > Developer options)"), "no_phone", "android.adb")
   }
-  const ready = phones.filter((p) => p.state === "device" && (!serial || p.id === serial))
-  if (phones.some((p) => p.id === serial && p.state === "offline")) {
-    throw coded(new Error(`Android phone ${serial} is offline: plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb")
-  }
-  if (ready.length === 0 && serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb")
-  if (ready.length === 0) throw coded(new Error("no Android phone: plug it in with USB debugging on (Settings > Developer options)"), "no_phone", "android.adb")
   if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)"), "several_phones", "android.adb")
   const { id, name = "" } = ready[0]!
   if (run !== adb || connect) return new Android(id, name, run, connect)
