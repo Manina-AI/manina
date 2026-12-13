@@ -389,9 +389,10 @@ async function accountCheck(api: Connection): Promise<Check> {
   } catch (error) {
     // The sign-in ran out: only then is signing in what helps.
     if (error instanceof ServerError && error.code === "signed_out") return { name: "account", ok: false, optional, saw: "signed out of Manina: no task can run", next }
-    // An older Google or Apple sign-in that cannot reach Google to be renewed: a new sign-in helps, the network does not.
+    // An older Google or Apple sign-in that cannot reach Google to be renewed: the message says to sign in again, which
+    // helps where the network does not.
     const said = message(error)
-    if (/older Google or Apple sign-in/.test(said)) return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${said}`, next: "run `manina login` once, then `manina doctor` again; the direct commands still work" }
+    if (/run `manina login` once/.test(said)) return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${said}`, next: "run `manina login` once, then `manina doctor` again; the direct commands still work" }
     // Offline, or the account service did not answer: the balance is not known, and the sign-in is not the problem.
     return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${said}`, next: "check this computer's network, then run `manina doctor` again; the direct commands still work" }
   }
