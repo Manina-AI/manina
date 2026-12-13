@@ -7,6 +7,9 @@
   the page and agents got none before, only `manina iphone pair` did, so a PC set up from npm (a new receiver for each
   version) stayed on "Connecting…" under Screen Mirroring. The steps and `manina doctor` say when Windows' prompt is
   up, or when no rule was made.
+- When the server stops, or an iPhone is let go, the iPhone gets one report with nothing held (pointer, keyboard,
+  consumer keys) before its Bluetooth helper ends, also when the server ended without stopping it. The Mac's link to
+  the iPhone can outlive the helper, and a button left down stayed down. Reported in #307.
 - On a Mac, a report that comes while an earlier one of the same kind waits for room on the iPhone's Bluetooth link
   takes its place instead of being refused. A release that came while a press waited was refused, and the press went
   out later: the button stayed down. Reported in #307.

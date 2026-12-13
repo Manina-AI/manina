@@ -488,13 +488,11 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       seen.values.forEach(requestPairing)
       reportState(always: true)
     case "stop":
-      dropped(all: true)
-      pm?.stopAdvertising()
-      exit(0)
+      finish()
     case "hid":
       guard let ticket = m["ticket"] as? Int else { return }
       let named = (m["to"] as? String).flatMap(UUID.init(uuidString:))
-      guard let to = single ? singlePhone() : named, ready(to),
+      guard !ending, let to = single ? singlePhone() : named, ready(to),
         let phone = centrals[to], let ch = reports[m["report"] as? Int ?? 0],
         let d = (m["data"] as? String).flatMap({ Data(base64Encoded: $0) }),
         dynamic[ObjectIdentifier(ch)]?.count == d.count
@@ -503,17 +501,52 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
         return
       }
       own[to, default: [:]][ObjectIdentifier(ch)] = d
-      var queue = pending[to] ?? []
-      if queue.isEmpty, pm.updateValue(d, for: ch, onSubscribedCentrals: [phone]) {
-        ack(ticket, true)
-        return
-      }
-      for old in queue where old.ch === ch { ack(old.ticket, false) }
-      queue.removeAll { $0.ch === ch }
-      queue.append((ch, d, ticket))
-      pending[to] = queue
+      deliver(d, ch, to: to, phone, ticket)
     default: break
     }
+  }
+  var ending = false
+  /** One report to a phone now, or once its link has room: it takes the place of a waiting one of its kind. */
+  func deliver(_ d: Data, _ ch: CBMutableCharacteristic, to: UUID, _ phone: CBCentral, _ ticket: Int) {
+    var queue = pending[to] ?? []
+    if queue.isEmpty, pm.updateValue(d, for: ch, onSubscribedCentrals: [phone]) {
+      ack(ticket, true)
+      return
+    }
+    for old in queue where old.ch === ch { ack(old.ticket, false) }
+    queue.removeAll { $0.ch === ch }
+    queue.append((ch, d, ticket))
+    pending[to] = queue
+  }
+  /**
+   * Before the helper ends (stopped, or the server gone): every phone that listens gets one report with nothing
+   * held, for the pointer, the keyboard and the consumer keys, and the helper waits up to a second for them to
+   * go out. The link can outlive the helper (the Mac and the iPhone share it for other things), and the phone
+   * kept the last button state it had: a button down stayed down, and touches on the phone went wrong until it
+   * restarted.
+   */
+  func finish() {
+    guard !ending else { return }
+    ending = true
+    for (id, subscribed) in subscriptions where ready(id) {
+      guard let phone = centrals[id] else { continue }
+      for (report, ch) in reports where subscribed.contains(report) {
+        let length = dynamic[ObjectIdentifier(ch)]?.count ?? 0
+        own[id, default: [:]][ObjectIdentifier(ch)] = Data(count: length)
+        deliver(Data(count: length), ch, to: id, phone, 0)
+      }
+    }
+    let until = Date().addingTimeInterval(1)
+    func end() {
+      guard pending.values.allSatisfy(\.isEmpty) || Date() >= until else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: end)
+        return
+      }
+      dropped(all: true)
+      pm?.stopAdvertising()
+      exit(0)
+    }
+    end()
   }
 }
 
@@ -525,10 +558,7 @@ func runRadio() -> Never {
     {
       DispatchQueue.main.async { radio.input(m) }
     }
-    DispatchQueue.main.async {
-      radio.dropped(all: true)
-      exit(0)
-    }
+    DispatchQueue.main.async { radio.finish() }
   }
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
