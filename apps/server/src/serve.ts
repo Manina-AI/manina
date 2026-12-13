@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { configDir, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
-import { createApp } from "./app.ts"
+import { createApp, type AppOptions } from "./app.ts"
 import { readRemoteConfig } from "./remote.ts"
 import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
@@ -74,7 +74,7 @@ export function idleMinutes(mirroring: boolean, set: string | number | undefined
  * command started (`background`) with no schedules to run also ends once nothing has asked it anything for
  * `idleMinutes`: a person's `manina serve` and the login service stay.
  */
-export async function serve(options: { schedules?: boolean; port?: number; background?: boolean } = {}): Promise<void> {
+export async function serve(options: { schedules?: boolean; port?: number; background?: boolean; update?: AppOptions["update"] } = {}): Promise<void> {
   // Lines written during a run start with its short id: feedback about it takes them.
   tagLogLines()
   const remoteHost = readRemoteConfig().host
@@ -114,7 +114,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
-  const { app, runs, phones } = createApp({ token, shutdown: end, schedules, started, idle: effectiveIdle })
+  const { app, runs, phones } = createApp({ token, shutdown: end, schedules, started, idle: effectiveIdle, update: options.update })
   const serveOptions = {
     hostname: "127.0.0.1",
     fetch: (request: Request, bun: unknown) => {

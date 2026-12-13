@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type SignIn } from "@manina/contracts"
+import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
@@ -50,7 +50,19 @@ export interface AppOptions extends Partial<RunDeps> {
    * allowlist, and short-lived onboarding link). Read dynamically on each request by default so `manina remote`
    * changes take effect without restarting.
    */
+  /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
+  update?: () => UpdateHint | undefined
   remote?: () => Pick<RemoteHostConfig, "token" | "hosts"> & Partial<Pick<RemoteHostConfig, "url" | "phones" | "onboard">> | undefined
+}
+
+/** `list` with the newer release `update` gives, when it gives one: never a failure, never a wait. */
+export function withUpdate(list: DeviceList, update?: () => UpdateHint | undefined): DeviceList {
+  try {
+    const newer = update?.()
+    return newer ? { ...list, update: newer } : list
+  } catch {
+    return list
+  }
 }
 
 /** How many looks a label gets to stand still before a tap on it, and the time between them. */
@@ -376,7 +388,7 @@ export function createApp(options: AppOptions) {
   })
 
   app.get("/devices", async (c) => {
-    const list = await phones.list()
+    const list = withUpdate(await phones.list(), options.update)
     const allowed = c.get("allowedPhones") as string[] | undefined
     if (c.get("isRemote") && allowed?.length) {
       return c.json({

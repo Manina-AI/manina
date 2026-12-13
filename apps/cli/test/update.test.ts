@@ -9,7 +9,10 @@ import { Output } from "../src/output.ts"
 import { type Connection } from "@manina/client"
 import { doctor, versionCheck } from "../src/doctor.ts"
 import { UpdateLine } from "../src/tui/index.ts"
-import { compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, update, updateNotice, type UpdateDeps } from "../src/update.ts"
+import { compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, update, updateHint, updateNotice, type UpdateDeps } from "../src/update.ts"
+import { callTool, counted, mcpHint } from "../src/mcp.ts"
+import { hintWith } from "../src/output.ts"
+import { withUpdate } from "@manina/server"
 import { fakeReleases, NAME, program } from "./fake-releases.ts"
 
 const [major] = VERSION.split(".").map(Number) as [number]
@@ -208,6 +211,68 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   expect(said).toHaveLength(4)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: "manina update --install", step: "run `manina update --install`" })
+})
+
+test("an agent hears of a newer release once a day on each way (--json, MCP), and GET /devices says it while it is out, from the daily check only", async () => {
+  const { root, exe, dir } = managed()
+  const file = join(dir, "update-check.json")
+  const env = { MANINA_MANAGED_INSTALL_ROOT: root }
+  let asked = 0
+  const o = (now = 1000, more: { env?: Record<string, string>; compiled?: boolean } = {}) => ({ env: more.env ?? env, compiled: more.compiled ?? true, program: exe, file, now, ask: () => void asked++ })
+  const hint = { latest: NEWER, current: VERSION, command: "manina update", message: `manina ${NEWER} is out (you have ${VERSION}): run \`manina update\`` }
+  // Nothing known yet: no hint, and the check is left to its own process.
+  expect(updateHint("json", ["devices"], o())).toBeUndefined()
+  expect(asked).toBe(1)
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
+  // Once a day on each way, the same release.
+  expect(updateHint("json", ["devices"], o(2000))).toEqual(hint)
+  expect(updateHint("json", ["tap", "1", "2"], o(3000))).toBeUndefined()
+  expect(mcpHint(o(3000))).toBe(`${hint.message}. Nothing has to wait for it: tell the person when it suits.`)
+  expect(mcpHint(o(4000))).toBeUndefined()
+  expect(asked).toBe(1)
+  // A day on, it comes again, and the day's check is made in its own process as for any command.
+  expect(updateHint("json", ["devices"], o(2000 + 86_400_000))).toEqual(hint)
+  expect(asked).toBe(2)
+  // Not after the commands that say the version themselves, and not when release checks are off.
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
+  for (const command of ["version", "doctor", "update", "serve", "mcp"]) expect(updateHint("json", [command], o())).toBeUndefined()
+  for (const more of [{ env: { ...env, CI: "1" } }, { env: { ...env, MANINA_NO_UPDATE_CHECK: "1" } }, { compiled: false }]) expect(updateHint("json", ["devices"], o(1000, more))).toBeUndefined()
+  expect(asked).toBe(2)
+  // The server's /devices says it each time while it is out; nothing when this version is the newest.
+  const list = { devices: [], problems: [] }
+  expect(withUpdate(list, () => serverUpdate(o()))).toEqual({ ...list, update: hint })
+  expect(withUpdate(list, () => serverUpdate(o()))).toEqual({ ...list, update: hint })
+  expect(withUpdate(list, () => { throw new Error("no") })).toEqual(list)
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: VERSION }))
+  expect(withUpdate(list, () => serverUpdate(o()))).toEqual(list)
+  expect(asked).toBe(2)
+})
+
+test("--json output carries the hint as `update` beside status and data, only when there is one", () => {
+  const printed: string[] = []
+  const log = spyOn(console, "log").mockImplementation((line: string) => void printed.push(line))
+  try {
+    let next: object | undefined = { latest: NEWER }
+    hintWith(() => next)
+    new Output(true).print({ a: 1 }, "")
+    next = undefined
+    new Output(true).print({ a: 1 }, "")
+    next = { latest: NEWER }
+    new Output(true).fail(new Error("no"))
+    expect(printed.map((line) => JSON.parse(line))).toEqual([{ status: "ok", data: { a: 1 }, update: { latest: NEWER } }, { status: "ok", data: { a: 1 } }, { status: "error", error: "no", update: { latest: NEWER } }])
+  } finally {
+    hintWith(undefined)
+    log.mockRestore()
+  }
+})
+
+test("an MCP tool result ends with the hint's line when there is one, after the answer, on success or failure", async () => {
+  const ok = await callTool("devices", {}, counted(async (_, out) => (out.print({}, "one phone"), 0)), undefined, () => "manina 9.0.0 is out")
+  expect(ok.content).toEqual([{ type: "text", text: "one phone" }, { type: "text", text: "manina 9.0.0 is out" }])
+  const failed = await callTool("devices", {}, counted(async (_, out) => out.fail(new Error("no phone"))), undefined, () => "manina 9.0.0 is out")
+  expect([failed.isError, failed.content.at(-1)]).toEqual([true, { type: "text", text: "manina 9.0.0 is out" }])
+  const none = await callTool("devices", {}, counted(async (_, out) => (out.print({}, "one phone"), 0)), undefined, () => undefined)
+  expect(none.content).toEqual([{ type: "text", text: "one phone" }])
 })
 
 test("the interface shows the newer release in a line under the box, and nothing when there is none", () => {

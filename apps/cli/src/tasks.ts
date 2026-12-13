@@ -5,6 +5,7 @@ import { confirmCode, describeProgress, describeRun, endingText, historyLine, in
 import { goalTooLong, type AuthState, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
+import { serverUpdate } from "./update.ts"
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
@@ -465,7 +466,7 @@ export async function schedule(out: Output, args: string[], connect: () => Promi
     if ((await running())?.schedules) throw new Error("schedules are already running in the background (manina schedule uninstall removes them)")
     await stopServer()
     out.say("Ctrl-C stops")
-    await serve({ schedules: true })
+    await serve({ schedules: true, update: serverUpdate })
   } else if (sub === "list" || sub === "ls") {
     const state = await (await connect()).get<ScheduleState>("/schedule")
     const rows = state.schedules.map((row) => {

@@ -14,7 +14,7 @@ import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { push } from "./push.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
-import { update } from "./update.ts"
+import { serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
@@ -232,7 +232,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           out.print({ idle: idle ?? null }, idle === undefined ? "A server that a command started ends itself after 30 minutes unused (2 hours while an iPhone mirrors)." : idle ? `A server that a command started ends itself after ${idle} minutes unused.` : "A server that a command started stays until `manina serve --stop`.")
           return 0
         }
-        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND) })
+        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate })
         return 0
       }
       case "web": {

@@ -4,7 +4,8 @@ import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
 import { flush, installEnded, notice, send, SEND, sendStats } from "./telemetry.ts"
-import { CHECK, checkInBackground, updateNotice } from "./update.ts"
+import { CHECK, checkInBackground, updateHint, updateNotice } from "./update.ts"
+import { hintWith } from "./output.ts"
 import { format } from "node:util"
 import { useSystemProxy } from "./proxy.ts"
 
@@ -37,6 +38,8 @@ const [command, sub] = args
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
 if (command !== "telemetry" && !isServing(args)) notice()
+// With --json, the answer says once a day that a newer release is out (the line after a command is for a terminal).
+hintWith(() => updateHint("json", args))
 const started = performance.now()
 const code = await main(argv)
 const ms = performance.now() - started
