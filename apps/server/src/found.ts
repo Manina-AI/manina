@@ -20,8 +20,9 @@ const words = (text: string) =>
  * by its text: the model says present at 1.00 for a row that is below the fold (on our test phone, "the Screen Time
  * row" on the first page of Settings at the bottom edge, "the Privacy & Security row" on the VPN row, "the General
  * row" on the "30 Seconds" of Auto-Lock, which was then tapped). Only when the description names a label that is
- * read nowhere on the screen, and the place is either on another piece of text or at the very top or bottom edge.
- * A place on no text (an icon, a dock app with no label under it) is left to the model.
+ * read nowhere on the screen, and it is a row, tab, item or link (which always shows its label), or the place is on
+ * another piece of text or at the very top or bottom edge. Else a place on no text (an icon, a dock app with no
+ * label under it) is left to the model.
  */
 export function offScreen(what: string, seen: readonly Seen[], x: number, y: number, height: number): boolean {
   const label = labelWords(what)
@@ -42,5 +43,8 @@ export function offScreen(what: string, seen: readonly Seen[], x: number, y: num
   const at = seen.filter((piece) => piece.top - 10 <= y && y <= piece.bottom + 10).sort((a, b) => gap(a) - gap(b))[0]
   // Another label there: a word of three letters or more, none of them in the description (a back arrow read as "<" is not one).
   const other = Boolean(at && words(at.text).some((word) => /\p{L}{3}/u.test(word)) && !words(at.text).some((word) => said.has(word)))
-  return other || (!at && (y < margin || y > height - margin))
+  // A row, tab, item, option or link always shows its label: read nowhere, it is not on the screen, wherever the
+  // model put it (on our test phone, "the General row" on the empty space below Settings' search results).
+  const labelled = /\b(?:rows?|tabs?|items?|options?|entr(?:y|ies)|links?|cells?)\b/i.test(what)
+  return labelled || other || (!at && (y < margin || y > height - margin))
 }
