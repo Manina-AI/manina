@@ -33,7 +33,8 @@ irm https://manina.ai/install.ps1 | iex
 
 It installs into `%USERPROFILE%\.manina`, puts `%USERPROFILE%\.manina\bin` on your `PATH` (this window's too), and
 asks once for an administrator to add a Windows Firewall rule that lets the iPhone's screen in. Turned down (or
-installed from npm, which makes none), `manina iphone pair` asks for it as it starts. Typed in a PowerShell window, it
+installed from npm, which makes none for each new version), Manina asks for it as an iPhone pairs or connects
+without mirroring, from `manina iphone pair`, /connect or the page alike. Typed in a PowerShell window, it
 then offers to start `manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
 
 The same releases are in Homebrew (`brew install Manina-AI/tap/manina` on macOS or Linux; `brew upgrade manina` updates

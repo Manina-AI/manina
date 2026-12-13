@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing } from "@manina/core"
+import { allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -229,6 +229,9 @@ export class Phones {
   private held = new Map<string, { phone: IPhone; watch: IPhoneWatch }>()
   /** Whether the pairing prompt can be clicked here, and when that was looked at. */
   private click?: { at: number; may: Promise<boolean | undefined> }
+  /** Windows: whether the firewall lets the iPhone's screen in to the receiver, once looked at; and the look going on. */
+  private firewall?: ReceiverFirewall
+  private firewallLook?: Promise<void>
 
   constructor(private resolveBrain: () => Brain | Promise<Brain>) {}
 
@@ -344,6 +347,7 @@ export class Phones {
     if (name !== undefined && !paired.length && !known.includes(name) && known.length === 1) this.renameHeld(known[0]!, name, true)
     const phone = this.hold(chosen)
     phone.pair()
+    this.allowReceiver(true)
     this.held.get(chosen)?.watch.paired()
     return { ...phone.status(), ...(advice ? { advice } : {}) }
   }
@@ -437,6 +441,25 @@ export class Phones {
     return [...this.held.values()].some((held) => held.phone.status().mirroring)
   }
 
+  /**
+   * Windows: a PC whose firewall has no rule for the receiver never gets the iPhone's screen (it stays on
+   * "Connecting…"). install.ps1 and `manina update` make the rule; an npm install, a new version's receiver, or an
+   * administrator prompt turned down leaves none. It is looked at once, and when missing Windows is asked for an
+   * administrator to make it; `again` (a pairing opened) asks again after a no.
+   */
+  private allowReceiver(again = false): void {
+    if (process.platform !== "win32" || this.firewallLook) return
+    if (this.firewall === "allowed" || (this.firewall === "not_allowed" && !again)) return
+    const receiver = receiverProgram()
+    if (!receiver) return
+    this.firewallLook = (async () => {
+      const rule = await receiverRule(receiver)
+      if (rule === undefined || rule === "allowed") return void (this.firewall = rule && "allowed")
+      this.firewall = "asking"
+      this.firewall = (await allowReceiverRule(receiver, VERSION)) ? "allowed" : "not_allowed"
+    })().finally(() => (this.firewallLook = undefined))
+  }
+
   /** Hold the paired iPhones from the start: they reconnect by themselves. */
   startPaired(): void {
     if (!hostsIphone()) return
@@ -458,7 +481,11 @@ export class Phones {
    */
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
-    if (process.platform === "win32") return { app, windows: { name: BLUETOOTH_NAME } }
+    if (process.platform === "win32") {
+      // A phone connected over Bluetooth and not mirroring is about to be mirrored: the firewall is looked at for it.
+      if (statuses.some((s) => s.keyboard && !s.mirroring)) this.allowReceiver()
+      return { app, windows: { name: BLUETOOTH_NAME, ...(this.firewall ? { firewall: this.firewall } : {}) } }
+    }
     // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
     this.computerName ??= Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"], { stderr: "ignore" }).stdout.toString().trim()
     const named = this.computerName ? { app, bluetoothName: this.computerName } : { app }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- iPhone on Windows: the firewall rule that lets the iPhone's screen in to the receiver is made by the server as an
+  iPhone pairs, or connects over Bluetooth without mirroring, whichever way it is connected: /connect in `manina`,
+  the page and agents got none before, only `manina iphone pair` did, so a PC set up from npm (a new receiver for each
+  version) stayed on "Connecting…" under Screen Mirroring. The steps and `manina doctor` say when Windows' prompt is
+  up, or when no rule was made.
 - An Android phone plugged in but not allowed yet (or offline), with no phone named, refuses a run as `unauthorized`
   (or `offline`) with what to do, not as "no Android phone: plug it in".
 - Android without adb: `manina android setup` downloads Google's platform-tools (one release, checked against its
