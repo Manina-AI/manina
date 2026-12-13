@@ -130,6 +130,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
   A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
+  A direct coordinate tap returns a `note` when its aim was lost or the final correction was unchecked.
+  Check the resulting screen before another action. Even without a note, `ok` does not verify what the app did.
   How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before its
   first task or tap there (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
   iPhone. Nothing aims with another iPhone's numbers: where the screen moves or something hides the pointer, it

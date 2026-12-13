@@ -651,8 +651,17 @@ export function createApp(options: AppOptions) {
       const hit = await tapText(device, body.text, c.req.raw.signal)
       return c.json({ ok: true, phone, text: hit.text, x: hit.x, y: hit.y })
     }
-    if (body.op === "tap") await device.tap(...toFrame(body.x!, body.y!, ...(await size())))
-    else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
+    if (body.op === "tap") {
+      const at = toFrame(body.x!, body.y!, ...(await size()))
+      // Coordinate taps intentionally send the click even if the pointer blends into an icon.
+      // Warn for this tap only. Silence does not imply the destination app changed state.
+      const aim = device.aim
+      const missed = aim && aim.notFound + aim.gaveUp
+      await device.tap(...at)
+      if (aim && missed !== aim.notFound + aim.gaveUp) {
+        return c.json({ ok: true, phone, note: "Click sent without a confirmed pointer position. Check the screen before trying again." })
+      }
+    } else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
     else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
       const frame = await size()
