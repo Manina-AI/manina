@@ -51,9 +51,13 @@ next wait is 1 s again.
 `ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID; Windows: the
 device's `BluetoothLE#BluetoothLE…` id). The server only stores and compares it.
 
-On Windows the helper is a GATT server of WinRT (`GattServiceProvider`): it accepts the pairing itself
+On Windows the helper is a GATT server of WinRT (`GattServiceProvider`): it pairs the phone itself
 (`DeviceInformationCustomPairing`), sends each report to one subscribed client, and advertises under the PC's own name,
-which it cannot change. Windows does not let an app publish the Device Information service (0x180A); iOS takes the
+which it cannot change. What the keyboard and pointer are (HID Information, the report map, report references, protocol
+mode) is readable without encryption, so the phone's first read reaches the helper before any pairing; while the window
+is open the helper then pairs that phone, holding the read's answer (up to 20 s) until the pairing is done. Were those
+reads encrypted, the iPhone would start the pairing itself, and Windows would wait for someone at the PC to allow it.
+A device whose Bluetooth appearance is not unknown or a phone (a computer nearby) is never asked to pair. Windows does not let an app publish the Device Information service (0x180A); iOS takes the
 keyboard and pointer without it.
 
 **Reports**, by the server's numbers (`hid.ts` builds the bytes):

@@ -56,7 +56,8 @@ sealed class Radio
     readonly HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, (int count, DateTime last)> asked = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> sending = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> pairing = new(StringComparer.OrdinalIgnoreCase);
+    /// The pairing this side asked for, by device, while it runs: a read held for it waits on it.
+    readonly Dictionary<string, Task> pairing = new(StringComparer.OrdinalIgnoreCase);
     /// Links to each owner that ended before it listened, one after another; and the owners that listened on the
     /// link that is up now. An iPhone that no longer has this PC's bond takes the link and drops it without ever
     /// subscribing, and Windows makes a new one at once: without counting, it says "reaching the iPhone" forever.
@@ -332,28 +333,54 @@ sealed class Radio
 
     /// Asked for while a phone may pair, and again while it is not bonded (iOS ignores a request that follows a
     /// failed pairing too closely).
-    void RequestPairing(string id)
+    Task RequestPairing(string id, bool read = false)
     {
         if (seen.Add(id)) Program.Log($"seen: {Short(id)} read before pairing (accepting {accepting}, allowed {Allowed(id)})");
-        if (!accepting || !Allowed(id)) return;
+        if (!accepting || !Allowed(id)) return Task.CompletedTask;
+        if (pairing.TryGetValue(id, out var running)) return running;
+        // One pairing at a time: an iPhone forgotten and found again comes back under a new address while its old one
+        // is still seen, and two pairings with the one phone both fail (reproduced on our test PC and phone).
+        if (pairing.Count > 0) return Task.CompletedTask;
         var (count, last) = asked.GetValueOrDefault(id);
-        if (pairing.Contains(id) || count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return;
+        // A read is the phone itself asking now (it was tapped): it is not kept waiting for the spacing a failed
+        // attempt left, which may have come from a sweep over phones seen before.
+        if (count >= 10 || (!read && DateTime.UtcNow - last < TimeSpan.FromSeconds(12)))
+        {
+            if (read) Program.Log($"pairing {Short(id)} not asked again: asked {count} times");
+            return Task.CompletedTask;
+        }
         asked[id] = (count + 1, DateTime.UtcNow);
-        pairing.Add(id);
-        _ = Task.Run(async () =>
+        var task = Task.Run(async () =>
         {
             try { await Pair(id); }
             catch (Exception e) { Setup($"Bluetooth pairing failed: {e.Message}"); }
             finally { lock (gate) pairing.Remove(id); }
         });
+        pairing[id] = task;
+        return task;
     }
+
+    /// The appearance categories (Bluetooth Assigned Numbers, appearance >> 6) of what may pair as an iPhone: unknown
+    /// (what an iPhone gives) and phone. A computer or anything else that connects while a window is open (a Mac
+    /// looking at the PC's services) is never asked to pair.
+    internal static bool MayBePhone(ushort appearance) => (appearance >> 6) is 0 or 1;
 
     async Task Pair(string id)
     {
         var d = await Device(id);
         if (d == null) return;
-        var pairing = d.DeviceInformation.Pairing;
+        // Read afresh: the device kept from before still says paired after the pairing was removed in Windows'
+        // settings, and nothing would pair that iPhone again until the helper restarts.
+        var pairing = (await DeviceInformation.CreateFromIdAsync(id)).Pairing;
         if (pairing.IsPaired) { Paired(id); return; }
+        // Only a device on a link now: an address the phone left (it took a new one) is never asked.
+        if (d.ConnectionStatus != BluetoothConnectionStatus.Connected) return;
+        var appearance = d.Appearance?.RawValue ?? 0;
+        if (!MayBePhone(appearance))
+        {
+            Program.Log($"not asked to pair: {Short(id)} is no phone (appearance 0x{appearance:X4})");
+            return;
+        }
         Setup("requesting Bluetooth pairing");
         var custom = pairing.Custom;
         void accept(DeviceInformationCustomPairing _, DevicePairingRequestedEventArgs a)
@@ -369,7 +396,11 @@ sealed class Radio
             var kinds = DevicePairingKinds.ConfirmOnly | DevicePairingKinds.ConfirmPinMatch | DevicePairingKinds.DisplayPin;
             var result = await custom.PairAsync(kinds, DevicePairingProtectionLevel.Encryption);
             if (result.Status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired) Paired(id);
-            else Setup($"Bluetooth pairing failed: {result.Status}");
+            else
+            {
+                Setup($"Bluetooth pairing failed: {result.Status}");
+                Program.Log($"pairing {Short(id)}: {result.Status}");
+            }
         }
         finally { custom.PairingRequested -= accept; }
     }
@@ -520,8 +551,14 @@ sealed class Radio
         var hid = await Provider(Sig(0x1812));
         lock (gate) hidProvider = hid;
         var service = hid.Service;
-        await Readable(service, 0x2A4A, [0x11, 1, 0, 3], enc);
-        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap], enc);
+        // What the keyboard and pointer are (HID Information, the Report Map, each report's Reference, Protocol Mode) is
+        // read without encryption: the phone's first read of it reaches this side before any pairing, and this side
+        // pairs it then (Serve), accepting by itself. Were they encrypted, the phone would start the pairing itself on
+        // its first read, and Windows would wait for someone at the PC to allow it (BTHUSB 29/37 after 30 s; the iPhone
+        // says "Connection Unsuccessful"). The reports themselves and subscribing to them stay encrypted.
+        var open = GattProtectionLevel.Plain;
+        await Readable(service, 0x2A4A, [0x11, 1, 0, 3], open);
+        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap], open);
         await Writable(service, 0x2A4C, GattCharacteristicProperties.WriteWithoutResponse, null, enc, (id, v) =>
         {
             if (v[0] == 0) suspended.Add(id); else suspended.Remove(id);
@@ -535,7 +572,7 @@ sealed class Radio
                 ReadProtectionLevel = enc,
                 WriteProtectionLevel = enc, // subscribing too (its descriptor is written), as the Mac's notifyEncryptionRequired
             });
-            await Reference(ch, shape.wire, 1, enc);
+            await Reference(ch, shape.wire, 1, open);
             var empty = new byte[shape.length];
             Serve(ch, empty);
             lock (gate)
@@ -548,7 +585,7 @@ sealed class Radio
         }
         var led = await Writable(service, 0x2A4D,
             GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
-        await Reference(led, 2, 2, enc);
+        await Reference(led, 2, 2, open);
 
         // The phone reads these before the link is bonded: that is how this side learns who to ask for pairing.
         try
@@ -657,6 +694,12 @@ sealed class Radio
                 var id = args.Session.DeviceId.Id;
                 var request = await args.GetRequestAsync();
                 if (request == null) return;
+                // A phone not paired yet, while a window is open: this side asks it to pair now, and the answer waits
+                // for that (20 s at most, under the phone's 30 s): the phone reads in order, so it asks nothing that
+                // needs encryption, and never starts a pairing of its own, until this one is done.
+                Task first;
+                lock (gate) first = owners.Contains(id) ? Task.CompletedTask : RequestPairing(id, read: true);
+                if (!first.IsCompleted) await Task.WhenAny(first, Task.Delay(20_000));
                 byte[] bytes;
                 lock (gate) bytes = own.GetValueOrDefault(id)?.GetValueOrDefault(ch) ?? initial;
                 var offset = (int)request.Offset;
@@ -672,7 +715,8 @@ sealed class Radio
         byte[]? initial, GattProtectionLevel level, Action<string, byte[]>? written)
     {
         var p = new GattLocalCharacteristicParameters { CharacteristicProperties = props, WriteProtectionLevel = level };
-        if (props.HasFlag(GattCharacteristicProperties.Read)) p.ReadProtectionLevel = level;
+        // Reading it is never kept back: Protocol Mode and the LED report are read by the phone while it sets up.
+        if (props.HasFlag(GattCharacteristicProperties.Read)) p.ReadProtectionLevel = GattProtectionLevel.Plain;
         var ch = await Characteristic(s, uuid, p);
         if (initial != null) Serve(ch, initial);
         ch.WriteRequested += async (_, args) =>
