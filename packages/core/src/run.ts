@@ -908,6 +908,22 @@ class Loop {
     }
   }
 
+  /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
+  private async sameWords(before: Shot, now: Shot): Promise<boolean> {
+    const reader = textReader()
+    if (!reader) return false
+    const started = Date.now()
+    try {
+      const read = (shot: Shot) => ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
+      const [a, b] = await Promise.all([read(before), read(now)])
+      return sameText(a, b)
+    } catch {
+      return false
+    } finally {
+      this.counts.screen_ms += Date.now() - started
+    }
+  }
+
   /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream), else SETTLE_MS. */
   private settle(): Promise<void> {
     if (this.o.pauses) return Bun.sleep(this.o.pauses.settle)
@@ -1155,7 +1171,11 @@ class Loop {
       const tap = this.action.action === "tap" && !this.changed ? this.action : undefined
       this.repeats = tap ? (this.spot && near(this.spot, tap) ? this.repeats + 1 : 1) : 0
       this.spot = tap
-      const pressed = this.action.action === "tap" && screenMoved(this.last, shot) <= SAME_PAGE ? this.action : undefined
+      // At the back button, a page whose text reads as before is the same page too: on Settings' search results, a tap
+      // there brought the keyboard up (a third of the screen changed), and the next ones changed nothing.
+      const tapped = this.action.action === "tap" ? this.action : undefined
+      const atBack = tapped && tapped.x <= BACK_SPOT.x && tapped.y <= BACK_SPOT.y
+      const pressed = tapped && (screenMoved(this.last, shot) <= SAME_PAGE || (atBack && (await this.sameWords(this.last, shot)))) ? tapped : undefined
       this.stillTaps = pressed ? (this.stillSpot && near(this.stillSpot, pressed) ? this.stillTaps + 1 : 1) : 0
       this.stillSpot = pressed
       this.previous = this.action.action
