@@ -1734,6 +1734,7 @@ export class IPhone implements Device {
       name: this.name,
       id: this.id,
       source: this.source,
+      aim: this.aim,
       verify: () => this.verify(),
       calibration: () => this.calibration(),
       frame: () => this.frame(),

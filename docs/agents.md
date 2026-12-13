@@ -15,7 +15,8 @@ the agent reads places off `screen` itself. This document covers the second way.
   on one picture that shows both: the label read again on it, still the only one, and the pointer measured on it
   inside the label's box (no margin: the click lands where the pointer is, not at the place asked for). Every frame
   from the first read to that picture must be the same size, or nothing is clicked (`text_moving`). A plain `tap`
-  and `manina run` click as before. A cancelled request clicks nothing. Refusals tap nothing: 422 with
+  and `manina run` click as before. A coordinate tap can return `ok: true` with a `note` about
+  unverified aim. Read the screen before retrying. A cancelled request clicks nothing. Refusals tap nothing: 422 with
   code `text_not_found`, `text_ambiguous` (more than one, also when a second one shows up in a last look),
   `text_moving` or `pointer_unseen`; 409 `busy` while a run or another command has the phone. Raw
   `POST /iphone/input` (`manina iphone input`) takes the iPhone the same way and gets the same 409. Each iPhone of

@@ -10,6 +10,9 @@
 - On a Mac, a report that comes while an earlier one of the same kind waits for room on the iPhone's Bluetooth link
   takes its place instead of being refused. A release that came while a press waited was refused, and the press went
   out later: the button stayed down. Reported in #307.
+- A coordinate tap on an iPhone (`tap X Y`, `POST /phones/act`) whose pointer was not seen, or still off after the
+  last correction, comes back with a `note` saying the click was sent without a confirmed place (`not confirmed` in
+  the CLI): look at the screen before trying again. The click is still sent, once. From #307.
 - An Android phone plugged in but not allowed yet (or offline), with no phone named, refuses a run as `unauthorized`
   (or `offline`) with what to do, not as "no Android phone: plug it in".
 - Android without adb: `manina android setup` downloads Google's platform-tools (one release, checked against its

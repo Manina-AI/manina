@@ -328,6 +328,23 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
   return { device: phone.unaided(), sent, phone }
 }
 
+test("a direct iPhone coordinate tap reports an unverified aim without repeating the click", async () => {
+  using _ = { [Symbol.dispose]: fastClock() }
+  const tap = async (landing: [number, number]) => {
+    const { device, sent } = pointingIphone(undefined, { landing })
+    const { request } = readable([], undefined, undefined, device)
+    const response = await request("POST", "/phones/act", { op: "tap", x: 240, y: 520 })
+    expect(response.status).toBe(200)
+    expect(sent.filter((line) => line === "click")).toHaveLength(1)
+    return response.json()
+  }
+  expect(await tap([240, 520])).toEqual({ ok: true, phone: "iphone" })
+  // Same frame after each move, then a pointer that never arrives despite corrections.
+  for (const where of [[62, 20], [268, 550]] as const) {
+    expect(await tap([...where])).toMatchObject({ ok: true, phone: "iphone", note: expect.any(String) })
+  }
+})
+
 test("on an iPhone a label the pointer covers is clicked when Windows misreads it, never when another word or a sheet is there", async () => {
   using _ = { [Symbol.dispose]: fastClock() }
   // A label as wide as a word, so that most of it shows beside the pointer.
