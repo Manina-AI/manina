@@ -624,6 +624,9 @@ class Loop {
    */
   private stillTaps = 0
   private stillSpot?: { x: number; y: number }
+  /** The phone's own way back was taken for those taps; and the last tap made. */
+  private stillBack = false
+  private lastTap?: { x: number; y: number }
   /** The last taps in a row (none between them), each with the plan step it was for and whether it was unsure. */
   private taps: { x: number; y: number; step: string; low: boolean }[] = []
   /** Taps in a row each at a confidence under LOW_CONFIDENCE. */
@@ -1173,11 +1176,18 @@ class Loop {
       this.spot = tap
       // At the back button, a page whose text reads as before is the same page too: on Settings' search results, a tap
       // there brought the keyboard up (a third of the screen changed), and the next ones changed nothing.
+      // A tap there again (or at the back button at all) is also left as it was when the page reads as before; read
+      // only then (a look at the text takes a moment). The way back the run took for such taps (`anotherWay`) keeps
+      // their count: the next tap there goes to the planner.
       const tapped = this.action.action === "tap" ? this.action : undefined
-      const atBack = tapped && tapped.x <= BACK_SPOT.x && tapped.y <= BACK_SPOT.y
-      const pressed = tapped && (screenMoved(this.last, shot) <= SAME_PAGE || (atBack && (await this.sameWords(this.last, shot)))) ? tapped : undefined
-      this.stillTaps = pressed ? (this.stillSpot && near(this.stillSpot, pressed) ? this.stillTaps + 1 : 1) : 0
-      this.stillSpot = pressed
+      const again = tapped && ((tapped.x <= BACK_SPOT.x && tapped.y <= BACK_SPOT.y) || (this.lastTap && near(this.lastTap, tapped)))
+      const pressed = tapped && (screenMoved(this.last, shot) <= SAME_PAGE || (again && (await this.sameWords(this.last, shot)))) ? tapped : undefined
+      if (!this.stillBack || this.action.action !== "back") {
+        this.stillTaps = pressed ? (this.stillSpot && near(this.stillSpot, pressed) ? this.stillTaps + 1 : 1) : 0
+        this.stillSpot = pressed
+        if (!pressed) this.stillBack = false
+      }
+      this.lastTap = tapped
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1489,10 +1499,9 @@ class Loop {
    */
   private async anotherWay(backSpot: boolean, decision: Decision, answer: ActResult, shot: Shot, step: Step, line: string, tag: { written: string; risk?: Risk }): Promise<boolean> {
     const n = this.stillTaps
-    this.stillTaps = 0
     const why = `${n === 1 ? "a tap" : `${n} taps`} at the same place left the page as it was`
-    if (backSpot && !this.tried.back) {
-      this.tried.back = true
+    if (backSpot && !this.stillBack) {
+      this.stillBack = true
       this.note(`${why}: going back the phone's own way`)
       try {
         step.op = "BACK"
@@ -1509,6 +1518,8 @@ class Loop {
       const said = `Tapping at x ${this.stillSpot!.x}, y ${this.stillSpot!.y} left this page as it was ${n === 1 ? "once" : `${n} times`}: nothing there answers a tap. Do not tap there again. Write the plan from this screen another way: the page's own Cancel, close or X button, the phone's back gesture, or the app opened again.`
       // In the run's story, which the planner is told when it writes a plan again (`told`).
       this.story.push(said)
+      this.stillTaps = 0
+      this.stillBack = false
       const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
       if (next) {
         this.plan = next
