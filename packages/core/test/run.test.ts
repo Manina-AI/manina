@@ -932,3 +932,19 @@ test("the first step's screen time is the screen's: the first plan's writing is 
   expect(steps[0]!.capture_ms).toBeLessThan(200)
   expect(steps[0]!.plan_ms).toBeGreaterThanOrEqual(290)
 })
+
+// On our test phone, Settings' search results have no back button at the top left: runs tapped there five to eight
+// times (the pointer's circle moving each time, so no tap looked unchanged), some labelled "Tap General".
+test("a tap at the back button that left the page as it was is not made again: the phone's way back, then another plan", async () => {
+  const { device, did } = phone(false, "iphone")
+  let moved = 0
+  // Each tap moves the pointer: a few pixels change, the page stays.
+  const pointer: Device = { ...device, tap: async (x, y) => (did.push(`tap ${x} ${y}`), moved++, undefined), frame: async () => png(540, 1170, (x, y) => (moved % 2 && x < 12 && y > 40 && y < 52 ? 255 : 0)) }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.history?.includes("nothing there answers a tap") ? " told" : "")), "1. Tap the back button\n2. Tap General") }
+  const actor: Actor = { id: "a", act: async () => answer({ step: "step 2", step_text: "Tap General", point: { x: 50, y: 60 }, present_prob: 0.9 }), locate: nowhere }
+  const result = await run({ actor, planner }, pointer, { goal: "open General", maxSteps: 6 })
+  expect(did.slice(0, 3)).toEqual(["tap 50 60", "back", "tap 50 60"])
+  expect(asked).toContain("replan told")
+  expect(result.status).toBe("max_steps")
+})

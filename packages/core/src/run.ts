@@ -502,6 +502,12 @@ const BOUNCES = 3
 /** Shares of the screen that differ: from this much it is another page; up to this much, the same page. */
 const OTHER_PAGE = 0.1
 const SAME_PAGE = 0.02
+/**
+ * Where an app's back button is, in thousandths of the screen: the top left. A tap there that left the page as it
+ * was is not made again; the phone's own way back is tried instead (on our test phone, Settings' search results
+ * have no back button there, and runs tapped it five to eight times, some of them labelled "Tap General").
+ */
+const BACK_SPOT = { x: 200, y: 120 }
 /** A plan step that goes back: the phone has its own way to (the edge swipe on an iPhone, the Back key on Android). */
 const BACK = /返回|后退|\bback\b|[<‹←]/i
 
@@ -612,6 +618,15 @@ class Loop {
   /** Taps in a row at about the same place after which the screen stayed the same, and that place. */
   private repeats = 0
   private spot?: { x: number; y: number }
+  /**
+   * Taps in a row at one place, each leaving the page as it was (the pointer's own circle and a blinking cursor still
+   * change a few pixels, so `repeats` does not see them), and that place.
+   */
+  private stillTaps = 0
+  private stillSpot?: { x: number; y: number }
+  /** The phone's own way back was taken for those taps; and the last tap made. */
+  private stillBack = false
+  private lastTap?: { x: number; y: number }
   /** The last taps in a row (none between them), each with the plan step it was for and whether it was unsure. */
   private taps: { x: number; y: number; step: string; low: boolean }[] = []
   /** Taps in a row each at a confidence under LOW_CONFIDENCE. */
@@ -896,6 +911,22 @@ class Loop {
     }
   }
 
+  /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
+  private async sameWords(before: Shot, now: Shot): Promise<boolean> {
+    const reader = textReader()
+    if (!reader) return false
+    const started = Date.now()
+    try {
+      const read = (shot: Shot) => ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
+      const [a, b] = await Promise.all([read(before), read(now)])
+      return sameText(a, b)
+    } catch {
+      return false
+    } finally {
+      this.counts.screen_ms += Date.now() - started
+    }
+  }
+
   /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream), else SETTLE_MS. */
   private settle(): Promise<void> {
     if (this.o.pauses) return Bun.sleep(this.o.pauses.settle)
@@ -1143,6 +1174,20 @@ class Loop {
       const tap = this.action.action === "tap" && !this.changed ? this.action : undefined
       this.repeats = tap ? (this.spot && near(this.spot, tap) ? this.repeats + 1 : 1) : 0
       this.spot = tap
+      // At the back button, a page whose text reads as before is the same page too: on Settings' search results, a tap
+      // there brought the keyboard up (a third of the screen changed), and the next ones changed nothing.
+      // A tap there again (or at the back button at all) is also left as it was when the page reads as before; read
+      // only then (a look at the text takes a moment). The way back the run took for such taps (`anotherWay`) keeps
+      // their count: the next tap there goes to the planner.
+      const tapped = this.action.action === "tap" ? this.action : undefined
+      const again = tapped && ((tapped.x <= BACK_SPOT.x && tapped.y <= BACK_SPOT.y) || (this.lastTap && near(this.lastTap, tapped)))
+      const pressed = tapped && (screenMoved(this.last, shot) <= SAME_PAGE || (again && (await this.sameWords(this.last, shot)))) ? tapped : undefined
+      if (!this.stillBack || this.action.action !== "back") {
+        this.stillTaps = pressed ? (this.stillSpot && near(this.stillSpot, pressed) ? this.stillTaps + 1 : 1) : 0
+        this.stillSpot = pressed
+        if (!pressed) this.stillBack = false
+      }
+      this.lastTap = tapped
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1310,6 +1355,15 @@ class Loop {
     if (there?.action === "tap") step.at = { x: there.x, y: there.y }
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
+    // About to tap again where taps left the page as it was: once at a back button, twice anywhere else. A plan done
+    // in order may tap one key twice ("1 1"), but no key is at the back button: there it counts all the same (on our
+    // test phone the plan "Tap the back button \"<\"" twice was taken for keys done in order).
+    // An unsure tap is made all the same where the run goes on without asking (`act`): it counts here too (on our test
+    // phone, the taps at the back button that changed nothing were at 0.2-0.7).
+    const guessed = decision.kind === "handback" && decision.reason === "unsure" ? decide(answer, 0) : undefined
+    const aim = there ?? (guessed?.kind === "tap" ? tapAction(guessed.x, guessed.y, shot.width, shot.height) : undefined)
+    const backSpot = aim?.action === "tap" && aim.x <= BACK_SPOT.x && aim.y <= BACK_SPOT.y
+    const stillTap = aim?.action === "tap" && Boolean(this.stillSpot) && near(this.stillSpot!, aim) && (backSpot ? this.stillTaps >= 1 : !ordered && this.stillTaps >= 2)
     // Two places tapped in turn, twice (A B A B), for one step of the plan or each tap unsure: the screen may change
     // at each tap, so nothing above sees it. A plan done in order may tap two keys in turn ("1 + 1 +"), and is left so.
     const low = there?.action === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
@@ -1357,6 +1411,7 @@ class Loop {
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
+      else if (stillTap) more = await this.anotherWay(backSpot, decision, answer, shot, step, line, tag)
       else if (lost) {
         this.blind = 0
         step.op = "CHECK"
@@ -1413,6 +1468,8 @@ class Loop {
       // run, and not one of --max-steps (a sum of twenty numbers lost five of its sixty to them, and ran out).
       // A CHECK tapped nothing: no place on the screen is said for it.
       if (step.op === "CHECK") delete step.at
+      // Taps "in a row" at one place are those with no check or plan between them.
+      if (step.op === "CHECK") this.stillTaps = 0
       if (this.dueDone && more) this.free++
       else {
         this.result.steps.push(step)
@@ -1437,6 +1494,46 @@ class Loop {
     if (!(await this.device.locked?.(this.o.signal).catch(() => false))) return false
     this.end("needs", WHY.locked!, { code: "needs_person", stage: "run.decide" })
     return true
+  }
+
+  /**
+   * A tap about to be made again where taps left the page as it was: nothing there answers a tap. At a back button,
+   * the phone's own way back first; else, and when that left the page as it was too, the planner writes another way
+   * from this screen, told so. The run goes on either way: with no planner to ask, the tap is made as chosen.
+   */
+  private async anotherWay(backSpot: boolean, decision: Decision, answer: ActResult, shot: Shot, step: Step, line: string, tag: { written: string; risk?: Risk }): Promise<boolean> {
+    const n = this.stillTaps
+    const why = `${n === 1 ? "a tap" : `${n} taps`} at the same place left the page as it was`
+    if (backSpot && !this.stillBack) {
+      this.stillBack = true
+      this.note(`${why}: going back the phone's own way`)
+      try {
+        step.op = "BACK"
+        delete step.at
+        await this.device.back(this.o.signal)
+        this.record({ action: "back" })
+        return true
+      } catch (error) {
+        if (!(error instanceof UnsupportedError)) throw error // NoEffectError too: nothing went back
+        step.op = answer.op
+      }
+    }
+    if (this.auto) {
+      const said = `Tapping at x ${this.stillSpot!.x}, y ${this.stillSpot!.y} left this page as it was ${n === 1 ? "once" : `${n} times`}: nothing there answers a tap. Do not tap there again. Write the plan from this screen another way: the page's own Cancel, close or X button, the phone's back gesture, or the app opened again.`
+      // In the run's story, which the planner is told when it writes a plan again (`told`).
+      this.story.push(said)
+      this.stillTaps = 0
+      this.stillBack = false
+      const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+      if (next) {
+        this.plan = next
+        this.same = 0
+        this.emit({ type: "plan", plan: next.plan, why: `replanned (${why})` })
+        step.op = "CHECK"
+        return true
+      }
+    }
+    return this.act(decision, answer, shot, step, line, tag)
   }
 
   /**
