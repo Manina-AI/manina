@@ -160,7 +160,12 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   var centrals: [UUID: CBCentral] = [:]
   var adding: [CBMutableService] = []
   /// A report waiting for room to be sent, for each phone: one phone's backlog does not refuse another's report.
-  var pending: [UUID: (CBMutableCharacteristic, Data, Int)] = [:]
+  /**
+   * Reports waiting for room on a phone's link, in order, one per characteristic: a newer report of the same kind
+   * takes the place of the one waiting (each report says the whole state of its buttons or keys). A release that
+   * came while a press waited was refused before, and the press went out later: the button stayed down.
+   */
+  var pending: [UUID: [(ch: CBMutableCharacteristic, data: Data, ticket: Int)]] = [:]
   /// Each phone's own values of the reports and of what it wrote (the LEDs, the protocol mode): one phone reading a
   /// report never gets what was sent to another, a key held or a button down there.
   var own: [UUID: [ObjectIdentifier: Data]] = [:]
@@ -387,8 +392,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   /// A report waiting for a phone that no longer listens is not sent; with `all`, none is.
   func dropped(all: Bool = false) {
-    for (id, (_, _, ticket)) in pending where all || !ready(id) {
-      ack(ticket, false)
+    for (id, queue) in pending where all || !ready(id) {
+      queue.forEach { ack($0.ticket, false) }
       pending[id] = nil
     }
     reportState()
@@ -433,12 +438,15 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   }
   func ack(_ ticket: Int, _ ok: Bool) { emit(["event": "ack", "ticket": ticket, "ok": ok]) }
   func peripheralManagerIsReady(toUpdateSubscribers pm: CBPeripheralManager) {
-    for (id, (ch, data, ticket)) in pending {
+    for id in Array(pending.keys) {
       guard let phone = centrals[id] else { continue }
-      // No room again: the rest wait for the next call.
-      guard pm.updateValue(data, for: ch, onSubscribedCentrals: [phone]) else { return }
+      while let next = pending[id]?.first {
+        // No room again: the rest wait for the next call.
+        guard pm.updateValue(next.data, for: next.ch, onSubscribedCentrals: [phone]) else { return }
+        pending[id]!.removeFirst()
+        ack(next.ticket, true)
+      }
       pending[id] = nil
-      ack(ticket, true)
     }
   }
   func input(_ m: Message) {
@@ -486,7 +494,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     case "hid":
       guard let ticket = m["ticket"] as? Int else { return }
       let named = (m["to"] as? String).flatMap(UUID.init(uuidString:))
-      guard let to = single ? singlePhone() : named, ready(to), pending[to] == nil,
+      guard let to = single ? singlePhone() : named, ready(to),
         let phone = centrals[to], let ch = reports[m["report"] as? Int ?? 0],
         let d = (m["data"] as? String).flatMap({ Data(base64Encoded: $0) }),
         dynamic[ObjectIdentifier(ch)]?.count == d.count
@@ -495,11 +503,15 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
         return
       }
       own[to, default: [:]][ObjectIdentifier(ch)] = d
-      if pm.updateValue(d, for: ch, onSubscribedCentrals: [phone]) {
+      var queue = pending[to] ?? []
+      if queue.isEmpty, pm.updateValue(d, for: ch, onSubscribedCentrals: [phone]) {
         ack(ticket, true)
-      } else {
-        pending[to] = (ch, d, ticket)
+        return
       }
+      for old in queue where old.ch === ch { ack(old.ticket, false) }
+      queue.removeAll { $0.ch === ch }
+      queue.append((ch, d, ticket))
+      pending[to] = queue
     default: break
     }
   }
