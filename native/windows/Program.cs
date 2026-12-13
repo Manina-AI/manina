@@ -22,7 +22,8 @@ static class Program
         }
     }
 
-    public static void Log(string message) => Console.Error.WriteLine(message);
+    /// A line for the server's log, with the time: a pairing is read back in order with Windows' own Bluetooth events.
+    public static void Log(string message) => Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {message}");
 
     static async Task<int> Main(string[] args)
     {
