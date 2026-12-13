@@ -186,6 +186,19 @@ function lacks(s: IPhoneStatus): string {
   return "not mirroring"
 }
 
+/**
+ * The one next step for an Android phone, from what the server listed: adb to install, the phone's prompt to allow,
+ * a phone to plug in again, or USB debugging to turn on.
+ */
+export function androidStep(list?: DeviceList): string {
+  const android = list?.devices.filter((d) => d.platform === "android") ?? []
+  if (list?.problems.some((p) => p.startsWith("android: adb not found"))) return "Android: run `manina android setup` to get adb, then turn on USB debugging and plug the phone in"
+  if (android.some((d) => d.state === "unauthorized")) return "Android: unlock the phone and tap Allow on “Allow USB debugging?”"
+  if (android.some((d) => d.state === "no permissions")) return "Android: this computer may not open the phone's USB port: add the udev rules for Android phones"
+  if (android.some((d) => d.state === "offline")) return "Android: unplug the phone and plug it in again"
+  return "Android: turn on USB debugging (Settings → About phone → tap Build number seven times, then Developer options → USB debugging) and plug the phone in"
+}
+
 /** Whether a phone listed can be used now. */
 export const isReady = (device: DeviceInfo) => device.state === "device"
 

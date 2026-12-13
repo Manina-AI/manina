@@ -124,7 +124,8 @@ It works with an iPhone without a Home button (iPhone X or later). To add anothe
 ### Android
 
 From a Mac or a Windows PC (the screen comes as a video stream), or from Linux (screenshots; not tried yet).
-Install [platform-tools](https://developer.android.com/tools/adb), turn on USB debugging and plug the phone in. Or
+No adb yet? `manina android setup` downloads Google's [platform-tools](https://developer.android.com/tools/adb) for
+Manina. Turn on USB debugging, plug the phone in and tap Allow on its prompt (`manina doctor` says what is missing). Or
 over Wi-Fi (Android 11 and later), with the code from **Wireless debugging**:
 
 ```sh

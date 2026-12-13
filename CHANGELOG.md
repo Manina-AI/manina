@@ -4,6 +4,10 @@
 
 - An Android phone plugged in but not allowed yet (or offline), with no phone named, refuses a run as `unauthorized`
   (or `offline`) with what to do, not as "no Android phone: plug it in".
+- Android without adb: `manina android setup` downloads Google's platform-tools (one release, checked against its
+  SHA-256) into Manina's config directory, and every Manina command uses that adb when none is on the PATH.
+  `manina doctor`, the first steps in `manina` and the page say the next step for an Android phone: get adb, turn on
+  USB debugging, tap Allow on the phone's prompt, or plug it in again.
 - On Android, a swipe is a flick that goes over half the screen and lifts still moving, so a full-screen video
   feed turns to the next video (it sprang back from every swipe on our test phone), and a list moves about one screen
   per swipe instead of under half of one.

@@ -114,11 +114,13 @@ test("control messages are framed as scrcpy 3.3.3 reads them", () => {
 
 test("adb runs without a console window of its own on Windows (it is polled every few seconds)", async () => {
   const spawn = spyOn(Bun, "spawn").mockImplementation((() => ({ stdout: new Response("").body, stderr: new Response("").body, exited: Promise.resolve(0) })) as never)
+  const which = spyOn(Bun, "which").mockImplementation(() => "/bin/adb")
   try {
     await adb(["devices", "-l"])
     expect(spawn.mock.calls[0]![1]).toMatchObject({ windowsHide: true })
   } finally {
     spawn.mockRestore()
+    which.mockRestore()
   }
 })
 
