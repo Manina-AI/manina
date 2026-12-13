@@ -73,6 +73,7 @@ test("remote setup via Tailscale writes remote.json and prints short-lived onboa
     exec,
     findTailscale: () => "/usr/bin/tailscale",
     shorten,
+    phonesHere: async () => ["iphone:15pro"],
   })
 
   expect(setup.code).toBe(0)
@@ -121,6 +122,17 @@ test("remote setup supports manual reverse-proxy mode without Tailscale", async 
   expect(setup.data.via).toBe("manual")
   expect(setup.data.hosts).toEqual(["phone.example.ts.net"])
   expect(readRemoteConfig().host?.url).toBe("https://phone.example.ts.net")
+})
+
+test("remote setup takes a bare iPhone name as that iPhone, and refuses a phone this computer does not have", async () => {
+  const args = ["setup", "--direct", "--host", "phone.example.ts.net", "--url", "https://phone.example.ts.net", "--phone"]
+  const phonesHere = async () => ["iphone:main"]
+  const ok = await runJson([...args, "main"], { ensureLocal: fakeLocal, phonesHere })
+  expect(ok.code).toBe(0)
+  expect(ok.data.phones).toEqual(["iphone:main"])
+  await expect(remoteCommand(new Output(true), [...args, "fifteen"], { ensureLocal: fakeLocal, phonesHere })).rejects.toThrow(
+    /no phone "iphone:fifteen" on this computer/,
+  )
 })
 
 test("remote connect saves verified client config, status reports it, and disconnect clears it", async () => {

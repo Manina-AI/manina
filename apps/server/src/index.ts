@@ -17,6 +17,7 @@ export {
   normalizeHost,
   normalizeUrl,
   onboardLinkUrl,
+  phoneSpec,
   readRemoteConfig,
   remoteEndpoint,
   remoteFile,

@@ -128,11 +128,14 @@ export function writeRemoteConfig(config: RemoteConfig): void {
  * Check whether a requested phone spec (or device entry) matches an allowed phone entry.
  * Supports exact matches (`iphone:15pro`, `android:emulator-5554`), and treats `iphone` as `iphone:main`.
  */
+/** A phone as the server takes it: a bare name ("fifteen") is the iPhone of that name, "iphone:fifteen". */
+export function phoneSpec(value: string): string {
+  const trimmed = value.trim()
+  return trimmed.includes(":") || ["iphone", "android", "simulator"].includes(trimmed) ? trimmed : `iphone:${trimmed}`
+}
+
 export function matchesAllowedPhone(candidate: string, allowed: string[]): boolean {
-  const norm = (value: string) => {
-    const trimmed = value.trim()
-    return trimmed === "iphone" ? "iphone:main" : trimmed
-  }
+  const norm = (value: string) => (value.trim() === "iphone" ? "iphone:main" : phoneSpec(value))
   const target = norm(candidate)
   return allowed.some((entry) => norm(entry) === target)
 }

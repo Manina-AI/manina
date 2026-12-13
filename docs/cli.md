@@ -651,7 +651,7 @@ The onboarding page (and `GET /docs`) documents the HTTP API and guides remote a
 
 | Command | |
 |---|---|
-| `manina remote setup [--phone P] [--ttl MIN]` | expose this computer's Manina server over Tailscale Serve and print a temporary onboarding link (`--https-port PORT`; `--host HOST --url URL` for a custom reverse proxy; `--phone` restricts remote access to specific phone(s)) |
+| `manina remote setup [--phone P] [--ttl MIN]` | expose this computer's Manina server over Tailscale Serve and print a temporary onboarding link (`--https-port PORT`; `--host HOST --url URL` for a custom reverse proxy; `--phone` restricts remote access to specific phone(s), named as `manina devices` lists them; a bare name is that iPhone, and a phone this computer does not have is refused. A remote agent's `GET /devices` says when an allowed phone is not connected now) |
 | `manina remote link [--ttl MIN]` | mint a fresh temporary `/onboard/<code>` link without rotating the bearer token |
 | `manina remote status` | show host-side remote access status and client-side remote connection |
 | `manina remote rotate [--ttl MIN]` | rotate the persistent remote bearer token and mint a fresh onboarding link (effective immediately without restarting the server) |

@@ -1,5 +1,5 @@
 import { Connection } from "@manina/client"
-import type { Health } from "@manina/contracts"
+import type { DeviceList, Health } from "@manina/contracts"
 import {
   agentOnboardingPrompt,
   connectLocal,
@@ -10,7 +10,9 @@ import {
   generateRemoteToken,
   normalizeHost,
   normalizeUrl,
+  matchesAllowedPhone,
   onboardLinkUrl,
+  phoneSpec,
   readRemoteConfig,
   remoteEndpoint,
   running,
@@ -33,6 +35,8 @@ export interface RemoteDeps {
   findTailscale?: () => string | undefined
   checkHealth?: (url: string, token: string) => Promise<Health>
   shorten?: (target: string, ttlMinutes: number) => Promise<{ url: string; shortened: boolean }>
+  /** The phones this computer has now, as `--phone` names them ("iphone:fifteen", "android:SERIAL"). */
+  phonesHere?: (info: ServerInfo) => Promise<string[]>
 }
 
 const REMOTE_USAGE = [
@@ -50,6 +54,16 @@ async function defaultEnsureLocal(): Promise<ServerInfo> {
   const info = await running()
   if (!info) throw new Error("the local manina server did not start")
   return info
+}
+
+async function defaultPhonesHere(info: ServerInfo): Promise<string[]> {
+  const local = new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token }, statsHeaders())
+  const [list, iphones] = await Promise.all([
+    local.get<DeviceList>("/devices", AbortSignal.timeout(15000)),
+    local.get<{ phones: { name: string }[] }>("/iphones", AbortSignal.timeout(15000)).catch(() => ({ phones: [] })),
+  ])
+  const named = list.devices.map((d) => (d.platform === "iphone" ? `iphone:${d.iphone?.name ?? "main"}` : `${d.platform}:${d.id}`))
+  return [...new Set([...named, ...iphones.phones.map((p) => `iphone:${p.name}`)])]
 }
 
 async function defaultCheckHealth(url: string, token: string): Promise<Health> {
@@ -78,7 +92,7 @@ function parsePhones(value: string | undefined): string[] | undefined {
     .map((p) => p.trim())
     .filter(Boolean)
   if (!phones.length) throw new UsageError("--phone must name at least one phone (e.g. iphone:15pro)")
-  return [...new Set(phones)]
+  return [...new Set(phones.map(phoneSpec))]
 }
 
 /**
@@ -110,6 +124,14 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       }
 
       const info = await ensureLocal()
+      if (phones) {
+        // A name this computer does not have would leave the remote agent with no phone and no word why.
+        const here = await (deps.phonesHere ?? defaultPhonesHere)(info)
+        const unknown = phones.filter((p) => !matchesAllowedPhone(p, here))
+        if (unknown.length) {
+          throw new UsageError(`no phone ${unknown.map((p) => `"${p}"`).join(", ")} on this computer: it has ${here.join(", ") || "none now"} (see \`manina devices\`)`)
+        }
+      }
       const existing = readRemoteConfig()
       const token = existing.host?.token || generateRemoteToken()
       const onboard = generateOnboardLink(ttl)
