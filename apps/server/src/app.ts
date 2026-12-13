@@ -396,7 +396,11 @@ export function createApp(options: AppOptions) {
 
   app.get("/account", async (c) => {
     const session = Session.load()
-    const [account, problem] = await Promise.all([new Client(session).account(), renewal()])
+    const problem = await renewal()
+    // With no route to where the sign-in is renewed, the account cannot be read either: that is what to say.
+    const account = await new Client(session).account().catch((error: unknown) => {
+      throw problem ? new Error(problem, { cause: error }) : error
+    })
     return c.json({ email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null, ...(problem ? { renewal: problem } : {}) })
   })
 
