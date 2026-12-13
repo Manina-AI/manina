@@ -947,6 +947,8 @@ test("a tap at the back button that left the page as it was is not made again: t
   expect(did.slice(0, 3)).toEqual(["tap 50 60", "back", "tap 50 60"])
   expect(asked).toContain("replan told")
   expect(result.status).toBe("max_steps")
+})
+
 // On our test PC, a read-back that missed 玥 said "not confirmed", and the text was typed a second time.
 test("a text typed once in the run is not typed again when the screen shows it", async () => {
   const { device, did } = phone(true, "iphone")
