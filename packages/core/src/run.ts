@@ -1326,9 +1326,10 @@ class Loop {
     const again = there?.action === "tap" && this.repeats >= 2 && Boolean(this.spot) && near(this.spot!, there)
     const bouncing = this.bounces >= BOUNCES
     // About to tap again where taps left the page as it was: once at a back button, twice anywhere else. A plan done
-    // in order may tap one key twice ("1 1").
+    // in order may tap one key twice ("1 1"), but no key is at the back button: there it counts all the same (on our
+    // test phone the plan "Tap the back button \"<\"" twice was taken for keys done in order).
     const backSpot = there?.action === "tap" && there.x <= BACK_SPOT.x && there.y <= BACK_SPOT.y
-    const stillTap = !ordered && there?.action === "tap" && Boolean(this.stillSpot) && near(this.stillSpot!, there) && this.stillTaps >= (backSpot ? 1 : 2)
+    const stillTap = there?.action === "tap" && Boolean(this.stillSpot) && near(this.stillSpot!, there) && (backSpot ? this.stillTaps >= 1 : !ordered && this.stillTaps >= 2)
     // Two places tapped in turn, twice (A B A B), for one step of the plan or each tap unsure: the screen may change
     // at each tap, so nothing above sees it. A plan done in order may tap two keys in turn ("1 + 1 +"), and is left so.
     const low = there?.action === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
