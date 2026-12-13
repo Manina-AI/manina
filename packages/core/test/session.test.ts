@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { account } from "../src/auth.ts"
+import { unreachable } from "../src/failure.ts"
 import { login, Session, SignedOutError } from "../src/manina/session.ts"
 
 const configBefore = process.env.MANINA_CONFIG_DIR
@@ -11,11 +12,19 @@ afterEach(() => {
   else process.env.MANINA_CONFIG_DIR = configBefore
 })
 
-// A stand-in site: the email/GitHub refresh route answers by the session token it is given.
+// A stand-in site: the refresh route answers by the session token it is given.
 const refreshes: unknown[] = []
+// And the switch from an older Google or Apple sign-in (POST /api/auth/cli/firebase).
+const migrations: unknown[] = []
+let migrateAnswer = 200
 const site = Bun.serve({
   port: 0,
   async fetch(req) {
+    if (new URL(req.url).pathname === "/api/auth/cli/firebase") {
+      migrations.push(await req.json())
+      if (migrateAnswer !== 200) return Response.json({ error: "rate_limited" }, { status: migrateAnswer })
+      return Response.json({ sessionToken: "good", accessToken: "access-migrated", expiresAt: Math.floor(Date.now() / 1000) + 3600, expiresIn: 3600, accountId: "a" })
+    }
     if (new URL(req.url).pathname !== "/api/auth/cli/refresh") return new Response("not found", { status: 404 })
     const body = (await req.json()) as { sessionToken?: string }
     refreshes.push(body)
@@ -53,23 +62,66 @@ test("a session token the site no longer knows signs the CLI out", async () => {
   await expect(session.token()).rejects.toBeInstanceOf(SignedOutError)
 })
 
-test("Google or Apple sign-in still hands over a Firebase refresh token", async () => {
-  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
+// Google's token service as the CLI sees it: a refresh answers with a fresh ID token, or the network fails.
+function fakeGoogle(answer: "ok" | "unreachable") {
   const realFetch = globalThis.fetch
-  let firebaseCall = ""
+  const calls: string[] = []
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (!url.startsWith("https://securetoken.googleapis.com/")) return realFetch(input, init)
-    firebaseCall = url
+    calls.push(url)
+    if (answer === "unreachable") throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect"), { code: "ECONNREFUSED", hostname: "securetoken.googleapis.com" }) })
     return Response.json({ id_token: "id-1", expires_in: "3600", refresh_token: "firebase-refresh" })
   }) as typeof fetch
+  return { calls, restore: () => (globalThis.fetch = realFetch) }
+}
+
+test("a Google or Apple sign-in from an older site is renewed through Google once, then switched to a Manina session", async () => {
+  const google = fakeGoogle("ok")
   try {
     const { session } = await signIn({ refresh_token: "firebase-refresh", api_key: "web-key", email: "person@example.com" })
-    expect(await session.token()).toBe("id-1")
-    expect(firebaseCall).toContain("key=web-key")
-    expect(account()?.tokenKind).toBeUndefined()
+    expect(await session.token()).toBe("access-migrated")
+    expect(google.calls).toHaveLength(1)
+    expect(google.calls[0]).toContain("key=web-key")
+    expect(migrations.at(-1)).toEqual({ idToken: "id-1" })
+    expect(account()).toMatchObject({ tokenKind: "manina", refresh: "good", firebaseApiKey: "", email: "person@example.com" })
+    // The next command renews through the site only.
+    expect(await new Session(account()!, false).token()).toBe("access-1")
+    expect(google.calls).toHaveLength(1)
   } finally {
-    globalThis.fetch = realFetch
+    google.restore()
+  }
+})
+
+test("if the switch is refused, the Google sign-in keeps working and is tried again on the next renewal", async () => {
+  const google = fakeGoogle("ok")
+  migrateAnswer = 429
+  try {
+    const { session } = await signIn({ refresh_token: "firebase-refresh", api_key: "web-key" })
+    expect(await session.token()).toBe("id-1")
+    expect(account()?.tokenKind).toBeUndefined()
+    migrateAnswer = 200
+    const again = new Session({ ...account()!, env: { ...env, api: "http://retry.test" } })
+    expect(await again.token()).toBe("access-migrated")
+    expect(account()?.tokenKind).toBe("manina")
+  } finally {
+    migrateAnswer = 200
+    google.restore()
+  }
+})
+
+test("an older Google sign-in that cannot reach Google says to run manina login once", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
+  const google = fakeGoogle("unreachable")
+  try {
+    const session = new Session({ type: "oauth", refresh: "firebase-refresh", access: "", expires: 0, env, firebaseApiKey: "web-key" }, false)
+    const error = (await session.token().catch((e) => e)) as Error
+    expect(error.message).toContain("run `manina login` once")
+    expect(error.message).toContain("securetoken.googleapis.com (ECONNREFUSED)")
+    // Said as it is: not mistaken for a network error to try again, which would hide what to do.
+    expect(unreachable(error)).toBeUndefined()
+  } finally {
+    google.restore()
   }
 })
 

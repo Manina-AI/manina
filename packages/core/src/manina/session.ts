@@ -16,12 +16,15 @@ export class SignedOutError extends Error {
 const issued = new Map<string, { token: string; expires: number }>()
 
 /**
- * The signed-in Manina account: a refresh token from the sign-in page; tokens good for an hour come from it. Google
- * and Apple sign-ins hand over a Firebase refresh token, email and GitHub sign-ins the site's own session token.
+ * The signed-in Manina account: a refresh token from the sign-in page; tokens good for an hour come from it. Every
+ * sign-in now hands over Manina's own session token, renewed only through manina.ai (`/api/auth/cli/refresh`), so
+ * the CLI never needs Google's token service. A Google or Apple sign-in saved by an older version still holds a
+ * Firebase refresh token: it is renewed through Google one last time and switched to a Manina session right then.
  */
 export class Session {
   private idToken = ""
   private expires = 0
+  private switchTried = false
 
   constructor(private account: AccountCredential, private persist = true) {}
 
@@ -41,6 +44,10 @@ export class Session {
 
   get env(): Env {
     return this.account.env
+  }
+
+  get credential(): AccountCredential {
+    return this.account
   }
 
   get email(): string | undefined {
@@ -63,9 +70,9 @@ export class Session {
   }
 
   /**
-   * Said when this computer cannot reach where this sign-in is renewed (Google's token service for a Google or Apple
-   * sign-in, the site for email and GitHub): runs still start until the token in hand runs out, within the hour, and
-   * then none does. Undefined when it is reachable, whatever it answers.
+   * Said when this computer cannot reach where this sign-in is renewed (the site; Google's token service only for a
+   * Google or Apple sign-in saved by an older version): runs still start until the token in hand runs out, within the
+   * hour, and then none does. Undefined when it is reachable, whatever it answers.
    */
   async renewal(signal: AbortSignal = AbortSignal.timeout(5000)): Promise<string | undefined> {
     const url = this.account.tokenKind === "manina" ? `${this.account.env.site}/api/auth/cli/refresh` : "https://securetoken.googleapis.com/v1/token"
@@ -77,6 +84,7 @@ export class Session {
       const net = unreachable(error)
       if (!net && !timedOut) return undefined
       const host = new URL(url).host
+      if (this.account.tokenKind !== "manina") return `the sign-in cannot be renewed: this computer could not reach ${host} (${net?.code ?? "no answer in 5 s"}), which this older sign-in still needs. ${RELOGIN}`
       return `the sign-in cannot be renewed: this computer could not reach ${host} (${net?.code ?? "no answer in 5 s"}), so no task starts once the current sign-in runs out, within the hour. Set a proxy that reaches ${host} (HTTPS_PROXY) for the Manina server, or check the network`
     }
   }
@@ -94,7 +102,13 @@ export class Session {
         body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: this.account.refresh }),
         signal,
       },
-    )
+    ).catch((error) => {
+      // Google's token service is out of reach from here: only a new sign-in (renewed through manina.ai) helps, so this
+      // is said as it is, not as a network error to try again (no cause: callers would read it as one).
+      const net = unreachable(error), timedOut = (error as Error).name === "TimeoutError"
+      if (!net && !timedOut) throw error
+      throw coded(new Error(`this older Google or Apple sign-in cannot be renewed: this computer could not reach securetoken.googleapis.com (${net?.code ?? "no answer"}). ${RELOGIN}`), "account_unavailable", "manina.session", { status: 0 })
+    })
     // Revoked, or the account's password or sign-in providers changed.
     if ([400, 401, 403].includes(res.status)) throw new SignedOutError()
     const out = res.ok ? ((await res.json().catch(() => ({}))) as Record<string, string>) : {}
@@ -105,10 +119,38 @@ export class Session {
       this.account = { ...this.account, refresh: out.refresh_token }
       if (this.persist) saveCredential("manina", this.account)
     }
-    return this.idToken
+    return (await this.switchToManina(signal)) ?? this.idToken
   }
 
-  /** Signed in with email or GitHub: the site's own session token buys a one-hour access token. It does not rotate. */
+  /**
+   * A Google or Apple sign-in saved by an older version, just renewed through Google: trade the fresh ID token, once,
+   * for Manina's own session, so every later renewal goes through manina.ai only. Any failure keeps the Google sign-in
+   * as it is; the next renewal tries again.
+   */
+  private async switchToManina(signal?: AbortSignal): Promise<string | undefined> {
+    if (!this.persist || this.switchTried) return undefined
+    this.switchTried = true
+    try {
+      const res = await fetch(`${this.account.env.site}/api/auth/cli/firebase`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: this.idToken }),
+        signal,
+      })
+      if (!res.ok) return undefined
+      const out = (await res.json()) as { sessionToken?: unknown; accessToken?: unknown; expiresAt?: unknown }
+      if (typeof out.sessionToken !== "string" || !out.sessionToken || typeof out.accessToken !== "string" || typeof out.expiresAt !== "number") return undefined
+      this.account = { ...this.account, refresh: out.sessionToken, firebaseApiKey: "", tokenKind: "manina" }
+      saveCredential("manina", this.account)
+      this.idToken = out.accessToken
+      this.expires = out.expiresAt * 1000
+      return this.idToken
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Manina's own session token (every sign-in now) buys a one-hour access token at manina.ai. It does not rotate. */
   private async maninaToken(signal?: AbortSignal): Promise<string> {
     const res = await fetch(`${this.account.env.site}/api/auth/cli/refresh`, {
       method: "POST",
@@ -141,7 +183,7 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       if (req.method !== "POST" || new URL(req.url).pathname !== "/callback") return refused
       const form = await req.formData().catch(() => undefined)
       const field = (name: string) => String(form?.get(name) ?? "")
-      // Google or Apple: a Firebase refresh token. Email or GitHub: the site's own session token.
+      // Manina's own session token; a Firebase refresh token only from a site that predates it (switched on first renewal).
       const manina = field("token_kind") === "manina"
       const refresh = manina ? field("session_token") : field("refresh_token")
       if (!same(field("state"), state) || !refresh) return refused
@@ -177,12 +219,15 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
     ])
     const session = new Session(account)
     await session.token(signal)
-    saveCredential("manina", account)
+    // As the session holds it now: a Firebase sign-in has just been switched to a Manina session.
+    saveCredential("manina", session.credential)
     return session
   } finally {
     server.stop(true)
   }
 }
+
+const RELOGIN = "run `manina login` once; after that the sign-in is renewed through manina.ai only, never Google"
 
 export function logout(): boolean {
   return removeCredential("manina")
