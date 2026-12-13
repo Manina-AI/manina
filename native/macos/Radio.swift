@@ -27,7 +27,9 @@ typealias Message = [String: Any]
 func emit(_ value: Message) {
   guard var data = try? JSONSerialization.data(withJSONObject: value) else { return }
   data.append(10)
-  FileHandle.standardOutput.write(data)
+  // The throwing write: once the server is gone (killed), the pipe is broken, and the old write raised an
+  // exception that ended the helper before it had let go of the phone's buttons (`finish`).
+  try? FileHandle.standardOutput.write(contentsOf: data)
 }
 
 // CoreBluetooth rejects the 16-bit form of Bluetooth SIG UUIDs for local services. The full form is accepted.
@@ -436,7 +438,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     pm.respond(to: first, withResult: .success)
     reportState()
   }
-  func ack(_ ticket: Int, _ ok: Bool) { emit(["event": "ack", "ticket": ticket, "ok": ok]) }
+  /** Ticket 0 is the helper's own report (`finish`): no one waits for it. */
+  func ack(_ ticket: Int, _ ok: Bool) { if ticket != 0 { emit(["event": "ack", "ticket": ticket, "ok": ok]) } }
   func peripheralManagerIsReady(toUpdateSubscribers pm: CBPeripheralManager) {
     for id in Array(pending.keys) {
       guard let phone = centrals[id] else { continue }
@@ -551,6 +554,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
 }
 
 func runRadio() -> Never {
+  // A write to the pipe of a server that is gone fails with EPIPE instead of ending the helper.
+  signal(SIGPIPE, SIG_IGN)
   let radio = Radio()
   DispatchQueue.global().async {
     while let line = readLine(), let data = line.data(using: .utf8),
