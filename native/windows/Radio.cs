@@ -114,7 +114,14 @@ sealed class Radio
         }
     }
 
-    static void Setup(string stage) => Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = stage });
+    /// A device id as the log says it: its last part, the two addresses.
+    static string Short(string id) => id.Length > 17 ? id[^17..] : id;
+
+    static void Setup(string stage)
+    {
+        Program.Log($"setup: {stage}");
+        Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = stage });
+    }
 
     bool Allowed(string id) => !denied.Contains(id) && (owners.Contains(id) || accepting);
 
@@ -270,7 +277,7 @@ sealed class Radio
             {
                 if (d.Properties.GetValueOrDefault(Container) is not Guid other || other != phone) continue;
                 var result = await d.Pairing.UnpairAsync();
-                Program.Log($"classic pairing of {(id.Length > 17 ? id[^17..] : id)} removed: {result.Status}");
+                Program.Log($"classic pairing of {Short(id)} removed: {result.Status}");
             }
         }
         catch (Exception e) { Program.Log($"classic pairing: {e.Message}"); }
@@ -327,7 +334,7 @@ sealed class Radio
     /// failed pairing too closely).
     void RequestPairing(string id)
     {
-        seen.Add(id);
+        if (seen.Add(id)) Program.Log($"seen: {Short(id)} read before pairing (accepting {accepting}, allowed {Allowed(id)})");
         if (!accepting || !Allowed(id)) return;
         var (count, last) = asked.GetValueOrDefault(id);
         if (pairing.Contains(id) || count >= 10 || DateTime.UtcNow - last < TimeSpan.FromSeconds(12)) return;
