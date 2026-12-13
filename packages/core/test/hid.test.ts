@@ -42,6 +42,26 @@ test("a press is released, keys are pressed and let go", async () => {
   expect(pointer.run("nope")).rejects.toThrow("unknown command")
 })
 
+test("a button or key whose report fails is let go at once: the next move is no drag", async () => {
+  // Reproduced with a refused or timed-out first report: the button stayed down in the next move.
+  for (const [command, arg] of [["click", ""], ["flick", "-371 0 10"], ["press", ""], ["press_for", "30"], ["key", "a"]] as const) {
+    for (const failUp of [false, true]) {
+      const reports: number[][] = []
+      const failure = new InputError("button down failed")
+      const pointer = new Pointer(async (report, data) => {
+        reports.push([report, ...data])
+        if (reports.length === 1) throw failure
+        if (failUp && reports.length === 2) throw new InputError("link unavailable")
+      })
+      await expect(pointer.run(command, arg)).rejects.toBe(failure)
+      await pointer.run("move", "2 0 10")
+      const down = command === "key" ? [1, 0, 0, 4, 0, 0, 0, 0, 0] : [2, 1, 0, 0, 0, 0]
+      const up = command === "key" ? [1, 0, 0, 0, 0, 0, 0, 0, 0] : [2, 0, 0, 0, 0, 0]
+      expect(reports).toEqual([down, up, [2, 0, 2, 0, 0, 0]])
+    }
+  }
+})
+
 test("a raw type keeps its text as it is: a trailing no-break space, vertical tab or form feed is refused, and no key goes out", async () => {
   const { calls, pointer } = recorder()
   const phone = Object.create(IPhone.prototype) as IPhone
