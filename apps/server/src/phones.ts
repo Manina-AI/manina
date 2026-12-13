@@ -274,7 +274,14 @@ export class Phones {
       using held = await this.holdFor({ id: phone.id, verify })
     }
     phone.gone = () => void this.release(name, phone)
-    const watch = new IPhoneWatch(() => phone.status(), Date.now, () => phone.lastInput)
+    // Looked at every second, whether a client is open or not (an agent's run, or the iPhone mirrored right after the
+    // server started): a phone connected over Bluetooth and not mirroring is about to be, so the firewall is seen to.
+    const watched = () => {
+      const status = phone.status()
+      if (status.keyboard && !status.mirroring) this.allowReceiver()
+      return status
+    }
+    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput)
     watch.start()
     this.held.set(name, { phone, watch })
     return phone
@@ -482,8 +489,6 @@ export class Phones {
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
     if (process.platform === "win32") {
-      // A phone connected over Bluetooth and not mirroring is about to be mirrored: the firewall is looked at for it.
-      if (statuses.some((s) => s.keyboard && !s.mirroring)) this.allowReceiver()
       return { app, windows: { name: BLUETOOTH_NAME, ...(this.firewall ? { firewall: this.firewall } : {}) } }
     }
     // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
