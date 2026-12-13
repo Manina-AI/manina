@@ -631,7 +631,9 @@ test("on a PC, 玥 read as 明 is still taken when the bar read again at twice i
       return [...bar.slice(0, 1), box("回", bar[0]!.right, bar[0]!.right + 0.02), ...bar.slice(1)]
     }
     Object.assign(run.phone, { pc: true, pcLook: async () => "pinyin", read: misread, readSharp: misread, barAgain: again })
-    expect(await run.phone.type("玥")).toBe("typed 玥, not confirmed on screen")
+    // Read as 明 in the field too, which no "yue" candidate is: it is 玥, confirmed (said "not confirmed", it was
+    // typed a second time on our test PC).
+    expect(await run.phone.type("玥")).toBeUndefined()
     expect(run.state.field).toBe("玥")
   }))
 

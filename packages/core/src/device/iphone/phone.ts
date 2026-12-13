@@ -2628,6 +2628,9 @@ export class IPhone implements Device {
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     }
     if (held === "near" && !unsure.size) unsure.add(text)
+    // Taken by a guess because the PC reads it as another character no candidate of its pinyin is (玥 as 明 on the
+    // bar too), and the field reads the whole text in place: it is the one typed.
+    if (held === "seen") for (const char of unsure) if (SEEN_AS[char]) unsure.delete(char)
     return unsure.size ? `typed ${[...unsure].join(", ")}, not confirmed on screen` : undefined
   }
 
