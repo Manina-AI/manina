@@ -113,7 +113,9 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
                 ? "The Mac asks too: click Connect on its prompt."
-                : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
+                : pc
+                  ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an entry left from before ${here} restarted no longer works.`
+                  : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
           }
   steps.push(pair)
   const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)
