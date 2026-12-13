@@ -103,7 +103,7 @@ A local server holds the phones and does the runs. Commands that need it start i
 - A run goes on when the terminal that started it closes.
 - A run's events (plan, steps, questions, end) are a server-sent event stream, so another client can follow and
   answer it.
-- `manina serve --stop` ends the server, and `manina serve --restart` starts it again (on a Mac the receiver of an
+- `manina serve --stop` ends the server, and `manina serve --restart` starts it again (the receiver of an
   iPhone that mirrors stays, for the new server: see [the receiver](native-programs.md#the-receiver)). One a command started ends itself when unused: 30 minutes, or 2 hours
   while an iPhone mirrors ([`serve`](cli.md#commands)).
 - The same server serves the page and its files under `/web/` without a token. The address `manina web` opens

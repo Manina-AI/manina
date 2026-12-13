@@ -91,7 +91,8 @@ async function start(): Promise<ServerInfo> {
   if (info) return info
   const old = await alive(readServerInfo())
   if (old && (await busy(old))) return old
-  return replace(old)
+  // Another version (`manina update`): an iPhone that mirrors goes on mirroring when the receiver did not change.
+  return replace(old, true)
 }
 
 /**
@@ -108,8 +109,9 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
   if (old) await stopServer(keep)
   if (service) installService(serveCommand(true))
   else if (task) {
-    // Looked at again once an old server is gone: it may have been the task's.
-    const now = old ? (serverTask() ?? task) : task
+    // Looked at again once an old server is gone: it may have been the task's, whose shell ends a moment after it.
+    let now = old ? (serverTask() ?? task) : task
+    for (let i = 0; old && now.running && i < 10; i++) await Bun.sleep(500), (now = serverTask() ?? now)
     if (!now.running) runTask(now)
   } else {
     const log = openSync(join(configDir(), "server.log"), "a", 0o600)

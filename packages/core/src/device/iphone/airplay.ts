@@ -41,6 +41,9 @@ export interface AirPlayOptions {
  * The AirPlay mirroring receiver, a separate program (GPL-3.0, built from UxPlay). It admits one sender, by
  * IPv4 address: nobody until `admit` names one.
  */
+/** How long a new server tries to reach a kept receiver's socket before it starts its own, in ms. */
+const ADOPT_MS = 3000
+
 export class AirPlay {
   private child?: Subprocess<"pipe", "pipe", "inherit">
   private socket?: Socket<undefined>
@@ -60,19 +63,28 @@ export class AirPlay {
     }
     const { socket, pid, fallback } = o.adopt
     this.ended = new Promise<void>((done) => {
-      Bun.connect({
-        unix: socket,
-        socket: {
-          open: (s) => {
-            this.socket = s
-            this.adopted = pid
-            for (const line of this.waiting.splice(0)) s.write(line + "\n")
-          },
-          data: (_s, chunk) => this.feed(chunk),
-          close: () => (this.onEvent({ type: "exit", code: null }), done()),
-          error: () => {},
+      const handlers = {
+        open: (s: Socket<undefined>) => {
+          this.socket = s
+          this.adopted = pid
+          for (const line of this.waiting.splice(0)) s.write(line + "\n")
         },
-      }).catch(() => {
+        data: (_s: Socket<undefined>, chunk: Uint8Array) => this.feed(chunk),
+        close: () => (this.onEvent({ type: "exit", code: null }), done()),
+        error: () => {},
+      }
+      // The receiver opens its socket once it sees its server's input close, a moment after that server went:
+      // asked again for up to ADOPT_MS while it runs.
+      const attempt = async () => {
+        for (const until = Date.now() + ADOPT_MS; ; await Bun.sleep(100)) {
+          try {
+            return await Bun.connect({ unix: socket, socket: handlers })
+          } catch (error) {
+            if (Date.now() >= until || !alive(pid)) throw error
+          }
+        }
+      }
+      attempt().catch(() => {
         fallback()
         this.spawn(o)
         void this.child!.exited.then(() => done())
@@ -83,7 +95,10 @@ export class AirPlay {
   private spawn(o: AirPlayOptions) {
     const args = [o.name, o.identity, o.keyFile, String(o.width), String(o.height), String(o.fps)]
     if (o.lanAddress) args.push(o.lanAddress)
-    this.child = Bun.spawn([o.program, ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
+    // Detached on Windows: else it is in the job of this server's process, and ends with it, kept or not. It still
+    // ends by itself when its input closes and it was not kept.
+    const detached = process.platform === "win32"
+    this.child = Bun.spawn([o.program, ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true, detached })
     for (const line of this.waiting.splice(0)) this.command(line)
     void this.read(this.child)
   }

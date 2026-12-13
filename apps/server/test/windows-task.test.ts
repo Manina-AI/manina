@@ -16,5 +16,7 @@ test("the scheduled task that starts Manina's server is found, directly or throu
 test("a server run from a checkout is another Manina's server too", () => {
   expect(kind('"C:\\Users\\me\\bun.exe" run apps/cli/src/index.ts serve')).toBe("server")
   expect(kind('"C:\\Users\\me\\bun.exe" run apps/cli/src/index.ts serve --stop')).toBeUndefined()
+  // The command that restarts the server waits for the new one: it is not a rival of it.
+  expect(kind('"C:\\Users\\me\\bun.exe" run apps/cli/src/index.ts serve --restart')).toBeUndefined()
   expect(kind('"C:\\Users\\me\\.manina\\bin\\manina.exe" serve --schedules')).toBe("server")
 })

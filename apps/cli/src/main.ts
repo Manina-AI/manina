@@ -117,7 +117,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   telemetry internal [on | off]    show or change the test-machine flag for this computer
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
-  serve --restart                  start it again now; an iPhone that mirrors goes on mirroring (on a Mac)
+  serve --restart                  start it again now; an iPhone that mirrors goes on mirroring
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   remote setup [--phone P]         expose this computer's phones to remote agents via Tailscale Serve and print a short-lived
