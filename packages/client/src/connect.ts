@@ -114,7 +114,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
               : mac?.accessibility === false
                 ? "The Mac asks too: click Connect on its prompt."
                 : pc
-                  ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an entry left from before ${here} restarted no longer works.`
+                  ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an old entry for ${here} no longer works.`
                   : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
           }
   steps.push(pair)
