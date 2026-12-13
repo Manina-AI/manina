@@ -6,6 +6,7 @@
 - `find`: a row, tab or item whose label is read nowhere on the screen is said to be off it (`on screen false`), and `--tap` taps nothing. On our test phone the model placed rows below the fold at present 1.00 on another row or at the bottom edge, and `find --tap` tapped there.
 - Runs: a tap that left the page as it was is not made again at the same place. At an app's back button the phone's own way back is tried, then the planner writes another way from the screen, told that nothing there answers a tap; the run goes on. On our test phone, from Settings' search results (no back button there), runs tapped the top left five to eight times.
 - Runs: the check before a run ends as done takes a page of the name the goal says for it only when it is the page the goal means. On our test phone, Settings' search led to Privacy & Security > Bluetooth, and "open the Bluetooth page" ended there as done.
+- iPhone typing on a PC: 玥, which the PC reads as 明 or 圳 (neither is a "yue" candidate), is confirmed when the field reads the text in place, so `type` says ok instead of "not confirmed" or an error; and a run does not type again a text the screen already shows.
 
 ## 0.2.17 · 2026-12-13
 
