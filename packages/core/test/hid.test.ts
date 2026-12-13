@@ -42,6 +42,18 @@ test("a press is released, keys are pressed and let go", async () => {
   expect(pointer.run("nope")).rejects.toThrow("unknown command")
 })
 
+test("an iPhone that stops lets go of everything it held first", async () => {
+  const { calls, pointer } = recorder()
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const stopped: string[] = []
+  const stop = (what: string) => ({ stop: async () => void stopped.push(what) })
+  Object.assign(phone, { pointer, busy: Promise.resolve(), moves: 0, radio: { status: { ready: true }, ...stop("radio") }, air: stop("air"), video: stop("video") })
+  await phone.input("press")
+  await phone.stop()
+  expect(calls.slice(1)).toEqual([[2, [0, 0, 0, 0, 0]], [1, [0, 0, 0, 0, 0, 0, 0, 0]], [3, [0, 0]]])
+  expect(stopped.sort()).toEqual(["air", "radio", "video"])
+})
+
 test("a button or key whose report fails is let go at once: the next move is no drag", async () => {
   // Reproduced with a refused or timed-out first report: the button stayed down in the next move.
   for (const [command, arg] of [["click", ""], ["flick", "-371 0 10"], ["press", ""], ["press_for", "30"], ["key", "a"]] as const) {

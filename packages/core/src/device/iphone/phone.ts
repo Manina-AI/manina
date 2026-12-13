@@ -836,6 +836,9 @@ export class IPhone implements Device {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     clearInterval(this.pairingCheck)
+    // Nothing is left held on the phone (a button down stayed down after the server ended): after the command in
+    // hand, a second and a half at most. The Mac helper sends the same again as it ends.
+    if (this.radio.status.ready) await Promise.race([this.input("reset").catch(() => {}), Bun.sleep(1500)])
     await Promise.all([this.radio.stop(), this.air.stop(), this.video.stop()])
   }
 
