@@ -14,6 +14,7 @@ import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemot
 import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
+import { labelWords, offScreen } from "./found.ts"
 
 /** The names this computer has for itself. The server listens on 127.0.0.1 alone. */
 const HERE = new Set(["127.0.0.1", "localhost"])
@@ -773,17 +774,25 @@ export function createApp(options: AppOptions) {
     // The sign-in and the connection are made ready while the screen is read, not after.
     const brain = await deps.resolveBrain()
     brain.actor.warm?.()
-    const shot = await makeShot(await device.frame())
+    const frame = await device.frame()
+    const shot = await makeShot(frame)
     frames.set(device.id, [shot.frameWidth, shot.frameHeight])
+    // The screen's text is read while the model looks: a label it says is there, read nowhere, is not (`offScreen`).
+    // A computer that cannot read text leaves it to the model.
+    const view = labelWords(body.what).length ? makeView(frame) : undefined
+    const reading = view?.then(async (v) => ({ view: v, seen: await readText(v, c.req.raw.signal, device) })).catch(() => undefined)
     const hit = await brain.actor.locate({ shot, text: body.what })
     const [frameX, frameY] = toDevice(shot, hit.point.x, hit.point.y)
     const [viewWidth, viewHeight] = viewSize(shot.frameWidth, shot.frameHeight)
     const x = Math.min(viewWidth - 1, Math.max(0, Math.round((hit.point.x * viewWidth) / shot.width)))
     const y = Math.min(viewHeight - 1, Math.max(0, Math.round((hit.point.y * viewHeight) / shot.height)))
-    const tapped = Boolean(body.tap && hit.on_screen)
+    const read = hit.on_screen ? await reading : undefined
+    const missing = Boolean(read && offScreen(body.what, read.seen, (x * read.view.width) / viewWidth, (y * read.view.height) / viewHeight, read.view.height))
+    const onScreen = hit.on_screen && !missing
+    const tapped = Boolean(body.tap && onScreen)
     if (tapped) aimedUncalibrated(device)
     if (tapped) await device.tap(frameX, frameY)
-    return c.json({ x, y, on_screen: hit.on_screen, present_prob: hit.present_prob, tapped })
+    return c.json({ x, y, on_screen: onScreen, present_prob: missing ? 0 : hit.present_prob, tapped })
   })
 
   app.get("/history", (c) => c.json({ runs: listRuns() }))
