@@ -15,6 +15,10 @@
 #include <net/if.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 #include <errno.h>
@@ -28,6 +32,20 @@
 static _Atomic uint32_t owner;
 static FILE *media;
 static pthread_mutex_t output = PTHREAD_MUTEX_INITIALIZER;
+/* Kept for a server that takes this receiver over (`keep`): whether a phone mirrors, its id and model, and the
+ * video since the last access unit with parameter sets, so the new server's decoder has a whole picture at once. */
+static pthread_mutex_t kept = PTHREAD_MUTEX_INITIALIZER;
+static int mirror_on;
+static char sender_id[65], sender_model[51];
+#define GOP_MAX (24u << 20)
+static unsigned char *gop;
+static size_t gop_len, gop_cap;
+static int gop_whole;
+/* After `keep SECONDS PATH`: the server may go, and this receiver waits SECONDS for the next one on PATH. */
+static int keep_seconds;
+static char keep_path[104];
+/* The server went: events are dropped until another one takes this receiver over. */
+static _Atomic int detached;
 char manina_dns_host[64];
 uint32_t manina_dns_interface;
 
@@ -126,13 +144,42 @@ static void announce_on_cables(dnssd_t *dns, unsigned short port, const char *ip
 #endif
 
 // Type, payload length, a number, then payload. One writer at a time.
+static int put(char type, const void *data, uint32_t n, uint32_t ts) {
+    return fputc(type, media) != EOF && fwrite(&n, 4, 1, media) == 1 &&
+           fwrite(&ts, 4, 1, media) == 1 && (!n || fwrite(data, 1, n, media) == n) && fflush(media) == 0;
+}
+
 static void event(char type, const void *data, uint32_t n, uint32_t ts) {
     pthread_mutex_lock(&output);
-    int ok = fputc(type, media) != EOF && fwrite(&n, 4, 1, media) == 1 &&
-             fwrite(&ts, 4, 1, media) == 1 && (!n || fwrite(data, 1, n, media) == n) &&
-             fflush(media) == 0;
+    int ok = atomic_load(&detached) || put(type, data, n, ts);
+    // The server is gone: with `keep`, the receiver waits for the next one (the main loop sees it); else it ends.
+    if (!ok && keep_seconds) atomic_store(&detached, 1);
     pthread_mutex_unlock(&output);
-    if (!ok) _exit(0);
+    if (!ok && !keep_seconds) _exit(0);
+}
+
+/* Whether an Annex B access unit carries a sequence parameter set (NAL type 7): a decoder can start there. */
+static int starts_picture(const unsigned char *p, size_t n) {
+    for (size_t i = 0; i + 3 < n; i++)
+        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && (p[i + 3] & 0x1f) == 7) return 1;
+    return 0;
+}
+
+static void keep_video(const unsigned char *p, size_t n) {
+    if (starts_picture(p, n)) gop_len = 0, gop_whole = 1;
+    if (!gop_whole) return;
+    if (gop_len + n + 4 > GOP_MAX) { gop_whole = 0, gop_len = 0; return; }  // too long since the last one: none kept
+    if (gop_len + n + 4 > gop_cap) {
+        size_t cap = gop_cap ? gop_cap : 1 << 20;
+        while (cap < gop_len + n + 4) cap *= 2;
+        unsigned char *more = realloc(gop, cap);
+        if (!more) { gop_whole = 0, gop_len = 0; return; }
+        gop = more, gop_cap = cap;
+    }
+    uint32_t len = (uint32_t)n;
+    memcpy(gop + gop_len, &len, 4);
+    memcpy(gop + gop_len + 4, p, n);
+    gop_len += n + 4;
 }
 
 static int private_lan(uint32_t src) {
@@ -159,10 +206,21 @@ int manina_peer_allowed(const struct sockaddr_storage *addr) {
 }
 
 static void video(void *ctx, raop_ntp_t *ntp, video_decode_struct *d) {
-    if (!d->is_h265 && d->data_len > 0) event('V', d->data, d->data_len, 0);
+    if (d->is_h265 || d->data_len <= 0) return;
+    // Kept and sent under one lock: a server taking over gets each unit once, from the copy or from here.
+    pthread_mutex_lock(&kept);
+    keep_video(d->data, d->data_len);
+    event('V', d->data, d->data_len, 0);
+    pthread_mutex_unlock(&kept);
 }
 static void audio(void *ctx, raop_ntp_t *ntp, audio_decode_struct *d) {}
-static void running(void *ctx, bool on) { event(on ? 'B' : 'E', NULL, 0, 0); }
+static void running(void *ctx, bool on) {
+    pthread_mutex_lock(&kept);
+    mirror_on = on;
+    gop_len = 0, gop_whole = 0;
+    event(on ? 'B' : 'E', NULL, 0, 0);
+    pthread_mutex_unlock(&kept);
+}
 static void connected(void *ctx) { event('C', NULL, 0, 0); }
 static int codec(void *ctx, video_codec_t c, unsigned short sw, unsigned short sh,
                  unsigned short x, unsigned short y, unsigned short w, unsigned short h) {
@@ -178,14 +236,29 @@ static const char *password(void *ctx, int *len) { *len = 0; return NULL; }
 // The sender's own id (its deviceID, the same whichever receiver it chooses) and model, as a session begins:
 // what ties a mirroring session to one phone, whatever address it came from.
 static void client(void *ctx, char *id, char *model, char *name, bool *admit) {
-    if (id) event('D', id, strnlen(id, 64), 0);
-    if (model) event('M', model, strnlen(model, 50), 0);
+    pthread_mutex_lock(&kept);
+    if (id) snprintf(sender_id, sizeof sender_id, "%.64s", id), event('D', id, strnlen(id, 64), 0);
+    if (model) snprintf(sender_model, sizeof sender_model, "%.50s", model), event('M', model, strnlen(model, 50), 0);
+    pthread_mutex_unlock(&kept);
 }
 static void quiet(void *ctx, int level, const char *msg) {}
 
 static void command(raop_t *r, const char *line) {
     char ip[INET_ADDRSTRLEN];
-    int w, h, fps;
+    int w, h, fps, seconds;
+    char path[sizeof keep_path];
+#ifndef _WIN32
+    // "keep SECONDS PATH": when this server goes, wait SECONDS for the next one to connect to PATH (a Unix socket).
+    if (sscanf(line, "keep %d %103[^\n]", &seconds, path) == 2 && seconds > 0 && seconds <= 120) {
+        snprintf(keep_path, sizeof keep_path, "%s", path);
+        keep_seconds = seconds;
+        // Out of the server's process group: what ends the server (a terminal's Ctrl-C, a service stopping) leaves it.
+        setsid();
+        signal(SIGHUP, SIG_IGN);
+        signal(SIGINT, SIG_IGN);
+        return;
+    }
+#endif
     if (sscanf(line, "owner %15s", ip) == 1) {
         struct in_addr a = {htonl(INADDR_ANY)};  // "owner any": the next sender on the LAN
         if ((!strcmp(ip, "any") || inet_pton(AF_INET, ip, &a)) && atomic_exchange(&owner, a.s_addr) != a.s_addr)
@@ -196,6 +269,54 @@ static void command(raop_t *r, const char *line) {
         raop_set_plist(r, "maxFPS", fps);
     }
 }
+
+#ifndef _WIN32
+/* The socket the next server connects to, only this user's: -1 when it cannot be made. */
+static int wait_for_server(const char *path) {
+    struct sockaddr_un at = {.sun_family = AF_UNIX};
+    if (strlen(path) >= sizeof at.sun_path) return -1;
+    strcpy(at.sun_path, path);
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    unlink(path);
+    mode_t was = umask(077);
+    int ok = !bind(fd, (struct sockaddr *)&at, sizeof at) && !listen(fd, 1);
+    umask(was);
+    if (!ok) { close(fd); return -1; }
+    return fd;
+}
+
+/* A new server took this receiver over: from now on it gets the events. What it missed comes first, as a new
+ * session would bring it: the phone's address, id and model, the session going on, the picture so far, then ready. */
+static void take_over(FILE *to, unsigned short port) {
+    pthread_mutex_lock(&kept);
+    pthread_mutex_lock(&output);
+    FILE *was = media;
+    media = to;
+    int ok = media != NULL;
+    uint32_t a = atomic_load(&owner);
+    char ip[INET_ADDRSTRLEN] = "";
+    if (ok && a != htonl(INADDR_ANY) && a != htonl(INADDR_LOOPBACK) && inet_ntop(AF_INET, &a, ip, sizeof ip))
+        ok = put('P', ip, strlen(ip), 0);
+    if (ok && *sender_id) ok = put('D', sender_id, strlen(sender_id), 0);
+    if (ok && *sender_model) ok = put('M', sender_model, strlen(sender_model), 0);
+    if (ok && mirror_on) {
+        ok = put('B', NULL, 0, 0);
+        for (size_t at = 0; ok && gop_whole && at < gop_len;) {
+            uint32_t n;
+            memcpy(&n, gop + at, 4);
+            ok = put('V', gop + at + 4, n, 0);
+            at += 4 + n;
+        }
+    }
+    if (ok) ok = put('R', NULL, 0, port);
+    atomic_store(&detached, !ok);
+    pthread_mutex_unlock(&output);
+    pthread_mutex_unlock(&kept);
+    if (was && was != to) fclose(was);
+    if (!ok) _exit(0);
+}
+#endif
 
 int main(int argc, char **argv) {
     if (argc != 7 && argc != 8) return 2;  // name, MAC, key, width, height, fps, optional LAN IPv4
@@ -263,20 +384,43 @@ int main(int argc, char **argv) {
     return 0;
 #else
     setvbuf(stdin, NULL, _IONBF, 0);
-    struct pollfd fds[4] = {{STDIN_FILENO, POLLIN, 0},
+    FILE *in = stdin;
+    int listener = -1;
+    time_t until = 0;
+    struct pollfd fds[5] = {{STDIN_FILENO, POLLIN, 0},
         {dnssd_get_service_fd(dns, 0), POLLIN, 0}, {dnssd_get_service_fd(dns, 1), POLLIN, 0},
-        {address ? DNSServiceRefSockFD(address) : -1, POLLIN, 0}};
+        {address ? DNSServiceRefSockFD(address) : -1, POLLIN, 0}, {-1, POLLIN, 0}};
     for (;;) {
         if (address) announce_on_cables(dns, port, argv[7]);  // a cable may be plugged in at any time
-        if (poll(fds, 4, 5000) < 0) { if (errno == EINTR) continue; break; }
-        if (fds[0].revents) {
-            char line[100];
-            if (!fgets(line, sizeof line, stdin)) break;
-            command(r, line);
+        if (listener >= 0 && time(NULL) >= until) break;  // nobody took it over in time
+        if (poll(fds, 5, listener >= 0 ? 1000 : 5000) < 0) { if (errno == EINTR) continue; break; }
+        char line[200];
+        if (fds[0].fd >= 0 && fds[0].revents && !fgets(line, sizeof line, in)) {
+            // The server is gone. Kept (`keep`): wait for the next one on the socket; else end.
+            if (!keep_seconds || (listener = wait_for_server(keep_path)) < 0) break;
+            if (in != stdin) fclose(in);
+            in = NULL;
+            fds[0].fd = -1, fds[4].fd = listener;
+            until = time(NULL) + keep_seconds;
+            atomic_store(&detached, 1);
+            continue;
+        }
+        if (fds[0].fd >= 0 && fds[0].revents) command(r, line);
+        if (listener >= 0 && fds[4].revents) {
+            int conn = accept(listener, NULL, NULL);
+            if (conn < 0) continue;
+            close(listener), unlink(keep_path);
+            listener = -1, fds[4].fd = -1, keep_seconds = 0;
+            in = fdopen(conn, "r");
+            if (!in) break;
+            setvbuf(in, NULL, _IONBF, 0);
+            fds[0].fd = conn;
+            take_over(fdopen(dup(conn), "wb"), port);
         }
         for (int i=1; i<3; i++) if (fds[i].revents && dnssd_process_service(dns, i-1)) return 1;
         if (fds[3].revents && DNSServiceProcessResult(address)) return 1;
     }
+    if (listener >= 0) close(listener), unlink(keep_path);
     raop_destroy(r);
     dnssd_destroy(dns);
     if (address) DNSServiceRefDeallocate(address);

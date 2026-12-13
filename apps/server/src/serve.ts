@@ -110,11 +110,12 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const token = randomBytes(24).toString("hex")
   let end!: () => void
   const ended = new Promise<void>((resolve) => (end = resolve))
+  let keep = false
   const leaves = Boolean(options.background) && !schedules
   const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
-  const { app, runs, phones } = createApp({ token, shutdown: end, schedules, started, idle: effectiveIdle, update: options.update })
+  const { app, runs, phones } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update })
   const serveOptions = {
     hostname: "127.0.0.1",
     fetch: (request: Request, bun: unknown) => {
@@ -159,7 +160,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   clearInterval(rotating)
   scheduler?.stop()
   await runs.stopAll()
-  await phones.stop()
+  await phones.stop(keep)
   if (readServerInfo()?.pid === process.pid) {
     rmSync(serverFile(), { force: true })
     rmSync(webDoor(), { force: true })

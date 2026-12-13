@@ -1,6 +1,6 @@
 export { statsHeaders } from "./stats-headers.ts"
 export { createApp, withUpdate } from "./app.ts"
-export { BACKGROUND, connect, connectLocal, running, serveCommand, stopServer } from "./client.ts"
+export { BACKGROUND, connect, connectLocal, restartServer, running, serveCommand, stopServer } from "./client.ts"
 export { lastRuns, nextRuns, phoneFor, Scheduler } from "./scheduler.ts"
 export { installService, serviceEnv, serviceProgram, uninstallService } from "./service.ts"
 export { BusyError, runRecord } from "./runs.ts"

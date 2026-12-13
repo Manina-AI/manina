@@ -82,6 +82,12 @@ export interface IPhoneStatus {
    */
   mirroringLost?: "restart" | "stopped"
   /**
+   * The server before this one kept its receiver running for this one (`manina serve --restart`): `taken`, it was
+   * taken over and the mirroring went on; `replaced`, it was another build of the receiver (an update), so it was
+   * ended and the phone chooses Screen Mirroring again. Absent otherwise.
+   */
+  receiverKept?: "taken" | "replaced"
+  /**
    * This phone's pointer was seen moving its mirrored picture: AssistiveTouch is on. Until then, and while a new
    * device is being checked, false. Absent from an older server.
    */

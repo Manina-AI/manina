@@ -640,8 +640,9 @@ export class Phones {
     return phone
   }
 
-  async stop(): Promise<void> {
+  /** `keep`: the receivers of iPhones that mirror stay running for the next server (`IPhone.stop`). */
+  async stop(keep = false): Promise<void> {
     for (const { watch } of this.held.values()) watch.stop()
-    await Promise.all([...[...this.held.values()].map(({ phone }) => phone.stop()), closeAndroid(), closeSimulators()])
+    await Promise.all([...[...this.held.values()].map(({ phone }) => phone.stop(keep)), closeAndroid(), closeSimulators()])
   }
 }

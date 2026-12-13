@@ -197,6 +197,7 @@ make it as an iPhone pairs, or connects over Bluetooth without mirroring).
 | `owner any` | The next IPv4 sender from a private (10, 172.16–31, 192.168) or link-local (169.254) address becomes the owner, the only IPv4 sender admitted from then on, and `P` reports it. A link-local IPv6 sender that connects meanwhile does not become the owner. |
 | `owner 127.0.0.1` | Admit no IPv4 sender but this computer itself. A sender with a link-local IPv6 address is still admitted (below). |
 | `display W H FPS` | The size and rate offered to the next mirroring session. |
+| `keep SECONDS PATH` | Mac: when the input closes, do not end; wait up to `SECONDS` (1 to 120) for the next server on the Unix socket `PATH` (rest of the line; made only for this user). Nobody comes, and it ends as if its input closed. Also leaves the server's process group. |
 
 **Out:** binary events: a type byte, the payload's length (4 bytes, little-endian), a number (4 bytes,
 little-endian), the payload.
@@ -210,6 +211,15 @@ little-endian), the payload.
 | `M` | — | model, ASCII | The sender's model (`iPhone16,2`). |
 | `B` / `E` | — | — | Mirroring began / ended. |
 | `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
+
+**Taken over** (Mac, after `keep`): a server connects to `PATH`, and the connection is the receiver's input and output
+from then on (the same lines and events); the socket is removed, and the next end of the input ends the receiver
+(`keep` is said again for each restart). First comes what the new server missed, as a new session would bring it: `P`
+with the owner, `D` and `M` of the last sender, then, while a phone mirrors, `B` and the access units since the last
+one with a sequence parameter set (at most 24 MB, else none: the picture then waits for the phone's next keyframe),
+and last `R` with the port it has listened on all along. The server that went writes `kept-IDENTITY.json` in the
+config dir (pid, socket, and the receiver program's path, size and time when it started); the next one takes the
+receiver over only when that program is still the same file, and ends it otherwise (`packages/core/src/device/iphone/keep.ts`).
 
 The owner is an IPv4 address and is checked for IPv4 senders only. A sender whose source address is link-local
 IPv6 is admitted whatever the owner is (`manina_peer_allowed`): that is how a phone on a cable to the computer
