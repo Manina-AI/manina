@@ -23,6 +23,10 @@
 - iPhone `manina push` when the link opens in Chrome: a tap on the download bar's "Save…" that opened nothing (the
   pointer stopped just below it) ended the push with 'its "Save in" sheet did not show Files'. "Save…" is now found
   and tapped again, up to 4 times, until Chrome's sheet comes.
+- iPhone from a Windows PC: an iPhone that had lost its pairing with the PC could not pair again while Windows kept
+  its own half (the iPhone's Pair did nothing, with no prompt on the PC). `manina iphone pair` now removes that old
+  pairing for a phone that does not listen, and so does the helper when the phone keeps linking and dropping;
+  `manina iphone forget` removes it too, and `manina doctor` says when one was found.
 
 ## 0.2.19 · 2026-12-15
 

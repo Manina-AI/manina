@@ -126,7 +126,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina doctor --ask ["WHAT IS WRONG"]` | Manina's model finds out why the phone does not connect: it asks for checks (those of `manina doctor`, the phones, the network, the system; it may open the window to pair), Manina runs them here and tells it what they found, and it answers with what is wrong and the steps to fix it. Signed in to the Manina account; `/diagnose` in `manina` is the same. What it sends is in [data.md](data.md) |
 | `manina iphone status [NAME]` | says what is missing, for each iPhone |
 | `manina iphone shot FILE` | saves the screen |
-| `manina iphone forget [NAME]` | lets that phone in no more until it pairs again |
+| `manina iphone forget [NAME]` | lets that phone in no more until it pairs again; on a Windows PC it also removes the PC's own Bluetooth pairing with it (forget the PC on the iPhone too) |
 | `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
 | `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` goes to the Home Screen and measures it again (three tries) |
 

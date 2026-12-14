@@ -756,6 +756,8 @@ export class IPhone implements Device {
     this.pairingUntil = Date.now() + PAIRING_MS
     if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
+    // A pairing Windows still holds for this phone, which the phone has lost, makes Windows drop the new one silently.
+    this.radio.unpair(this.ownDevices().filter((id) => !this.radio.listens(id)), "pair")
     this.radio.accept(true)
     this.lookAround(true)
     if (!(this.saved.phoneIp && this.mirroring)) this.air.admit("any")
@@ -773,6 +775,12 @@ export class IPhone implements Device {
     }, 2000)
     this.pairingTimer = setTimeout(() => this.closeWindow(), PAIRING_MS)
     this.pairingTimer.unref()
+  }
+
+  /** The Bluetooth devices this phone has, is checking, or had when it was forgotten. */
+  private ownDevices(): string[] {
+    const former = Object.entries(readFile().former).filter(([, name]) => name === this.saved.name).map(([device]) => device)
+    return [...new Set([this.saved.owner, this.saved.pending, ...former].filter((id): id is string => Boolean(id)))]
   }
 
   /** The window is over: only the phone's own device and address are let in. A name that got no phone is let go. */
@@ -827,7 +835,7 @@ export class IPhone implements Device {
 
   /**
    * Forget the phone: nobody is let in until `pair`. The pairing records in the Mac's and the phone's Bluetooth
-   * settings stay, and its device is remembered as this name's: it is never taken as another phone's. Beside other
+   * settings stay (a Windows PC's own is removed), and its device is remembered as this name's: it is never taken as another phone's. Beside other
    * paired phones, it is no longer one of them (`gone`: its receiver stops); the first one keeps its identity in
    * iphone.json, another is taken out of it.
    */
@@ -841,6 +849,8 @@ export class IPhone implements Device {
     this.checkNote = ""
     const others = loadAll().some((p) => p.name !== this.saved.name && (p.owner || p.pending))
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
+    // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
+    this.radio.unpair(devices, "forget")
     this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()

@@ -138,7 +138,9 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
     const shown = status.computerReceiver && status.computerReceiver !== BLUETOOTH_NAME ? `${status.computerReceiver} (or ${BLUETOOTH_NAME})` : BLUETOOTH_NAME
-    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} in the iPhone's Bluetooth settings and the iPhone in ${THIS_COMPUTER}'s.`)
+    // A Windows PC's own pairing is removed by the server's helper; a Mac's stays until removed in its settings.
+    const computer = process.platform === "win32" ? "" : ` and the iPhone in ${THIS_COMPUTER}'s`
+    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} in the iPhone's Bluetooth settings${computer}.`)
   } else if (sub === "shot") {
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest
