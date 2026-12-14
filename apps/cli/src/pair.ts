@@ -134,6 +134,21 @@ export const noteOf = (s: IPhoneStatus) => (/choose Screen Mirroring|not let in|
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 
+/**
+ * Why no iPhone could pair when the window closed with this computer's Bluetooth not usable (turned off, not allowed
+ * for Manina, or not started): that, and what to do, in place of the hint to tap this computer on the iPhone.
+ */
+export function bluetoothBlocked(v: Pick<PairView, "status" | "mac" | "retry">): { code: "bluetooth_off" | "bluetooth_permission" | "bluetooth_error" | "helper_missing"; said: string } | undefined {
+  const bt = v.status.bluetooth
+  if (v.status.paired || bt === "powered on") return undefined
+  const step = connectSteps(v.status, v.mac)[0]!
+  const mac = here(v.mac) === "this PC" ? "This PC" : "This Mac"
+  if (bt === "powered off") return { code: "bluetooth_off", said: `${mac}'s Bluetooth is off, so no iPhone could pair. ${step.what}, then run \`${v.retry}\` again.` }
+  if (bt === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${here(v.mac)}'s Bluetooth, so no iPhone could pair. ${step.what}, then run \`manina serve --stop\` and \`${v.retry}\` again.` }
+  if (step.mark === "fail") return { code: "helper_missing", said: `${step.what[0]!.toUpperCase()}${step.what.slice(1)}.` }
+  return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not be used (${bt}), so no iPhone could pair. Run \`manina serve --stop\`, then \`${v.retry}\` again.` }
+}
+
 /** The status line: what is waited for now, and the pairing window. */
 export function statusLine(v: PairView, st: Style): string {
   const s = v.status
@@ -142,7 +157,7 @@ export function statusLine(v: PairView, st: Style): string {
   if (allDone(steps)) return st.good(`✓ iphone:${s.name} is paired and mirroring${s.model ? ` (${s.model})` : ""}.`)
   if (now?.mark === "fail") return st.bad(`✕ ${now.what}`)
   const window = s.pairingSeconds && v.clock ? st.dim(`  ·  pairing open · ${clock(s.pairingSeconds)} left`) : ""
-  if (!s.pairingSeconds && !s.paired) return st.bad(`✕ The pairing window closed. Run \`${v.retry}\` to open it again.`)
+  if (!s.pairingSeconds && !s.paired) return st.bad(`✕ The pairing window closed. ${bluetoothBlocked(v)?.said ?? `Run \`${v.retry}\` to open it again.`}`)
   const doing =
     now?.key === "bluetooth" ? `${now.where}: ${now.what}`
     : now?.key === "pair" ? (s.paired && !s.pairingSeconds ? now.what : "Waiting for the iPhone to pair over Bluetooth (step 1)")
@@ -340,10 +355,13 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
       status = { ...status, paired: false, keyboard: false, pairingSeconds: 0 }
     }
   }
-  failedAs(turnedAway(status) ? "pointer_unseen" : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other")
+  const noBluetooth = bluetoothBlocked({ status, mac, retry })
+  failedAs(turnedAway(status) ? "pointer_unseen" : noBluetooth ? noBluetooth.code : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other")
   const plain = styleFor(false)
   const said = turnedAway(status)
     ? `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`
+    : noBluetooth
+      ? `The pairing window closed. ${noBluetooth.said}`
     : !status.paired && forgottenDevice(status)
       ? `The pairing window closed and no iPhone paired: ${status.stage}.`
     : !status.paired
