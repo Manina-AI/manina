@@ -22,8 +22,9 @@ export const INSTRUCTIONS = `Manina drives a real iPhone or Android phone connec
 - run: the way to do a task. Give the goal with its end state and, when you know the route, steps, one action per line, from where the phone is now: "Open Settings" (just the app name, even when its icon is out of sight), "Tap General", a step that focuses a field and then type "TEXT" on a line of its own. Manina's model reads each screen, decides and does each step, opening the app included. One app or outcome per run; a long task is several runs, each ended on a screen you check. Without steps it plans the route too, for an app you do not know.
 - find_tap: the way to tap one thing yourself. Describe it ("the search field at the top", "the blue Continue button", "the Settings icon"); the model finds it on the screen now and taps it.
 run and find_tap end their answer with the text on the screen after them: read it there instead of calling screen.
+- Scrolling and going back go through the model too: to read a list longer than the screen, run with the step "Scroll down to the end of the list" (its answer has all the text it passed); to tap a thing further down, find_tap with scroll: true; to leave a page on the way, a step "Go back" in run.
 - screen: where the phone is now, as text, when you have not just had it from run or find_tap; picture: true only when you must see an icon, a picture or a switch's state.
-type, swipe, back, home and wait each do one thing; look again with screen or wait after each, never assume it worked. Apps can resume on a subpage, and a failed type can leave part of the text: look before retrying.
+type, wait, and swipe, back and home (single moves, for when run does not fit) each do one thing; look again with screen or wait after each, never assume it worked. Apps can resume on a subpage, and a failed type can leave part of the text: look before retrying.
 tap x, y is a fallback, for when find_tap cannot be used (no signed-in account) or missed twice on a target described exactly: x, y are pixels of the screen, as screen gives them with picture: true or text: true.
 If run or find_tap reports a signed-out account, stop and ask the person to run \`manina login\` (new accounts get free credits). Wait for sign-in or an explicit choice to proceed without the account.
 Stop and ask the person before you send, post, pay, buy, order, delete or sign out (unless that exact thing is what they asked for), give an app a permission, or go past a passcode, password, Face ID, a code sent to them or a CAPTCHA: those are theirs to do.
@@ -85,7 +86,7 @@ export const TOOLS: Tool[] = [
   {
     name: "run",
     title: "Run a whole task on the phone",
-    description: "The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route (\"Open Settings\", \"Tap General\", \"Tap About\"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.",
+    description: "The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route (\"Open Settings\", \"Tap General\", \"Tap About\"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Its answer also has the text it saw on the way, so a run that scrolls (\"Scroll down to the end of the alarm list\") reads the whole list. Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.",
     inputSchema: schema({
       goal: { type: "string", description: "The task in plain words with its end state, e.g. \"Turn on Wi-Fi and see it connected\" (at most 1000 characters)." },
       steps: { type: "string", description: "Your own steps, one action per line (e.g. \"Open Settings\", \"tap Wi-Fi\", type \"hello\"), done instead of Manina's plan. Omit to let Manina plan." },
@@ -98,10 +99,13 @@ export const TOOLS: Tool[] = [
   {
     name: "find_tap",
     title: "Tap a thing described in words",
-    description: "The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several (\"the second result\", \"Send next to the message field\"). Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: swipe or go back, then try again. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).",
-    inputSchema: schema({ what: { type: "string", description: "The one thing, in words that pick it out: label, kind, colour or place, e.g. \"the search field at the top\", \"the blue Continue button\", \"the Settings app icon\"." } }, ["what"]),
+    description: "The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several (\"the second result\", \"Send next to the message field\"). Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: call it again with scroll: true for a thing further down a list or page, or go back. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).",
+    inputSchema: schema({
+      what: { type: "string", description: "The one thing, in words that pick it out: label, kind, colour or place, e.g. \"the search field at the top\", \"the blue Continue button\", \"the Settings app icon\"." },
+      scroll: { type: "boolean", description: "true: when it is not on the screen, scroll down and look again, until it is found or the page ends (default false). For a list or a page, not the Home Screen." },
+    }, ["what"]),
     annotations: acting,
-    argv: (input) => ["find", "--tap", ...phone(input), "--", get(input, "what", "string", true)!],
+    argv: (input) => (get(input, "scroll", "boolean"), ["find", "--tap", ...phone(input), "--", get(input, "what", "string", true)!]),
   },
   {
     name: "screen",
@@ -125,7 +129,7 @@ export const TOOLS: Tool[] = [
   {
     name: "swipe",
     title: "Swipe to scroll",
-    description: "Scroll the content on the screen one way: up shows what is below, down what is above, left the next page (of the Home Screen, a carousel), right the previous one. Use it to bring something off the screen into view, then screen or find to see what came; to move one item use drag, to go back a page use back. Returns `ok PHONE`. It touches no control, but a swipe down at the top of some lists refreshes them.",
+    description: "Scroll the content on the screen one way: up shows what is below, down what is above, left the next page (of the Home Screen, a carousel), right the previous one. To read a whole list, give run the step \"Scroll down to the end of the list\" instead: its answer has all the text it passed; to find a thing further down and tap it, find_tap with scroll: true. Use swipe for one move of your own, then screen to see what came; to move one item use drag, to go back a page use back. Returns `ok PHONE`. It touches no control, but a swipe down at the top of some lists refreshes them.",
     inputSchema: schema({ direction: { type: "string", enum: ["up", "down", "left", "right"], description: "Which way the content moves: up (see below), down (see above), left (next page), right (previous page)." } }, ["direction"]),
     annotations: moving,
     argv: (input) => ["swipe", get(input, "direction", "string", true)!, ...phone(input)],
@@ -133,7 +137,7 @@ export const TOOLS: Tool[] = [
   {
     name: "back",
     title: "Go back one screen",
-    description: "Go back one screen in the app: the Back button on Android, the back action on iPhone. Use it to leave a page, close a sheet; to leave the app use home. Returns `ok PHONE`. Some apps ask before dropping an unsent draft: check with screen.",
+    description: "Go back one screen in the app: the Back button on Android, the back action on iPhone. Use it for one move of your own, to leave a page or close a sheet; inside a task, a step \"Go back\" in run does it. To leave the app use home. Returns `ok PHONE`. Some apps ask before dropping an unsent draft: check with screen.",
     inputSchema: schema({}),
     annotations: moving,
     argv: (input) => ["back", ...phone(input)],
@@ -326,36 +330,90 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
   const steps = tool.name === "run" ? get(given, "steps", "string") : undefined
   const stepsFile = steps ? join(tmpdir(), `manina-mcp-${process.pid}-${++shots}.txt`) : undefined
   if (stepsFile) writePrivate(stepsFile, steps!), argv.splice(1, 0, `--steps=${stepsFile}`)
-  const out = new Kept(onLine)
+  let out = new Kept(onLine)
+  // While a run goes, its screens are read along the way: the text it scrolled past comes back with its answer.
+  const passed = tool.name === "run" ? watch(given, command) : undefined
   try {
-    const code = await command(argv, out)
+    let code = await command(argv, out)
+    let scrolled = 0
+    // find_tap with scroll: what is not on the screen is looked for further down, by the model again.
+    for (; tool.name === "find_tap" && given.scroll === true && code === 0 && (out.data as { on_screen?: boolean })?.on_screen === false && scrolled < SCROLLS; scrolled++) {
+      const before = (await readText(given, command))?.join("\n")
+      await command(["swipe", "up", ...phone(given)], quiet())
+      if ((await readText(given, command))?.join("\n") === before) {
+        out.text += " · the page did not move: the end of it"
+        break
+      }
+      out = new Kept(onLine)
+      code = await command(argv, out)
+    }
+    if (scrolled) out.text += ` · scrolled down ${scrolled} time${scrolled > 1 ? "s" : ""}`
+    if (scrolled === SCROLLS && (out.data as { on_screen?: boolean })?.on_screen === false) out.text += ` (it stops after ${SCROLLS}; call it again to go on)`
+    const seenOnTheWay = passed ? await passed.stop() : ""
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
     // After the model acted, the screen's text comes with the answer: no screen call is needed to check it.
-    const after = tool.name === "run" || (tool.name === "find_tap" && ok) ? await screenText(given, command) : ""
+    const after = seenOnTheWay + (tool.name === "run" || (tool.name === "find_tap" && ok) ? await screenText(given, command) : "")
     if (!ok) return failed(lines + (out.error ?? (out.text || "failed")) + after)
     if (file) return seen(given, out.data as Seen, file)
     return { content: [{ type: "text", text: lines + out.text + after }] }
   } finally {
+    void passed?.stop()
     for (const made of [file, stepsFile]) if (made) rmSync(made, { force: true })
+  }
+}
+
+/** How many times find_tap with scroll swipes down before it stops: far past a long settings page. */
+const SCROLLS = 10
+
+/** A Kept for the server's own reads and moves: left out of the usage stats. */
+function quiet(): Kept {
+  const out = new Kept()
+  out.uncounted = true
+  return out
+}
+
+/** The pieces of text on the screen now, top to bottom; undefined when it cannot be read. */
+async function readText(given: Input, command: Command): Promise<string[] | undefined> {
+  const file = join(tmpdir(), `manina-mcp-${process.pid}-${++shots}.jpg`)
+  const out = quiet()
+  try {
+    const code = await command(["screen", file, "--text", ...phone(given)], out)
+    return code === 0 ? ((out.data as Seen | undefined)?.text ?? []).map((piece) => piece.text) : undefined
+  } catch {
+    return undefined
+  } finally {
+    rmSync(file, { force: true })
+  }
+}
+
+/**
+ * The text a run's screens show while it goes, read about every 1.5 s, each piece once in the order first seen:
+ * a list the run scrolled through comes back whole. stop() gives it as a paragraph, empty when nothing was read.
+ */
+function watch(given: Input, command: Command): { stop: () => Promise<string> } {
+  const pieces = new Set<string>()
+  let going = true
+  const loop = (async () => {
+    while (going) {
+      for (const piece of (await readText(given, command)) ?? []) pieces.add(piece)
+      if (going) await Bun.sleep(1500)
+    }
+  })()
+  return {
+    stop: async () => {
+      going = false
+      await loop
+      return pieces.size ? `\n\nText seen during the run, in the order first seen: ${[...pieces].join(" · ")}` : ""
+    },
   }
 }
 
 /** The text on the screen now, as a paragraph to add to an answer; nothing when it cannot be read. */
 async function screenText(given: Input, command: Command): Promise<string> {
-  const file = join(tmpdir(), `manina-mcp-${process.pid}-${++shots}.jpg`)
-  const out = new Kept()
-  out.uncounted = true
-  try {
-    if (get(given, "what", "string") !== undefined) await Bun.sleep(800) // the tapped control's page to come
-    const code = await command(["screen", file, "--text", ...phone(given)], out)
-    const pieces = (out.data as Seen | undefined)?.text ?? []
-    return code === 0 && pieces.length ? `\n\nThe screen now, top to bottom: ${pieces.map((piece) => piece.text).join(" · ")}` : ""
-  } catch {
-    return ""
-  } finally {
-    rmSync(file, { force: true })
-  }
+  if (get(given, "what", "string") !== undefined) await Bun.sleep(800) // the tapped control's page to come
+  const pieces = await readText(given, command)
+  return pieces?.length ? `\n\nThe screen now, top to bottom: ${pieces.join(" · ")}` : ""
 }
 
 type Seen = { width: number; height: number; phone: string; name?: string; text?: { text: string; x: number; y: number }[] }
