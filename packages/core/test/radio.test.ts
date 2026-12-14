@@ -196,12 +196,13 @@ test("removing the computer's own pairing is asked of a Windows helper only, and
 while IFS= read -r line; do
   echo "$line" >> "${dir}/bond-sent"
   case "$line" in
-    *'"op":"unpair"'*) echo '{"event":"bond","id":"A","removed":true,"status":"Unpaired"}' ;;
+    *'"op":"unpair"'*) echo '{"event":"bond","id":"A","removed":true,"status":"Unpaired"}'; echo '{"event":"setup","stage":"Bluetooth pairing complete"}' ;;
     *'"op":"stop"'*) exit 0 ;;
   esac
 done
 `)
   chmodSync(join(dir, "bond-helper"), 0o755)
+  // Said after it, another phone's stage does not hide it.
   const sent: Record<string, any[]> = {}
   for (const unpairs of [false, true]) {
     // As a Mac's helper is started, and as a Windows PC's: `unpairs` is the Windows host's.
@@ -211,6 +212,7 @@ done
     a.unpair(["A"], "pair")
     a.unpair([], "forget")
     for (let i = 0; i < 300 && unpairs && !a.status.stage.includes("old Bluetooth pairing"); i++) await Bun.sleep(10)
+    await Bun.sleep(300)
     if (unpairs) expect(a.status.stage).toContain("still held an old Bluetooth pairing with the iPhone")
     await a.stop()
     sent[String(unpairs)] = readFileSync(join(dir, "bond-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))

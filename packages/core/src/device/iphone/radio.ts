@@ -89,6 +89,11 @@ export class Radio {
   private single = false
   /** What happened to one phone alone (a stage the helper said with its id), until it listens. */
   private stages = new Map<string, string>()
+  /**
+   * An old pairing of this computer's that a phone had lost, removed or not (`bond`), until a device pairs: the stage
+   * of a phone with no device, which another phone's stages would hide at once.
+   */
+  private bond?: string
   readonly status = { radio: "starting", advertising: false, stage: "starting" }
   /** Stopped on purpose (`stop`): a helper that ends then is not started again. */
   private stopped = false
@@ -195,9 +200,10 @@ export class Radio {
         else if (m.event === "bond" && typeof m.id === "string") {
           const stage = m.removed ? OLD_BOND_REMOVED : oldBondKept(String(m.status))
           this.stages.set(m.id, stage)
-          this.status.stage = stage
+          this.bond = stage
         }
         else if (m.event === "paired") {
+          this.bond = undefined
           if (FAILED.test(this.status.stage)) this.status.stage = "Bluetooth pairing complete"
           this.paired(m.id)
         }
@@ -275,7 +281,7 @@ export class Radio {
   statusOf(owner: string | undefined): RadioStatus {
     if (this.outdated) return { ...this.status, radio: HELPER_OUTDATED, advertising: false, ready: false }
     const ready = Boolean(owner && this.listening.includes(owner))
-    const stage = (owner && this.stages.get(owner)) || this.status.stage
+    const stage = (owner ? this.stages.get(owner) : this.bond) || this.status.stage
     return { ...this.status, stage, ready, phone: ready ? owner : undefined }
   }
 
