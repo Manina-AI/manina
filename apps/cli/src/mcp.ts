@@ -354,7 +354,10 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const ok = code === 0 && out.error === undefined
     // After the model acted, the screen's text comes with the answer: no screen call is needed to check it.
     const after = seenOnTheWay + (tool.name === "run" || (tool.name === "find_tap" && ok) ? await screenText(given, command) : "")
-    if (!ok) return failed(lines + (out.error ?? (out.text || "failed")) + after)
+    const status = tool.name === "run" ? (out.data as { status?: string } | undefined)?.status : undefined
+    // A run that ended short is gone on through the model too, not with taps at x, y.
+    const onward = status === "needs" || status === "error" || status === "max_steps" ? `\n\nTo go on through Manina's model: run again with steps from the screen below (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
+    if (!ok) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
     if (file) return seen(given, out.data as Seen, file)
     return { content: [{ type: "text", text: lines + out.text + after }] }
   } finally {
