@@ -2368,6 +2368,8 @@ export class IPhone implements Device {
     try {
       await Bun.sleep(PASTE_WAIT)
       await this.input("key cmd+v")
+      // Answered while the text is still on the Mac's clipboard: allowed after it was put back, the old one went in.
+      await this.allowPaste((tokens) => !already && seen(tokens))
       for (let look = 0; look < 2; look++) {
         await Bun.sleep(600)
         tokens = await this.read()
@@ -2390,6 +2392,43 @@ export class IPhone implements Device {
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     if (some) return note
     throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, with Handoff on in both (iPhone: Settings > General > AirPlay & Continuity). Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
+  }
+
+  /**
+   * iOS asks before it pastes from another device on a keyboard's Cmd+V: "“Spotlight” would like to paste from
+   * “…MacBook Pro”", with Allow Paste and Don't Allow Paste (on our test 13 Pro every time, in Spotlight and Safari's
+   * address bar; Apple's apps have no setting for it). The screen is looked at for that alert for about 3 s, until the
+   * text is read in place without it (`pasted`), and its Allow Paste tapped only where a picture shows the pointer on
+   * it, as `tap --text` does. Not tapped, it says so: what the alert would let in is not known.
+   */
+  private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<void> {
+    for (let look = 0; look < PASTE_ALERT_LOOKS; look++) {
+      const frame = await this.frame()
+      const tokens = await this.textOn(frame)
+      const button = allowPasteButton(tokens)
+      if (!button) {
+        if (pasted(tokens)) return
+        await Bun.sleep(500)
+        continue
+      }
+      const { width, height } = await new Bun.Image(frame).metadata()
+      const box = { left: button.left * width, top: button.top * height, right: button.right * width, bottom: button.bottom * height }
+      logLine(`pasting: iOS asks whether to allow it; Allow Paste at ${button.left.toFixed(2)},${button.top.toFixed(2)}`)
+      try {
+        await this.tapConfirmed((box.left + box.right) / 2, (box.top + box.bottom) / 2, [width, height], undefined, async (shown, [x, y]) => {
+          // The button still the one there, and the pointer on it (a quarter of its height above or below counts).
+          const still = allowPasteButton(await this.textOn(shown))
+          const slack = (box.bottom - box.top) / 4
+          if (!still || x < still.left * width || x > still.right * width || y < still.top * height - slack || y > still.bottom * height + slack) {
+            throw new InputError("the pointer was not seen on Allow Paste")
+          }
+        }, box)
+      } catch (error) {
+        logLine(`pasting: Allow Paste not tapped: ${error instanceof Error ? error.message : error}`)
+        throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), "pointer_unseen", "iphone.type")
+      }
+      return
+    }
   }
 
   private async typeText(text: string): Promise<string | undefined> {
@@ -2990,6 +3029,15 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
   if (ending.length !== 1) return undefined
   const line = ending[0]!
   return { text: line.map((t) => t.text.trim()).join(" "), top: Math.min(...line.map((t) => t.top)), bottom: Math.max(...line.map((t) => t.bottom)) }
+}
+
+/** How many times, half a second apart, the screen is looked at for iOS's Allow Paste alert after Cmd+V: about 3 s. */
+const PASTE_ALERT_LOOKS = 6
+
+/** The Allow Paste button of iOS's alert before a paste from another device (允许粘贴 in Chinese), not Don't Allow Paste. */
+export function allowPasteButton(tokens: Token[]): Token | undefined {
+  const found = tokens.filter((t) => /^(allow paste|允许粘贴)$/i.test(t.text.normalize("NFKC").trim().replace(/\s+/g, " ")))
+  return found.length === 1 ? found[0] : undefined
 }
 
 /** How long after this Mac's clipboard is set the phone is given before Cmd+V, in ms: it has the Mac's clipboard by then. */

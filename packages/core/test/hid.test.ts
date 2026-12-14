@@ -4,6 +4,7 @@ import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
+import { pngOfRows } from "../src/pixels.ts"
 import { codeOf } from "../src/stats.ts"
 
 function recorder() {
@@ -511,30 +512,46 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     expect(typed.state.field).toBe("see you at 10")
   }))
 
-test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, reads the field back and puts the clipboard back; text on the screen before is not confirmed; from a PC it is refused", async () => {
+test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, taps iOS's Allow Paste, reads the field back and puts the clipboard back; text on the screen before is not confirmed; from a PC it is refused", async () => {
   const waits: number[] = []
   const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
   try {
-    const { phone, sent } = fakeIPhone()
-    const english = await phone["read"]()
-    const copied: string[] = []
-    const clipboard = (text: string) => (copied.push(text), () => void copied.push("put back"))
-    Object.assign(phone, {
-      clipboard,
-      read: async () => (sent.includes("key cmd+v") ? [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] : english),
-    })
+    const frame = pngOfRows({ width: 100, height: 200, data: new Uint8Array(100 * 200) }, 0, 200)
+    const english = [..."qwertyuiopasd"].map((key, i) => token(key, 0.05 * i, 0.7))
+    const done: string[] = []
+    const clipboard = (text: string) => (done.push(`copy ${text}`), () => void done.push("put back"))
+    // A phone whose screen reads `screen(sent)`, the keys sent so far.
+    const pasting = (screen: (sent: string[]) => Token[]) => {
+      const fake = fakeIPhone()
+      Object.assign(fake.phone, { clipboard, frame: async () => frame, textOn: async () => screen(fake.sent), read: async () => screen(fake.sent) })
+      return fake
+    }
+    const { phone, sent } = pasting((sent) => (sent.includes("key cmd+v") ? [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] : english))
     expect(await phone.paste("王玥 北京市朝阳区")).toBeUndefined()
-    expect(copied).toEqual(["王玥 北京市朝阳区", "put back"])
+    expect(done).toEqual(["copy 王玥 北京市朝阳区", "put back"])
     expect(sent).toEqual(["key cmd+v"])
     expect(waits[0]).toBeGreaterThanOrEqual(6000)
+    // iOS asks first (on our test 13 Pro, every time): Allow Paste is tapped where the pointer is seen on it, while
+    // the text is still on the Mac's clipboard.
+    done.length = 0
+    let allowed = false
+    const alert = [token("“Spotlight” would like to paste from “MacBook Pro”", 0.2, 0.4), token("Don't Allow Paste", 0.3, 0.5), token("Allow Paste", 0.35, 0.56)]
+    const asked = pasting((sent) => (allowed ? [token("王玥", 0.1, 0.2), ...english] : sent.includes("key cmd+v") ? [...alert, ...english] : english))
+    Object.assign(asked.phone, {
+      tapConfirmed: async (x: number, y: number, _size: unknown, _signal: unknown, check: (frame: Uint8Array, at: [number, number]) => Promise<void>) => {
+        await check(frame, [x, y])
+        done.push("allow")
+        allowed = true
+      },
+    })
+    expect(await asked.phone.paste("王玥")).toBeUndefined()
+    expect(done).toEqual(["copy 王玥", "allow", "put back"])
     // Nothing of it shows (the phone pasted what it had before): not ok, and the clipboard is put back all the same.
-    const stale = fakeIPhone()
-    Object.assign(stale.phone, { clipboard })
+    const stale = pasting(() => english)
     expect(codeOf(await stale.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
-    expect(copied.slice(-1)).toEqual(["put back"])
+    expect(done.slice(-1)).toEqual(["put back"])
     // A chat on the screen already has the text: what Cmd+V put in is not known.
-    const chat = fakeIPhone()
-    Object.assign(chat.phone, { clipboard, read: async () => [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] })
+    const chat = pasting(() => [token("王玥 北京市朝阳区", 0.1, 0.2), ...english])
     expect(await chat.phone.paste("王玥 北京市朝阳区")).toContain("not confirmed")
     const pc = fakeIPhone()
     expect(codeOf(await pc.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("unsupported")
