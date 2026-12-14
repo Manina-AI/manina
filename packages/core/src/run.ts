@@ -1464,12 +1464,13 @@ class Loop {
     const atEnd = toEnd && this.action?.action === "swipe" && !this.changed && this.acted > 0
     let decision: Decision = atEnd ? { kind: "done" } : told || toEnd ? decide(answer, 0) : decide(answer)
     // The person's own steps: a line other than the one chosen, or the chosen line done its own way (see ownLine).
-    const mine = this.ownLine(no - 1, decision, shown)
+    const lowTap = decision.kind === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
+    const mine = this.ownLine(no - 1, decision, shown, lowTap)
     this.ownDoing = mine
     if (mine >= 0) {
       const target = this.ownSteps[mine]!
       if (mine !== no - 1) this.note(`your step "${target}" comes first: doing it`)
-      const done = await this.doLine(target, shot)
+      const done = await this.doLine(target, shot, lowTap ? "unsure" : "offscreen")
       ;[no, at, line, decision] = [mine + 1, mine, target, done.decision]
       answer = { ...answer, op: done.op, step: `step ${no}`, stepText: target, point: done.point ?? null }
       step.op = done.op
@@ -1668,8 +1669,11 @@ class Loop {
    * - A TYPE for a line that taps, presses a key or opens an app: that line's tap, key or app (on the real phone,
    *   Settings: TYPE at 0.04 for "Tap General", with no text to type, ended the run). So too an OPEN for a line that
    *   names no app, and a KEY for one that names no key ("open the app (Tap General)" ended a run).
+   * - A tap the actor is unsure of (`low`: under LOW_CONFIDENCE) for a line that taps: that line, its target found
+   *   by the model's locate (on our test iPhone 15, TikTok's editor: `Tap "Next" at the bottom right` at 0.25-0.29 was
+   *   tapped 80-140 px above Next, on the row of Text, Voice and Captions).
    */
-  private ownLine(i: number, decision: Decision, shown: Tagged): number {
+  private ownLine(i: number, decision: Decision, shown: Tagged, low = false): number {
     const lines = this.ownSteps
     if (!this.ownPlan(shown) || !(i >= 0 && i < lines.length) || decision.kind === "done") return -1
     if (decision.kind === "handback" && decision.reason !== "unsure") return -1
@@ -1680,6 +1684,7 @@ class Loop {
     const typing = decision.kind === "type" || (decision.kind === "handback" && toType)
     // An op that takes what the line does not give: an app to open, a key to press.
     const misfit = (decision.kind === "open" && !appFromStep(line) && !namedApp(line)) || (decision.kind === "key" && !keyLine(line))
+    if (low && !toType && !appFromStep(line) && !namedApp(line) && !keyLine(line)) return i
     if (!typing && !misfit) return -1
     if (i > at) return at
     return toType && (this.ownTyped.has(i) || this.ownTextOff) ? -1 : i
@@ -1702,8 +1707,11 @@ class Loop {
     }
   }
 
-  /** What doing the person's own line `line` is: its text typed, its app opened, its key pressed, or its target tapped where the model finds it. */
-  private async doLine(line: string, shot: Shot): Promise<{ decision: Decision; op: string; point?: { x: number; y: number } }> {
+  /**
+   * What doing the person's own line `line` is: its text typed, its app opened, its key pressed, or its target tapped
+   * where the model finds it; not found, handed back for `missing`.
+   */
+  private async doLine(line: string, shot: Shot, missing: "offscreen" | "unsure" = "offscreen"): Promise<{ decision: Decision; op: string; point?: { x: number; y: number } }> {
     if (typedText(line)) return { decision: { kind: "type" }, op: "TYPE" }
     if (appFromStep(line) || namedApp(line)) return { decision: { kind: "open" }, op: "OPEN" }
     if (keyLine(line)) return { decision: { kind: "key" }, op: "KEY" }
@@ -1713,7 +1721,7 @@ class Loop {
     } catch (error) {
       if (this.stopped) throw error
     }
-    return { decision: { kind: "handback", reason: "offscreen" }, op: "TAP" }
+    return { decision: { kind: "handback", reason: missing }, op: "TAP" }
   }
 
   /**

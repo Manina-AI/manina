@@ -468,6 +468,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- With your own steps, a tap the actor is unsure of (confidence under 0.5) for a line that taps is made where the
+  model finds that line's target on the screen, not where the actor pointed; when the model does not find it there,
+  the step is handed back as one Manina is unsure of. Without your own steps such a tap is made where it was chosen.
 - A swipe after which only what plays on the screen changed (a video), its text reading as before the swipe, moved
   nothing, and counts as a screen that did not change: two in a row and the planner writes the plan again. After
   two such swipes in a row, a check that finds the goal done is not taken: the planner writes the plan once more
