@@ -118,3 +118,20 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
   expect(await failure(never.pick("iphone"))).toBe("bluetooth_not_connected")
   expect(Date.now() - at).toBeLessThan(1000)
 })
+
+test("a pairing that times out on a PC whose Bluetooth cannot act as a keyboard is not counted as Bluetooth off", () => {
+  const ended = (bluetooth: string) => {
+    sent = []
+    let s = status({ bluetooth, paired: false, keyboard: false, mirroring: false, pairingSeconds: 180 })
+    const watch = new IPhoneWatch(() => s, () => 0, () => 0)
+    watch.paired()
+    watch.check()
+    s = { ...s, pairingSeconds: 0 }
+    watch.check()
+    watch.stop()
+    return sent.find(([event]) => event === "pairing_ended")?.[1].missing
+  }
+  expect(ended("powered off")).toBe("bluetooth_off")
+  expect(ended("this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)")).toBe("bluetooth_error")
+  expect(ended("starting")).toBe("bluetooth_starting")
+})

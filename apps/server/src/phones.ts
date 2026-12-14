@@ -73,7 +73,13 @@ export class NotReadyError extends Error {
 
 /** What an iPhone still lacked, as a kind. */
 export function missing(s: IPhoneStatus): Missing {
-  if (s.bluetooth !== "powered on") return s.bluetooth === "permission denied" ? "bluetooth_permission" : "bluetooth_off"
+  if (s.bluetooth !== "powered on") {
+    if (s.bluetooth === "powered off") return "bluetooth_off"
+    if (s.bluetooth === "permission denied") return "bluetooth_permission"
+    // Anything else the helper says is why this computer's Bluetooth cannot be used (on a PC: no adapter, or one
+    // that cannot act as a keyboard), or that the helper stopped: not Bluetooth turned off.
+    return ["starting", "unknown", "resetting"].includes(s.bluetooth) ? "bluetooth_starting" : "bluetooth_error"
+  }
   if (!s.paired) return "not_paired"
   if (!s.keyboard) return s.stage.startsWith("turned away") ? "other_device" : "bluetooth_not_connected"
   if (!s.mirroring) return "not_mirroring"

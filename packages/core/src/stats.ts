@@ -199,8 +199,12 @@ export function httpCode(status: number): FailureCode {
 export const ACTION_KINDS = ["tap", "swipe", "type", "open", "back", "home", "wait", "done", "handback", "none"] as const
 export type ActionKind = (typeof ACTION_KINDS)[number]
 
-/** What was still missing when a pairing ended; "none" when nothing was. */
-export const MISSING = ["none", "bluetooth_off", "bluetooth_permission", "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device"] as const
+/**
+ * What was still missing when a pairing ended; "none" when nothing was. The computer's Bluetooth: turned off, not
+ * allowed, still starting, or not usable at all (`bluetooth_error`: no adapter, one that cannot act as a keyboard,
+ * the helper stopped or could not publish the keyboard).
+ */
+export const MISSING = ["none", "bluetooth_off", "bluetooth_permission", "bluetooth_starting", "bluetooth_error", "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device"] as const
 export type Missing = (typeof MISSING)[number]
 
 /** How long something lasted, or how long ago it was. */
