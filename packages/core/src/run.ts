@@ -555,6 +555,7 @@ const WHY: Record<string, string> = {
   notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
   round: "Manina keeps going round the plan, and the planner has no check left to say the goal is done",
   unchecked: "the planner could not check the screen against the goal, so Manina can't say it is done",
+  reopening: "Manina keeps opening the same thing, and the page it opens is not the goal",
   unmoved: "the last swipes moved nothing on the screen (only what plays on it changed), so Manina can't say it is done",
   locked: "the iPhone is locked: unlock it on the phone, then give the task again",
 }
@@ -741,6 +742,12 @@ class Loop {
   /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
   private story: string[] = []
   private forLine = ""
+  /** The last tap: where (thousandths), on which screen, for which step, and the count of actions it made. */
+  private tapped?: { at: { x: number; y: number }; before: Shot; line: string; acted: number }
+  /** A tap that opened a page the planner found not the goal (the tap the check right after it followed). */
+  private deadEnd?: { at: { x: number; y: number }; before: Shot; line: string; acted: number }
+  /** Whether the planner was asked for another way than a dead end's tap, once a run. */
+  private elsewhere = false
   /** Plans the planner was asked to write again, or that a check found not done: it is told them, not to write them again. */
   private gone: string[] = []
   /** Taps in a row at about the same place for the same step of the plan, whether or not the screen changed, and that place. */
@@ -1443,9 +1450,15 @@ class Loop {
     const through = Boolean(this.finished && this.finished.plan === shown.plan && this.acted > this.finished.acted && no >= 1 && no < lines.length && decision.kind !== "done")
     if (lines.length > 1 && no >= lines.length) this.finished = { plan: shown.plan, acted: this.acted }
     else if (through) this.finished = undefined
+    // About to tap again, on the same screen, what opened a page the planner found not the goal: on our test phone,
+    // Settings' search result Privacy & Security > Bluetooth for "the Bluetooth page", opened, found not it, gone back
+    // from and opened again until max_steps (each plan after a check was "back, then Bluetooth" once more).
+    const dead = this.deadEnd
+    const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
+      else if (reopening) more = await this.anotherThan(dead!, shot, step)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else if (stillTap) more = await this.anotherWay(backSpot, decision, answer, shot, step, line, tag)
       else if (lost) {
@@ -1620,6 +1633,31 @@ class Loop {
     return this.handBack("repeating", step, { code: "stuck", stage: "run.decide" })
   }
 
+  /**
+   * Not the tap that opened a page that is not the goal, again: the planner writes another way from this screen,
+   * told that tap is a dead end, once a run. The second time, or with no planner, the run is handed back.
+   */
+  private async anotherThan(dead: { line: string }, shot: Shot, step: Step): Promise<boolean> {
+    step.op = "CHECK"
+    const what = dead.line ? `"${dead.line}"` : "that place"
+    if (this.auto && !this.elsewhere) {
+      this.elsewhere = true
+      this.note(`${what} opened a page that is not the goal last time: asking the planner for another way`)
+      this.story.push(`Tapping ${what} on this screen opened a page that is not the goal. Do not tap it again: take another result or entry, or another way to it.`)
+      if (!this.gone.includes(this.plan.plan)) this.gone.push(this.plan.plan)
+      const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+      if (next && !isDonePlan(next.plan)) {
+        this.plan = next
+        this.same = 0
+        this.emit({ type: "plan", plan: next.plan, why: `replanned (${what} opened a page that is not the goal)` })
+        return true
+      }
+    }
+    this.counts.stalls++
+    this.retried = true
+    return this.handBack("reopening", step, { code: "stuck", stage: "run.decide" })
+  }
+
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
   private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen" | "blind", note: string): Promise<boolean> {
     if (await this.locked()) return false
@@ -1689,6 +1727,8 @@ class Loop {
     }
     this.checkedAt = this.acted
     this.counts.not_done++
+    // The tap just before this check opened this page, and it is not the goal: that tap, on that screen, is a dead end.
+    if (this.tapped && this.tapped.acted === this.acted) this.deadEnd = this.tapped
     // Found done on a screen the last swipes did not move: a full-screen video feed that sprang back from each, its
     // video playing on, is taken for videos gone through (on our test phone, after five such swipes). Not done: the
     // planner writes the plan once more from this screen, which the run's history says the swipes did not change.
@@ -1808,6 +1848,7 @@ class Loop {
       this.acted++
       this.counts.actions++
     }
+    if (action.action === "tap" && this.current) this.tapped = { at: { x: action.x, y: action.y }, before: this.current, line: this.forLine, acted: this.acted }
     const kind = ({ tap: "taps", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
     this.counts[kind]++
   }
