@@ -544,6 +544,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     pointer_corrections: c.pointer_corrections,
     pointer_not_found: c.pointer_not_found,
     pointer_gave_up: c.pointer_gave_up,
+    pointer_nowhere: c.pointer_nowhere,
     ...(o.device instanceof IPhone ? calibrated(o.device) : {}),
     goal_language: languageOf(result.goal),
     typed: typedOf(result.steps.filter((step) => step.op === "type" && step.value && !step.by).map((step) => step.value!)),
@@ -564,7 +565,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
 }
 
 /** Whether an iPhone's pointer travel was its own when the run ended, for the usage stats: a word, nothing else. */
-function calibrated(phone: IPhone) {
+export function calibrated(phone: IPhone) {
   const calibration = phone.calibration()
   return { calibrated: calibration === "auto" || calibration === "manual", calibration } as const
 }

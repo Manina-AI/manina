@@ -123,7 +123,7 @@ async function aimed(
   const sent: string[] = []
   const looks = [first, ...seen.map((at) => screen(at ? [[...at, 21]] : []))]
   Object.assign(phone, {
-    aim: { corrections: 0, notFound: 0, gaveUp: 0 },
+    aim: { corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 },
     input: async (line: string) => {
       sent.push(line)
       confirmed.onInput?.(line)
@@ -151,30 +151,30 @@ const blank = png(480, 1040)
 test("the pointer's aim is corrected three times at most on a Mac, from one look each, and the stats count only what those looks saw", async () => {
   // Off three times: three corrections, and given up; no fourth look (it would fail here), so what follows is done as before.
   const off = await aimed([[275, 555], [262, 545], [250, 530]])
-  expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1 })
+  expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1, nowhere: 0 })
   expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(4)
   expect(off.sent.at(-1)).toBe("click")
   // Right after one correction: no more looks, not given up.
-  expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
+  expect((await aimed([[275, 555], [240, 520]])).aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0, nowhere: 0 })
   // Right at once.
-  expect((await aimed([[240, 520]])).aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0 })
+  expect((await aimed([[240, 520]])).aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 })
   // Not seen at first, or after a correction: nothing more is corrected.
-  expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0 })
-  expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0 })
+  expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0, nowhere: 1 })
+  expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0, nowhere: 1 })
 }, 10_000)
 
 test("a late picture is looked at until two agree: the pointer seen on its way is not corrected from", async () => {
   // Two pictures of the pointer far off and still moving, then two of it on the place: no correction.
   const moving = await aimed([[330, 640], [300, 600], [240, 520], [240, 520]], false, screen([HOME]), {}, 250)
-  expect(moving.aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0 })
+  expect(moving.aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 })
   expect(moving.sent.at(-1)).toBe("click")
   // Far off and standing there: corrected from there.
   const far = await aimed([[330, 640], [330, 640], [240, 520], [240, 520]], false, screen([HOME]), {}, 250)
-  expect(far.aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0 })
+  expect(far.aim).toEqual({ corrections: 1, notFound: 0, gaveUp: 0, nowhere: 0 })
   // Still moving after four new pictures: not settled, nothing corrected from it; looked at again in the next
   // round, standing on the place by then: clicked.
   const unsettled = await aimed([[330, 640], [300, 600], [280, 580], [260, 560], [245, 525], [240, 520]], false, screen([HOME]), {}, 250)
-  expect([unsettled.aim, unsettled.sent.at(-1)]).toEqual([{ corrections: 0, notFound: 0, gaveUp: 0 }, "click"])
+  expect([unsettled.aim, unsettled.sent.at(-1)]).toEqual([{ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
   // With a Mac's picture too, a pointer far off is looked for and corrected from (a travel that no longer fits).
   const mac = await aimed([[330, 640], [240, 520]], true)
   expect([mac.aim.corrections, mac.aim.notFound, mac.sent.at(-1)]).toEqual([1, 0, "click"])
@@ -190,7 +190,7 @@ test("a tap that must land on its place clicks only once a look sees the pointer
   // Still off after all three corrections: a look is added for this, and it is off too.
   const off = await aimed([[275, 555], [262, 545], [262, 545], [262, 545], [262, 545]], true)
   expect([off.error?.message, off.sent.includes("click")]).toEqual([expect.stringContaining("nothing was tapped"), false])
-  expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1 })
+  expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1, nowhere: 0 })
   // The last correction landed: the added look sees it, and it clicks.
   const landed = await aimed([[275, 555], [262, 545], [250, 530], [240, 520]], true)
   expect([landed.error, landed.sent.at(-1)]).toEqual([undefined, "click"])

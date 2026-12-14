@@ -5,13 +5,13 @@ import { z } from "zod"
 import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, forget, IPhone, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, Phones } from "./phones.ts"
 import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
-import { BusyError, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
+import { BusyError, calibrated, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { webFile } from "./web.ts"
 import { labelWords, offScreen } from "./found.ts"
@@ -696,9 +696,12 @@ export function createApp(options: AppOptions) {
       // Coordinate taps intentionally send the click even if the pointer blends into an icon.
       // Warn for this tap only. Silence does not imply the destination app changed state.
       const aim = device.aim
-      const missed = aim && aim.notFound + aim.gaveUp
+      const was = aim && { ...aim }
       await device.tap(...at)
-      if (aim && missed !== aim.notFound + aim.gaveUp) {
+      if (aim && was && aim.notFound + aim.gaveUp !== was.notFound + was.gaveUp) {
+        // For the usage stats: how this tap missed, a word (where it aimed is never sent).
+        const pointer = aim.nowhere !== was.nowhere ? "nowhere" : aim.notFound !== was.notFound ? "not_seen" : "still_off"
+        stat("tap_unconfirmed", { pointer, calibrated: device instanceof IPhone && calibrated(device).calibrated })
         return c.json({ ok: true, phone, note: "Click sent without a confirmed pointer position. Check the screen before trying again." })
       }
     } else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)

@@ -426,9 +426,11 @@ export class IPhone implements Device {
   /**
    * For the usage stats, from the looks that correct the pointer's aim: how many times it was moved again to
    * correct it; was not seen, so nothing was corrected; and gave up, when the first correction still left it 6
-   * pixels or more off, so the second and last was made (whether that one landed is not looked at).
+   * pixels or more off, so the second and last was made (whether that one landed is not looked at). Of the times
+   * it was not seen, `nowhere`: no pointer anywhere on the picture (the rest saw one elsewhere while something
+   * pointer-sized changed near the place, and took neither).
    */
-  readonly aim = { corrections: 0, notFound: 0, gaveUp: 0 }
+  readonly aim = { corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }
 
   private saved: Saved
   /** This phone's fields are the file's own (`firstIphone`): its id is "iphone", its receiver plain NAME. */
@@ -1145,13 +1147,13 @@ export class IPhone implements Device {
     const lagging = this.pictureLag > 100
     const disc = (before.width * 0.02) ** 2
     // No disc anywhere, and a control lit up around the place (`litAround`): the pointer is on it, on the place.
-    const find = (after: Gray): { seen?: [number, number]; anywhere?: [number, number] } => {
+    const find = (after: Gray): { seen?: [number, number]; anywhere?: [number, number]; elsewhere?: boolean } => {
       const seen = pointerAt(before, after, x, y, from)
       if (seen) return { seen }
       const anywhere = pointerAnywhere(before, after).at
       if (anywhere && withinReach(after, anywhere, x, y)) return { seen: anywhere }
       if (!anywhere) return !from && litAround(before, after, x, y) ? { seen: [x, y] } : {}
-      return changedNear(before, after, x, y, this.pc ? anywhere : undefined) >= disc ? {} : { anywhere }
+      return changedNear(before, after, x, y, this.pc ? anywhere : undefined) >= disc ? { elsewhere: true } : { anywhere }
     }
     // Seen on a control lit up around the place: on it, though its disc is drawn off the place.
     const onLit = (after: Gray, seen: [number, number]) => {
@@ -1182,7 +1184,7 @@ export class IPhone implements Device {
       signal?.throwIfAborted()
       let frame = await this.frame()
       let after = await look(frame)
-      let { seen, anywhere } = find(after)
+      let { seen, anywhere, elsewhere } = find(after)
       // A late picture can still show the pointer on its way 300 ms after a move: a place seen then, corrected from,
       // sent it past the place by about as far. Looked at again until two new pictures agree, or three in a row show
       // no pointer, four new ones at most. The same picture again is no new look: once none came for longer than the
@@ -1209,7 +1211,7 @@ export class IPhone implements Device {
         const [a, b] = [seen ?? anywhere, there.seen ?? there.anywhere]
         const agree = Boolean(a && b && Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2)
         unseen = b ? 0 : unseen + 1
-        ;[frame, after, seen, anywhere, since] = [nextFrame, next, there.seen, there.anywhere, Date.now()]
+        ;[frame, after, seen, anywhere, elsewhere, since] = [nextFrame, next, there.seen, there.anywhere, there.elsewhere, Date.now()]
         if (agree || unseen >= 3 || arrived(seen)) {
           settled = true
           break
@@ -1228,7 +1230,10 @@ export class IPhone implements Device {
       // corrected from these.
       if (!settled && round < last) continue
       if (!seen && (!anywhere || round === last)) {
-        if (round < last) this.aim.notFound++
+        if (round < last) {
+          this.aim.notFound++
+          if (!elsewhere) this.aim.nowhere++
+        }
         missed(home!, frame, round)
         return undefined
       }
