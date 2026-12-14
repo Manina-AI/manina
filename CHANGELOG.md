@@ -14,6 +14,9 @@
   is never typed before the run is at it (something done for the line before it changed the screen), one the model
   passes over is typed first, and one that finds no field focused taps the field once more and types again. An app
   already in front counts as opened.
+- iPhone `manina push` when the link opens in Chrome: a tap on the download bar's "Save…" that opened nothing (the
+  pointer stopped just below it) ended the push with 'its "Save in" sheet did not show Files'. "Save…" is now found
+  and tapped again, up to 4 times, until Chrome's sheet comes.
 
 ## 0.2.19 · 2026-12-15
 
