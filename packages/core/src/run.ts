@@ -428,8 +428,8 @@ export function homeForbidden(goal: string): boolean {
 /**
  * A step that presses a key of a keypad ("Tap \"=\"", "Press 7", "Tap the × key", "点击等号"): a key at the bottom of
  * a calculator changes the screen a little (a digit is 0.3-1.2% of it) and the page never scrolls, so a press that
- * seems to change nothing is no row under a floating bar (on our test phone, repeated = taps on a calculator were
- * each followed by a scroll up). A key is a name of one or two signs or digits, or a key's own word.
+ * seems to change nothing is no row under a floating bar (on our test iPhone, "Calculate 1250 / 25" scrolled up after
+ * the 0 on the bottom row, 7 times in 3 runs). A key is a name of one or two signs or digits, or a key's own word.
  */
 export function keypadKey(step: string): boolean {
   const name = step

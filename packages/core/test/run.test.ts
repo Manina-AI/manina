@@ -1012,7 +1012,7 @@ test("a tap at the bottom edge that changes nothing is followed by a scroll up, 
   expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
 })
 
-// On our test phone (Android): = on a calculator's bottom row, tapped again with the result shown, was followed by a scroll up.
+// On our test iPhone: 0 and = on Calculator's bottom row were each taken for a row under a floating bar and followed by a scroll up.
 test("a key of a keypad at the bottom edge that changes nothing is not followed by a scroll up", async () => {
   let n = 0
   const actor: Actor = { id: "a", act: async () => (++n === 3 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: 'Tap "="', point: { x: 400, y: 1100 }, present_prob: 0.99 })), locate: nowhere }
