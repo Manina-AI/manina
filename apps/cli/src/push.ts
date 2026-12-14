@@ -204,7 +204,9 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
  * After the phone fetched the file. Safari has put it in Files → Downloads. Chrome keeps it until its banner's
  * "Save…" (live once the download is done), then its own sheet: Files, Save; it says "Download complete" after, and
  * the file is in Files → On My iPhone → Chrome. Each is tapped where the screen's text has it: at the screen's foot a
- * tap by its label could not see the pointer on our test 13 Pro.
+ * tap by its label could not see the pointer on our test 13 Pro. A tap on "Save…" can open nothing (on our test iPhone
+ * 15 the pointer stopped just below it), so while its sheet has not come and "Save…" is still on the screen, it is
+ * found again and tapped again, up to 4 times.
  */
 async function keep(api: Connection, phone: string): Promise<string> {
   const look = async () => (await api.get<Screen>("/phones/screen?" + new URLSearchParams({ text: "1", phone }))).text ?? []
@@ -220,8 +222,12 @@ async function keep(api: Connection, phone: string): Promise<string> {
   const save = await find((t) => /^Save\s*(…|\.\.\.?)$/.test(t), 3)
   if (!save) return "Files → Downloads"
   const failed = (what: string) => coded(new Error(`the browser fetched the file, but ${what}: look with \`manina screen\` and save it there`), "other", "iphone.open")
-  await at(save)
-  const files = await find((t) => t === "Files", 5)
+  let files
+  for (let tries = 0, bar: typeof save | undefined = save; bar && !files && tries < 4; tries++) {
+    await at(bar)
+    files = await find((t) => t === "Files", 4)
+    if (!files) bar = await find((t) => /^Save\s*(…|\.\.\.?)$/.test(t), 2)
+  }
   if (!files) throw failed('its "Save in" sheet did not show Files')
   await at(files)
   await Bun.sleep(800)

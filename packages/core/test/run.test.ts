@@ -750,11 +750,23 @@ test("own steps: a step that is only text to type types exactly that, with no mo
     expect([step, result.status, fields.subject, result.steps[0]?.value]).toEqual([step, "done", text, text])
     expect(asked).toEqual([])
   }
-  // The step the actor names is the one typed, not the first.
-  const script = [answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "DONE", step: "done" })]
+  // A line to type the actor passes over is typed first, then the one it names.
+  const script = [answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "DONE", step: "done" })]
   const { device, typed } = mail()
   await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, device, { goal: "g", steps: 'type "Tom"\ntype "Paris"' })
-  expect(typed).toEqual(["Paris"])
+  expect(typed).toEqual(["Tom", "Paris"])
+})
+
+// On the real iPhone (0.2.18, own steps): TYPE at 0.04 for "Tap General" ended the run with "type the text", and a
+// patch that typed on any unsure TYPE typed "hummingbird" before Safari was open.
+test("own steps: an unsure TYPE does the line the run is at, and types only on a line to type it has reached", async () => {
+  const unsure = (step: number) => answer({ op: "TYPE", op_prob: 0.04, step: `step ${step}`, step_text: "type", point: null })
+  const script = [unsure(3), unsure(2), unsure(3), unsure(4), answer({ op: "DONE", step: "done" })]
+  const { device, did } = phone(true, "iphone")
+  device.pressKey = async (key) => void did.push("key " + key)
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+  const result = await run({ actor }, device, { goal: "g", steps: 'Open Safari\nTap the address bar\ntype "hummingbird"\nPress Enter', maxSteps: 10 })
+  expect([result.status, did]).toEqual(["done", ["open Safari", "tap 270 120", "type hummingbird", "key enter"]])
 })
 
 // On the real phone (2026-12-08, "the sum of the first 20 primes" on the calculator): shown twelve keys, four of them
@@ -1015,4 +1027,63 @@ test("the plan's last step is not tapped again on the page it opened", async () 
   expect(did.filter((what) => what.startsWith("tap"))).toHaveLength(1)
   expect(result.status).toBe("needs")
   expect(checks).toContain("check")
+})
+
+// On our test iPhone 13 Pro (0.2.18, own steps): Clock's "+" and Save went round 7 times, and 7 alarms were saved for one.
+test("an adding button that took is not tapped again where the plan names it once", async () => {
+  const lines = ["Tap Alarms", "Tap +", "Tap Save"]
+  // The planner finds the goal done at its `done`th check, or never.
+  const tries = async (done: number) => {
+    let n = 0
+    let checks = 0
+    const actor: Actor = {
+      id: "a",
+      act: async () => {
+        const at = n++ < 3 ? n - 1 : 1 + ((n - 4) % 2) // Alarms, +, Save, then + and Save in turn
+        return answer({ step: `step ${at + 1}`, step_text: lines[at], point: { x: 100 + 100 * at, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+      },
+      locate: nowhere,
+    }
+    const planner: Planner = { id: "p", sees: true, plan: async () => (++checks === done ? "DONE" : "1. Set the alarm to 6:30") }
+    const { device, did } = phone(true, "iphone")
+    const result = await run({ actor, planner }, device, { goal: "Add an alarm at 6:30", steps: lines.join("\n"), maxSteps: 30 })
+    return [result.status, did]
+  }
+  const once = ["tap 100 300", "tap 200 300", "tap 300 300"]
+  expect(await tries(0)).toEqual(["needs", once])
+  // Stopped after the plan's Save took, with the planner finding the alarm there: done (on our test iPhone, the one
+  // alarm saved and listed, and the run ended as needs).
+  expect(await tries(2)).toEqual(["done", once])
+})
+
+// On our test iPhone 13 Pro (with #399): Safari already in front, "Open Safari" changed nothing and was done again
+// and again; an OPEN for "Tap General" ended the run with "open the app (Tap General)".
+test("own steps: an app opened that was in front already is done, and an OPEN on a tap line taps", async () => {
+  const tries = async (steps: string, script: ReturnType<typeof answer>[]) => {
+    const { device, did } = phone(true, "iphone")
+    device.open = async (app) => void did.push("open " + app) // in front already: the screen stays
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+    await run({ actor }, device, { goal: "g", steps, maxSteps: 4 })
+    return did
+  }
+  const open = (step: number, text: string) => answer({ op: "OPEN", step: `step ${step}`, step_text: text })
+  expect(await tries('Open Safari\nTap the address bar\ntype "hi"', [open(1, "Open Safari"), answer({ op: "TYPE", op_prob: 0.04, step: "step 3", point: null }), answer({ op: "DONE", step: "done" })])).toEqual(["open Safari", "tap 270 120"])
+  expect(await tries("Open Settings\nTap General", [open(1, "Open Settings"), open(2, "Tap General"), answer({ op: "DONE", step: "done" })])).toEqual(["open Settings", "tap 270 120"])
+})
+
+// On our test iPhone 13 Pro (with #399): Maps' "Tap the search field" grew the sheet, no keyboard came up, and the
+// text of the person's own line was handed back.
+test("own steps: a line to type with no field focused taps the field of the line before once more, and types", async () => {
+  const { device, did } = phone(true, "iphone")
+  let focus = false
+  const tap = device.tap
+  device.tap = async (x, y, signal) => ((focus = y < 200), tap(x, y, signal))
+  device.type = async (text) => {
+    if (!focus) throw coded(new InputError("no keyboard"), "no_focus", "iphone.type")
+    did.push("type " + text)
+  }
+  const script = [answer({ step: "step 1", point: { x: 270, y: 900 }, present_prob: 0.99 }), answer({ op: "TYPE", step: "step 2" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+  const result = await run({ actor }, device, { goal: "g", steps: 'Tap the search field\ntype "Eiffel Tower"', maxSteps: 5 })
+  expect([result.status, did]).toEqual(["done", ["tap 270 900", "tap 270 120", "type Eiffel Tower"]])
 })

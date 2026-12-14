@@ -293,14 +293,21 @@ tap the search field
 type 今天天气很好
 ```
 
-When the run types for such a line, it takes the text from the line if all of these hold:
+The run follows which of your lines it is at: the one after the last line something was done for, once the screen
+changed after it (an app opened counts though the screen stayed: it was in front already). It types a line's text only when it is at that line, whatever the model reading the screen chose
+for it (TYPE however unsure, or an unsure action on that line), and only if all of these hold:
 
-- the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
-  from your line);
-- it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due),
-  and that number is the line's;
+- the step is the model's own (with TypeSafe's Jev, a step and an action Jev picked, not the ones Manina took to be
+  due);
 - so far in the run, Manina has not tried to type the text of a step it was unsure of, no typing from your lines has
   failed, no line with the same text was typed this way, and you have not been asked anything.
+
+The model choosing a line past a line to type that the run is at, not typed yet, types that line first. A TYPE, or
+an unsure action, for a line to type that the run has not reached does the line it is at. A TYPE for a line that
+taps, presses a key (`Press Enter`, `按回车`) or opens an app does that line: its target is looked for on the screen
+and tapped, the key pressed, the app opened; so does an OPEN for a line that names no app, and a KEY for one that
+names no key. When the phone says no field had the focus, the line before (the tap on the field) is done once more
+and the text typed again, before the step is handed back.
 
 The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
 few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks
@@ -348,6 +355,12 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   支付 but not 支付宝, 付款, 购买, Pay, Place order, Buy, Purchase, with 确认/立即 before them or an amount after them)
   is tapped at most once a run; a send or submit button (发送, 提交, Send, Submit) is not tapped again while the
   screen has not changed since. The run then ends as `needs` and says to check on the phone whether it went through.
+- **In every mode, nothing is added twice.** A button that adds or saves ("+" on its own, Add, Save, Create, 添加,
+  保存, 新建, 创建, 新增), once tapped with the screen changed after it, is not tapped again unless the plan names it
+  in more steps than it was tapped for; a plan written again starts the count again (a plan of keys done in order,
+  such as a sum on the calculator, is not held to this). When every adding step of the plan took, the screen is
+  checked against the goal, and the run ends as done when it is (with no planner that sees the screen: when the plan
+  ends on an adding step). Else it ends as `needs` and says to check on the phone what was added.
 - A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
   are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering
   (any "order": "Tap Order"), subscribing, transferring, topping up, donating, tipping, red packets and any amount, a
