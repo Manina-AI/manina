@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.19 · 2026-12-15
 
 - Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens
   it by the name the step gives. It asked the planner for the name again, and handed the step back whenever the
