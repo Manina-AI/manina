@@ -1029,6 +1029,33 @@ test("the plan's last step is not tapped again on the page it opened", async () 
   expect(checks).toContain("check")
 })
 
+// On our test iPhone 13 Pro (0.2.18, own steps): Clock's "+" and Save went round 7 times, and 7 alarms were saved for one.
+test("an adding button that took is not tapped again where the plan names it once", async () => {
+  const lines = ["Tap Alarms", "Tap +", "Tap Save"]
+  // The planner finds the goal done at its `done`th check, or never.
+  const tries = async (done: number) => {
+    let n = 0
+    let checks = 0
+    const actor: Actor = {
+      id: "a",
+      act: async () => {
+        const at = n++ < 3 ? n - 1 : 1 + ((n - 4) % 2) // Alarms, +, Save, then + and Save in turn
+        return answer({ step: `step ${at + 1}`, step_text: lines[at], point: { x: 100 + 100 * at, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+      },
+      locate: nowhere,
+    }
+    const planner: Planner = { id: "p", sees: true, plan: async () => (++checks === done ? "DONE" : "1. Set the alarm to 6:30") }
+    const { device, did } = phone(true, "iphone")
+    const result = await run({ actor, planner }, device, { goal: "Add an alarm at 6:30", steps: lines.join("\n"), maxSteps: 30 })
+    return [result.status, did]
+  }
+  const once = ["tap 100 300", "tap 200 300", "tap 300 300"]
+  expect(await tries(0)).toEqual(["needs", once])
+  // Stopped after the plan's Save took, with the planner finding the alarm there: done (on our test iPhone, the one
+  // alarm saved and listed, and the run ended as needs).
+  expect(await tries(2)).toEqual(["done", once])
+})
+
 // On our test iPhone 13 Pro (with #399): Safari already in front, "Open Safari" changed nothing and was done again
 // and again; an OPEN for "Tap General" ended the run with "open the app (Tap General)".
 test("own steps: an app opened that was in front already is done, and an OPEN on a tap line taps", async () => {

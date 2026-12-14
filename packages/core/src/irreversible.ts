@@ -8,6 +8,9 @@ const MONEY =
 /** Sending: a second tap only after the screen changed (another message, another form). */
 const SEND = /(?:确认)?(?:发送|提交)|\b(?:send|submit)\b/i
 
+/** Adding: "+" standing alone (not "+86", not "C++"), or the words for it. */
+const ADD = /(?:^|[\s(（\p{Script=Han}])(\+)(?=$|[\s)）.。,，\p{Script=Han}])|\b(add|save|create)\b|(添加|保存|新建|创建|新增)/iu
+
 /** The text of a step's first quoted label: 点"下单", Tap “Pay”, 点击「提交订单」. */
 const QUOTED = /["“「『'‘]([^"”」』'’]{1,24})["”」』'’]/
 
@@ -36,4 +39,15 @@ export function irreversibleTap(step: string): IrreversibleTap | undefined {
   // Unquoted, Chinese words that go on into a page's name are not the button either (点击购买记录, not 点击购买按钮).
   if (!label && /^(?![按键])\p{Script=Han}/u.test(where.slice(found.index + found[0].length))) return undefined
   return { key: found[0].toLowerCase(), money: Boolean(money) }
+}
+
+/**
+ * Adding: a new alarm, event, note or contact made or saved ("+", Add, Save, 添加, 保存). Tapped again after it took,
+ * the same thing is there twice. The button's word, normalized ("＋" is "+"), or undefined. A step that quotes a label
+ * is about that label alone.
+ */
+export function addingTap(step: string): string | undefined {
+  const text = step.normalize("NFKC").trim()
+  const where = QUOTED.exec(text)?.[1]?.trim() ?? text
+  return ADD.exec(where)?.slice(1).find(Boolean)?.toLowerCase()
 }

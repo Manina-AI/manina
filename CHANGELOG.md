@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
+  tapped again unless the plan names it in more steps, or the plan is written again. Where everything the plan adds
+  was added, the run ends as done when the screen shows the goal; else as needs, saying to check what was added. On
+  our test iPhone 13 Pro, steps to set one 6:45 alarm in Clock went round "+" and Save for 53 steps and saved 7
+  alarms: each round changed the screen, so no check for a step that changes nothing saw it.
 - Runs with your own steps: a line that types (`type "hummingbird"`) is typed when the run has reached it, however
   unsure the model is, and a TYPE, OPEN or key the model gives for a line that taps or presses a key does that tap or
   key. On our test iPhone 13 Pro, "Tap General" in Settings got a TYPE at 0.04 and the run ended with "type the text

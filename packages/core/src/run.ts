@@ -13,7 +13,7 @@ import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
-import { irreversibleTap } from "./irreversible.ts"
+import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { ocr, sameText, textReader } from "./device/view.ts"
@@ -669,6 +669,17 @@ class Loop {
    * change (on the test phone, with --mode always, an order button was tapped a second time right after the first).
    */
   private finals = new Map<string, Shot>()
+  /**
+   * The adding buttons ("+", Save, 添加, see addingTap) tapped in this run with the screen changed after them, and
+   * how often, since the plan was last written; `adding`: the one the last action tapped. Such a button is tapped
+   * again only where the plan names it more often (on our test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one).
+   */
+  private adds = new Map<string, number>()
+  /** The plan those counts are for. */
+  private addsFor = ""
+  private adding?: string
+  /** This step's plan is one done in order (see dueIn): each of its lines is tapped once, in turn. */
+  private inOrder = false
   /** The app the last Open opened. */
   private lastOpen = ""
   /** `acted` when it was opened, and whether the planner was told that it is open. */
@@ -1229,6 +1240,8 @@ class Loop {
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     const nothing = this.changed && this.action?.action === "swipe" && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
+    if (this.adding && this.changed) this.adds.set(this.adding, (this.adds.get(this.adding) ?? 0) + 1)
+    this.adding = undefined
     // An app opened counts though the screen stayed: it was in front already (on our test iPhone, Safari reopened on
     // the same page, and "Open Safari" was done again and again).
     if (this.ownActed >= 0 && (this.changed || this.action?.action === "open")) this.ownAt = Math.max(this.ownAt, this.ownActed + 1)
@@ -1333,6 +1346,7 @@ class Loop {
       }
     }
     const left = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : shown.plan
+    this.inOrder = ordered
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     // Every step of a plan done in order is done: the actor has nothing to choose, and it is as if it said done.
@@ -2252,6 +2266,26 @@ class Loop {
           this.end("needs", `"${final.key}" was tapped once already in this run, and is not tapped again: ${why}. Check on the phone whether it went through.`, { code: "final_step", stage: "run.decide" })
           return false
         }
+        // A plan written again starts the count again: what its "+" opened may have been closed with nothing added.
+        if (this.addsFor !== this.plan.plan) {
+          this.adds.clear()
+          this.addsFor = this.plan.plan
+        }
+        const adding = this.inOrder ? undefined : addingTap(acted(text || line))
+        const plan = planLines(this.plan.plan).map((each) => addingTap(acted(each)))
+        const named = (key?: string) => plan.filter((each) => each === key).length
+        if (adding && (this.adds.get(adding) ?? 0) >= Math.max(1, named(adding))) {
+          // Every adding step of the plan took: the goal may be done (on our test iPhone, the alarm saved and listed,
+          // and the actor went back to "+"). The planner checks; with none that sees, the plan ending on such a step is done.
+          const through = plan.every((key) => !key || (this.adds.get(key) ?? 0) >= named(key))
+          const checked = through ? await this.check(shot, "done", "everything the plan adds was added: checking the screen against the goal") : "go"
+          if (checked === "done" || (checked === "off" && plan.at(-1))) {
+            this.end("done", this.answer ?? "done")
+            return false
+          }
+          this.end("needs", `"${adding}" was tapped already in this run and the screen changed after it: it is not tapped again, so nothing is added twice. Check on the phone what was added.`, { code: "final_step", stage: "run.decide" })
+          return false
+        }
         const before = this.device.aim?.corrections ?? 0
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
         const moved = (this.device.aim?.corrections ?? 0) - before
@@ -2260,6 +2294,7 @@ class Loop {
           this.counts.pointer_corrections += moved
         }
         if (final) this.finals.set(final.key, shot)
+        this.adding = adding
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
         await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
