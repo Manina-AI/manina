@@ -92,10 +92,20 @@ export const macos: Host = {
   appPath: () => startedFromApp(),
 
   clipboard(text) {
-    // pbcopy reads its input in the locale's encoding, and a server started by launchd has no locale: Chinese would go
-    // on the clipboard as other characters.
-    const done = Bun.spawnSync(["/usr/bin/pbcopy"], { stdin: Buffer.from(text), env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" } })
-    if (done.exitCode !== 0) throw new Error(`this Mac's clipboard could not be set: ${done.stderr.toString().trim() || `pbcopy exited ${done.exitCode}`}`)
+    // pbcopy and pbpaste use the locale's encoding, and a server started by launchd has no locale: Chinese would go on
+    // the clipboard as other characters.
+    const env = { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" }
+    const copy = (text: string) => {
+      const done = Bun.spawnSync(["/usr/bin/pbcopy"], { stdin: Buffer.from(text), env })
+      if (done.exitCode !== 0) throw new Error(`this Mac's clipboard could not be set: ${done.stderr.toString().trim() || `pbcopy exited ${done.exitCode}`}`)
+    }
+    // Only text is put back: pbpaste gives nothing for a picture, which is left replaced.
+    const held = Bun.spawnSync(["/usr/bin/pbpaste"], { env })
+    const before = held.exitCode === 0 ? held.stdout.toString() : ""
+    copy(text)
+    return () => {
+      if (before) copy(before)
+    }
   },
 
   openSettings(pane) {

@@ -508,7 +508,7 @@ export class IPhone implements Device {
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
   /** This computer's clipboard, where Universal Clipboard carries it to the phone (the host's `clipboard`: a Mac). */
-  private clipboard?: (text: string) => void
+  private clipboard?: (text: string) => () => void
   /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
   private placed = new Set<string>()
   /** Of those, the ones taken by a guess: the text is said to be typed but not confirmed. */
@@ -2335,8 +2335,16 @@ export class IPhone implements Device {
    * Text put into the focused field through the clipboard (`manina paste`): on this Mac's clipboard, which Universal
    * Clipboard carries to the phone, then Cmd+V on the keyboard, and read back as typing is. The phone takes the Mac's
    * clipboard only some seconds after it was set: on an iPhone 17 Pro Max (2026-12-11, its app's own Paste button) a
-   * paste soon after failed, and one after 6 s or more had the text. The Mac's clipboard is left holding the text.
+   * paste soon after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
    */
+  /**
+   * The end of a failed text: what is on the phone's clipboard is not known, so not the app's Paste. From a Mac,
+   * `manina paste` puts the part not typed there first: told only "do not paste", an agent never used it.
+   */
+  private unpasted(): string {
+    return this.clipboard ? `${UNPASTED}; \`manina paste "TEXT"\` puts in, through this Mac's clipboard, only the part that was not typed` : UNPASTED
+  }
+
   async paste(text: string): Promise<string | undefined> {
     if (!this.clipboard) throw coded(new InputError(`paste goes through Universal Clipboard, which carries text to an iPhone from a Mac only: from ${THIS_COMPUTER}, use \`manina type\``), "unsupported", "iphone.type")
     // Not measured meanwhile (`measureIfDue`): the pointer's travel is measured on the Home Screen, and the field would lose the focus.
@@ -2350,19 +2358,33 @@ export class IPhone implements Device {
 
   private async pasteText(text: string): Promise<string | undefined> {
     logLine(`pasting ${[...text].length} characters`)
-    const up = keyboardUp(await this.read())
-    this.clipboard!(text)
-    await Bun.sleep(PASTE_WAIT)
-    await this.input("key cmd+v")
+    const before = await this.read()
+    const up = keyboardUp(before)
+    const seen = (tokens: Token[]) => inField(tokens, text) === "seen" || (/^[\x00-\x7f]*$/.test(text) && asciiSeen(tokens, text))
+    // Text the screen showed before the paste (a chat with the same address) says nothing of what Cmd+V put in.
+    const already = seen(before)
+    const putBack = this.clipboard!(text)
     let tokens: Token[] = []
-    for (let look = 0; look < 2; look++) {
-      await Bun.sleep(600)
-      tokens = await this.read()
-      if (inField(tokens, text) === "seen" || (/^[\x00-\x7f]*$/.test(text) && asciiSeen(tokens, text))) return undefined
+    try {
+      await Bun.sleep(PASTE_WAIT)
+      await this.input("key cmd+v")
+      for (let look = 0; look < 2; look++) {
+        await Bun.sleep(600)
+        tokens = await this.read()
+        if (!already && seen(tokens)) return undefined
+      }
+    } finally {
+      // The person's own Cmd+V on the Mac gets what they copied, not this text.
+      try {
+        putBack()
+      } catch (error) {
+        logLine(`pasting: this Mac's clipboard not put back: ${error instanceof Error ? error.message : error}`)
+      }
     }
     const shown = tokens.map((t) => t.text).join("")
     const some = runs(text).pieces.some(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && readAs(piece).test(shown))
-    logLine(`pasting: not read back${some ? ", part of it read" : ""}${up ? "" : ", no keyboard seen"}`)
+    logLine(`pasting: not read back${already ? ", on the screen before" : some ? ", part of it read" : ""}${up ? "" : ", no keyboard seen"}`)
+    if (already) return `pasted "${text}", not confirmed: the screen showed it before the paste too. Look at the field with \`manina screen\`, and correct it if it is not the text`
     if (!some && !up) throw coded(new InputError(NO_FOCUS.replace("type again", "paste again")), "no_focus", "iphone.type")
     const reads = fieldReads(tokens, text)?.text
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
@@ -2522,7 +2544,7 @@ export class IPhone implements Device {
           if (!this.placed.has(taken) && !inText(tokens) && !inText(await this.readSharp())) {
             logLine(`typing: ${taken} taken but not read above y ${(top - 0.09).toFixed(2)}: ${tokens.filter((t) => t.bottom < top).map((t) => `${t.text}@${t.bottom.toFixed(2)}`).join(" ")}`)
             await this.input("key esc")
-            throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+            throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
           }
           taken = undefined
         }
@@ -2589,7 +2611,7 @@ export class IPhone implements Device {
         if (!found) found = await this.fromPanel(tokens, [...wanted][0]!)
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts. ${UNPASTED}`), "candidate_not_found", "iphone.type")
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts. ${this.unpasted()}`), "candidate_not_found", "iphone.type")
         }
         // Space takes the first candidate. Right then Return did once, but in the Spotlight field of our test
         // phone (iOS 26) Return put in the letters keyed instead ("zhangwei" for 张伟). After a candidate was
@@ -2615,7 +2637,7 @@ export class IPhone implements Device {
             await Bun.sleep(500)
             if ((await this.read()).some((t) => /^(部首|笔画|词频)$/.test(t.text.trim()))) {
               await this.input("key esc")
-              throw coded(new InputError(`"${found.token.text}" was not taken from the panel of candidates: look at the field with \`manina screen\`, and type what is missing. ${UNPASTED}`), "candidate_not_found", "iphone.type")
+              throw coded(new InputError(`"${found.token.text}" was not taken from the panel of candidates: look at the field with \`manina screen\`, and type what is missing. ${this.unpasted()}`), "candidate_not_found", "iphone.type")
             }
           }
         }
@@ -2693,7 +2715,7 @@ export class IPhone implements Device {
       held = inField(strip, text, this.placed)
       if (!held) reads = fieldReads(strip, text)?.text ?? reads
     }
-    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
     if (!held) {
       logLine(`typing: "${text}" not read in order on one line${reads === undefined ? "" : `; the field reads "${reads}"`}`)
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
@@ -2973,7 +2995,7 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
 /** How long after this Mac's clipboard is set the phone is given before Cmd+V, in ms: it has the Mac's clipboard by then. */
 const PASTE_WAIT = 6500
 
-/** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
+/** Said with a failed text: typing failed, and what is on the clipboard is not known, so tapping Paste is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
 
 /** A keyboard on the screen: one with letters (any language), or the pad of digits a number field brings up. */

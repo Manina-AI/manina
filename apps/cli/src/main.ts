@@ -86,7 +86,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   back | home
   type "TEXT"                      into the field that has the keyboard
   paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
-                                   its Apple ID, Handoff on; replaces the Mac's clipboard, waits 6 s for the phone
+                                   its Apple ID, Handoff on; waits 6 s for the phone, then puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
                                    (all take --phone; with several phones it has to be said)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served

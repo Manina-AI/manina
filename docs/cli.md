@@ -498,8 +498,10 @@ When using the phone:
   is not seen inside the label on the picture that shows both. On iPhone, `drag` moves at one fixed speed.
 - On iPhone every actual newline in `type` presses Return and can send a message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters.
 - `paste "TEXT"` is for an iPhone driven from a Mac, when `type` cannot get the text in (a character not among the
-  candidates, a field the keyboard does not reach): it puts TEXT on this Mac's clipboard, replacing what was there,
-  waits 6 s for Universal Clipboard to carry it to the phone, presses Cmd+V and reads the field back as `type` does.
+  candidates, a field the keyboard does not reach): it puts TEXT on this Mac's clipboard, waits 6 s for Universal
+  Clipboard to carry it to the phone, presses Cmd+V, reads the field back as `type` does (text the screen showed
+  before the paste is not confirmed by it), and puts back the text the Mac's clipboard held. A picture there is not
+  put back: it is replaced. When `type` fails, paste only the part it did not put in.
   The Mac and the iPhone need the same Apple ID, with Handoff on in both (iPhone: Settings > General > AirPlay &
   Continuity). From Windows, and on Android, it is refused (on Android `type` already puts any text in).
 - On iOS 16, `back` has no gesture: it taps the back button it reads at the top left. Where there is none with

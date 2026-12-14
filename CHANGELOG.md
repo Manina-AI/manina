@@ -5,8 +5,9 @@
 - iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
   in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
   phone, with Handoff on, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner
-  failed on an iPhone 17 Pro Max), presses Cmd+V and reads the field back as `type` does. From Windows, and on
-  Android, it is refused.
+  failed on an iPhone 17 Pro Max), presses Cmd+V, reads the field back as `type` does, and puts back the text the
+  Mac's clipboard held. From Windows, and on Android, it is refused. On a Mac, a `type` that fails says to paste the
+  part it did not put in this way.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped

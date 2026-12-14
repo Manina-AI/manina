@@ -511,25 +511,31 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     expect(typed.state.field).toBe("see you at 10")
   }))
 
-test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, and reads the field back; from a PC it is refused", async () => {
+test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, reads the field back and puts the clipboard back; text on the screen before is not confirmed; from a PC it is refused", async () => {
   const waits: number[] = []
   const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
   try {
     const { phone, sent } = fakeIPhone()
     const english = await phone["read"]()
     const copied: string[] = []
+    const clipboard = (text: string) => (copied.push(text), () => void copied.push("put back"))
     Object.assign(phone, {
-      clipboard: (text: string) => void copied.push(text),
+      clipboard,
       read: async () => (sent.includes("key cmd+v") ? [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] : english),
     })
     expect(await phone.paste("王玥 北京市朝阳区")).toBeUndefined()
-    expect(copied).toEqual(["王玥 北京市朝阳区"])
+    expect(copied).toEqual(["王玥 北京市朝阳区", "put back"])
     expect(sent).toEqual(["key cmd+v"])
     expect(waits[0]).toBeGreaterThanOrEqual(6000)
-    // Nothing of it shows (the phone pasted what it had before): not ok.
+    // Nothing of it shows (the phone pasted what it had before): not ok, and the clipboard is put back all the same.
     const stale = fakeIPhone()
-    Object.assign(stale.phone, { clipboard: () => {} })
+    Object.assign(stale.phone, { clipboard })
     expect(codeOf(await stale.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
+    expect(copied.slice(-1)).toEqual(["put back"])
+    // A chat on the screen already has the text: what Cmd+V put in is not known.
+    const chat = fakeIPhone()
+    Object.assign(chat.phone, { clipboard, read: async () => [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] })
+    expect(await chat.phone.paste("王玥 北京市朝阳区")).toContain("not confirmed")
     const pc = fakeIPhone()
     expect(codeOf(await pc.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("unsupported")
     expect(pc.sent).toEqual([])
