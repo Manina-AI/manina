@@ -51,10 +51,15 @@ test("manina mcp lists its tools and runs each call as the command it is", async
     expect(tools.map((t: { name: string }) => t.name)).toEqual(TOOLS.map((t) => t.name))
     expect(tools.every((t: { inputSchema: { type: string } }) => t.inputSchema.type === "object")).toBe(true)
 
-    const shot = await tool("screen", { text: true })
-    expect(shot.isError).toBeUndefined()
+    // screen gives the text and points to Manina's model; the picture only when asked for.
+    const read = await tool("screen")
+    expect(read.isError).toBeUndefined()
+    expect(read.content).toHaveLength(1)
+    expect(read.content[0].text).toContain("Text on the screen, top to bottom: Settings")
+    expect(read.content[0].text).toContain("find_tap")
+    const shot = await tool("screen", { picture: true })
     expect(shot.content[0].text.split("\n")[0]).toBe("100 x 200  iphone")
-    expect(shot.content[0].text).toContain("Settings")
+    expect(shot.content[0].text).toContain("   10    20  Settings")
     expect(shot.content[1]).toEqual({ type: "image", data: "/9j/4A==", mimeType: "image/jpeg" })
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`manina-mcp-${proc.pid}-`))).toEqual([])
 
@@ -129,4 +134,10 @@ test("each tool says what every argument is, has a title of its own and all four
     // docs/mcp.md gives each description as it is.
     expect(docs).toContain(tool.description)
   }
+})
+
+test("find_tap is find with tap, and run and find_tap are the first tools an agent sees", () => {
+  const findTap = TOOLS.find((t) => t.name === "find_tap")!
+  expect(findTap.argv({ what: "--the Settings icon", phone: "iphone" })).toEqual(["find", "--tap", "--phone=iphone", "--", "--the Settings icon"])
+  expect(TOOLS.slice(0, 3).map((t) => t.name)).toEqual(["run", "find_tap", "screen"])
 })
