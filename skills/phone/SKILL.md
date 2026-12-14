@@ -76,6 +76,7 @@ or be careful (anything near [When to stop](#when-to-stop)).
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
    | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. If it fails, check the field and keyboard before retrying only the missing text; if it says `not confirmed`, look at the field and correct it if it is not the text. Never tap keys one by one |
+   | `manina paste "text"` | iPhone from a Mac, when `type` fails on a character it cannot find: the text goes on the Mac's clipboard (replacing what was there), and after 6 s Cmd+V pastes it into the field that has the keyboard, read back as `type` is. Needs the same Apple ID on both, with Handoff on. Never tap the app's own Paste instead: what the clipboard holds is unknown |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
 

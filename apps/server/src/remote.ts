@@ -315,6 +315,7 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "    To tap a run's `at` yourself: `x = at.x * width / 1000`, `y = at.y * height / 1000`.",
     "  - `{\"op\": \"tap\", \"x\": 100, \"y\": 200}` or `{\"op\": \"tap\", \"text\": \"General\"}`",
     "  - `{\"op\": \"swipe\", \"direction\": \"up\"|\"down\"|\"left\"|\"right\"}`",
+    "  - `{\"op\": \"paste\", \"text\": \"你好\"}` (iPhone from a Mac: through the Mac's clipboard and Universal Clipboard, then Cmd+V)",
     "  - `{\"op\": \"type\", \"text\": \"hello\"}`, `{\"op\": \"home\"}`, `{\"op\": \"back\"}`, `{\"op\": \"press\", \"x\": 100, \"y\": 200, \"ms\": 800}`",
     "- `POST /find` with `{\"what\": \"Search button\", \"tap\": true}` — locate (and optionally tap) an element",
     "- `GET /docs` — fetch this API reference anytime",

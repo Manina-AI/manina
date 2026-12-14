@@ -507,6 +507,8 @@ export class IPhone implements Device {
   private pictureLag = 100
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
+  /** This computer's clipboard, where Universal Clipboard carries it to the phone (the host's `clipboard`: a Mac). */
+  private clipboard?: (text: string) => void
   /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
   private placed = new Set<string>()
   /** Of those, the ones taken by a guess: the text is said to be typed but not confirmed. */
@@ -523,6 +525,7 @@ export class IPhone implements Device {
     this.helper = nativePath(host.helper)
     this.pictureLag = host.pictureLag
     this.pc = Boolean(host.pc)
+    this.clipboard = host.clipboard
     readByPc(this.pc)
     const receiver = nativePath(host.receiver)
     this.saved = loadIphone(name)
@@ -1778,6 +1781,7 @@ export class IPhone implements Device {
       back: (signal) => this.goBack(undefined, signal),
       home: (signal) => this.home(signal),
       type: (text) => this.type(text),
+      paste: (text) => this.paste(text),
     }
   }
 
@@ -2325,6 +2329,45 @@ export class IPhone implements Device {
     } finally {
       this.typing = false
     }
+  }
+
+  /**
+   * Text put into the focused field through the clipboard (`manina paste`): on this Mac's clipboard, which Universal
+   * Clipboard carries to the phone, then Cmd+V on the keyboard, and read back as typing is. The phone takes the Mac's
+   * clipboard only some seconds after it was set: on an iPhone 17 Pro Max (2026-12-11, its app's own Paste button) a
+   * paste soon after failed, and one after 6 s or more had the text. The Mac's clipboard is left holding the text.
+   */
+  async paste(text: string): Promise<string | undefined> {
+    if (!this.clipboard) throw coded(new InputError(`paste goes through Universal Clipboard, which carries text to an iPhone from a Mac only: from ${THIS_COMPUTER}, use \`manina type\``), "unsupported", "iphone.type")
+    // Not measured meanwhile (`measureIfDue`): the pointer's travel is measured on the Home Screen, and the field would lose the focus.
+    this.typing = true
+    try {
+      return await this.pasteText(text.replace(/\r\n?/g, "\n").normalize("NFC"))
+    } finally {
+      this.typing = false
+    }
+  }
+
+  private async pasteText(text: string): Promise<string | undefined> {
+    logLine(`pasting ${[...text].length} characters`)
+    const up = keyboardUp(await this.read())
+    this.clipboard!(text)
+    await Bun.sleep(PASTE_WAIT)
+    await this.input("key cmd+v")
+    let tokens: Token[] = []
+    for (let look = 0; look < 2; look++) {
+      await Bun.sleep(600)
+      tokens = await this.read()
+      if (inField(tokens, text) === "seen" || (/^[\x00-\x7f]*$/.test(text) && asciiSeen(tokens, text))) return undefined
+    }
+    const shown = tokens.map((t) => t.text).join("")
+    const some = runs(text).pieces.some(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && readAs(piece).test(shown))
+    logLine(`pasting: not read back${some ? ", part of it read" : ""}${up ? "" : ", no keyboard seen"}`)
+    if (!some && !up) throw coded(new InputError(NO_FOCUS.replace("type again", "paste again")), "no_focus", "iphone.type")
+    const reads = fieldReads(tokens, text)?.text
+    const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
+    if (some) return note
+    throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, with Handoff on in both (iPhone: Settings > General > AirPlay & Continuity). Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
   }
 
   private async typeText(text: string): Promise<string | undefined> {
@@ -2926,6 +2969,9 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
   const line = ending[0]!
   return { text: line.map((t) => t.text.trim()).join(" "), top: Math.min(...line.map((t) => t.top)), bottom: Math.max(...line.map((t) => t.bottom)) }
 }
+
+/** How long after this Mac's clipboard is set the phone is given before Cmd+V, in ms: it has the Mac's clipboard by then. */
+const PASTE_WAIT = 6500
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"

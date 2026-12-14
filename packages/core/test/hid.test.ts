@@ -511,6 +511,33 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     expect(typed.state.field).toBe("see you at 10")
   }))
 
+test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, and reads the field back; from a PC it is refused", async () => {
+  const waits: number[] = []
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
+  try {
+    const { phone, sent } = fakeIPhone()
+    const english = await phone["read"]()
+    const copied: string[] = []
+    Object.assign(phone, {
+      clipboard: (text: string) => void copied.push(text),
+      read: async () => (sent.includes("key cmd+v") ? [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] : english),
+    })
+    expect(await phone.paste("王玥 北京市朝阳区")).toBeUndefined()
+    expect(copied).toEqual(["王玥 北京市朝阳区"])
+    expect(sent).toEqual(["key cmd+v"])
+    expect(waits[0]).toBeGreaterThanOrEqual(6000)
+    // Nothing of it shows (the phone pasted what it had before): not ok.
+    const stale = fakeIPhone()
+    Object.assign(stale.phone, { clipboard: () => {} })
+    expect(codeOf(await stale.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
+    const pc = fakeIPhone()
+    expect(codeOf(await pc.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("unsupported")
+    expect(pc.sent).toEqual([])
+  } finally {
+    sleep.mockRestore()
+  }
+})
+
 test("a keyboard is up with letters or digits on it; ASCII read back allows for case, wrapping and a password's dots", () => {
   const pad = [..."123456789"].map((digit, i) => token(digit, 0.1 + 0.3 * (i % 3), 0.7 + 0.07 * Math.floor(i / 3)))
   expect(keyboardUp(pad)).toBe(true)

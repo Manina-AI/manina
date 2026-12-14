@@ -45,6 +45,11 @@ export interface Host {
   openSettings?(pane: SettingsPane): void
   /** Where the app this was started from is: the one to allow under Accessibility. */
   appPath?(): string | undefined
+  /**
+   * Put text on this computer's clipboard, for Universal Clipboard to carry to an iPhone signed in to the same Apple
+   * ID (`manina paste`). A Mac only: no other computer's clipboard reaches an iPhone.
+   */
+  clipboard?(text: string): void
 }
 
 /** What a host's pairing follower may ask of the radio. */

@@ -372,7 +372,7 @@ class Android implements Device {
       for (let at = 0; at < text.length; at += 300) link.send(message.text(text.slice(at, at + 300)))
       return this.refused(link)
     }
-    if (link && (await this.sdkLevel(signal)) >= 24) return this.paste(link, text)
+    if (link && (await this.sdkLevel(signal)) >= 24) return this.throughClipboard(link, text)
     if (ascii) {
       const escaped = text.replace(/[\\'"`$&|;<>()*?!#~{}[\]^]/g, (c) => "\\" + c).replaceAll(" ", "%s")
       await this.shell(["input", "text", escaped], signal)
@@ -382,7 +382,7 @@ class Android implements Device {
   }
 
   /** Text through the clipboard and the Paste key; what the clipboard held before is put back. */
-  private async paste(link: Link, text: string) {
+  private async throughClipboard(link: Link, text: string) {
     const before = await link.clipboard()
     await link.setClipboard(text, true)
     await this.refused(link)
