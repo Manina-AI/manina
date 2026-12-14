@@ -461,6 +461,8 @@ const GUESSING = 0.05
  * first page of Settings with Battery already on it, then a tap on whatever stood where Battery was expected).
  */
 const BLIND = 0
+/** A step that scrolls to the end of a list or page (to its bottom, top or last item). */
+const TO_END = /\b(scroll|swipe)\b.*\b(end|bottom|top|last)\b|[滑翻].{0,4}(底|最后|顶)/i
 /**
  * After a swipe that changed the screen, how long before it is looked at again to see whether something plays on
  * it; and a second look that takes longer than this (a screenshot) is not waited for.
@@ -1385,7 +1387,13 @@ class Loop {
     const way = WAY[(/向?([上下左右])滑|swipe\s+(up|down|left|right)\b/i.exec(line)?.slice(1).find(Boolean) ?? "").toLowerCase()]
     const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && (!way || answer.op === way) && this.plannedAt === this.acted && !this.tried.swipe
     if (told) this.tried.swipe = true
-    let decision = told ? decide(answer, 0) : decide(answer)
+    // A step that scrolls to the end of a list ("Scroll down to the end of the list"): each of its swipes is made,
+    // however sure the actor is, and is no guess, until one leaves the page as it was: there the step is done, and
+    // the screen is checked against the goal. (On our test phone, 83 alarms: taken for swiping blind, checked after
+    // each swipe and handed back after eight, halfway down.)
+    const toEnd = answer.op.startsWith("SWIPE_") && TO_END.test(line)
+    const atEnd = toEnd && this.action?.action === "swipe" && !this.changed && this.acted > 0
+    let decision: Decision = atEnd ? { kind: "done" } : told || toEnd ? decide(answer, 0) : decide(answer)
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
     if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
@@ -1401,7 +1409,7 @@ class Loop {
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
-    this.blind = guess && answer.op.startsWith("SWIPE_") ? this.blind + 1 : 0 // unsure of them, they are still made
+    this.blind = guess && answer.op.startsWith("SWIPE_") && !toEnd ? this.blind + 1 : 0 // unsure of them, they are still made
     // Swipes of a plan done in order are counted, not guesses; with no check left, the swipe is made.
     const lost = !ordered && this.blind > BLIND && this.checks < MAX_CHECKS
     const there = decision.kind === "tap" ? tapAction(decision.x, decision.y, shot.width, shot.height) : undefined
@@ -1444,7 +1452,7 @@ class Loop {
     this.planStep = answer.step
     // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
     // (on the real phone, a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps).
-    const dwelling = this.streak > SAME_STEP && (decision.kind === "tap" || decision.kind === "swipe" || decision.kind === "back")
+    const dwelling = this.streak > SAME_STEP && (decision.kind === "tap" || (decision.kind === "swipe" && !toEnd) || decision.kind === "back")
     // Its line as written and its tag, in that plan; with none found, the line itself and no tag.
     const tag = { written: shown.written[at] ?? line, risk: riskOf(lines, shown.risks, line) }
     // Back to an earlier step than the one before, a second time in this plan: it is going round the plan, wherever
@@ -1814,6 +1822,20 @@ class Loop {
   }
 
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
+  /** Whether the model, asked to find a step's target on this shot, finds it at the place `at` (pixels). */
+  private async foundAt(at: { x: number; y: number }, what: string, shot: Shot): Promise<boolean> {
+    if (!what.trim()) return false
+    try {
+      const got = await this.brain.actor.locate({ shot, text: what, runId: this.result.id, signal: this.o.signal })
+      if (!got.on_screen || got.present_prob < 0.5) return false
+      const [a, b] = [tapAction(at.x, at.y, shot.width, shot.height), tapAction(got.point.x, got.point.y, shot.width, shot.height)]
+      return a.action === "tap" && b.action === "tap" && near(a, b)
+    } catch (error) {
+      if (this.stopped) throw error
+      return false
+    }
+  }
+
   private async handBack(reason: string, step: Step, failure: Failure = { code: WHY_KIND[reason] ?? "needs_person", stage: "run.decide" }): Promise<boolean> {
     const message = WHY[reason] ?? reason
     const ask = this.mode === "ask" && this.o.ask
@@ -1987,7 +2009,11 @@ class Loop {
     if (d.kind === "handback" && d.reason === "unsure") {
       const guess = decide(answer, 0)
       if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back" || (guess.kind === "handback" && guess.reason === "home")) {
-        if (this.mode === "ask") {
+        // A tap for a step the person wrote, with nobody to ask: the model is asked once more, to find the step's
+        // target on this screen; where it finds it where the tap was going, the tap is made. (On our test phone,
+        // "Tap Alarms" in Clock, already on Alarms, at 0.69: the run ended there, and the agent paged 84 alarms itself.)
+        const found = this.mode === "ask" && !this.o.ask && this.own && guess.kind === "tap" && (await this.foundAt(guess, line || text, shot))
+        if (this.mode === "ask" && !found) {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
           const yes = await this.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`, false, `${answer.op} ${text}`.trim())

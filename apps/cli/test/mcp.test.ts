@@ -143,3 +143,17 @@ test("find_tap is find with tap, and run and find_tap are the first tools an age
   expect(findTap.argv({ what: "--the Settings icon", phone: "iphone" })).toEqual(["find", "--tap", "--phone=iphone", "--", "--the Settings icon"])
   expect(TOOLS.slice(0, 3).map((t) => t.name)).toEqual(["run", "find_tap", "screen"])
 })
+
+test("find_tap with scroll swipes down and asks the model again until it finds the thing", async () => {
+  const called: string[] = []
+  let page = 0
+  const result = await callTool("find_tap", { what: "Alarm 9", scroll: true }, async (argv, out) => {
+    called.push(argv[0]!)
+    if (argv[0] === "swipe") page++
+    if (argv[0] === "screen") out.print({ width: 1, height: 1, phone: "android", text: [{ text: `page ${page}`, x: 0, y: 0 }] }, "")
+    if (argv[0] === "find") out.print({ on_screen: page === 2 }, `on screen ${page === 2}`)
+    return 0
+  })
+  expect(called.filter((name) => name !== "screen")).toEqual(["find", "swipe", "find", "swipe", "find"])
+  expect((result.content[0] as { text: string }).text).toContain("on screen true · scrolled down 2 times")
+})

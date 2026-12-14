@@ -66,7 +66,7 @@ They are listed in this order, the model first.
 | Tool | The command | Arguments |
 |---|---|---|
 | `run` | `manina run [--steps FILE] [--mode M] [--max-steps N] -- GOAL` | `goal`, `steps` (text, one step a line), `mode`: `ask`, `auto` or `always`, `max_steps` (0: no limit) |
-| `find_tap` | `manina find --tap -- WHAT` | `what` |
+| `find_tap` | `manina find --tap -- WHAT`, once per line of `what` | `what` (one thing, or several one per line, tapped in order), `scroll` (boolean): look further down the page when it is not on the screen |
 | `screen` | `manina screen FILE --text` | `picture` (boolean): also the picture, with each piece of text's place; `text` (boolean): each piece of text's place without the picture. By default the result is a line with the width, height and phone and the text on the screen, top to bottom; the picture comes too when no text could be read. The file is deleted once read |
 | `tap` | `manina tap X Y`, or `tap --text LABEL` | `x`, `y` (whole numbers, pixels of the last picture), or `text` |
 | `press` | `manina press X Y [--for MS]` | `x`, `y`, `ms` |
@@ -98,7 +98,7 @@ that are true (the others are false). `phone` is left out: it is the same for ev
 
 ### `run`: Run a whole task on the phone
 
-The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route ("Open Settings", "Tap General", "Tap About"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.
+The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route ("Open Settings", "Tap General", "Tap About"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Its answer also has the text it saw on the way: to read or count a list, add the step "Scroll down to the end of the list", or the run may stop at what the first screen shows. Write one action per line: "Tap 1", "Tap 2", not "Tap 1, 2, then =". Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.
 
 - `goal` (string, required): The task in plain words with its end state, e.g. "Turn on Wi-Fi and see it connected" (at most 1000 characters).
 - `steps` (string): Your own steps, one action per line (e.g. "Open Settings", "tap Wi-Fi", type "hello"), done instead of Manina's plan. Omit to let Manina plan.
@@ -109,9 +109,10 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `find_tap`: Tap a thing described in words
 
-The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several ("the second result", "Send next to the message field"). Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: swipe or go back, then try again. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).
+The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several ("the second result", "Send next to the message field"). Several things, one per line, are tapped in order in one call (the keys of a number on a keypad: "1", "2", "×"...), stopping at the first one not found. Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: call it again with scroll: true for a thing further down a list or page, or go back. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).
 
-- `what` (string, required): The one thing, in words that pick it out: label, kind, colour or place, e.g. "the search field at the top", "the blue Continue button", "the Settings app icon".
+- `what` (string, required): The thing, in words that pick it out (several, one per line, are tapped in order): label, kind, colour or place, e.g. "the search field at the top", "the blue Continue button", "the Settings app icon".
+- `scroll` (boolean): true: when it is not on the screen, scroll down and look again, until it is found or the page ends (default false). For a list or a page, not the Home Screen.
 
 Hints: `destructiveHint`, `openWorldHint`.
 
@@ -134,7 +135,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `swipe`: Swipe to scroll
 
-Scroll the content on the screen one way: up shows what is below, down what is above, left the next page (of the Home Screen, a carousel), right the previous one. Use it to bring something off the screen into view, then screen or find to see what came; to move one item use drag, to go back a page use back. Returns `ok PHONE`. It touches no control, but a swipe down at the top of some lists refreshes them.
+Scroll the content on the screen one way: up shows what is below, down what is above, left the next page (of the Home Screen, a carousel), right the previous one. To read a whole list, give run the step "Scroll down to the end of the list" instead: its answer has all the text it passed; to find a thing further down and tap it, find_tap with scroll: true. Use swipe for one move of your own, then screen to see what came; to move one item use drag, to go back a page use back. Returns `ok PHONE`. It touches no control, but a swipe down at the top of some lists refreshes them.
 
 - `direction` (`up`, `down`, `left`, `right`, required): Which way the content moves: up (see below), down (see above), left (next page), right (previous page).
 
@@ -142,7 +143,7 @@ Hints: none.
 
 ### `back`: Go back one screen
 
-Go back one screen in the app: the Back button on Android, the back action on iPhone. Use it to leave a page, close a sheet; to leave the app use home. Returns `ok PHONE`. Some apps ask before dropping an unsent draft: check with screen.
+Go back one screen in the app: the Back button on Android, the back action on iPhone. Use it for one move of your own, to leave a page or close a sheet; inside a task, a step "Go back" in run does it. To leave the app use home. Returns `ok PHONE`. Some apps ask before dropping an unsent draft: check with screen.
 
 Hints: none.
 
