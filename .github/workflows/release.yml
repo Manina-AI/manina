@@ -249,6 +249,11 @@ jobs:
           "$manina" --json history
           "$manina" --json intents
           "$manina" serve --stop
+          # The same behind a proxy that reaches nothing, as a desktop or a company network sets for every program:
+          # the command still reaches its own server on 127.0.0.1 (it once went through the proxy, and every first
+          # command on such a Linux PC ended with "the manina server did not start").
+          http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 no_proxy=localhost,127.0.0.0/8 "$manina" --json history
+          "$manina" serve --stop
           rm -rf try
 
       # What is built for another architecture: every program in the archive is that architecture's alone, and it runs
