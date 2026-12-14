@@ -247,9 +247,19 @@ function goalAskedBefore(goal: string, step: string): boolean {
 const FIELD_CLEAR =
   /(?:搜索框|输入框|文本框|search (?:field|bar|box)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框)(?:中的|里的)?(?:文字|内容|文本)?/gi
 
-/** A final step by the words above: any of them, unless it only goes to a place or only clears a field's text. */
+/**
+ * Clearing a calculator's entry, which deletes nothing kept either: "Tap \"AC\" to clear the calculator", "Tap clear if
+ * there is any previous entry", "Tap AC or C if needed to clear", "点 C 清除输入". A bare "Tap Clear" is still asked: it can be the button that confirms
+ * "Clear History".
+ */
+const CALC_CLEAR =
+  /(?:clear|清除|清零|清空)[^,.;，。；]{0,24}?(?:calculator|计算器|display|(?:previous |any |the )?entry\b|input\b|expression|输入|算式|显示)|(?:calculator|计算器)[^,.;，。；]{0,16}?(?:clear|清除|清零)|["“']?\b(?:AC|C)\b["”']?[^,.;，。；]{0,24}?(?:clear|清除|清零)/gi
+/** A field's clear button written with its sign in brackets ("the clear (x) button"), read as without it. */
+const SIGN = /\(\s*[x×✕ⓧ]\s*\)/gi
+
+/** A final step by the words above: any of them, unless it only goes to a place or only clears a field's or a calculator's text. */
 function finalNow(step: string): boolean {
-  const rest = step.replace(FIELD_CLEAR, " ")
+  const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ")
   return !onlyGoes(rest) && FINAL.some((word) => word.test(rest))
 }
 
