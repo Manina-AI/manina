@@ -5,7 +5,7 @@ import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, 
 import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { pngOfRows } from "../src/pixels.ts"
-import { codeOf } from "../src/stats.ts"
+import { codeOf, coded } from "../src/stats.ts"
 
 function recorder() {
   const calls: [number, number[]][] = []
@@ -531,21 +531,25 @@ test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it,
     expect(done).toEqual(["copy 王玥 北京市朝阳区", "put back"])
     expect(sent).toEqual(["key cmd+v"])
     expect(waits[0]).toBeGreaterThanOrEqual(6000)
-    // iOS asks first (on our test 13 Pro, every time): Allow Paste is tapped where the pointer is seen on it, while
-    // the text is still on the Mac's clipboard.
+    // iOS asks first (on our test 13 Pro, every time), its buttons read a word a piece. The grey pointer is not seen on
+    // the grey button: with the travel measured, Allow Paste (not Don't Allow Paste) is clicked all the same, while the
+    // text is still on the Mac's clipboard.
     done.length = 0
     let allowed = false
-    const alert = [token("“Spotlight” would like to paste from “MacBook Pro”", 0.2, 0.4), token("Don't Allow Paste", 0.3, 0.5), token("Allow Paste", 0.35, 0.56)]
+    const alert = [token("“Spotlight” would like to paste from “MacBook Pro”", 0.2, 0.4), token("Don't", 0.28, 0.5), token("Allow", 0.35, 0.5), token("Paste", 0.42, 0.5), token("Allow", 0.35, 0.56), token("Paste", 0.42, 0.56)]
     const asked = pasting((sent) => (allowed ? [token("王玥", 0.1, 0.2), ...english] : sent.includes("key cmd+v") ? [...alert, ...english] : english))
     Object.assign(asked.phone, {
-      tapConfirmed: async (x: number, y: number, _size: unknown, _signal: unknown, check: (frame: Uint8Array, at: [number, number]) => Promise<void>) => {
-        await check(frame, [x, y])
-        done.push("allow")
+      calibration: () => "auto",
+      tapConfirmed: async () => {
+        throw coded(new InputError("the pointer could not be seen"), "pointer_unseen", "iphone.input")
+      },
+      tapAt: async (x: number, y: number) => {
+        done.push(`click ${x} ${y}`)
         allowed = true
       },
     })
     expect(await asked.phone.paste("王玥")).toBeUndefined()
-    expect(done).toEqual(["copy 王玥", "allow", "put back"])
+    expect(done).toEqual(["copy 王玥", "click 410 575", "put back"])
     // Nothing of it shows (the phone pasted what it had before): not ok, and the clipboard is put back all the same.
     const stale = pasting(() => english)
     expect(codeOf(await stale.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("typed_not_seen")

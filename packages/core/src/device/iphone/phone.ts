@@ -2393,15 +2393,17 @@ export class IPhone implements Device {
     const reads = fieldReads(tokens, text)?.text
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     if (some) return note
-    throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, with Handoff on in both (iPhone: Settings > General > AirPlay & Continuity). Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
+    throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac. If iOS's paste alert is still on the screen, tap Don't Allow Paste. Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
   }
 
   /**
    * iOS asks before it pastes from another device on a keyboard's Cmd+V: "“Spotlight” would like to paste from
    * “…MacBook Pro”", with Allow Paste and Don't Allow Paste (on our test 13 Pro every time, in Spotlight and Safari's
    * address bar; Apple's apps have no setting for it). The screen is looked at for that alert for about 3 s, until the
-   * text is read in place without it (`pasted`), and its Allow Paste tapped only where a picture shows the pointer on
-   * it, as `tap --text` does. Not tapped, it says so: what the alert would let in is not known.
+   * text is read in place without it (`pasted`), and its Allow Paste tapped where a picture shows the pointer on it, as
+   * `tap --text` does. The grey pointer on the alert's grey buttons was not seen there 3 times in 3 (our test 13 Pro),
+   * so with the pointer's travel measured it is clicked there all the same: the read-back says whether the text went
+   * in, and a click beside it is never said to be ok. With the default travel it is not clicked, and says so.
    */
   private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<void> {
     for (let look = 0; look < PASTE_ALERT_LOOKS; look++) {
@@ -2426,8 +2428,12 @@ export class IPhone implements Device {
           }
         }, box)
       } catch (error) {
-        logLine(`pasting: Allow Paste not tapped: ${error instanceof Error ? error.message : error}`)
-        throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), "pointer_unseen", "iphone.type")
+        const calibration = this.calibration()
+        logLine(`pasting: Allow Paste not confirmed under the pointer (${error instanceof Error ? error.message : error}), travel ${calibration}`)
+        if (calibration === "default" || calibration === "failed") {
+          throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: this iPhone's pointer travel is not measured (\`manina iphone pointer ${this.saved.name} measure\`). Tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), "pointer_unseen", "iphone.type")
+        }
+        await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
       }
       return
     }
@@ -3036,9 +3042,29 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
 /** How many times, half a second apart, the screen is looked at for iOS's Allow Paste alert after Cmd+V: about 3 s. */
 const PASTE_ALERT_LOOKS = 6
 
-/** The Allow Paste button of iOS's alert before a paste from another device (允许粘贴 in Chinese), not Don't Allow Paste. */
+/**
+ * The Allow Paste button of iOS's alert before a paste from another device (允许粘贴 in Chinese), never Don't Allow
+ * Paste (不允许粘贴): pieces read next to each other on one line, run together. A Mac reads a word a piece ("Allow",
+ * "Paste" on our test 13 Pro), and a piece standing alone was never the button.
+ */
 export function allowPasteButton(tokens: Token[]): Token | undefined {
-  const found = tokens.filter((t) => /^(allow paste|允许粘贴)$/i.test(t.text.normalize("NFKC").trim().replace(/\s+/g, " ")))
+  const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "")
+  const next = (a: Token, b: Token) => b.left - a.right < 1.5 * (a.bottom - a.top)
+  const found: Token[] = []
+  for (const line of linesOf(tokens)) {
+    for (let i = 0; i < line.length; i++) {
+      const before = line[i - 1]
+      if (before && next(before, line[i]!) && /(don['’]?t|不)$/.test(plain(before.text))) continue
+      let text = ""
+      for (let j = i; j < line.length && (j === i || next(line[j - 1]!, line[j]!)) && text.length < 10; j++) {
+        text += plain(line[j]!.text)
+        if (text !== "allowpaste" && text !== "允许粘贴") continue
+        const run = line.slice(i, j + 1)
+        found.push({ text: line.slice(i, j + 1).map((t) => t.text).join(" "), left: Math.min(...run.map((t) => t.left)), top: Math.min(...run.map((t) => t.top)), right: Math.max(...run.map((t) => t.right)), bottom: Math.max(...run.map((t) => t.bottom)) })
+        break
+      }
+    }
+  }
   return found.length === 1 ? found[0] : undefined
 }
 

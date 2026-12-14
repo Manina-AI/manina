@@ -1,14 +1,16 @@
 # Changelog
 
-## 0.2.19 · 2026-12-15
+## Unreleased
 
 - iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
   in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
-  phone, with Handoff on, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner
-  failed on an iPhone 17 Pro Max), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac,
-  reads the field back as `type` does, and puts back the text the
-  Mac's clipboard held. From Windows, and on Android, it is refused. On a Mac, a `type` that fails says to paste the
-  part it did not put in this way.
+  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on an
+  iPhone 17 Pro Max), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
+  back as `type` does, and puts back the text the Mac's clipboard held. From Windows, and on Android, it is refused.
+  On a Mac, a `type` that fails says to paste the part it did not put in this way.
+
+## 0.2.19 · 2026-12-15
+
 - Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens
   it by the name the step gives. It asked the planner for the name again, and handed the step back whenever the
   planner gave none: on our test iPhone, "Open TikTok" as a step of one's own ended as needs 3 times in 3; now 3 in 3

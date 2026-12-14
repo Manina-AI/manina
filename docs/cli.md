@@ -503,8 +503,8 @@ When using the phone:
   …", which it does for a paste from another device), reads the field back as `type` does (text the screen showed
   before the paste is not confirmed by it), and puts back the text the Mac's clipboard held. A picture there is not
   put back: it is replaced. When `type` fails, paste only the part it did not put in.
-  The Mac and the iPhone need the same Apple ID, with Handoff on in both (iPhone: Settings > General > AirPlay &
-  Continuity). From Windows, and on Android, it is refused (on Android `type` already puts any text in).
+  The Mac and the iPhone need the same Apple ID (with Handoff off on the iPhone, our test 13 Pro still had the Mac's
+  clipboard). From Windows, and on Android, it is refused (on Android `type` already puts any text in).
 - On iOS 16, `back` has no gesture: it taps the back button it reads at the top left. Where there is none with
   text (an icon alone), it says nothing went back; tap the way back you see.
 - Passcode, password, Face ID and verification-code screens are yours to get past: the skill tells the agent to

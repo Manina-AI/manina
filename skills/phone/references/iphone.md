@@ -61,7 +61,7 @@ whether AssistiveTouch is on, whatever `doctor` says.
 - A dozen mixed characters take up to a minute. Do not send a second `type` before the first returns.
 - From a Mac, `manina paste "TEXT"` puts the text in through the clipboard when `type` cannot (a rare character not
   among the candidates). Paste only what `type` did not put in, or clear the field and paste the whole text: what
-  was typed stays in the field. It needs the Mac and the iPhone on the same Apple ID with Handoff on, and waits 6 s
+  was typed stays in the field. It needs the Mac and the iPhone on the same Apple ID, and waits 6 s
   for the phone to have the Mac's clipboard. Text already on the screen before the paste is not confirmed by it.
 
 An iOS Simulator on a Mac (`--phone simulator:UDID`) has no pointer: taps go to exact places, and `back` swipes
