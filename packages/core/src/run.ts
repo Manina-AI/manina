@@ -249,11 +249,11 @@ const FIELD_CLEAR =
 
 /**
  * Clearing a calculator's entry, which deletes nothing kept either: "Tap \"AC\" to clear the calculator", "Tap clear if
- * there is any previous entry", "点 C 清除输入". A bare "Tap Clear" is still asked: it can be the button that confirms
+ * there is any previous entry", "Tap AC or C if needed to clear", "点 C 清除输入". A bare "Tap Clear" is still asked: it can be the button that confirms
  * "Clear History".
  */
 const CALC_CLEAR =
-  /(?:clear|清除|清零|清空)[^,.;，。；]{0,24}?(?:calculator|计算器|display|(?:previous |any |the )?entry\b|input\b|expression|输入|算式|显示)|(?:calculator|计算器)[^,.;，。；]{0,16}?(?:clear|清除|清零)/gi
+  /(?:clear|清除|清零|清空)[^,.;，。；]{0,24}?(?:calculator|计算器|display|(?:previous |any |the )?entry\b|input\b|expression|输入|算式|显示)|(?:calculator|计算器)[^,.;，。；]{0,16}?(?:clear|清除|清零)|["“']?\b(?:AC|C)\b["”']?[^,.;，。；]{0,24}?(?:clear|清除|清零)/gi
 /** A field's clear button written with its sign in brackets ("the clear (x) button"), read as without it. */
 const SIGN = /\(\s*[x×✕ⓧ]\s*\)/gi
 
