@@ -39,9 +39,10 @@ export interface Device {
   verify?(): Promise<boolean>
   /**
    * iPhone: before a task's first step, the pointer's travel measured when it is still the default (another
-   * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
+   * iPhone's), going to the Home Screen when it cannot be where the screen is (`home`: the task starts there); an
+   * InputError when it could not be, and the run goes on with the default travel.
    */
-  calibrate?(signal?: AbortSignal): Promise<void>
+  calibrate?(signal?: AbortSignal): Promise<{ home: boolean } | undefined>
   /** iPhone: where the pointer's travel comes from, for the usage stats (`IPhone.calibration`). */
   calibration?(): "auto" | "approx" | "manual" | "failed" | "default"
   /**

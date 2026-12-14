@@ -994,19 +994,20 @@ class Loop {
 
   /**
    * An iPhone's pointer travel measured before the first step when it is still the default (`Device.calibrate`).
-   * Not measured, the run says so and goes on with the default travel, corrected on the picture as before: false
-   * only when the run was stopped meanwhile.
+   * Not measured, the run says so and goes on with the default travel, each tap made only where the pointer is seen
+   * on the place: false only when the run was stopped meanwhile.
    */
   private async calibrated(): Promise<boolean> {
     if (!this.device.calibrate || this.stopped) return true
     try {
-      await this.device.calibrate(this.o.signal)
+      const measured = await this.device.calibrate(this.o.signal)
+      if (measured?.home) this.note("the pointer travel was measured on the Home Screen: the run starts from there")
     } catch (error) {
       if (this.stopped) {
         this.end("stopped", "stopped")
         return false
       }
-      this.note(`going on with the default pointer travel, so taps may land off: ${(error as Error).message}`)
+      this.note(`going on with the default pointer travel: a tap is made only where the pointer is seen on the place. ${(error as Error).message}`)
     }
     return true
   }

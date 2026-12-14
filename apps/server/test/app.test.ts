@@ -308,6 +308,8 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     moves: 0,
     pictureLag: 100,
+    // A travel of its own, as the default's numbers: a tap with the default still clicks only on a pointer seen.
+    saved: { name: "main", measured: [-71, 543, 1177] },
     verify: async () => true,
     frame: async () => (moved && pointer[1] !== 20 ? moved : blank(...(sizes.shift() ?? [480, 1040]))),
     gray: async (picture: Uint8Array) => {

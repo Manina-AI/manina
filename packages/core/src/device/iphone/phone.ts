@@ -1411,19 +1411,23 @@ export class IPhone implements Device {
   }
 
   /**
-   * Before a task's first step (`Device.calibrate`): a phone whose travel is still the default has it measured once,
-   * on the screen as it is, for MEASURE_BUDGET at most. Once a measurement failed while the server runs, it is not
-   * tried before each task again (`measureIfDue` still tries at a later tap, MEASURE_AGAIN after). An InputError (`calibration_failed`) when no measurement worked: the run says so and goes on with
-   * the default travel, which it corrects on the picture as before.
+   * Before a task's first step (`Device.calibrate`): a phone whose travel is still the default has it measured, on
+   * the screen as it is first, then on the Home Screen (a carousel or a sheet there fails it), CALIBRATE_TRIES in all,
+   * each for MEASURE_BUDGET at most; one that took that long is not tried again. `home`: it was measured after going
+   * to the Home Screen, where the task then starts. Once a measurement failed while the server runs, it is not tried
+   * before each task again (`measureIfDue` still tries at a later tap, MEASURE_AGAIN after). An InputError
+   * (`calibration_failed`) when no measurement worked: the run says so and goes on with the default travel, and its
+   * taps are made only where the pointer is seen on the place (`tap`).
    */
-  async calibrate(signal?: AbortSignal): Promise<void> {
+  async calibrate(signal?: AbortSignal): Promise<{ home: boolean } | undefined> {
     // For the usage stats: the task starts with no travel of this phone's (whether it is measured now, `calibration_failed` and `run_ended` say).
     const calibration = this.calibration()
     if (calibration === "failed" || calibration === "default") stat("uncalibrated", { when: "run", calibration })
     if (this.travelNow().from !== "default" || !this.measurable() || this.measureFailed || Date.now() < this.measureAgainAt) return
     try {
       // On a PC, on the Home Screen: in Settings, and back (`toSettings`); the task starts where it was.
-      await this.calibrated({ still: this.pc && (await this.onHomeScreen()), tries: 1, budget: MEASURE_BUDGET, signal, when: "run" })
+      const { home } = await this.calibrated({ still: this.pc && (await this.onHomeScreen()), budget: MEASURE_BUDGET, signal, when: "run" })
+      return { home }
     } catch (error) {
       if (!signal?.aborted) this.measureAgainAt = Date.now() + MEASURE_AGAIN
       throw error
@@ -1458,7 +1462,8 @@ export class IPhone implements Device {
   /**
    * The travel measured, `tries` times at most (CALIBRATE_TRIES): the Home Screen first with `still`, else after the
    * first try; on a PC, Settings in its place (`toSettings`), and the Home Screen after. What came of it (`home`: the
-   * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again.
+   * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again. A try that
+   * took all of `budget` is the last: another would take as long.
    */
   private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: "run" | "command" }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
     const had = this.travelNow().from !== "default"
@@ -1466,6 +1471,7 @@ export class IPhone implements Device {
     let homed = false
     let opened = false
     const why: string[] = []
+    let made = 0
     try {
       for (let attempt = 0; attempt < tries; attempt++) {
         signal?.throwIfAborted()
@@ -1486,8 +1492,13 @@ export class IPhone implements Device {
             if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had)
             throw error
           }
-          if (attempt === tries - 1) calibrationFailed(when, error, tries, had)
+          made = attempt + 1
           why.push((error as Error).message.replace(/^the pointer travel was not measured: /, ""))
+          const slow = (error as { reason?: unknown }).reason === "timeout"
+          if (attempt === tries - 1 || slow) {
+            calibrationFailed(when, error, made, had)
+            break
+          }
         }
       }
     } finally {
@@ -1495,10 +1506,10 @@ export class IPhone implements Device {
       if (opened) await this.home(signal).catch(() => {})
     }
     this.measureFailed = true
-    this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
+    this.measureNote = `not measured in ${made} ${made === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
     throw coded(
       new InputError(
-        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
+        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${made === 1 ? "" : ` ${made} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
           `On the iPhone, close what is over the Home Screen and check that AssistiveTouch is on (Settings > Accessibility > Touch), then run \`${this.measureCommand}\`; ` +
           `or set it by hand: \`manina iphone pointer ${this.saved.name} X0 WIDTH HEIGHT\``,
       ),
@@ -1730,8 +1741,23 @@ export class IPhone implements Device {
     await this.input("click")
   }
 
+  /**
+   * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. With a travel of
+   * this phone's, clicked where the aim ends, the pointer seen or not (over an icon it may not show). With the default
+   * travel still (measuring failed), another iPhone's travel lands the pointer up to 150 units off where the picture
+   * cannot correct it (on a 17 Pro Max): clicked only once a look shows the pointer on the place.
+   */
   async tap(x: number, y: number): Promise<void> {
-    await this.tapAt(...(await this.thousandths(x, y)))
+    const at = await this.thousandths(x, y)
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
+    if (this.calibrating || this.travelNow().from !== "default") return this.tapAt(...at)
+    if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
+    await this.input("click")
+  }
+
+  /** Why a tap with the default travel clicked nothing, and the command that measures it. */
+  private get unmeasuredTap(): string {
+    return `nothing was tapped: the pointer was not seen on the place, and the pointer travel of iphone:${this.saved.name} is not measured (another iPhone's could put the tap far off). On the iPhone, go to the Home Screen and run \`${this.measureCommand}\`, then tap again`
   }
 
   /**

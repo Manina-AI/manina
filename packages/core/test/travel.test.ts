@@ -199,18 +199,26 @@ test("a tap whose travel cannot be measured goes on with the default travel, and
   expect(fake.status().pointer).toEqual({ travel: [-71, 543, 1177], from: "default", note: expect.stringContaining("manina iphone pointer main measure") })
 }, 20_000)
 
-test("before a task, the default travel is measured once where the screen is, and not again right after a failure; a travel set by hand is not", async () => {
+test("before a task, the default travel is measured where the screen is, else on the Home Screen, and not again right after a failure; a travel set by hand is not", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
-  // A moving screen: one try where it is, no Home Screen, and the run goes on (it notes the error).
-  const kept = phone(X, "moving")
+  // A carousel moves where the screen is: measured on the Home Screen, where the task then starts.
+  const moved = phone(X, "moving")
+  expect(await moved.fake.verify()).toBe(true)
+  expect(await moved.fake.calibrate()).toEqual({ home: true })
+  expect(close(raw().measured, X, 3)).toBe(true)
+  // The pointer hidden everywhere: three tries, two on the Home Screen, and the run goes on (it notes the error).
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const kept = phone(X, "sheet")
   expect(await kept.fake.verify()).toBe(true)
   expect(codeOf(await kept.fake.calibrate().catch((e: unknown) => e))?.code).toBe("calibration_failed")
-  expect(kept.state.homes).toBe(0)
+  expect(kept.state.homes).toBe(2)
   // The next task does not measure again (MEASURE_AGAIN).
   await kept.fake.calibrate()
-  const { fake } = phone(X)
+  expect(kept.state.homes).toBe(2)
+  const { fake, state } = phone(X)
   expect(await fake.verify()).toBe(true)
-  await fake.calibrate()
+  expect(await fake.calibrate()).toEqual({ home: false })
+  expect(state.homes).toBe(0)
   expect(close(raw().measured, X, 3)).toBe(true)
   writeFileSync(file(), JSON.stringify({ ...MAIN, pointer: X }))
   const byHand = phone(X, "sheet")
@@ -218,20 +226,31 @@ test("before a task, the default travel is measured once where the screen is, an
   await byHand.fake.calibrate()
   expect(byHand.state.homes).toBe(0)
   expect(byHand.fake.calibration()).toBe("manual")
-})
+}, 30_000)
+
+test("a tap with the default travel still (measuring failed) clicks nothing where the pointer is not seen, and gives the command to measure it", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent } = phone(X, "sheet")
+  Object.assign(fake, { thousandths: async (x: number, y: number) => [x, y] })
+  expect(await fake.verify()).toBe(true)
+  const error = await fake.tap(500, 500).catch((e: unknown) => e)
+  expect(codeOf(error)?.code).toBe("pointer_unseen")
+  expect((error as Error).message).toContain("manina iphone pointer main measure")
+  expect(sent).not.toContain("click")
+}, 20_000)
 
 test("for the usage stats, a task that starts unmeasured says so, and a measurement that fails says when and why", async () => {
   const sent: [string, Record<string, Value>][] = []
   setStatsSink((event, props) => sent.push([event, props]))
   try {
     writeFileSync(file(), JSON.stringify(MAIN))
-    const kept = phone(X, "moving")
+    const kept = phone(X, "sheet")
     expect(await kept.fake.verify()).toBe(true)
     await kept.fake.calibrate().catch(() => {})
     await kept.fake.calibrate()
     expect(sent).toEqual([
       ["uncalibrated", { when: "run", calibration: "default" }],
-      ["calibration_failed", { when: "run", reason: "screen_moving", tries: 1, had_travel: false }],
+      ["calibration_failed", { when: "run", reason: "pointer_unseen", tries: 3, had_travel: false }],
       ["uncalibrated", { when: "run", calibration: "failed" }],
     ])
     // At a tap, by itself: the same, said to be a tap's.
