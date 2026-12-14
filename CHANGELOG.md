@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Intents as steps: `manina intents add NAME --flow FILE` saves a list of steps (tap, see, type, run, use) in phases,
+  on this computer only, and `manina intents run NAME --phase P --set key=value` does them one by one, with Manina's
+  model finding each target. A tap whose check is not seen is done again, up to 3 times; inputs are checked before
+  anything is done; a `final` tap runs only within 15 minutes after the approval phase was done, and only once.
 - Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
   tapped again unless the plan names it in more steps, or the plan is written again. Where everything the plan adds
   was added, the run ends as done when the screen shows the goal; else as needs, saying to check what was added. On

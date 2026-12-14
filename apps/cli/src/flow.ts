@@ -1,0 +1,238 @@
+// An intent as a list of steps (`manina intents run NAME --phase P --set key=value`): each step is done here, one
+// request to the server at a time. Every target goes through Manina's model: a tap or a look is POST /find (its
+// locate), a goal is POST /runs, typed text is POST /phones/act. Flows are kept on this computer only.
+
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { flowSchema, PLACEHOLDER, stepTexts, type Acted, type Flow, type FlowStep, type Found, type RunStatus } from "@manina/contracts"
+import { configDir, writePrivate } from "@manina/core"
+import { UsageError } from "./args.ts"
+
+/** A saved flow: kept in flows.json in the config dir, never sent to the account. */
+export interface FlowIntent {
+  id: string
+  title: string
+  flow: Flow
+  updatedAt: string
+}
+
+const flowsFile = () => join(configDir(), "flows.json")
+const notesFile = () => join(configDir(), "flow-approvals.json")
+const readJson = <T>(file: string, empty: T): T => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"))
+  } catch {
+    return empty
+  }
+}
+
+export const listFlows = (): FlowIntent[] => readJson(flowsFile(), [])
+
+export function findFlow(key: string): FlowIntent | undefined {
+  return listFlows().find((f) => f.id === key || f.title.toLowerCase() === key.toLowerCase())
+}
+
+/** A flow from a JSON file, checked; the same title replaces the one saved before. */
+export function saveFlow(title: string, json: string): FlowIntent {
+  let raw: unknown
+  try {
+    raw = JSON.parse(json)
+  } catch (error) {
+    throw new UsageError("the flow is not JSON: " + (error as Error).message)
+  }
+  const parsed = flowSchema.safeParse(raw)
+  if (!parsed.success) throw new UsageError("the flow is refused:\n" + parsed.error.issues.map((i) => `  ${i.path.join(".") || "flow"}: ${i.message}`).join("\n"))
+  const old = findFlow(title)
+  const saved: FlowIntent = { id: old?.id ?? crypto.randomUUID().replaceAll("-", ""), title: old?.title ?? title, flow: parsed.data, updatedAt: new Date().toISOString() }
+  writePrivate(flowsFile(), JSON.stringify([...listFlows().filter((f) => f.id !== saved.id), saved], null, 2))
+  return saved
+}
+
+export function removeFlow(id: string): void {
+  writePrivate(flowsFile(), JSON.stringify(listFlows().filter((f) => f.id !== id), null, 2))
+}
+
+/** How long a phase after the approval phase may follow it. */
+export const APPROVAL_MS = 15 * 60_000
+const noteKey = (intent: string, phone: string) => `${intent} ${phone}`
+const approvals = () => readJson<Record<string, number>>(notesFile(), {})
+function approve(key: string, at: number | undefined): void {
+  const notes = approvals()
+  if (at === undefined) delete notes[key]
+  else notes[key] = at
+  writePrivate(notesFile(), JSON.stringify(notes))
+}
+
+/** What a flow does on the phone. */
+export interface FlowPhone {
+  find(what: string, tap: boolean): Promise<Found>
+  type(text: string): Promise<Acted>
+  run(task: { goal: string; steps?: string; maxSteps: number }): Promise<{ status: RunStatus; text?: string }>
+  sleep(ms: number): Promise<void>
+}
+
+/** Look again up to 3 times, 1.5 s apart; a check waits 1.5 s before it looks. */
+export const LOOK = { times: 3, apartMs: 1500, checkAfterMs: 1500 }
+
+export interface FlowResult {
+  intent: string
+  phase: string
+  steps: { n: number; do: string; ok: boolean; why: string }[]
+  status: "done" | "needs" | "error"
+}
+
+/** Thrown by a step the phone did not let through: the flow stops there and needs a person. */
+class Needs extends Error {}
+
+/**
+ * Run one phase of a flow. Refused before anything is done: a phase that is not there, an input missing, too long or
+ * not declared, a `paste`, a `use` of a flow that is not here or has a final step, and a phase after the approval
+ * phase when that one was not done on this phone in the last 15 minutes.
+ */
+export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Record<string, string>; phoneKey: string; phone: FlowPhone; say?: (line: string) => void; now?: () => number }): Promise<FlowResult> {
+  const now = o.now ?? Date.now
+  const flow = flowSchema.parse(o.intent.flow)
+  const names = Object.keys(flow.phases)
+  const phase = o.phase ?? names[0]!
+  if (!flow.phases[phase]) throw new UsageError(`${o.intent.title} has no phase "${phase}": ${names.join(", ")}`)
+
+  // The steps this phase reaches, through `then` and `use`, checked before anything runs.
+  const reached: FlowStep[] = []
+  const declared = new Map(Object.entries(flow.inputs))
+  const walk = (steps: FlowStep[], depth: number): void => {
+    for (const s of steps) {
+      reached.push(s)
+      if (s.do === "paste") throw new UsageError("paste is not in this version of Manina: use type")
+      if (s.do === "tap" && s.then) walk([s.then], depth)
+      if (s.do !== "use") continue
+      if (depth >= 3) throw new UsageError(`"use" goes more than 3 flows deep at ${s.intent}`)
+      const used = findFlow(s.intent)
+      if (!used) throw new UsageError(`no flow "${s.intent}" on this computer for "use"`)
+      const steps = used.flow.phases[s.phase]
+      if (!steps) throw new UsageError(`${used.title} has no phase "${s.phase}"`)
+      if (steps.some((t) => t.do === "tap" && t.final)) throw new UsageError(`a used phase has no final step: ${used.title} ${s.phase}`)
+      for (const [key, input] of Object.entries(used.flow.inputs)) if (!declared.has(key)) declared.set(key, input)
+      walk(steps, depth + 1)
+    }
+  }
+  walk(flow.phases[phase]!, 0)
+  const values: Record<string, string> = {}
+  for (const [key, value] of Object.entries(o.set)) {
+    const input = declared.get(key)
+    if (!input) throw new UsageError(`${o.intent.title} takes no input "${key}": ${[...declared.keys()].join(", ") || "it takes none"}`)
+    if (input.max !== undefined && [...value].length > input.max) throw new UsageError(`${key} is ${[...value].length} characters long: at most ${input.max}`)
+    if (input.type === "file" && !existsSync(value)) throw new UsageError(`${key} names no file: ${value}`)
+    values[key] = value
+  }
+  // Only what this phase types or looks for is asked for.
+  for (const [, key] of reached.flatMap(stepTexts).flatMap((text) => [...text.matchAll(PLACEHOLDER)])) {
+    const input = declared.get(key!)
+    if (!input) throw new UsageError(`{{${key}}} is no input of ${o.intent.title}`)
+    if (values[key!] === undefined && !input.optional) throw new UsageError(`give ${key}: --set ${key}=…`)
+    values[key!] ??= ""
+  }
+  const fill = (text: string) => text.replace(PLACEHOLDER, (_, key: string) => values[key]!)
+
+  const key = noteKey(o.intent.id, o.phoneKey)
+  const approvalAt = flow.approval === undefined ? -1 : names.indexOf(flow.approval)
+  const afterApproval = approvalAt >= 0 && names.indexOf(phase) > approvalAt
+  if (afterApproval) {
+    const at = approvals()[key]
+    if (at === undefined || now() - at > APPROVAL_MS) throw new Error(`${phase} runs only in the 15 minutes after ${flow.approval} was done on this phone: run --phase ${flow.approval} first`)
+  }
+
+  const { phone } = o
+  const result: FlowResult = { intent: o.intent.title, phase, steps: [], status: "done" }
+  const record = (what: string, ok: boolean, why: string) => {
+    const n = result.steps.length + 1
+    result.steps.push({ n, do: what, ok, why })
+    o.say?.(`${String(n).padStart(3)} ${what.padEnd(5)} ${ok ? "ok" : "not done"}  ${why}`)
+    if (!ok) throw new Needs(why)
+  }
+  const look = async (what: string, times: number) => {
+    for (let n = 1; n <= times; n++) {
+      if (n > 1) await phone.sleep(LOOK.apartMs)
+      if ((await phone.find(what, false)).on_screen) return true
+    }
+    return false
+  }
+  /** A tap on `what`, looking for it up to 3 times; whether it was tapped. */
+  const tapOn = async (what: string) => {
+    for (let n = 1; n <= LOOK.times; n++) {
+      if (n > 1) await phone.sleep(LOOK.apartMs)
+      if ((await phone.find(what, true)).tapped) return true
+    }
+    return false
+  }
+  const checked = async (check: string | undefined) => {
+    if (!check) return true
+    await phone.sleep(LOOK.checkAfterMs)
+    return look(fill(check), LOOK.times)
+  }
+  /** One step: "" when it was done, else why it was not. */
+  const act = async (s: FlowStep): Promise<string> => {
+    if (s.do === "run") {
+      const ran = await phone.run({ goal: fill(s.goal), steps: s.steps ? fill(s.steps) : undefined, maxSteps: s.maxSteps ?? 12 })
+      if (ran.status !== "done") return `the run ended ${ran.status}${ran.text ? ": " + ran.text : ""}`
+      return (await checked(s.check)) ? "" : `${s.check} not seen after it`
+    }
+    if (s.do === "type" || s.do === "paste") {
+      const text = fill(s.text)
+      if (text) await phone.type(text)
+      return (await checked(s.check)) ? "" : `${s.check} not seen after typing`
+    }
+    if (s.do === "use") return ""
+    const what = fill(s.what)
+    if (s.do === "see") {
+      if (!(await look(what, s.tries ?? LOOK.times))) return s.optional ? "" : `${what} not seen`
+      return (await checked(s.check)) ? "" : `${s.check} not seen`
+    }
+    if (s.final) {
+      // A publish, send or payment: looked up once more right before the tap, and never done twice.
+      if (!(await look(what, 1))) return `${what} not seen: nothing was tapped`
+      const hit = await phone.find(what, true)
+      if (hit.tapped) approve(key, undefined)
+      if (!hit.tapped) return `${what} was gone before the tap: nothing was tapped`
+      if (s.then) return act(s.then)
+      return (await checked(s.check)) ? "" : `tapped once; ${s.check} not seen after it, and it is not tapped again`
+    }
+    const tries = s.once ? 1 : (s.tries ?? 3)
+    for (let taps = 0; ; ) {
+      if (!(await tapOn(what))) return taps === 0 && s.optional ? "" : taps === 0 ? `${what} not seen` : `${what} not seen again after ${taps} tap${taps > 1 ? "s" : ""}`
+      taps++
+      const missed = s.then ? await act(s.then) : (await checked(s.check)) ? "" : `${s.check} not seen after the tap`
+      if (!missed) return ""
+      if (taps >= tries) return s.once ? `${missed}; tapped once and not again` : missed
+    }
+  }
+  let doing = "start"
+  const step = async (s: FlowStep): Promise<void> => {
+    doing = s.do
+    if (s.do !== "use") return record(s.do, ...done(await act(s)))
+    const used = findFlow(s.intent)!
+    if (used.flow.start) await start(used.flow.start)
+    for (const inner of used.flow.phases[s.phase]!) await step(inner)
+  }
+  const done = (why: string): [boolean, string] => [!why, why || "done"]
+  const start = async (st: NonNullable<Flow["start"]>) => {
+    const opened = await phone.run({ goal: `Open ${st.app}`, steps: `Open ${st.app}`, maxSteps: 4 })
+    if (opened.status !== "done") return record("start", false, `${st.app} did not open (${opened.status})`)
+    if (!st.home || (await look(st.home, LOOK.times))) return record("start", true, `${st.app} open`)
+    // The app was left elsewhere: one try to get back, else nothing more is done.
+    const back = await phone.run({ goal: `In ${st.app}, go back to ${st.home}`, maxSteps: 8 })
+    if (back.status === "done" && (await look(st.home, LOOK.times))) return record("start", true, `${st.app} open, back at ${st.home}`)
+    record("start", false, `${st.home} not seen in ${st.app}: nothing else was done`)
+  }
+  try {
+    if (flow.start && !afterApproval) await start(flow.start)
+    for (const s of flow.phases[phase]!) await step(s)
+    if (phase === flow.approval) approve(key, now())
+  } catch (error) {
+    if (error instanceof Needs) result.status = "needs"
+    else {
+      result.status = "error"
+      result.steps.push({ n: result.steps.length + 1, do: doing, ok: false, why: (error as Error).message })
+    }
+  }
+  return result
+}

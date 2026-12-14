@@ -100,7 +100,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
-  intents run NAME|ID [--phone P]  run one now
+  intents add NAME --flow FILE     an intent as steps, kept on this computer (docs/cli.md#intents-as-steps)
+  intents run NAME|ID [--phone P]  run one now; a flow: [--phase P] [--set KEY=VALUE ...]
   intents rm NAME|ID
   schedule [list]                  scheduled intents and when they run next from this computer
   schedule install | uninstall     run schedules in the background (launchd / systemd), from login on

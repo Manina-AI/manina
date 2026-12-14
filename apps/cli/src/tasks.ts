@@ -2,10 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
-import { goalTooLong, type AuthState, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
+import { goalTooLong, type Acted, type AuthState, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
+import { findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
@@ -393,7 +394,8 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
-manina intents run NAME|ID [--phone P] [--mode ask|auto|always]
+manina intents add NAME --flow FILE
+manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--mode ask|auto|always]
 manina intents rm NAME|ID`
 
 export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
@@ -405,11 +407,20 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
       const when = intent.schedule ? ` · ${describeSchedule(intent.schedule)}${intent.enabled ? "" : " (off)"}` : ""
       return `${intent.title.padEnd(20)} ${intent.id}\n    ${intent.goal}${when}`
     })
+    const flows = listFlows()
+    lines.push(...flows.map((f) => `${f.title.padEnd(20)} ${f.id}\n    flow: ${Object.keys(f.flow.phases).join(", ")} (on this computer)`))
     if (lines.length === 0) lines.push('No intents yet: manina intents add NAME "GOAL"')
-    else if (kind === "local") lines.push("", "Kept on this computer. Sign in with `manina login` to share intents with your account.")
-    out.print(list, lines.join("\n"))
+    else if (kind === "local" && list.length) lines.push("", "Kept on this computer. Sign in with `manina login` to share intents with your account.")
+    out.print([...list, ...flows], lines.join("\n"))
   } else if (sub === "add" || sub === "save") {
-    const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true }, INTENTS_USAGE)
+    const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true, flow: "value" }, INTENTS_USAGE)
+    if (a.value("flow")) {
+      // A flow is kept on this computer only: the account's intents do not carry one.
+      if (a.rest.length !== 1 || rest.some((arg) => /^--(steps|every|daily|weekly|platform|off)\b/.test(arg))) throw new UsageError(`manina intents add NAME --flow FILE: a flow takes no goal, steps, schedule or platform`)
+      const saved = saveFlow(a.rest[0]!, readSteps(a.value("flow")))
+      out.print(saved, `Saved ${saved.title} (${saved.id}) on this computer: phases ${Object.keys(saved.flow.phases).join(", ")}`)
+      return 0
+    }
     if (a.rest.length < 2) throw new UsageError(INTENTS_USAGE)
     const title = a.rest[0]!
     // What is wrong with them is said before the intents are asked for: the server may not be there, and a
@@ -436,17 +447,56 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     out.print(intent, `Saved ${intent.title} (${intent.id})`)
   } else if (sub === "rm" || sub === "delete") {
     if (rest.length !== 1) throw new UsageError(INTENTS_USAGE)
+    const flow = findFlow(rest[0]!)
+    if (flow) return removeFlow(flow.id), out.print({ deleted: flow.id }, "Deleted " + flow.title), 0
     const intent = findIntent((await listed()).intents, rest[0]!)
     await api.delete(`/intents/${encodeURIComponent(intent.id!)}`)
     out.print({ deleted: intent.id }, "Deleted " + intent.title)
   } else if (sub === "run") {
-    const a = parse(rest, { phone: "value", yes: true, mode: "value" }, INTENTS_USAGE)
+    const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
+    const flow = findFlow(a.rest[0]!)
+    if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })
+    if (a.value("phase") || a.value("set")) throw new UsageError(`--phase and --set are for a flow (manina intents add NAME --flow FILE)\n${INTENTS_USAGE}`)
     const intent = findIntent((await listed()).intents, a.rest[0]!)
     const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)
   return 0
+}
+
+/** Every --set KEY=VALUE, in order: a later one of a key wins. */
+function sets(args: string[]): Record<string, string> {
+  const set: Record<string, string> = {}
+  args.forEach((arg, at) => {
+    const pair = arg === "--set" ? args[at + 1] : arg.startsWith("--set=") ? arg.slice(6) : undefined
+    if (pair === undefined) return
+    const eq = pair.indexOf("=")
+    if (eq < 1) throw new UsageError(`--set takes KEY=VALUE, not "${pair}"`)
+    set[pair.slice(0, eq)] = pair.slice(eq + 1)
+  })
+  return set
+}
+
+/** One phase of a flow, step by step; the exit code is 0 only when every step was done. */
+async function flowCommand(api: Connection, out: Output, intent: FlowIntent, args: string[], o: { phone?: string; phase?: string; mode?: Mode }): Promise<number> {
+  const result = await runFlow({
+    intent,
+    phase: o.phase,
+    set: sets(args),
+    phoneKey: o.phone ?? "",
+    say: (line) => out.say(line),
+    phone: {
+      find: (what, tap) => api.post<Found>("/find", { what, tap, phone: o.phone }),
+      type: (text) => api.post<Acted>("/phones/act", { op: "type", text, phone: o.phone }),
+      run: (task) => follow(api, out, { ...task, phone: o.phone, mode: o.mode }),
+      sleep: (ms) => Bun.sleep(ms),
+    },
+  })
+  const failed = result.steps.find((s) => !s.ok)
+  const text = result.status === "done" ? `${intent.title} ${result.phase}: done (${result.steps.length} steps)` : `${intent.title} ${result.phase}: ${result.status} at step ${failed?.n} (${failed?.do}): ${failed?.why}`
+  if (result.status === "done") return out.print(result, text), 0
+  return out.json ? out.fail(new Error(text), result) : (out.fail(new Error(text)), 1)
 }
 
 export async function schedule(out: Output, args: string[], connect: () => Promise<Connection>): Promise<void> {
