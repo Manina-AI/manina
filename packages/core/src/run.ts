@@ -658,10 +658,12 @@ class Loop {
   private finals = new Map<string, Shot>()
   /**
    * The adding buttons ("+", Save, 添加, see addingTap) tapped in this run with the screen changed after them, and
-   * how often; `adding`: the one the last action tapped. Such a button is tapped again only where the plan names it
-   * more often (on our test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one).
+   * how often, since the plan was last written; `adding`: the one the last action tapped. Such a button is tapped
+   * again only where the plan names it more often (on our test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one).
    */
   private adds = new Map<string, number>()
+  /** The plan those counts are for. */
+  private addsFor = ""
   private adding?: string
   /** This step's plan is one done in order (see dueIn): each of its lines is tapped once, in turn. */
   private inOrder = false
@@ -2161,9 +2163,23 @@ class Loop {
           this.end("needs", `"${final.key}" was tapped once already in this run, and is not tapped again: ${why}. Check on the phone whether it went through.`, { code: "final_step", stage: "run.decide" })
           return false
         }
+        // A plan written again starts the count again: what its "+" opened may have been closed with nothing added.
+        if (this.addsFor !== this.plan.plan) {
+          this.adds.clear()
+          this.addsFor = this.plan.plan
+        }
         const adding = this.inOrder ? undefined : addingTap(acted(text || line))
-        const named = adding ? planLines(this.plan.plan).filter((each) => addingTap(acted(each)) === adding).length : 0
-        if (adding && (this.adds.get(adding) ?? 0) >= Math.max(1, named)) {
+        const plan = planLines(this.plan.plan).map((each) => addingTap(acted(each)))
+        const named = (key?: string) => plan.filter((each) => each === key).length
+        if (adding && (this.adds.get(adding) ?? 0) >= Math.max(1, named(adding))) {
+          // Every adding step of the plan took: the goal may be done (on our test iPhone, the alarm saved and listed,
+          // and the actor went back to "+"). The planner checks; with none that sees, the plan ending on such a step is done.
+          const through = plan.every((key) => !key || (this.adds.get(key) ?? 0) >= named(key))
+          const checked = through ? await this.check(shot, "done", "everything the plan adds was added: checking the screen against the goal") : "go"
+          if (checked === "done" || (checked === "off" && plan.at(-1))) {
+            this.end("done", this.answer ?? "done")
+            return false
+          }
           this.end("needs", `"${adding}" was tapped already in this run and the screen changed after it: it is not tapped again, so nothing is added twice. Check on the phone what was added.`, { code: "final_step", stage: "run.decide" })
           return false
         }

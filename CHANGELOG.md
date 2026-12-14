@@ -3,9 +3,10 @@
 ## Unreleased
 
 - Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
-  tapped again in the run unless the plan names it in more steps; the run ends as needs and says to check what was
-  added. On our test iPhone 13 Pro, steps to set one 6:45 alarm in Clock went round "+" and Save for 53 steps and
-  saved 7 alarms: each round changed the screen, so no check for a step that changes nothing saw it.
+  tapped again unless the plan names it in more steps, or the plan is written again. Where everything the plan adds
+  was added, the run ends as done when the screen shows the goal; else as needs, saying to check what was added. On
+  our test iPhone 13 Pro, steps to set one 6:45 alarm in Clock went round "+" and Save for 53 steps and saved 7
+  alarms: each round changed the screen, so no check for a step that changes nothing saw it.
 
 ## 0.2.19 · 2026-12-15
 
