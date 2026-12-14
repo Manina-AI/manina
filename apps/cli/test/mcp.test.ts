@@ -155,5 +155,5 @@ test("find_tap with scroll swipes down and asks the model again until it finds t
     return 0
   })
   expect(called.filter((name) => name !== "screen")).toEqual(["find", "swipe", "find", "swipe", "find"])
-  expect(result.content[0]!.text).toContain("on screen true · scrolled down 2 times")
+  expect((result.content[0] as { text: string }).text).toContain("on screen true · scrolled down 2 times")
 })

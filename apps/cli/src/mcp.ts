@@ -332,7 +332,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
   if (stepsFile) writePrivate(stepsFile, steps!), argv.splice(1, 0, `--steps=${stepsFile}`)
   let out = new Kept(onLine)
   // While a run goes, its screens are read along the way: the text it scrolled past comes back with its answer.
-  const passed = tool.name === "run" ? watch(given, command) : undefined
+  const passed = tool.name === "run" ? watch(given, command, () => out.lines.length > 0) : undefined
   try {
     let code = await command(argv, out)
     let scrolled = 0
@@ -390,11 +390,14 @@ async function readText(given: Input, command: Command): Promise<string[] | unde
 /**
  * The text a run's screens show while it goes, read about every 1.5 s, each piece once in the order first seen:
  * a list the run scrolled through comes back whole. stop() gives it as a paragraph, empty when nothing was read.
+ * Reading starts once the run has said its first line, so it already holds the phone: a read before that would
+ * take the phone itself for a moment, and the run would be refused as busy.
  */
-function watch(given: Input, command: Command): { stop: () => Promise<string> } {
+function watch(given: Input, command: Command, started: () => boolean): { stop: () => Promise<string> } {
   const pieces = new Set<string>()
   let going = true
   const loop = (async () => {
+    while (going && !started()) await Bun.sleep(300)
     while (going) {
       for (const piece of (await readText(given, command)) ?? []) pieces.add(piece)
       if (going) await Bun.sleep(1500)
