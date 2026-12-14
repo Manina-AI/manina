@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.19 · 2026-12-15
 
 - iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
   in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
@@ -9,6 +9,32 @@
   reads the field back as `type` does, and puts back the text the
   Mac's clipboard held. From Windows, and on Android, it is refused. On a Mac, a `type` that fails says to paste the
   part it did not put in this way.
+- Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens
+  it by the name the step gives. It asked the planner for the name again, and handed the step back whenever the
+  planner gave none: on our test iPhone, "Open TikTok" as a step of one's own ended as needs 3 times in 3; now 3 in 3
+  open it.
+- Android without the video stream (an old phone, or a computer with no decoder): a run that opens an app the table of
+  known apps does not have looks for it among the phone's package names ("Test Feed" is ai.test.feed, "Instagram"
+  com.instagram.android) instead of saying "not supported on this phone". Seen on a Mi Note on Android 6.
+- Linux: `manina` opens when the computer has a proxy set (`http_proxy`, as a desktop's or a company network's proxy
+  setting puts there for every program). The command reached its own server on 127.0.0.1 through the proxy, which
+  could not reach it, and every first `manina`, `manina devices` or `manina doctor` ended after 10 seconds with "the
+  manina server did not start". This computer's own addresses now never go through a proxy, on every system.
+- Runs with your own steps: the last step, a tap that opened a new page, is not tapped again on that page when it
+  has a button of the same name; the screen is checked against the goal, and the run ends done or hands back. On our
+  test iPhone a plan of the one line `Tap "Next"` tapped Next in a video editor and then Next on the caption page,
+  which opened the sheet to publish (2 runs in 2); now 3 in 3 stop on the caption page, done.
+- iPhone taps from a Mac: buttons and tabs at the bottom of the screen are hit again. The aim was corrected from a
+  picture that still showed the pointer on its way, which sent it past a bottom tab and half off the screen, where it
+  was not seen and the click went there; a pointer stopped just above a tab bar was also taken for not seen. On our
+  test 13 Pro: Clock's Alarms tab 11 of 18 before, 10 of 10 now; Phone's Contacts tab 6 of 10, now 10; Notes' new-note
+  button 8 of 10, now 10; Settings rows as before, a little faster.
+- Mac: Manina runs on macOS 13 Ventura and later. Each release's Mac helpers (Manina.app, the AirPlay receiver and the
+  OpenSSL and libplist in it) were built for the macOS of the Mac that built them (15), though nothing in them needs
+  it; the program itself, built with Bun, already ran on 13. They are now built for 13, a release fails if one of its
+  Mac programs asks for more, and a job tries both Mac archives on macOS 14. On an older Mac, the installer, `npm i -g
+  manina`, Homebrew and `manina doctor` say that Manina needs macOS 13 or later and which macOS the Mac has, before
+  anything is downloaded.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
@@ -16,6 +42,29 @@
 - Runs: a plan's keys are pressed one at a time in order when the planner writes several on one line ("Tap 1, 2, 3,
   ×, 4, 5, then =") or writes them bare ("Tap 1"), not only quoted. On our test phone the actor, free to pick among
   such lines, pressed "2" then "1" and the calculator showed 21 for 123 × 45.
+- When the Manina server does not start within 10 seconds, the error now shows the last lines it wrote to
+  `server.log`, not just the file's path. The usage stats tell a command that failed this way, or because the
+  config folder could not be made or written, the disk was full, or another system error, apart from other failures
+  (codes only, never a path or a message).
+- MCP: scrolling and going back go through Manina's model too. `run` returns the text it passed on the way (a step
+  "Scroll down to the end of the alarm list" brings back the whole list), and `find_tap` takes `scroll: true`: when
+  the thing is not on the screen it scrolls down and looks again, up to 10 times. On our test 13 Pro an agent with
+  only the Manina MCP server counted the alarms right (it had said 4 of about 83) without swiping by itself.
+- Runs and `find_tap`: a row under a bar that floats at the bottom of the screen (Settings' General row under the
+  Search bar) is scrolled up a little and tapped again when the first tap changes nothing. On our test 13 Pro, "Tap
+  General" from the top of Settings: 0 of 2 before, 2 of 2 now; `find_tap "General row"` 0 of 2, now 3 of 3.
+- Runs: a tap that opened a page the check found not the goal is not made again from the same screen. The planner is
+  asked once for another way; if the run comes back to it, it ends as needs ("Manina keeps opening the same thing")
+  instead of running to `--max-steps`. On our test phone, Settings left on a search for Bluetooth no longer reopens
+  Privacy & Security > Bluetooth.
+- Runs: clearing a search field ("the clear (x) button") or a calculator's entry ("Tap AC to clear", "Clear the
+  display") is no longer refused as a delete. "Clear History", "Empty Trash" and the like are still left to you.
+- `manina iphone pair`: when the pairing window closes because Manina may not use this computer's Bluetooth, or it is
+  off or not started, the last line says so and where to turn it on, instead of saying to tap the computer on the
+  iPhone again.
+- Usage stats (`docs/data.md`): a `manina wait` that ran out counts as `timeout`, and an `iphone input` line the
+  keyboard and pointer do not take as `input_invalid`, not as `other`; a pairing window closed for Bluetooth counts
+  as the reason it closed, not `not_paired`.
 
 ## 0.2.18 · 2026-12-14
 

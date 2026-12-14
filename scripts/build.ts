@@ -9,8 +9,9 @@
 // of this version only with MANINA_RELEASE=true, which the release workflow sets when it publishes that tag; otherwise
 // it names the commit Git says, or an unknown one without Git. Only the archive with native/ asks Git, or needs OpenSSL
 // 3.0 or later linked into the receiver (scripts/receiver.ts).
-// A Mac builds the helpers for the other Mac too when MANINA_CROSS_DEPS names a prefix with OpenSSL and libplist built
-// for that Mac's architecture (native/deps.sh): the release workflow builds darwin-x64 that way on Apple Silicon.
+// MANINA_MAC_DEPS names a prefix with OpenSSL and libplist built for the target Mac's architecture (native/deps.sh): the
+// receiver links those instead of Homebrew's, and with it a Mac builds the other Mac's helpers too. The release
+// workflow builds both Macs that way, for its oldest macOS (MACOSX_DEPLOYMENT_TARGET), darwin-x64 on Apple Silicon.
 // The release workflow runs this once per platform, on that platform (darwin-x64 on an Apple Silicon Mac).
 
 import { createHash } from "node:crypto"
@@ -37,14 +38,14 @@ for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`un
 // The helpers are built for the computer the build runs on, Mac or Windows (in an MSYS2 UCRT64 shell there).
 const system: System | undefined = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : undefined
 const MAC_ARCH: Record<string, string> = { "darwin-arm64": "arm64", "darwin-x64": "x86_64" }
-const crossDeps = system === "macos" ? process.env.MANINA_CROSS_DEPS : undefined
+const macDeps = system === "macos" ? process.env.MANINA_MAC_DEPS || undefined : undefined
 // Where each target's helpers are built (native/build.sh), and the libraries linked into its receiver, for what the
 // archive says about it.
 const helpers = new Map<string, { dir: string; libraries: Record<string, string> }>()
 for (const target of targets) {
   const cross = target !== host
-  if (!system || (cross && !(crossDeps && target in MAC_ARCH))) continue
-  const env: Record<string, string> = cross ? { ARCH: MAC_ARCH[target]!, DEPS: crossDeps! } : {}
+  if (!system || (cross && !(macDeps && target in MAC_ARCH))) continue
+  const env: Record<string, string> = cross ? { ARCH: MAC_ARCH[target]!, DEPS: macDeps! } : macDeps ? { DEPS: macDeps } : {}
   run(system === "windows" ? ["bash", "native/build.sh"] : [join(root, "native", "build.sh")], root, env)
   const dir = join(root, ".build", cross ? `native-${MAC_ARCH[target]}` : "native")
   helpers.set(target, { dir, libraries: linked(readFileSync(join(dir, "receiver.libraries"), "utf8")) })

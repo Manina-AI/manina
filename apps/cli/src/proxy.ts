@@ -5,19 +5,25 @@ const SETTINGS = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet S
 const LOCAL = "localhost,127.0.0.1,::1"
 
 /**
- * On Windows, the proxy set in Settings > Network & internet > Proxy (where proxy apps put theirs), for every request
- * this program and the ones it starts make: Bun's fetch reads only HTTPS_PROXY / HTTP_PROXY, so behind such a proxy
- * nothing would reach the account or the models. A proxy of the person's own (HTTPS_PROXY, HTTP_PROXY) stays as it is.
- * This computer's own addresses, and what the setting says to reach directly, never go through it.
+ * This computer's own addresses never go through a proxy: Bun's fetch sends even 127.0.0.1 through HTTP_PROXY /
+ * http_proxy unless NO_PROXY names it (a ".../8" there it does not read), and the server this command starts would not
+ * be reached through one (a Linux desktop or a company network sets http_proxy for every program).
+ * On Windows also the proxy set in Settings > Network & internet > Proxy (where proxy apps put theirs), for every
+ * request this program and the ones it starts make: Bun's fetch reads only HTTPS_PROXY / HTTP_PROXY, so behind such a
+ * proxy nothing would reach the account or the models. A proxy of the person's own (HTTPS_PROXY, HTTP_PROXY) stays as
+ * it is, and what the setting says to reach directly is reached directly.
  */
 export function useSystemProxy(): void {
   const env = process.env
-  if (process.platform !== "win32" || env.HTTPS_PROXY || env.https_proxy) return
-  const proxy = systemProxy(spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"), ["query", SETTINGS], { encoding: "utf8", windowsHide: true }).stdout ?? "")
-  if (!proxy) return
-  env.HTTPS_PROXY = proxy.https
-  if (!env.HTTP_PROXY && !env.http_proxy) env.HTTP_PROXY = proxy.http
-  env.NO_PROXY = env.no_proxy = [env.NO_PROXY ?? env.no_proxy, LOCAL, ...proxy.direct].filter(Boolean).join(",")
+  const proxy =
+    process.platform === "win32" && !env.HTTPS_PROXY && !env.https_proxy
+      ? systemProxy(spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"), ["query", SETTINGS], { encoding: "utf8", windowsHide: true }).stdout ?? "")
+      : undefined
+  if (proxy) {
+    env.HTTPS_PROXY = proxy.https
+    if (!env.HTTP_PROXY && !env.http_proxy) env.HTTP_PROXY = proxy.http
+  }
+  env.NO_PROXY = env.no_proxy = [env.NO_PROXY ?? env.no_proxy, LOCAL, ...(proxy?.direct ?? [])].filter(Boolean).join(",")
 }
 
 /** The proxy in `reg query` output of Internet Settings, when one is on: for https, for http, and the hosts reached directly. */

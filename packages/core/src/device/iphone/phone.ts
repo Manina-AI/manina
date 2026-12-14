@@ -1143,11 +1143,10 @@ export class IPhone implements Device {
     // else changed there: on our test 13 Pro, the back button it lit up, or the pointer still on its way home on the
     // picture before, made the change near the place too wide for a disc, and a third of the aims there ended with
     // the pointer "not seen" while it stood on the place.
-    // On a PC, the pointer's own disc, when it stopped at the edge of the square searched near the place, is left out
-    // of that change: half in the square, it is too small to be found there, and it was not looked for anywhere (on
-    // our test phone over a PC, the pointer stood half a row above the label, plainly on the picture, and nothing was
-    // tapped).
-    const lagging = this.pictureLag > 100
+    // The pointer's own disc, when it stopped at the edge of the square searched near the place, is left out of that
+    // change: half in the square, it is too small to be found there, and it was not looked for anywhere (on our test
+    // phone over a PC, the pointer stood half a row above the label, plainly on the picture, and nothing was tapped;
+    // on our test 13 Pro over a Mac, it stopped just above a tab bar at the bottom and the click went there).
     const disc = (before.width * 0.02) ** 2
     // No disc anywhere, and a control lit up around the place (`litAround`): the pointer is on it, on the place.
     const find = (after: Gray): { seen?: [number, number]; anywhere?: [number, number]; elsewhere?: boolean } => {
@@ -1156,7 +1155,7 @@ export class IPhone implements Device {
       const anywhere = pointerAnywhere(before, after).at
       if (anywhere && withinReach(after, anywhere, x, y)) return { seen: anywhere }
       if (!anywhere) return !from && litAround(before, after, x, y) ? { seen: [x, y] } : {}
-      return changedNear(before, after, x, y, this.pc ? anywhere : undefined) >= disc ? { elsewhere: true } : { anywhere }
+      return changedNear(before, after, x, y, anywhere) >= disc ? { elsewhere: true } : { anywhere }
     }
     // Seen on a control lit up around the place: on it, though its disc is drawn off the place.
     const onLit = (after: Gray, seen: [number, number]) => {
@@ -1189,14 +1188,17 @@ export class IPhone implements Device {
       let after = await look(frame)
       let { seen, anywhere, elsewhere } = find(after)
       // A late picture can still show the pointer on its way 300 ms after a move: a place seen then, corrected from,
-      // sent it past the place by about as far. Looked at again until two new pictures agree, or three in a row show
-      // no pointer, four new ones at most. The same picture again is no new look: once none came for longer than the
-      // lag, nothing moves (the pointer moving brings new ones). Asked every 100 ms, 12 times at most.
+      // sent it past the place by about as far. On a Mac too: on our test 13 Pro, a long move's last 0.3 to 0.6 s still
+      // showed after it was sent, and a correction from there toward a tab at the bottom put the pointer half off the
+      // screen's bottom edge, where it was not seen and the click went (Clock's Alarms tab, 6 hits in 10). Looked at
+      // again until two new pictures agree, or three in a row show no pointer, four new ones at most. The same picture
+      // again is no new look: once none came for longer than the lag, nothing moves (the pointer moving brings new
+      // ones). Asked every 100 ms, 12 times at most.
       const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
       // Not settled by then (the pictures still changing): nothing is clicked or corrected from what they show.
       // A pointer seen on the place, on a picture taken longer than the lag after the move, has stopped there: no
       // other picture is waited for (about 0.3 s). One seen elsewhere is looked at again before anything is corrected.
-      let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, !lagging || arrived(seen)]
+      let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, arrived(seen)]
       for (let asked = 0; !settled && looks < 4 && asked < 12; asked++) {
         await Bun.sleep(100)
         signal?.throwIfAborted()

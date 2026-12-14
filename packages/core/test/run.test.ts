@@ -89,7 +89,7 @@ test("a run whose phone stops showing its screen is left to the person, not an e
   const frame = device.frame
   let frames = 0
   device.frame = async (signal) => {
-    if (++frames > 2) throw coded(new Error("no picture from the iPhone: in Control Centre, choose Screen Mirroring > Manina"), "mirroring_lost", "iphone.frame")
+    if (++frames > 1) throw coded(new Error("no picture from the iPhone: in Control Centre, choose Screen Mirroring > Manina"), "mirroring_lost", "iphone.frame")
     return frame(signal)
   }
   const result = await run({ actor }, device, { goal: "g", steps: "Tap WLAN" })
@@ -998,4 +998,21 @@ test("a tap at the bottom edge that changes nothing is followed by a scroll up, 
   const { device, did } = phone()
   await run({ actor }, device, { goal: "Open General", steps: "Tap General", maxSteps: 3 })
   expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
+})
+
+// On our test iPhone a plan of the one line "Tap Next" tapped Next in a video editor, then Next on the caption page
+// that opened, which brought up the sheet to publish. The last step, tapped once with the screen changed, is checked.
+test("the plan's last step is not tapped again on the page it opened", async () => {
+  const checks: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (checks.push(ask.kind), "1. Tap Next") }
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step_text: "Tap Next", point: { x: 900, y: 900 }, present_prob: 0.99, confidence: 0.99 }),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const { device, did } = phone(true)
+  const result = await run({ actor, planner }, device, { goal: "Go on to the caption page", steps: "Tap Next", mode: "auto", maxSteps: 10 })
+  expect(did.filter((what) => what.startsWith("tap"))).toHaveLength(1)
+  expect(result.status).toBe("needs")
+  expect(checks).toContain("check")
 })

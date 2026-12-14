@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
+import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -569,6 +569,7 @@ const WHY: Record<string, string> = {
   notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
   round: "Manina keeps going round the plan, and the planner has no check left to say the goal is done",
   unchecked: "the planner could not check the screen against the goal, so Manina can't say it is done",
+  again: "Manina did the plan's last step, the page it opened asks for the same step again, and the screen does not show the goal done",
   reopening: "Manina keeps opening the same thing, and the page it opens is not the goal",
   unmoved: "the last swipes moved nothing on the screen (only what plays on it changed), so Manina can't say it is done",
   locked: "the iPhone is locked: unlock it on the phone, then give the task again",
@@ -708,6 +709,8 @@ class Loop {
   private bounces = 0
   /** The plan whose last step the actor chose, and the actions done by then: done after it, the plan is through. */
   private finished?: { plan: string; acted: number }
+  /** The plan's last step, tapped: the plan it was in, and the actions made before the tap. */
+  private lastStep?: { plan: string; acted: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -1265,8 +1268,7 @@ class Loop {
       // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
       // and the like meant for the 2nd video never made): the line is put first.
       // Any app the goal begins by opening, known here or not ("Open TikTok, ..."): a short name, two words at most.
-      const named = /^(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s+app)?$/i.exec(this.o.goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim())?.[1] ?? ""
-      const app = !first ? "" : appFromGoal(this.o.goal) || (named.length <= 20 && named.split(/\s+/).length <= 2 ? named : "")
+      const app = !first ? "" : appFromGoal(this.o.goal) || namedApp(this.o.goal)
       if (first && app && !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(planLines(first.plan)[0] ?? "")) {
         const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${app}` : `Open ${app}`
         first = Object.freeze({ plan: formatPlan([open, ...planLines(first.plan)]), written: Object.freeze([open, ...first.written]), risks: Object.freeze([undefined, ...first.risks]) })
@@ -1487,12 +1489,18 @@ class Loop {
     // About to tap again, on the same screen, what opened a page the planner found not the goal: on our test phone,
     // Settings' search result Privacy & Security > Bluetooth for "the Bluetooth page", opened, found not it, gone back
     // from and opened again until max_steps (each plan after a check was "back, then Bluetooth" once more).
+    // The last of the person's own steps, a tap that changed the screen, chosen again for the page it opened: the step
+    // is done, and a button of the same name on the next page is another step (on our test iPhone, a plan of the one line "Tap
+    // Next" tapped Next in a video editor, then Next on the caption page, which opened the sheet to publish).
+    const lastAgain = this.own && !ordered && decision.kind === "tap" && no >= lines.length && this.lastStep?.plan === shown.plan && this.lastStep.acted + 1 === this.acted && this.changed
+    this.lastStep = decision.kind === "tap" && no >= lines.length ? { plan: shown.plan, acted: this.acted } : undefined
     const dead = this.deadEnd
     const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (reopening) more = await this.anotherThan(dead!, shot, step)
+      else if (lastAgain) more = await this.lastStepAgain(shot, step)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else if (stillTap) more = await this.anotherWay(backSpot, decision, answer, shot, step, line, tag)
       else if (lost) {
@@ -1693,6 +1701,21 @@ class Loop {
   }
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
+  /**
+   * The last of the person's own steps, tapped, chosen again on the page it opened: the screen is checked against the
+   * goal. Done ends the run; anything else is handed back, the step not done again.
+   */
+  private async lastStepAgain(shot: Shot, step: Step): Promise<boolean> {
+    step.op = "CHECK"
+    this.lastStep = undefined
+    const checked = await this.check(shot, "again", "Manina did the plan's last step, and the page it opened asks for it again: checking the screen against the goal")
+    if (checked === "done") {
+      this.end("done", this.answer ?? "done")
+      return false
+    }
+    return this.handBack(checked === "failed" ? "unchecked" : "again", step, { code: "not_done", stage: "run.decide" })
+  }
+
   private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen" | "blind", note: string): Promise<boolean> {
     if (await this.locked()) return false
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
@@ -2075,7 +2098,10 @@ class Loop {
     }
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      let value = kind === "open" ? app : ""
+      // An app Manina has no list of is opened by the name the step gives it ("Open TikTok"): asking the planner for
+      // it again failed whenever the planner gave no answer (on our test iPhone, "Open TikTok" as a step of one's own,
+      // 3 of 3 runs handed back).
+      let value = kind === "open" ? app || namedApp(text) : ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value

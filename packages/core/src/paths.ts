@@ -5,9 +5,14 @@ import { dirname, join } from "node:path"
 
 /** Where this computer keeps credentials, history and locks: MANINA_CONFIG_DIR, or the user's config dir. */
 export function configDir(): string {
-  const dir = process.env.MANINA_CONFIG_DIR || join(userConfigDir(), "manina")
+  const dir = configDirPath()
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
+}
+
+/** Where the config dir is, without making it. */
+export function configDirPath(): string {
+  return process.env.MANINA_CONFIG_DIR || join(userConfigDir(), "manina")
 }
 
 function userConfigDir(): string {
