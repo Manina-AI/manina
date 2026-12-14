@@ -6,6 +6,11 @@
   setting puts there for every program). The command reached its own server on 127.0.0.1 through the proxy, which
   could not reach it, and every first `manina`, `manina devices` or `manina doctor` ended after 10 seconds with "the
   manina server did not start". This computer's own addresses now never go through a proxy, on every system.
+- iPhone taps from a Mac: buttons and tabs at the bottom of the screen are hit again. The aim was corrected from a
+  picture that still showed the pointer on its way, which sent it past a bottom tab and half off the screen, where it
+  was not seen and the click went there; a pointer stopped just above a tab bar was also taken for not seen. On our
+  test 13 Pro: Clock's Alarms tab 11 of 18 before, 10 of 10 now; Phone's Contacts tab 6 of 10, now 10; Notes' new-note
+  button 8 of 10, now 10; Settings rows as before, a little faster.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
