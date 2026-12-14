@@ -102,6 +102,9 @@ export const macos: Host = {
     // Only text is put back: pbpaste gives nothing for a picture, which is left replaced.
     const held = Bun.spawnSync(["/usr/bin/pbpaste"], { env })
     const before = held.exitCode === 0 ? held.stdout.toString() : ""
+    // Universal Clipboard carries the clipboard only from a Mac someone used lately: on our test Mac, idle 75 min, the
+    // phone pasted its own old clipboard. The person is said to be active for the 10 s the phone is given to take it.
+    Bun.spawn(["/usr/bin/caffeinate", "-u", "-t", "10"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref()
     copy(text)
     return () => {
       if (before) copy(before)

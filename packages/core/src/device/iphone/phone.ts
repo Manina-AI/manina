@@ -2393,7 +2393,7 @@ export class IPhone implements Device {
     const reads = fieldReads(tokens, text)?.text
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     if (some) return note
-    throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac. If iOS's paste alert is still on the screen, tap Don't Allow Paste. Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
+    throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, and now and then more time (paste again). If iOS's paste alert is still on the screen, tap Don't Allow Paste. Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
   }
 
   /**
