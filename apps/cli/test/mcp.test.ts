@@ -112,6 +112,8 @@ test("each tool call is counted as the command it is, via mcp, with its form and
     await callTool("find", { what: secret, tap: true }, counted(async () => 0))
     await callTool("tap", { text: secret }, counted(async (_, out) => out.fail(new Error(secret))))
     await callTool("run", { goal: secret, steps: "Open Notes" }, counted(async () => 0))
+    // The screen read that ends run's answer is the server's own, not counted as a screen command.
+    expect(sent.map((props) => props.command)).toEqual(["find", "tap", "run"])
     expect(sent).toMatchObject([
       { command: "find", form: "find_tap", via: "mcp", ok: true },
       { command: "tap", form: "tap_text", via: "mcp", ok: false, failure_code: "other", failure_stage: "cli" },
