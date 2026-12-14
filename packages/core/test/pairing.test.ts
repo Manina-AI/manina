@@ -34,12 +34,13 @@ type Fake = Record<string, any> & Pick<IPhone, "pair" | "forget" | "verify" | "s
 function phone(name: string, { listening, moves = false, mirroring = true }: { listening?: string | null; moves?: boolean; mirroring?: boolean } = {}) {
   // As the phone reads it: an older Manina's changes and their clashes taken into account.
   const me = loadIphone(name)
-  const log = { denied: [] as string[], admitted: [] as string[], checks: 0, gone: 0, input: [] as string[] }
+  const log = { denied: [] as string[], admitted: [] as string[], checks: 0, gone: 0, input: [] as string[], unpaired: [] as string[] }
   let shown = 0
   const fake = Object.create(IPhone.prototype) as Fake
   const radio = {
     status: { ready: true, phone: undefined as string | undefined, radio: "powered on", advertising: true, stage: "" },
     deny: (id: string) => log.denied.push(id),
+    unpair: (ids: string[], why: string) => log.unpaired.push(...ids.map((id) => `${why} ${id}`)),
     owners: () => {},
     accept: () => {},
   }
@@ -256,3 +257,17 @@ test("a pointer not shown yet right after mirroring starts is looked for once mo
   expect(looks).toBeGreaterThan(6)
   expect(main.log.denied).toEqual([])
 }, 20_000)
+
+test("forgetting removes the computer's own pairing with the phone, and a window opened later removes the one it kept, not one that listens", () => {
+  write(MAIN)
+  const main = phone("main", { listening: null })
+  main.fake.forget()
+  // A forgotten phone that pairs again: Windows' old pairing with it would make the new one fail without a word.
+  main.fake.pair()
+  expect(main.log.unpaired).toEqual(["forget A", "pair A"])
+
+  write(TWELVE)
+  const twelve = phone("twelve")
+  twelve.fake.pair()
+  expect(twelve.log.unpaired).toEqual([])
+})

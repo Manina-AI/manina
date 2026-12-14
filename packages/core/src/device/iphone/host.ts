@@ -27,6 +27,12 @@ export interface Host {
    * made for that (`readByPc`, and in phone.ts where `pc` is asked) are taken on it alone.
    */
   pc?: boolean
+  /**
+   * The helper takes `unpair`: it removes the computer's own Bluetooth pairing with a phone. Windows keeps one the
+   * iPhone has lost, and then drops the iPhone's new pairing without a word, so it is removed as a window opens for
+   * a phone that does not listen, and when the phone is forgotten. A Mac has none to remove.
+   */
+  unpairs?: boolean
   /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
   lanAddress(): string | undefined
   /**

@@ -190,3 +190,32 @@ exit 1
   await a.stop()
   expect(readFileSync(join(dir, "dying-starts"), "utf8").trim().split("\n")).toHaveLength(3)
 })
+
+test("removing the computer's own pairing is asked of a Windows helper only, and an old one it found is what status says", async () => {
+  writeFileSync(join(dir, "bond-helper"), `#!/bin/sh
+while IFS= read -r line; do
+  echo "$line" >> "${dir}/bond-sent"
+  case "$line" in
+    *'"op":"unpair"'*) echo '{"event":"bond","id":"A","removed":true,"status":"Unpaired"}' ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "bond-helper"), 0o755)
+  const sent: Record<string, any[]> = {}
+  for (const unpairs of [false, true]) {
+    // As a Mac's helper is started, and as a Windows PC's: `unpairs` is the Windows host's.
+    const host = { helper: "bond-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined, ...(unpairs ? { unpairs } : {}) }
+    const radio = new Radio({ host, name: "Manina", owners: [] })
+    const a = radio.view({ owner: () => undefined, paired: () => {} })
+    a.unpair(["A"], "pair")
+    a.unpair([], "forget")
+    for (let i = 0; i < 300 && unpairs && !a.status.stage.includes("old Bluetooth pairing"); i++) await Bun.sleep(10)
+    if (unpairs) expect(a.status.stage).toContain("still held an old Bluetooth pairing with the iPhone")
+    await a.stop()
+    sent[String(unpairs)] = readFileSync(join(dir, "bond-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    writeFileSync(join(dir, "bond-sent"), "")
+  }
+  expect(sent.false!.map((m) => m.op)).toEqual(["init", "stop"])
+  expect(sent.true!.filter((m) => m.op === "unpair")).toEqual([{ op: "unpair", ids: ["A"], why: "pair" }])
+})

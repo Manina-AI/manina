@@ -253,7 +253,33 @@ sealed class Radio
         lost[id] = lost.GetValueOrDefault(id) + 1;
         reachAfter[id] = DateTime.UtcNow.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
         // Said for this phone alone: the PC's other phones may be fine.
-        if (lost[id] >= LostLinks) Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
+        if (lost[id] < LostLinks) return;
+        Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
+        if (lost[id] == LostLinks) _ = Unpair(id, "unbonded");
+    }
+
+    /**
+     * Remove Windows' own LE pairing with a phone. When the iPhone has lost its pairing and Windows still holds one,
+     * Windows drops the iPhone's new pairing request without a word (no event, no prompt), so the phone can never
+     * pair again until the old one is removed. `why`: "forget" (the person forgot the phone: removed even while it
+     * listens), "pair" (a window opens for a phone that does not listen) or "unbonded" (it links and drops without
+     * listening). Works from the person's own session, where the helper runs (AccessDenied from a service or ssh).
+     */
+    async Task Unpair(string id, string why)
+    {
+        try
+        {
+            var pairing = (await DeviceInformation.CreateFromIdAsync(id)).Pairing;
+            if (!pairing.IsPaired) return;
+            if (why != "forget")
+                lock (gate) if (Subscriptions(id).Contains(2)) return;
+            var result = await pairing.UnpairAsync();
+            var removed = result.Status is DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired;
+            Program.Log($"Windows' old pairing of {Short(id)} ({why}): {(removed ? "removed" : $"not removed, {result.Status}")}");
+            if (why != "forget") Program.Emit(new JsonObject { ["event"] = "bond", ["id"] = id, ["removed"] = removed, ["status"] = result.Status.ToString() });
+            if (removed) lock (gate) { classicChecked.Remove(id); asked.Remove(id); }
+        }
+        catch (Exception e) { Program.Log($"Windows' old pairing of {Short(id)} ({why}): {e.Message}"); }
     }
 
     /// What the person does when the iPhone dropped LostLinks links in a row without listening.
@@ -825,6 +851,9 @@ sealed class Radio
                     foreach (var id in seen.ToList()) RequestPairing(id);
                     ReportState(always: true);
                 }
+                break;
+            case "unpair":
+                foreach (var id in m["ids"]?.AsArray() ?? []) await Unpair((string)id!, (string?)m["why"] ?? "pair"); // before a "stop" that follows
                 break;
             case "stop":
                 Stop();

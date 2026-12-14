@@ -40,6 +40,7 @@ phone. Runs for as long as the server holds an iPhone. One JSON object per line 
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
 | `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
+| `{"op":"unpair","ids":[ID],"why":"pair"\|"forget"}` | Windows only (`Host.unpairs`; a Mac's helper is never sent it): remove the computer's own pairing with these devices, before reading the next line. `pair` (a window opens for a phone that does not listen) leaves one that listens; `forget` removes it all the same. Answer with `bond` for `pair`. |
 | `{"op":"stop"}` | Stop advertising and exit. |
 
 The helper keeps the link to each owner itself: one that ends while the phone listened is made again at once (an
@@ -82,6 +83,7 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
 | `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. With `"id":ID`, it is about that phone alone, and stays its stage until it listens (the Windows helper says so when a paired phone keeps dropping the link without listening). |
 | `{"event":"hid","ready":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. On every change, and after `state`. |
+| `{"event":"bond","id":ID,"removed":B,"status":S}` | Windows only: the PC held its own pairing with a phone that did not listen, and removed it (or could not: `status` says why). Windows keeps a pairing the iPhone has lost, and then drops the iPhone's new pairing request without a word, so the phone could never pair again. Said after `unpair` with `pair`, and by the helper itself when an owner links and drops three times without listening. |
 | `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. |
 | `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |
 
