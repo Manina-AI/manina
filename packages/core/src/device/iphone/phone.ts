@@ -1157,7 +1157,7 @@ export class IPhone implements Device {
     }
     // Seen on a control lit up around the place: on it, though its disc is drawn off the place.
     const onLit = (after: Gray, seen: [number, number]) => {
-      const box = !from && litAround(before, after, x, y)
+      const box = !from && litAround(before, after, x, y, seen)
       return Boolean(box && box.left <= seen[0] && seen[0] <= box.right && box.top <= seen[1] && seen[1] <= box.bottom)
     }
     // On a PC, how much farther (or less far) than the travel says the pointer went on its first move from home, across

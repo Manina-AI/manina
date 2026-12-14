@@ -79,9 +79,10 @@ export function withinReach({ width: w, height: h }: Gray, at: [number, number],
  * disc and a control's size at most (16% of the width across and down), with the place in it. iOS draws the pointer
  * melted into a button it hovers (the round back button), off its middle and often not as a disc at all: it is on
  * the button, and a correction from what shows only moves it about on it. Rows and columns with a single changed
- * pixel (a digit of the clock redrawn) do not count, nor the top of the screen (TOP).
+ * pixel (a digit of the clock redrawn) do not count, nor the top of the screen (TOP), nor the pointer's disc where it
+ * was seen (`disc`, thousandths).
  */
-export function litAround(before: Gray, after: Gray, x: number, y: number): { left: number; top: number; right: number; bottom: number } | undefined {
+export function litAround(before: Gray, after: Gray, x: number, y: number, disc?: [number, number]): { left: number; top: number; right: number; bottom: number } | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   const { width: w, height: h } = before
   const { left, top: square, right, bottom } = near(before, x, y)
@@ -90,9 +91,14 @@ export function litAround(before: Gray, after: Gray, x: number, y: number): { le
   if (top >= bottom) return undefined
   const cols = new Uint16Array(right - left)
   const rows = new Uint16Array(bottom - top)
+  // The pointer's own disc, where it was seen, is not the control: iOS lights a button while the disc is still beside
+  // it, and the two together made a box with the disc inside (on our test 13 Pro, Notes' compose button lit with the
+  // disc below it; the click there missed the button).
+  const [dx, dy, r] = disc ? [(disc[0] * w) / 1000, (disc[1] * h) / 1000, w * 0.03] : [0, 0, -1]
   for (let py = top; py < bottom; py++) {
     for (let px = left; px < right; px++) {
       if (Math.abs(before.data[py * w + px]! - after.data[py * w + px]!) <= STEP) continue
+      if (Math.hypot(px - dx, py - dy) <= r) continue
       cols[px - left]!++
       rows[py - top]!++
     }
