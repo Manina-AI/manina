@@ -2,6 +2,10 @@
 
 ## 0.2.18 · 2026-12-14
 
+- MCP: Manina's own model comes first. `run` and a new `find_tap` (tap one thing described in words) lead the tool
+  list and end with the screen's text, `screen` answers with the text on the screen (the picture when asked for, or
+  when no text could be read), and `tap` at x, y is the fallback. An agent given only a goal acts through Manina's
+  model instead of tapping places it read off a picture.
 - Android: when adb is missing, the message gives the one command that installs it on this computer (Homebrew on a Mac, winget on Windows, the distribution's package on Linux) beside `manina android setup`, and says to restart the server after.
 - Sign-in: Google and Apple sign-ins renew through manina.ai only, as email and GitHub sign-ins already do, so a
   computer that cannot reach `securetoken.googleapis.com` stays signed in. A sign-in saved by an older version
