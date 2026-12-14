@@ -124,6 +124,7 @@ async function aimed(
   first = screen([HOME]),
   confirmed: { signal?: AbortSignal; check?: (frame: Uint8Array) => Promise<void>; onInput?: (line: string) => void } = {},
   pictureLag = 100,
+  late = pictureLag > 100,
 ) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
@@ -136,8 +137,8 @@ async function aimed(
       confirmed.onInput?.(line)
     },
     pictureLag,
-    // a late picture (Windows') is looked at again only when it is a new one
-    frame: async () => (pictureLag > 100 ? Uint8Array.of(sent.length, looks.length) : blank),
+    // a late picture is looked at again only when it is a new one
+    frame: async () => (late ? Uint8Array.of(sent.length, looks.length) : blank),
     gray: async () => {
       const look = looks.shift()
       if (!look) throw new Error("the mirrored picture could not be read")
@@ -185,6 +186,15 @@ test("a late picture is looked at until two agree: the pointer seen on its way i
   // With a Mac's picture too, a pointer far off is looked for and corrected from (a travel that no longer fits).
   const mac = await aimed([[330, 640], [240, 520]], true)
   expect([mac.aim.corrections, mac.aim.notFound, mac.sent.at(-1)]).toEqual([1, 0, "click"])
+}, 10_000)
+
+test("on a Mac, a pointer short of a place at the bottom is neither corrected from its way there nor lost beside it", async () => {
+  // The first picture still shows it on its way, short of the place; the next two show it there: no correction.
+  const late = await aimed([[240, 470], [240, 520], [240, 520]], true, screen([HOME]), {}, 100, true)
+  expect([late.aim.corrections, late.sent.at(-1)]).toEqual([0, "click"])
+  // Stopped just outside the square searched near the place, its disc reaching into it: corrected onto the place.
+  const short = await aimed([[240, 445], [240, 520]], true)
+  expect([short.aim, short.sent.at(-1)]).toEqual([{ corrections: 1, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
 }, 10_000)
 
 test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {
