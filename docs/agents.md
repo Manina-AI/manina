@@ -7,7 +7,7 @@ itself: it looks at the screen and decides, and `manina` does what it says; sign
 `find --tap` (Manina-4B-Lite finds the target). If you choose to continue without an account or run out of credit,
 the agent reads places off `screen` itself. This document covers the second way.
 
-- **The commands** `screen`, `tap`, `press`, `drag`, `swipe`, `back`, `home`, `type` and `wait`
+- **The commands** `screen`, `tap`, `press`, `drag`, `swipe`, `back`, `home`, `type`, `paste` and `wait`
   (`apps/cli/src/phone.ts`, `GET /phones/screen` and `POST /phones/act` in `apps/server/src/app.ts`,
   `packages/core/src/device/view.ts`). They call the `Device` and nothing else. `tap --text` is one
   `POST /phones/act` with `text`: inside one hold of the phone the server reads the screen until the label stands

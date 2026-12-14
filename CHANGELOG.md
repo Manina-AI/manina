@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
+  in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
+  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on an
+  iPhone 17 Pro Max), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
+  back as `type` does, and puts back the text the Mac's clipboard held. From Windows, and on Android, it is refused.
+  On a Mac, a `type` that fails says to paste the part it did not put in this way.
 - Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
   tapped again unless the plan names it in more steps, or the plan is written again. Where everything the plan adds
   was added, the run ends as done when the screen shows the goal; else as needs, saying to check what was added. On

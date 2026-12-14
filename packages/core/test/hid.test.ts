@@ -4,7 +4,8 @@ import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
-import { codeOf } from "../src/stats.ts"
+import { pngOfRows } from "../src/pixels.ts"
+import { codeOf, coded } from "../src/stats.ts"
 
 function recorder() {
   const calls: [number, number[]][] = []
@@ -510,6 +511,59 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     await typed.phone.type("see you at 10")
     expect(typed.state.field).toBe("see you at 10")
   }))
+
+test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, taps iOS's Allow Paste, reads the field back and puts the clipboard back; text on the screen before is not confirmed; from a PC it is refused", async () => {
+  const waits: number[] = []
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))
+  try {
+    const frame = pngOfRows({ width: 100, height: 200, data: new Uint8Array(100 * 200) }, 0, 200)
+    const english = [..."qwertyuiopasd"].map((key, i) => token(key, 0.05 * i, 0.7))
+    const done: string[] = []
+    const clipboard = (text: string) => (done.push(`copy ${text}`), () => void done.push("put back"))
+    // A phone whose screen reads `screen(sent)`, the keys sent so far.
+    const pasting = (screen: (sent: string[]) => Token[]) => {
+      const fake = fakeIPhone()
+      Object.assign(fake.phone, { clipboard, frame: async () => frame, textOn: async () => screen(fake.sent), read: async () => screen(fake.sent) })
+      return fake
+    }
+    const { phone, sent } = pasting((sent) => (sent.includes("key cmd+v") ? [token("王玥 北京市朝阳区", 0.1, 0.2), ...english] : english))
+    expect(await phone.paste("王玥 北京市朝阳区")).toBeUndefined()
+    expect(done).toEqual(["copy 王玥 北京市朝阳区", "put back"])
+    expect(sent).toEqual(["key cmd+v"])
+    expect(waits[0]).toBeGreaterThanOrEqual(6000)
+    // iOS asks first (on our test 13 Pro, every time), its buttons read a word a piece. The grey pointer is not seen on
+    // the grey button: with the travel measured, Allow Paste (not Don't Allow Paste) is clicked all the same, while the
+    // text is still on the Mac's clipboard.
+    done.length = 0
+    let allowed = false
+    const alert = [token("“Spotlight” would like to paste from “MacBook Pro”", 0.2, 0.4), token("Don't", 0.28, 0.5), token("Allow", 0.35, 0.5), token("Paste", 0.42, 0.5), token("Allow", 0.35, 0.56), token("Paste", 0.42, 0.56)]
+    const asked = pasting((sent) => (allowed ? [token("王玥", 0.1, 0.2), ...english] : sent.includes("key cmd+v") ? [...alert, ...english] : english))
+    Object.assign(asked.phone, {
+      calibration: () => "auto",
+      tapConfirmed: async () => {
+        throw coded(new InputError("the pointer could not be seen"), "pointer_unseen", "iphone.input")
+      },
+      tapAt: async (x: number, y: number) => {
+        done.push(`click ${x} ${y}`)
+        allowed = true
+      },
+    })
+    expect(await asked.phone.paste("王玥")).toBeUndefined()
+    expect(done).toEqual(["copy 王玥", "click 410 575", "put back"])
+    // Nothing of it shows (the phone pasted what it had before): not ok, and the clipboard is put back all the same.
+    const stale = pasting(() => english)
+    expect(codeOf(await stale.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
+    expect(done.slice(-1)).toEqual(["put back"])
+    // A chat on the screen already has the text: what Cmd+V put in is not known.
+    const chat = pasting(() => [token("王玥 北京市朝阳区", 0.1, 0.2), ...english])
+    expect(await chat.phone.paste("王玥 北京市朝阳区")).toContain("not confirmed")
+    const pc = fakeIPhone()
+    expect(codeOf(await pc.phone.paste("王玥").catch((e: unknown) => e))?.code).toBe("unsupported")
+    expect(pc.sent).toEqual([])
+  } finally {
+    sleep.mockRestore()
+  }
+})
 
 test("a keyboard is up with letters or digits on it; ASCII read back allows for case, wrapping and a password's dots", () => {
   const pad = [..."123456789"].map((digit, i) => token(digit, 0.1 + 0.3 * (i % 3), 0.7 + 0.07 * Math.floor(i / 3)))
