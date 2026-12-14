@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens
+  it by the name the step gives. It asked the planner for the name again, and handed the step back whenever the
+  planner gave none: on our test iPhone, "Open TikTok" as a step of one's own ended as needs 3 times in 3; now 3 in 3
+  open it.
 - Android without the video stream (an old phone, or a computer with no decoder): a run that opens an app the table of
   known apps does not have looks for it among the phone's package names ("Test Feed" is ai.test.feed, "Instagram"
   com.instagram.android) instead of saying "not supported on this phone". Seen on a Mi Note on Android 6.

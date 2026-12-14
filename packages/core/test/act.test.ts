@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
+import { appFromStep, appPackages, namedApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -33,6 +33,8 @@ test("steps name apps and text", () => {
   expect(appFromStep("Open App Store")).toBe("App Store")
   // A goal with no plan written for it: the app is the first clause's.
   expect(appFromStep("打开时钟，用秒表开始计时，然后停止")).toBe("时钟")
+  // An app with no entry here is opened by the name the step gives it.
+  expect([namedApp("Open TikTok"), namedApp("打开 Instagram"), namedApp("Open the camera roll and pick the newest video")]).toEqual(["TikTok", "Instagram", ""])
   expect(appPackages("微信")[0]).toBe("com.tencent.mm")
   expect(textFromStep(`输入"你好"`)).toBe("你好")
   expect(textFromStep("Type hello world")).toBe("hello world")
