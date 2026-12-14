@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens
+  it by the name the step gives. It asked the planner for the name again, and handed the step back whenever the
+  planner gave none: on our test iPhone, "Open TikTok" as a step of one's own ended as needs 3 times in 3; now 3 in 3
+  open it.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped

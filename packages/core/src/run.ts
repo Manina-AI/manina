@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
+import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -1265,8 +1265,7 @@ class Loop {
       // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
       // and the like meant for the 2nd video never made): the line is put first.
       // Any app the goal begins by opening, known here or not ("Open TikTok, ..."): a short name, two words at most.
-      const named = /^(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s+app)?$/i.exec(this.o.goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim())?.[1] ?? ""
-      const app = !first ? "" : appFromGoal(this.o.goal) || (named.length <= 20 && named.split(/\s+/).length <= 2 ? named : "")
+      const app = !first ? "" : appFromGoal(this.o.goal) || namedApp(this.o.goal)
       if (first && app && !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(planLines(first.plan)[0] ?? "")) {
         const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${app}` : `Open ${app}`
         first = Object.freeze({ plan: formatPlan([open, ...planLines(first.plan)]), written: Object.freeze([open, ...first.written]), risks: Object.freeze([undefined, ...first.risks]) })
@@ -2075,7 +2074,10 @@ class Loop {
     }
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      let value = kind === "open" ? app : ""
+      // An app Manina has no list of is opened by the name the step gives it ("Open TikTok"): asking the planner for
+      // it again failed whenever the planner gave no answer (on our test iPhone, "Open TikTok" as a step of one's own,
+      // 3 of 3 runs handed back).
+      let value = kind === "open" ? app || namedApp(text) : ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
