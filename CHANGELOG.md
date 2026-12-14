@@ -13,6 +13,10 @@
   setting puts there for every program). The command reached its own server on 127.0.0.1 through the proxy, which
   could not reach it, and every first `manina`, `manina devices` or `manina doctor` ended after 10 seconds with "the
   manina server did not start". This computer's own addresses now never go through a proxy, on every system.
+- Runs with your own steps: the last step, a tap that opened a new page, is not tapped again on that page when it
+  has a button of the same name; the screen is checked against the goal, and the run ends done or hands back. On our
+  test iPhone a plan of the one line `Tap "Next"` tapped Next in a video editor and then Next on the caption page,
+  which opened the sheet to publish (2 runs in 2); now 3 in 3 stop on the caption page, done.
 - iPhone taps from a Mac: buttons and tabs at the bottom of the screen are hit again. The aim was corrected from a
   picture that still showed the pointer on its way, which sent it past a bottom tab and half off the screen, where it
   was not seen and the click went there; a pointer stopped just above a tab bar was also taken for not seen. On our
