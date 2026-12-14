@@ -68,7 +68,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 
 ## 安装
 
-在 macOS 或 Linux 上：
+在 macOS（13 Ventura 及以上）或 Linux 上：
 
 ```sh
 curl -fsSL https://manina.ai/install.sh | sh

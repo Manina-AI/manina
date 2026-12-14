@@ -68,7 +68,7 @@ Manina looks at a live video of the phone's screen, not at screenshots, and acts
 
 ## Install
 
-On macOS or Linux:
+On macOS (13 Ventura or later) or Linux:
 
 ```sh
 curl -fsSL https://manina.ai/install.sh | sh

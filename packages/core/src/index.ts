@@ -1,4 +1,4 @@
-export { VERSION } from "./version.ts"
+export { MACOS_MIN, VERSION } from "./version.ts"
 export { configDir, configDirPath, writePrivate } from "./paths.ts"
 export { logLine, logLines, logTime } from "./log.ts"
 export * from "./auth.ts"
