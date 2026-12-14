@@ -72,10 +72,12 @@ export class Session {
   /**
    * Said when this computer cannot reach where this sign-in is renewed (the site; Google's token service only for a
    * Google or Apple sign-in saved by an older version): runs still start until the token in hand runs out, within the
-   * hour, and then none does. Undefined when it is reachable, whatever it answers.
+   * hour, and then none does. Undefined when it is reachable, whatever it answers. The site is asked for its home
+   * page: its renewal route takes a POST only, and every look (once a minute while the server is asked for the
+   * account or the devices) was a request that route had to answer 404.
    */
   async renewal(signal: AbortSignal = AbortSignal.timeout(5000)): Promise<string | undefined> {
-    const url = this.account.tokenKind === "manina" ? `${this.account.env.site}/api/auth/cli/refresh` : "https://securetoken.googleapis.com/v1/token"
+    const url = this.account.tokenKind === "manina" ? `${this.account.env.site}/` : "https://securetoken.googleapis.com/v1/token"
     try {
       await fetch(url, { method: "HEAD", signal })
       return undefined
