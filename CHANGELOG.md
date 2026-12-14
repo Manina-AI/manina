@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
+  tapped again in the run unless the plan names it in more steps; the run ends as needs and says to check what was
+  added. On our test iPhone 13 Pro, steps to set one 6:45 alarm in Clock went round "+" and Save for 53 steps and
+  saved 7 alarms: each round changed the screen, so no check for a step that changes nothing saw it.
+
 ## 0.2.19 · 2026-12-15
 
 - Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens

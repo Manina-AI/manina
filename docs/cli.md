@@ -348,6 +348,10 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   支付 but not 支付宝, 付款, 购买, Pay, Place order, Buy, Purchase, with 确认/立即 before them or an amount after them)
   is tapped at most once a run; a send or submit button (发送, 提交, Send, Submit) is not tapped again while the
   screen has not changed since. The run then ends as `needs` and says to check on the phone whether it went through.
+- **In every mode, nothing is added twice.** A button that adds or saves ("+" on its own, Add, Save, Create, 添加,
+  保存, 新建, 创建, 新增), once tapped with the screen changed after it, is not tapped again in the run unless the plan
+  names it in more steps than it was tapped for (a plan of keys done in order, such as a sum on the calculator, is
+  not held to this). The run ends as `needs` and says to check on the phone what was added.
 - A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
   are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering
   (any "order": "Tap Order"), subscribing, transferring, topping up, donating, tipping, red packets and any amount, a
