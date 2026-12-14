@@ -30,8 +30,16 @@ export function adbProgram(): string | undefined {
   return existsSync(own) ? own : undefined
 }
 
-export const ADB_NOT_FOUND =
-  "adb not found: run `manina android setup` to download Google's platform-tools for Manina, or install them yourself and put adb on the PATH (developer.android.com/tools/adb)"
+/** How to install adb with this computer's own package manager; a server started before then still looks on the old PATH. */
+export function adbInstall(platform: NodeJS.Platform = process.platform): string {
+  const then = "then, in a new terminal, `manina serve --restart`"
+  if (platform === "darwin") return `install it with Homebrew, \`brew install --cask android-platform-tools\`, ${then}`
+  if (platform === "win32") return `install it with winget, \`winget install Google.PlatformTools\`, ${then}`
+  return `install your distribution's adb (\`sudo apt install adb\` on Debian or Ubuntu, \`sudo dnf install android-tools\` on Fedora, \`sudo pacman -S android-tools\` on Arch), ${then}`
+}
+
+/** adb is neither on the PATH nor Manina's own: the two ways to get it on this computer. */
+export const ADB_NOT_FOUND = `adb not found: run \`manina android setup\` to download Google's platform-tools for Manina, or ${adbInstall()}`
 
 /** How to turn USB debugging on, on most Android phones. */
 export const USB_DEBUGGING =
