@@ -6,6 +6,10 @@
   setting puts there for every program). The command reached its own server on 127.0.0.1 through the proxy, which
   could not reach it, and every first `manina`, `manina devices` or `manina doctor` ended after 10 seconds with "the
   manina server did not start". This computer's own addresses now never go through a proxy, on every system.
+- Runs with your own steps: the last step, a tap that opened a new page, is not tapped again on that page when it
+  has a button of the same name; the screen is checked against the goal, and the run ends done or hands back. On our
+  test iPhone a plan of the one line `Tap "Next"` tapped Next in a video editor and then Next on the caption page,
+  which opened the sheet to publish (2 runs in 2); now 3 in 3 stop on the caption page, done.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
