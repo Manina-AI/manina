@@ -4,8 +4,8 @@
 #   native/deps.sh x86_64 .build/deps-x86_64
 # Then ARCH=x86_64 DEPS=.build/deps-x86_64 native/build.sh links them. This is how the release builds the Intel Mac's
 # helpers on an Apple Silicon Mac, with no Intel bottles from Homebrew; it caches the prefix by this file. Needs the
-# Xcode Command Line Tools, Perl and the network. MACOSX_DEPLOYMENT_TARGET defaults to this Mac's macOS (major.0), as
-# for the helpers.
+# Xcode Command Line Tools, Perl and the network. MACOSX_DEPLOYMENT_TARGET defaults to 13.0, the oldest
+# macOS the helpers run on (native/build.sh).
 set -eu
 OPENSSL=4.1.1
 OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
@@ -20,7 +20,7 @@ case "$arch" in
 esac
 mkdir -p "$2"
 prefix=$(cd "$2" && pwd)
-export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 jobs=$(sysctl -n hw.ncpu)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -46,6 +46,11 @@ async function install() {
     console.error(`manina: no build for ${process.platform}/${process.arch} (macOS and Linux on arm64 and x64, Windows on x64).`);
     process.exit(1);
   }
+  // macOS 13 is Darwin 22: the program (Bun) and its helpers run on macOS 13 Ventura and later.
+  if (system === 'darwin' && parseInt(os.release(), 10) < 22) {
+    console.error(`manina: Manina needs macOS 13 (Ventura) or later, and this Mac has an older macOS (Darwin ${os.release()}): update it under System Settings → General → Software Update.`);
+    process.exit(1);
+  }
   if (!fs.existsSync(program)) await install();
   const result = spawnSync(program, process.argv.slice(2), { stdio: 'inherit' });
   if (result.error) throw result.error;

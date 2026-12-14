@@ -93,8 +93,8 @@ jobs:
         name: Choose the platforms
         run: |
           all='[
-            {"target": "darwin-arm64", "os": "macos-15"},
-            {"target": "darwin-x64", "os": "macos-15", "arch": "x86_64"},
+            {"target": "darwin-arm64", "os": "macos-15", "deps": "arm64"},
+            {"target": "darwin-x64", "os": "macos-15", "arch": "x86_64", "deps": "x86_64"},
             {"target": "linux-x64", "os": "ubuntu-24.04"},
             {"target": "linux-arm64", "os": "ubuntu-24.04-arm"},
             {"target": "windows-x64", "os": "windows-2025"}
@@ -153,32 +153,32 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
 
-      # The Mac helpers: the AirPlay receiver links OpenSSL and libplist statically, Homebrew's for this Mac's own
-      # architecture. A slow or failed install is tried again, within its own time limit.
+      # The Mac helpers: the AirPlay receiver links OpenSSL and libplist statically, built from source below for
+      # macOS 13 (Homebrew's bottles on this runner ask for macOS 15). A slow or failed install is tried again,
+      # within its own time limit.
       - name: Install what the Mac helpers build with
         if: runner.os == 'macOS'
         timeout-minutes: 12
         run: |
           packages="cmake pkg-config"
-          [[ -n "${{ matrix.arch }}" ]] || packages="$packages openssl libplist"
           for attempt in 1 2 3; do
             brew install $packages && exit 0
             echo "::warning::brew install failed (attempt $attempt)"
             sleep 10
           done
           exit 1
-      # Another architecture's OpenSSL and libplist: built from the source native/deps.sh pins, kept between runs.
-      - name: Restore the ${{ matrix.arch }} OpenSSL and libplist
-        if: matrix.arch
+      # Each Mac's OpenSSL and libplist: built from the source native/deps.sh pins, for macOS 13, kept between runs.
+      - name: Restore the ${{ matrix.deps }} OpenSSL and libplist
+        if: matrix.deps
         id: deps
         uses: actions/cache@v4
         with:
-          path: .build/deps-${{ matrix.arch }}
-          key: mac-deps-${{ matrix.arch }}-${{ matrix.os }}-${{ hashFiles('native/deps.sh') }}
-      - name: Build the ${{ matrix.arch }} OpenSSL and libplist
-        if: matrix.arch && steps.deps.outputs.cache-hit != 'true'
+          path: .build/deps-${{ matrix.deps }}
+          key: mac-deps-${{ matrix.deps }}-${{ matrix.os }}-${{ hashFiles('native/deps.sh') }}
+      - name: Build the ${{ matrix.deps }} OpenSSL and libplist
+        if: matrix.deps && steps.deps.outputs.cache-hit != 'true'
         timeout-minutes: 20
-        run: native/deps.sh ${{ matrix.arch }} .build/deps-${{ matrix.arch }}
+        run: native/deps.sh ${{ matrix.deps }} .build/deps-${{ matrix.deps }}
 
       # The Windows helpers: the receiver is built with MSYS2's MinGW and links OpenSSL and libplist statically; the
       # helper (C#) with the .NET 8 SDK. FFmpeg only makes the stream the decoder test feeds.
@@ -201,8 +201,8 @@ jobs:
           MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
           # only a build that is published names the release tag as where the receiver's source is (scripts/receiver.ts)
           MANINA_RELEASE: ${{ needs.preflight.outputs.publish }}
-          # the Intel Mac's helpers, built on Apple Silicon with the libraries above (scripts/build.ts)
-          MANINA_CROSS_DEPS: ${{ matrix.arch && format('{0}/.build/deps-{1}', github.workspace, matrix.arch) || '' }}
+          # the Mac helpers, built with the libraries above (scripts/build.ts); the Intel Mac's on Apple Silicon
+          MANINA_MAC_DEPS: ${{ matrix.deps && format('{0}/.build/deps-{1}', github.workspace, matrix.deps) || '' }}
         run: bun scripts/build.ts ${{ matrix.target }}
       # The same in the MSYS2 shell, whose compilers native/build.sh builds the receiver with.
       - name: Build
@@ -223,6 +223,21 @@ jobs:
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: bun test packages/core/test/airplay.test.ts packages/core/test/video.test.ts
+
+      # Every Mac program in the archive runs on macOS 13: none asks for the runner's newer macOS.
+      - name: Check the oldest macOS
+        if: runner.os == 'macOS'
+        run: |
+          dir="$RUNNER_TEMP/minos-check"
+          rm -rf "$dir" && mkdir -p "$dir"
+          tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.tar.gz" -C "$dir"
+          cd "$dir/manina-${{ matrix.target }}"
+          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+            minos="$(otool -l "$program" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')"
+            echo "$program: macOS $minos"
+            [[ "$minos" == 13.0 ]] || { echo "::error::$program asks for macOS $minos, not 13.0"; exit 1; }
+          done
+          plutil -extract LSMinimumSystemVersion raw native/Manina.app/Contents/Info.plist | grep -qx 13.0
 
       - name: Try the program
         env:

@@ -108,7 +108,12 @@ install_ended() {
 main() {
   say "Anonymous Manina stats include install type and result, command names, tasks and device checks, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off."
   case "$(uname -s)" in
-    Darwin) os=darwin ;;
+    Darwin)
+      os=darwin
+      # The program (Bun) and its helpers run on macOS 13 Ventura and later.
+      macos=$(sw_vers -productVersion 2>/dev/null || echo 0)
+      [ "${macos%%.*}" -ge 13 ] 2>/dev/null || fail "Manina needs macOS 13 (Ventura) or later, and this Mac has macOS $macos: update it under System Settings → General → Software Update"
+      ;;
     Linux) os=linux ;;
     *) fail "this installer is for macOS and Linux; on Windows, in PowerShell: irm https://manina.ai/install.ps1 | iex (or npm i -g manina, or https://github.com/Manina-AI/manina/releases)" ;;
   esac

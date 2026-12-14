@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mac: Manina runs on macOS 13 Ventura and later again. Each release's Mac programs were built to ask for the macOS
+  of the Mac that built them (15), so a Mac on macOS 14 could not run them, though nothing in them needs 15. They are
+  now built for 13 (the program, the AirPlay receiver and Manina.app with its OpenSSL and libplist), and the release
+  fails if one asks for more. The installer and `npm i -g manina` say on an older Mac that it needs macOS 13.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped

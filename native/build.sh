@@ -27,15 +27,22 @@ out=.build/native
 # A changed patch needs a fresh source tree.
 revision=$({ command -v shasum >/dev/null && shasum -a 256 || sha256sum; } < native/airplay/peer.patch | cut -c1-12)
 tree=".build/airplay-$revision"
-# Another architecture than this Mac's: its own output and tree, and the compilers told which.
 cmake_args=() cc_args=() swift_args=()
-if [ "$system" = macos ] && [ "${ARCH:-$(uname -m)}" != "$(uname -m)" ]; then
-    [ -n "${DEPS:-}" ] || { echo "ARCH=$ARCH needs DEPS: OpenSSL and libplist built for $ARCH (native/deps.sh)"; exit 1; }
-    minos="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}"
-    out=".build/native-$ARCH" tree="$tree-$ARCH"
-    cmake_args=(-DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET="$minos")
-    cc_args=(-arch "$ARCH" -mmacosx-version-min="$minos")
-    swift_args=(-target "$ARCH-apple-macos$minos")
+if [ "$system" = macos ]; then
+    # The oldest macOS the helpers run on, whatever this Mac's own is: 13, as for the manina program itself (Bun's).
+    # Built on a newer Mac, they would ask for that one (the release once asked for macOS 15 this way).
+    minos="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
+    arch="${ARCH:-$(uname -m)}"
+    cmake_args=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$minos")
+    cc_args=(-mmacosx-version-min="$minos")
+    swift_args=(-target "$arch-apple-macos$minos")
+    # Another architecture than this Mac's: its own output and tree, and the compilers told which.
+    if [ "$arch" != "$(uname -m)" ]; then
+        [ -n "${DEPS:-}" ] || { echo "ARCH=$ARCH needs DEPS: OpenSSL and libplist built for $ARCH (native/deps.sh)"; exit 1; }
+        out=".build/native-$ARCH" tree="$tree-$ARCH"
+        cmake_args+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH")
+        cc_args+=(-arch "$ARCH")
+    fi
 fi
 mkdir -p "$out"
 if [ "$system" = macos ] && [ -n "${DEPS:-}" ]; then
