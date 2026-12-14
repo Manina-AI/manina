@@ -990,3 +990,12 @@ test("an unsure tap for a step the person wrote is made where the model also fin
   expect(await tries({ x: 272, y: 1104 })).toEqual(["done", ["tap 270 1100"]])
   expect(await tries({ x: 60, y: 200 })).toEqual(["needs", []])
 })
+
+// On our test phone: General in iOS Settings under its floating Search bar; the tap changed nothing and the actor said done.
+test("a tap at the bottom edge that changes nothing is followed by a scroll up, and the step is tried again", async () => {
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 2 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap General", point: { x: 270, y: 1100 }, present_prob: 0.99 })), locate: nowhere }
+  const { device, did } = phone()
+  await run({ actor }, device, { goal: "Open General", steps: "Tap General", maxSteps: 3 })
+  expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
+})
