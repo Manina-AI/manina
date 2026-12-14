@@ -16,6 +16,17 @@ const archive = name + (system === 'windows' ? '.zip' : '.tar.gz');
 const releases = process.env.MANINA_RELEASE_URL || `https://github.com/Manina-AI/manina/releases/download/v${version}`;
 const home = process.env.MANINA_INSTALL_DIR || path.join(os.homedir(), '.manina', 'versions', version);
 const program = path.join(home, name, system === 'windows' ? 'manina.exe' : 'manina');
+// The oldest macOS Manina runs on (MACOS_MIN in packages/core/src/version.ts): said before anything is downloaded,
+// rather than the program failing to load.
+const MACOS_MIN = 13;
+
+/** This Mac's macOS when it is older than MACOS_MIN; nothing otherwise, or when sw_vers cannot say. */
+function oldMacos() {
+  if (system !== 'darwin') return undefined;
+  const found = spawnSync('sw_vers', ['-productVersion'], { encoding: 'utf8' });
+  const macos = (found.stdout || '').trim();
+  return /^\d+(\.\d+)*$/.test(macos) && Number.parseInt(macos, 10) < MACOS_MIN ? macos : undefined;
+}
 
 async function get(file) {
   const res = await fetch(`${releases}/${file}`, { redirect: 'follow' });
@@ -44,6 +55,11 @@ async function install() {
 (async () => {
   if (!system || !['arm64', 'x64'].includes(process.arch) || (system === 'windows' && process.arch !== 'x64')) {
     console.error(`manina: no build for ${process.platform}/${process.arch} (macOS and Linux on arm64 and x64, Windows on x64).`);
+    process.exit(1);
+  }
+  const macos = oldMacos();
+  if (macos) {
+    console.error(`manina: Manina needs macOS ${MACOS_MIN} or later; this Mac has macOS ${macos}. Update macOS (System Preferences → Software Update), then run manina again.`);
     process.exit(1);
   }
   if (!fs.existsSync(program)) await install();

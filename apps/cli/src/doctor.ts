@@ -1,7 +1,7 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
-import { ADB_NOT_FOUND, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
+import { ADB_NOT_FOUND, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, MACOS_MIN, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
@@ -88,9 +88,30 @@ export async function versionCheck(o: Parameters<typeof newerRelease>[0] & { tim
   return { check: { name: "version", ok: true, saw: answered ? `${VERSION}, the newest` : `${VERSION}; could not ask GitHub for the newest` } }
 }
 
+/** This Mac's macOS (sw_vers), or nothing on another system or when it cannot be read. */
+function macosVersion(): string | undefined {
+  if (process.platform !== "darwin") return undefined
+  const found = Bun.spawnSync(["/usr/bin/sw_vers", "-productVersion"], { stdout: "pipe", stderr: "ignore" })
+  return (found.exitCode === 0 && found.stdout.toString().trim()) || undefined
+}
+
+/** On a Mac, its macOS against the oldest Manina runs on (MACOS_MIN): one line of the version check. */
+export function macosCheck(productVersion = macosVersion()): Check | undefined {
+  if (!productVersion) return undefined
+  if (Number.parseInt(productVersion, 10) >= MACOS_MIN) return { name: "version", ok: true, saw: `macOS ${productVersion} (Manina needs macOS ${MACOS_MIN} or later)` }
+  return {
+    name: "version",
+    ok: false,
+    saw: `Manina needs macOS ${MACOS_MIN} or later; this Mac has macOS ${productVersion}`,
+    next: "update macOS: System Preferences → Software Update",
+  }
+}
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
 export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string, version = () => versionCheck()): Promise<number> {
   const [checks, latest] = await Promise.all([diagnose(connectTo, chosen), version()])
+  const macos = macosCheck()
+  if (macos) checks.push(macos)
   if (latest) checks.push(latest.check)
   const failed = checks.some((c) => !c.ok && !c.optional)
   stat("doctor_ended", doctorStat(checks, !failed))
