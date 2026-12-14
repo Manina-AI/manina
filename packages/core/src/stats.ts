@@ -335,6 +335,8 @@ export const EVENTS = {
      */
     pointer_not_found: number,
     pointer_gave_up: number,
+    /** iPhone: of the times the pointer was not seen, those it was nowhere on the picture (not seen elsewhere either). */
+    pointer_nowhere: number,
     /**
      * iPhone: whether the pointer's travel was this phone's (measured, or set by hand), and where it came from:
      * measured (`auto`), measured only approximately (`approx`: taps correct the rest), set by hand, still the default
@@ -379,6 +381,11 @@ export const EVENTS = {
    * default, never measured or measuring failed (`calibration`). Once per task or command.
    */
   uncalibrated: { when: word(["run", "tap"]), calibration: word(["failed", "default"]) },
+  /**
+   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) clicked without its pointer seen on the place:
+   * not seen, and whether it was nowhere on the picture; or still off after the last correction. Only taps that missed.
+   */
+  tap_unconfirmed: { pointer: word(["not_seen", "nowhere", "still_off"]), calibrated: boolean },
   /** When and how the person steps in while a task runs, at which step. */
   run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
   /** The Manina account signed in on this computer (from the command line, the interface or the page). */

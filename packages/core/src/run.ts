@@ -124,6 +124,8 @@ export interface RunStats {
   /** iPhone: times the pointer was not found on the screen to correct its aim, and times correcting it gave up. */
   pointer_not_found: number
   pointer_gave_up: number
+  /** iPhone: of the times it was not found, those with no pointer anywhere on the picture. */
+  pointer_nowhere: number
   replans: number
   /** Times the planner checked the screen against the goal (before done, or going back and forth or past the plan), and of them, times it was not done. */
   done_checks: number
@@ -665,7 +667,7 @@ class Loop {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
     steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, unchanged: 0, taps_unchanged: 0,
-    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0,
+    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, pointer_nowhere: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0,
   }
   /** How long each step took. */
   private stepMs: number[] = []
@@ -733,6 +735,7 @@ class Loop {
             if (aim && target.aim) {
               this.counts.pointer_not_found += target.aim.notFound - aim.notFound
               this.counts.pointer_gave_up += target.aim.gaveUp - aim.gaveUp
+              this.counts.pointer_nowhere += target.aim.nowhere - aim.nowhere
             }
           }
         }
