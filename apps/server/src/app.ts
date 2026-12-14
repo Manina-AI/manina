@@ -492,7 +492,10 @@ export function createApp(options: AppOptions) {
     const { line, phone } = inputBody.parse(await jsonBody(c))
     const name = phones.named(iphoneOf(phone))
     using held = await runs.hold({ id: iphoneId(name) })
-    await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line)
+    // A line the keyboard and pointer do not take ("unknown command", a number out of range) is the caller's.
+    await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line).catch((error) => {
+      throw error instanceof InputError ? coded(error, "input_invalid", "iphone.input") : error
+    })
     return c.json({ ok: true })
   })
 

@@ -2,7 +2,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, ActRequest, Screen } from "@manina/contracts"
-import { codingAgent, stat, writePrivate } from "@manina/core"
+import { coded, codingAgent, stat, writePrivate } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -142,7 +142,7 @@ export async function wait(api: Connection, out: Output, args: string[], poll = 
   const started = performance.now()
   const deadline = started + seconds * 1000
   const signal = AbortSignal.timeout(Math.ceil(seconds * 1000))
-  const timeout = () => new Error(`after ${seconds} s the screen did not confirm that ${quoted(label)} ${gone ? "disappeared" : "appeared"}: look with \`manina screen FILE --text\` or wait longer with --timeout`)
+  const timeout = () => coded(new Error(`after ${seconds} s the screen did not confirm that ${quoted(label)} ${gone ? "disappeared" : "appeared"}: look with \`manina screen FILE --text\` or wait longer with --timeout`), "timeout", "cli")
   let chosen = a.value("phone")
   for (;;) {
     if (performance.now() >= deadline) throw timeout()
