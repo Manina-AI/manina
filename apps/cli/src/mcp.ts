@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { MODES } from "@manina/contracts"
-import { stat, VERSION, writePrivate } from "@manina/core"
+import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
 import { ran } from "./ran.ts"
@@ -382,8 +382,9 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
     }
     // Tapped at the bottom edge and nothing changed: the thing is under a bar that floats over the page (on our test
     // phone, General in iOS Settings under its Search bar). The page is scrolled up once and the model finds it again.
+    // Not for a key of a keypad (=, 7): a calculator does not scroll.
     const at = out.data as { y?: number; on_screen?: boolean } | undefined
-    if (!scrolled && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
+    if (!scrolled && !keypadKey(what) && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
       await Bun.sleep(1000)
       if (alike((await readSeen(given, command))?.text, before.text)) {
         // A quarter of the screen: a whole swipe takes it up under the title bar, where the model finds it less well.
