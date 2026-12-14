@@ -476,8 +476,39 @@ const MAX_CHECKS = 3
  * (`disputed`), and the run's step limit bounds them all the same.
  */
 const MAX_DONE_CHECKS = 30
-/** A step that names a key: a quoted label of three characters at most. */
-const KEY = /["“「'][^"“”「」']{1,3}["”」']/
+/**
+ * A step that names a key: a quoted label of three characters at most, or a tap of a calculator's key written bare
+ * ("Tap 7", "Press ×", "点 AC"). On our test phone the planner wrote "Tap 1" ... "Tap =" bare, the plan was not done
+ * in order, and the actor tapped "2" before "1": 21 for 123 × 45.
+ */
+const KEY = /["“「'][^"“”「」']{1,3}["”」']|^(?:tap|press|click|hit|点击?|按)\s*(?:on\s+)?(?:the\s+)?(?:\d{1,3}|[^\p{L}\p{N}\s"“”「」']{1,3}|AC|C)(?:\s+(?:key|button))?[.。]?$/iu
+/** The keys of a line that taps several ("Tap 1, 2, 3", "Tap 1, 2, 3, ×, 4, 5, then =", 依次点"1"、"2"): each bare or quoted. */
+const KEYS = /^(?:then\s+)?(?:tap|press|click|hit|enter|依次点击?|点击?|按)\s*(?:on\s+)?(?:the\s+)?(?:keys?\s+)?(.+?)(?:\s+(?:keys|buttons|in (?:that|this) order|in order))?[.。]?$/i
+const ONE_KEY = /^(?:["“「']([^"“”「」']{1,3})["”」']|(\d|[^\p{L}\p{N}\s"“”「」']{1,3}|AC|C))$/u
+
+/**
+ * A plan with each line that taps several keys written as one line a key, in order ("Tap 1, 2, 3" is "Tap 1",
+ * "Tap 2", "Tap 3"), each with the line's tag. On our test phone, shown "Tap 1, 2, 3, ×, 4, 5, then =", the actor
+ * tapped "2" and "1" for it and went on to the next line; one key a line, the plan is done in order (`KEY`, `dueIn`).
+ */
+export function keysApart(plan: Tagged): Tagged {
+  const lines = planLines(plan.plan)
+  const split = lines.map((line) => {
+    const items = KEYS.exec(line.trim())?.[1]?.split(/\s*(?:[,，、;；]\s*(?:and\s+|then\s+|再|然后)?|\s+(?:and|then)\s+|然后|再)\s*/)
+    if (!items || items.length < 2) return [line]
+    const keys = items.map((item) => ONE_KEY.exec(item.trim()))
+    if (!keys.every(Boolean)) return [line]
+    const verb = /[\u4e00-\u9fff]/.test(line) ? "点" : "Tap "
+    return keys.map((key) => verb + key![0])
+  })
+  if (split.every((parts) => parts.length === 1)) return plan
+  const at = split.flatMap((parts, i) => parts.map(() => i))
+  return Object.freeze({
+    plan: formatPlan(split.flat()),
+    written: Object.freeze(at.map((i) => plan.written[i] ?? lines[i]!)),
+    risks: Object.freeze(at.map((i) => plan.risks[i])),
+  })
+}
 /** A step that taps the keyboard's key that searches, goes or makes a new line (not one that sends, which is asked about first, nor one that hides the keyboard). */
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
@@ -982,7 +1013,7 @@ class Loop {
     const answer = await this.askPlanner(shot, ask)
     // A chat planner is shown the screen only when it checks: the plan it writes otherwise is from the goal alone.
     if (answer && (ask.kind === "check" ? this.brain.planner?.sees : this.brain.planner?.plansSeeing)) this.plannedAt = this.acted
-    return answer ? readRisks(answer) : undefined
+    return answer ? keysApart(readRisks(answer)) : undefined
   }
 
   private async askPlanner(shot: Shot, ask: Ask): Promise<string> {

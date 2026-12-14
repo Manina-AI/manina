@@ -6,6 +6,9 @@
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
   it four times and ended as needs); the pointer is now moved onto it first: 9 in 10 with the same pointer travel.
+- Runs: a plan's keys are pressed one at a time in order when the planner writes several on one line ("Tap 1, 2, 3,
+  ×, 4, 5, then =") or writes them bare ("Tap 1"), not only quoted. On our test phone the actor, free to pick among
+  such lines, pressed "2" then "1" and the calculator showed 21 for 123 × 45.
 
 ## 0.2.18 · 2026-12-14
 

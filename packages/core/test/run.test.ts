@@ -776,6 +776,19 @@ test("iPhone: a plan with two steps of the same words is done in order, one step
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "TAP", "TAP", "DONE"])
 })
 
+// On our test phone: the planner wrote "Tap 1, 2, 3, ×, 4, 5, then =" as one line, or each key bare ("Tap 1"), and
+// the actor, free to choose among them, tapped "2" then "1": the sum was not the one asked for.
+test("keys written several to a line, or bare, are done one key at a time in order", async () => {
+  const { device, did } = phone(true, "iphone")
+  const shown: string[] = []
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7\n2. Tap ×\n3. Tap 2, 4, then =") }
+  const result = await run({ actor, planner }, device, { goal: "37 x 24", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(shown).toEqual(["1. Tap 3", "1. Tap 7", "1. Tap ×", "1. Tap 2", "1. Tap 4", "1. Tap ="])
+  expect(did).toHaveLength(6)
+})
+
 // On our test 13 Pro: three "Swipe up" lines before Tap "System Services", done one each, swiped past the row and,
 // short of it, tapped the back button for it, round and round to max_steps.
 test("iPhone: swipes that scroll to a row the next step taps by name are left to the actor, shown the whole plan", async () => {
