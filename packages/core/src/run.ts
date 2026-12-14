@@ -17,7 +17,7 @@ import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { ocr, sameText, textReader } from "./device/view.ts"
-import type { ActionKind, AdbCommand, ErrorClass, FailureCode, Stage } from "./stats.ts"
+import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
@@ -1007,7 +1007,7 @@ class Loop {
         this.end("stopped", "stopped")
         return false
       }
-      this.note(`going on with the default pointer travel: a tap is made only where the pointer is seen on the place. ${(error as Error).message}`)
+      this.note(`going on with the default pointer travel: a tap is made only where the pointer is seen on the place, and one that is not is planned another way. ${(error as Error).message}`)
     }
     return true
   }
@@ -2142,6 +2142,13 @@ class Loop {
       }
     } catch (error) {
       if (error instanceof UnsupportedError) return this.handBack(`${answer.op} ${text}`, step, couldNot(error))
+      // An iPhone whose travel could not be measured taps nothing where its pointer is not seen (over an icon, say):
+      // the step is not done, and the planner writes another way (OPEN the app) or the person is asked.
+      if (d.kind === "tap" && codeOf(error)?.code === "pointer_unseen") {
+        this.fail(step)
+        this.note("the phone couldn't: " + (error as Error).message)
+        return this.handBack((error as Error).message, step, couldNot(error))
+      }
       throw error
     }
     return true

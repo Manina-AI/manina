@@ -4,9 +4,10 @@
 
 - iPhone: an iPhone whose pointer travel is not measured yet is measured before a task where the screen is, then on
   the Home Screen, three tries in all (the task then starts from the Home Screen). It was one try where the screen
-  was, and a carousel there (a mini program's banner) failed it. When no try works, the task goes on, but a tap
-  aimed with another iPhone's travel clicks only where the pointer is seen on the place; else nothing is tapped and
-  the error says `manina iphone pointer NAME measure`. On a 17 Pro Max, that travel put taps 93–149 units off.
+  was, and a carousel there (a mini program's banner) failed it. Once measuring failed, a tap aimed with another
+  iPhone's travel clicks only where the pointer is seen on the place; else nothing is tapped: a task plans another way
+  or asks you, and `manina tap` says `manina iphone pointer NAME measure`. On a 17 Pro Max, that travel put taps
+  93–149 units off.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped

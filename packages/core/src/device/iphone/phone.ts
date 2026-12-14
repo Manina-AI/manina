@@ -1742,15 +1742,16 @@ export class IPhone implements Device {
   }
 
   /**
-   * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. With a travel of
-   * this phone's, clicked where the aim ends, the pointer seen or not (over an icon it may not show). With the default
-   * travel still (measuring failed), another iPhone's travel lands the pointer up to 150 units off where the picture
-   * cannot correct it (on a 17 Pro Max): clicked only once a look shows the pointer on the place.
+   * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. Clicked where the
+   * aim ends, the pointer seen or not (over an icon it may not show); but once measuring was tried and failed, with
+   * the default travel still, another iPhone's travel lands the pointer up to 150 units off where the picture cannot
+   * correct it (on a 17 Pro Max): clicked only once a look shows the pointer on the place. Never measured (on a PC at
+   * the Home Screen, `measureIfDue` waits), it clicks as before.
    */
   async tap(x: number, y: number): Promise<void> {
     const at = await this.thousandths(x, y)
     if (!this.inCheck && !this.calibrating) await this.measureIfDue()
-    if (this.calibrating || this.travelNow().from !== "default") return this.tapAt(...at)
+    if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at)
     if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
     await this.input("click")
   }

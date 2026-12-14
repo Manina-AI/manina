@@ -696,8 +696,8 @@ export function createApp(options: AppOptions) {
     }
     if (body.op === "tap") {
       const at = toFrame(body.x!, body.y!, ...(await size()))
-      // Coordinate taps intentionally send the click even if the pointer blends into an icon (with the iPhone's own
-      // travel: with the default one still, `IPhone.tap` refuses instead).
+      // Coordinate taps intentionally send the click even if the pointer blends into an icon (but on an iPhone whose
+      // measuring failed, with the default travel still, `IPhone.tap` refuses instead).
       // Warn for this tap only. Silence does not imply the destination app changed state.
       const aim = device.aim
       const was = aim && { ...aim }

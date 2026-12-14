@@ -353,9 +353,11 @@ runs on two phones go at once and two on one phone do not.
   `manina iphone pointer NAME measure` goes to the Home Screen first, three tries. A measurement made by itself gives
   up after `MEASURE_BUDGET` (30 s) and, failed, is not tried again for `MEASURE_AGAIN` (10 min). A tap or a move
   measures it when due (where the screen is) and goes on with what it had when that fails, trying again at a later
-  command, three times at most while the server runs (the note is in `manina iphone pointer`). With the default
-  travel still, a task's tap or a coordinate `tap` clicks only once a look shows the pointer on the place, and else
-  taps nothing and gives the measure command: on a 17 Pro Max the default first aim was 93–149 units off. `manina iphone pointer
+  command, three times at most while the server runs (the note is in `manina iphone pointer`). Once measuring failed,
+  with the default travel still, a task's tap or a coordinate `tap` clicks only once a look shows the pointer on the
+  place, and else taps nothing (`pointer_unseen`, with the measure command; a task plans another way or asks the
+  person): on a 17 Pro Max the default first aim was 93–149 units off. Never measured yet (on a PC at the Home
+  Screen, where it waits), a tap clicks as before. `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
   or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
