@@ -86,7 +86,7 @@ export const TOOLS: Tool[] = [
   {
     name: "run",
     title: "Run a whole task on the phone",
-    description: "The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route (\"Open Settings\", \"Tap General\", \"Tap About\"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Its answer also has the text it saw on the way, so a run that scrolls (\"Scroll down to the end of the alarm list\") reads the whole list. Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.",
+    description: "The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route (\"Open Settings\", \"Tap General\", \"Tap About\"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Its answer also has the text it saw on the way: to read or count a list, add the step \"Scroll down to the end of the list\", or the run may stop at what the first screen shows. Write one action per line: \"Tap 1\", \"Tap 2\", not \"Tap 1, 2, then =\". Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.",
     inputSchema: schema({
       goal: { type: "string", description: "The task in plain words with its end state, e.g. \"Turn on Wi-Fi and see it connected\" (at most 1000 characters)." },
       steps: { type: "string", description: "Your own steps, one action per line (e.g. \"Open Settings\", \"tap Wi-Fi\", type \"hello\"), done instead of Manina's plan. Omit to let Manina plan." },
@@ -99,9 +99,9 @@ export const TOOLS: Tool[] = [
   {
     name: "find_tap",
     title: "Tap a thing described in words",
-    description: "The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several (\"the second result\", \"Send next to the message field\"). Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: call it again with scroll: true for a thing further down a list or page, or go back. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).",
+    description: "The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several (\"the second result\", \"Send next to the message field\"). Several things, one per line, are tapped in order in one call (the keys of a number on a keypad: \"1\", \"2\", \"×\"...), stopping at the first one not found. Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: call it again with scroll: true for a thing further down a list or page, or go back. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).",
     inputSchema: schema({
-      what: { type: "string", description: "The one thing, in words that pick it out: label, kind, colour or place, e.g. \"the search field at the top\", \"the blue Continue button\", \"the Settings app icon\"." },
+      what: { type: "string", description: "The thing, in words that pick it out (several, one per line, are tapped in order): label, kind, colour or place, e.g. \"the search field at the top\", \"the blue Continue button\", \"the Settings app icon\"." },
       scroll: { type: "boolean", description: "true: when it is not on the screen, scroll down and look again, until it is found or the page ends (default false). For a list or a page, not the Home Screen." },
     }, ["what"]),
     annotations: acting,
@@ -334,21 +334,9 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
   // While a run goes, its screens are read along the way: the text it scrolled past comes back with its answer.
   const passed = tool.name === "run" ? watch(given, command, () => out.lines.length > 0) : undefined
   try {
-    let code = await command(argv, out)
-    let scrolled = 0
-    // find_tap with scroll: what is not on the screen is looked for further down, by the model again.
-    for (; tool.name === "find_tap" && given.scroll === true && code === 0 && (out.data as { on_screen?: boolean })?.on_screen === false && scrolled < SCROLLS; scrolled++) {
-      const before = (await readText(given, command))?.join("\n")
-      await command(["swipe", "up", ...phone(given)], quiet())
-      if ((await readText(given, command))?.join("\n") === before) {
-        out.text += " · the page did not move: the end of it"
-        break
-      }
-      out = new Kept(onLine)
-      code = await command(argv, out)
-    }
-    if (scrolled) out.text += ` · scrolled down ${scrolled} time${scrolled > 1 ? "s" : ""}`
-    if (scrolled === SCROLLS && (out.data as { on_screen?: boolean })?.on_screen === false) out.text += ` (it stops after ${SCROLLS}; call it again to go on)`
+    let code: number
+    if (tool.name === "find_tap") ({ code, out } = await findTaps(given, command))
+    else code = await command(argv, out)
     const seenOnTheWay = passed ? await passed.stop() : ""
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
@@ -364,6 +352,45 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     void passed?.stop()
     for (const made of [file, stepsFile]) if (made) rmSync(made, { force: true })
   }
+}
+
+/**
+ * find_tap: each line of what found by the model and tapped, in order (a number on a keypad, a few rows), each
+ * looked for further down the page with scroll. It stops at the first one not tapped: the rest is not tapped.
+ */
+async function findTaps(given: Input, command: Command): Promise<{ code: number; out: Kept }> {
+  const targets = get(given, "what", "string", true)!.split("\n").map((line) => line.trim()).filter(Boolean)
+  const said: string[] = []
+  let out = new Kept()
+  let code = 0
+  for (const [i, what] of targets.entries()) {
+    const argv = ["find", "--tap", ...phone(given), "--", what]
+    out = new Kept()
+    code = await command(argv, out)
+    let scrolled = 0
+    // With scroll: what is not on the screen is looked for further down, by the model again.
+    for (; given.scroll === true && code === 0 && (out.data as { on_screen?: boolean })?.on_screen === false && scrolled < SCROLLS; scrolled++) {
+      const before = (await readText(given, command))?.join("\n")
+      await command(["swipe", "up", ...phone(given)], quiet())
+      if ((await readText(given, command))?.join("\n") === before) {
+        out.text += " · the page did not move: the end of it"
+        break
+      }
+      out = new Kept()
+      code = await command(argv, out)
+    }
+    if (scrolled) out.text += ` · scrolled down ${scrolled} time${scrolled > 1 ? "s" : ""}`
+    if (scrolled === SCROLLS && (out.data as { on_screen?: boolean })?.on_screen === false) out.text += ` (it stops after ${SCROLLS}; call it again to go on)`
+    said.push(targets.length > 1 ? `${what}: ${out.error ?? out.text}` : out.text)
+    const tapped = code === 0 && out.error === undefined && (out.data as { on_screen?: boolean })?.on_screen !== false
+    if (!tapped) {
+      if (i < targets.length - 1) said.push(`stopped there: ${targets.slice(i + 1).join(", ")} not tapped`)
+      break
+    }
+  }
+  if (targets.length > 1) out.text = said.join("\n")
+  if (targets.length > 1 && out.error !== undefined) out.error = said.join("\n")
+  return { code, out }
 }
 
 /** How many times find_tap with scroll swipes down before it stops: far past a long settings page. */
