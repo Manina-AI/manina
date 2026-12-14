@@ -355,9 +355,97 @@ jobs:
           path: dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.*
           if-no-files-found: error
 
+  # Both Mac archives on the oldest macOS GitHub has runners for, 14 (none for 13 any more): each program in them loads
+  # and runs there (dyld does not refuse a program built for a newer macOS, it fails on the first symbol the system
+  # lacks, so only running them shows it), the installer installs, and the installer and the npm launcher refuse an
+  # older macOS before downloading anything. The Intel Mac's runs under Rosetta.
+  oldest_macos:
+    name: Try ${{ matrix.target }} on macOS 14
+    needs: [preflight, build]
+    if: contains(needs.preflight.outputs.targets, 'darwin-')
+    runs-on: macos-14
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+          - target: darwin-x64
+            arch: x86_64
+    defaults:
+      run:
+        shell: bash
+    env:
+      MANINA_CONFIG_DIR: ${{ github.workspace }}/../oldest-config
+      DO_NOT_TRACK: 1
+      MANINA_NO_UPDATE_CHECK: 1
+      RUN: ${{ matrix.arch && format('arch -{0}', matrix.arch) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: oldest
+      - if: matrix.arch
+        name: Rosetta
+        run: arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Run the programs
+        working-directory: oldest
+        run: |
+          sw_vers
+          tar -xzf manina-${{ matrix.target }}.tar.gz
+          cd manina-${{ matrix.target }}
+          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+            echo "$program: $(vtool -show-build "$program" | awk '$1 == "minos" { print "minos " $2 }')"
+          done
+          $RUN ./manina --version
+          # Vision's text recognition, in the helper
+          $RUN native/Manina.app/Contents/MacOS/manina-helper ocr "$GITHUB_WORKSPACE/assets/logo.png"
+          echo
+          # The receiver with no arguments says how it is used by exiting 2; one that does not load aborts.
+          status=0; $RUN native/receiver || status=$?
+          [[ "$status" == 2 ]] || { echo "::error::native/receiver exited $status"; exit 1; }
+          # The doctor starts the server; no phone here, so it fails, but says this Mac's macOS is enough.
+          $RUN ./manina doctor --json > doctor.json || true
+          cat doctor.json
+          jq -e '.data.checks | any(.name == "version" and .ok and (.saw | startswith("macOS 14")))' doctor.json
+          $RUN ./manina serve --stop
+      # The AirPlay handshake against this archive's receiver.
+      - name: Test the receiver
+        env:
+          MANINA_NATIVE: ${{ github.workspace }}/oldest/manina-${{ matrix.target }}/native
+        run: bun test packages/core/test/airplay.test.ts
+      - name: Try the installer and the npm launcher
+        env:
+          MANINA_RELEASE_URL: http://127.0.0.1:8767
+          MANINA_INSTALL_DIR: ${{ runner.temp }}/npm-install
+        run: |
+          (cd oldest && shasum -a 256 manina-${{ matrix.target }}.tar.gz > SHA256SUMS && exec python3 -m http.server 8767 --bind 127.0.0.1) &
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8767/SHA256SUMS && break; sleep 1; done
+          export HOME="$RUNNER_TEMP/oldest-home"
+          mkdir -p "$HOME"
+          $RUN sh install.sh
+          "$HOME/.local/bin/manina" version
+          # An older macOS, as sw_vers would say it: refused before anything is downloaded.
+          mkdir -p "$RUNNER_TEMP/old-macos"
+          printf '#!/bin/sh\necho 12.7.6\n' > "$RUNNER_TEMP/old-macos/sw_vers"
+          chmod +x "$RUNNER_TEMP/old-macos/sw_vers"
+          for installer in "sh install.sh" "node npm/bin/manina.js version"; do
+            status=0
+            HOME="$RUNNER_TEMP/old-home" MANINA_INSTALL_DIR="$RUNNER_TEMP/old-npm" PATH="$RUNNER_TEMP/old-macos:$PATH" $installer > said.txt 2>&1 || status=$?
+            cat said.txt
+            [[ "$status" == 1 ]] && grep -q "Manina needs macOS 13 or later; this Mac has macOS 12.7.6" said.txt
+            [[ ! -e "$RUNNER_TEMP/old-home/.manina/versions" && ! -e "$RUNNER_TEMP/old-npm" ]]
+          done
+          kill %1 || true
+
   release:
     name: Publish the GitHub release
-    needs: [preflight, check, build]
+    needs: [preflight, check, build, oldest_macos]
     if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
