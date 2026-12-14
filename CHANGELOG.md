@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Android without the video stream (an old phone, or a computer with no decoder): a run that opens an app the table of
+  known apps does not have looks for it among the phone's package names ("Test Feed" is ai.test.feed, "Instagram"
+  com.instagram.android) instead of saying "not supported on this phone". Seen on a Mi Note on Android 6.
 - Linux: `manina` opens when the computer has a proxy set (`http_proxy`, as a desktop's or a company network's proxy
   setting puts there for every program). The command reached its own server on 127.0.0.1 through the proxy, which
   could not reach it, and every first `manina`, `manina devices` or `manina doctor` ended after 10 seconds with "the
