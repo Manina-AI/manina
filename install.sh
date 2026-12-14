@@ -117,6 +117,15 @@ main() {
     x86_64 | amd64) arch=x64 ;;
     *) fail "there is no build of Manina for $(uname -m) (arm64 and x64 only)" ;;
   esac
+  # The oldest macOS Manina runs on (MACOS_MIN in packages/core/src/version.ts): said before anything is downloaded,
+  # rather than the program failing to load when it is tried.
+  if [ "$os" = darwin ]; then
+    macos=$(sw_vers -productVersion 2>/dev/null || true)
+    case "$macos" in
+      "" | *[!0-9.]* | .*) ;;
+      *) [ "${macos%%.*}" -ge 13 ] || fail "Manina needs macOS 13 or later; this Mac has macOS $macos. Update macOS (System Settings > General > Software Update), then run this again." ;;
+    esac
+  fi
   name="manina-$os-$arch"
   archive="$name.tar.gz"
 

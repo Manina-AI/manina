@@ -2,10 +2,10 @@
 # Build what the AirPlay receiver links statically on a Mac, OpenSSL and libplist, from their source at the versions
 # pinned here, for one architecture (arm64 or x86_64), into a prefix:
 #   native/deps.sh x86_64 .build/deps-x86_64
-# Then ARCH=x86_64 DEPS=.build/deps-x86_64 native/build.sh links them. This is how the release builds the Intel Mac's
-# helpers on an Apple Silicon Mac, with no Intel bottles from Homebrew; it caches the prefix by this file. Needs the
-# Xcode Command Line Tools, Perl and the network. MACOSX_DEPLOYMENT_TARGET defaults to this Mac's macOS (major.0), as
-# for the helpers.
+# Then ARCH=x86_64 DEPS=.build/deps-x86_64 native/build.sh links them. The release builds both Macs' this way, for
+# its oldest macOS (MACOSX_DEPLOYMENT_TARGET): Homebrew's bottles are built for the Mac they are installed on, and it
+# has no Intel ones. It caches the prefix by this file. Needs the Xcode Command Line Tools, Perl and the network.
+# MACOSX_DEPLOYMENT_TARGET defaults to this Mac's macOS (major.0), as for the helpers.
 set -eu
 OPENSSL=4.1.1
 OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
