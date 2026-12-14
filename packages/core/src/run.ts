@@ -425,6 +425,27 @@ export function homeForbidden(goal: string): boolean {
   return NO_HOME.test(goal)
 }
 
+/**
+ * A step that presses a key of a keypad ("Tap \"=\"", "Press 7", "Tap the × key", "点击等号"): a key at the bottom of
+ * a calculator changes the screen a little (a digit is 0.3-1.2% of it) and the page never scrolls, so a press that
+ * seems to change nothing is no row under a floating bar (on our test phone, repeated = taps on a calculator were
+ * each followed by a scroll up). A key is a name of one or two signs or digits, or a key's own word.
+ */
+export function keypadKey(step: string): boolean {
+  const name = step
+    .normalize("NFKC")
+    .replace(/^\d+\.\s*/, "")
+    .trim()
+    .replace(/^(?:tap|press|click|hit|(?:点击?|按下?|轻点))\s*(?:on\s+)?(?:the\s+)?/i, "")
+    .replace(/\s*(?:key|button|sign|键|按钮|号)?\s*[.。]?$/i, "")
+    .replace(/^["'“”‘’「『(]|["'“”‘’」』)]$/g, "")
+    .trim()
+  if (KEY_WORD.test(name) || /^(?:AC|CE|DEL)$/i.test(name)) return true
+  return name.length > 0 && [...name].length <= 2 && !/\p{L}{2}/u.test(name)
+}
+/** A key named by its word: equals, plus, 等于. */
+const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|division|percent|backspace|delete|decimal(?: point)?|clear|等于?|加|减|乘|除|删除|退格|清除|小数点)$/i
+
 export function noOpStep(step: string): boolean {
   const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
   return NO_OP.test(text) && !THEN.test(text)
@@ -695,6 +716,11 @@ class Loop {
   private spot?: { x: number; y: number }
   /** The last tap was at the bottom edge and left the page as it was: the next action scrolls the page up. */
   private covered = false
+  /**
+   * The scroll up `covered` made moved nothing: the page does not scroll (a calculator's keypad), and a tap at its
+   * bottom edge is not followed by one again in this run.
+   */
+  private coveredStill: "no" | "swiped" | "still" = "no"
   /**
    * Taps in a row at one place, each leaving the page as it was (the pointer's own circle and a blinking cursor still
    * change a few pixels, so `repeats` does not see them), and that place.
@@ -1283,7 +1309,9 @@ class Loop {
       // A tap at the bottom edge that left the page as it was: the row is under a bar that floats over the page (on
       // our test phone, General in iOS Settings under its Search bar; the actor then said done, or tapped it five
       // times). The next action scrolls the page up, once a screen, and the actor taps the row where it is then.
-      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe)
+      // Not a key of a keypad, nor once the scroll it made moved nothing.
+      if (this.coveredStill === "swiped") this.coveredStill = this.action.action === "swipe" && !this.changed ? "still" : "no"
+      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !keypadKey(this.forLine))
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1450,6 +1478,7 @@ class Loop {
     this.ownAhead = this.ownPlan(shown) && no - 1 > this.ownAt
     if (this.covered) {
       this.covered = false
+      this.coveredStill = "swiped"
       this.tried.swipe = true
       this.note("the tap at the bottom edge changed nothing: scrolling the page up")
       decision = { kind: "swipe", direction: "up" }
