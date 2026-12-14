@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.19 · 2026-12-15
 
 - Runs: a step that opens an app Manina has no list of ("Open TikTok", in steps of your own or the planner's) opens
   it by the name the step gives. It asked the planner for the name again, and handed the step back whenever the
@@ -39,6 +39,25 @@
   `server.log`, not just the file's path. The usage stats tell a command that failed this way, or because the
   config folder could not be made or written, the disk was full, or another system error, apart from other failures
   (codes only, never a path or a message).
+- MCP: scrolling and going back go through Manina's model too. `run` returns the text it passed on the way (a step
+  "Scroll down to the end of the alarm list" brings back the whole list), and `find_tap` takes `scroll: true`: when
+  the thing is not on the screen it scrolls down and looks again, up to 10 times. On our test 13 Pro an agent with
+  only the Manina MCP server counted the alarms right (it had said 4 of about 83) without swiping by itself.
+- Runs and `find_tap`: a row under a bar that floats at the bottom of the screen (Settings' General row under the
+  Search bar) is scrolled up a little and tapped again when the first tap changes nothing. On our test 13 Pro, "Tap
+  General" from the top of Settings: 0 of 2 before, 2 of 2 now; `find_tap "General row"` 0 of 2, now 3 of 3.
+- Runs: a tap that opened a page the check found not the goal is not made again from the same screen. The planner is
+  asked once for another way; if the run comes back to it, it ends as needs ("Manina keeps opening the same thing")
+  instead of running to `--max-steps`. On our test phone, Settings left on a search for Bluetooth no longer reopens
+  Privacy & Security > Bluetooth.
+- Runs: clearing a search field ("the clear (x) button") or a calculator's entry ("Tap AC to clear", "Clear the
+  display") is no longer refused as a delete. "Clear History", "Empty Trash" and the like are still left to you.
+- `manina iphone pair`: when the pairing window closes because Manina may not use this computer's Bluetooth, or it is
+  off or not started, the last line says so and where to turn it on, instead of saying to tap the computer on the
+  iPhone again.
+- Usage stats (`docs/data.md`): a `manina wait` that ran out counts as `timeout`, and an `iphone input` line the
+  keyboard and pointer do not take as `input_invalid`, not as `other`; a pairing window closed for Bluetooth counts
+  as the reason it closed, not `not_paired`.
 
 ## 0.2.18 · 2026-12-14
 
