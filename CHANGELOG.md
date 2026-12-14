@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Linux: `manina` opens when the computer has a proxy set (`http_proxy`, as a desktop's or a company network's proxy
+  setting puts there for every program). The command reached its own server on 127.0.0.1 through the proxy, which
+  could not reach it, and every first `manina`, `manina devices` or `manina doctor` ended after 10 seconds with "the
+  manina server did not start". This computer's own addresses now never go through a proxy, on every system.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
