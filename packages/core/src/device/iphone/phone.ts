@@ -507,6 +507,8 @@ export class IPhone implements Device {
   private pictureLag = 100
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
+  /** This computer's clipboard, where Universal Clipboard carries it to the phone (the host's `clipboard`: a Mac). */
+  private clipboard?: (text: string) => () => void
   /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
   private placed = new Set<string>()
   /** Of those, the ones taken by a guess: the text is said to be typed but not confirmed. */
@@ -523,6 +525,7 @@ export class IPhone implements Device {
     this.helper = nativePath(host.helper)
     this.pictureLag = host.pictureLag
     this.pc = Boolean(host.pc)
+    this.clipboard = host.clipboard
     readByPc(this.pc)
     const receiver = nativePath(host.receiver)
     this.saved = loadIphone(name)
@@ -753,6 +756,8 @@ export class IPhone implements Device {
     this.pairingUntil = Date.now() + PAIRING_MS
     if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
+    // A pairing Windows still holds for this phone, which the phone has lost, makes Windows drop the new one silently.
+    this.radio.unpair(this.ownDevices().filter((id) => !this.radio.listens(id)), "pair")
     this.radio.accept(true)
     this.lookAround(true)
     if (!(this.saved.phoneIp && this.mirroring)) this.air.admit("any")
@@ -770,6 +775,12 @@ export class IPhone implements Device {
     }, 2000)
     this.pairingTimer = setTimeout(() => this.closeWindow(), PAIRING_MS)
     this.pairingTimer.unref()
+  }
+
+  /** The Bluetooth devices this phone has, is checking, or had when it was forgotten. */
+  private ownDevices(): string[] {
+    const former = Object.entries(readFile().former).filter(([, name]) => name === this.saved.name).map(([device]) => device)
+    return [...new Set([this.saved.owner, this.saved.pending, ...former].filter((id): id is string => Boolean(id)))]
   }
 
   /** The window is over: only the phone's own device and address are let in. A name that got no phone is let go. */
@@ -824,7 +835,7 @@ export class IPhone implements Device {
 
   /**
    * Forget the phone: nobody is let in until `pair`. The pairing records in the Mac's and the phone's Bluetooth
-   * settings stay, and its device is remembered as this name's: it is never taken as another phone's. Beside other
+   * settings stay (a Windows PC's own is removed), and its device is remembered as this name's: it is never taken as another phone's. Beside other
    * paired phones, it is no longer one of them (`gone`: its receiver stops); the first one keeps its identity in
    * iphone.json, another is taken out of it.
    */
@@ -838,6 +849,8 @@ export class IPhone implements Device {
     this.checkNote = ""
     const others = loadAll().some((p) => p.name !== this.saved.name && (p.owner || p.pending))
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
+    // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
+    this.radio.unpair(devices, "forget")
     this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()
@@ -1780,6 +1793,7 @@ export class IPhone implements Device {
       back: (signal) => this.goBack(undefined, signal),
       home: (signal) => this.home(signal),
       type: (text) => this.type(text),
+      paste: (text) => this.paste(text),
     }
   }
 
@@ -2329,6 +2343,112 @@ export class IPhone implements Device {
     }
   }
 
+  /**
+   * Text put into the focused field through the clipboard (`manina paste`): on this Mac's clipboard, which Universal
+   * Clipboard carries to the phone, then Cmd+V on the keyboard, and read back as typing is. The phone takes the Mac's
+   * clipboard only some seconds after it was set: on an iPhone 17 Pro Max (2026-12-11, its app's own Paste button) a
+   * paste soon after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
+   */
+  /**
+   * The end of a failed text: what is on the phone's clipboard is not known, so not the app's Paste. From a Mac,
+   * `manina paste` puts the part not typed there first: told only "do not paste", an agent never used it.
+   */
+  private unpasted(): string {
+    return this.clipboard ? `${UNPASTED}; \`manina paste "TEXT"\` puts in, through this Mac's clipboard, only the part that was not typed` : UNPASTED
+  }
+
+  async paste(text: string): Promise<string | undefined> {
+    if (!this.clipboard) throw coded(new InputError(`paste goes through Universal Clipboard, which carries text to an iPhone from a Mac only: from ${THIS_COMPUTER}, use \`manina type\``), "unsupported", "iphone.type")
+    // Not measured meanwhile (`measureIfDue`): the pointer's travel is measured on the Home Screen, and the field would lose the focus.
+    this.typing = true
+    try {
+      return await this.pasteText(text.replace(/\r\n?/g, "\n").normalize("NFC"))
+    } finally {
+      this.typing = false
+    }
+  }
+
+  private async pasteText(text: string): Promise<string | undefined> {
+    logLine(`pasting ${[...text].length} characters`)
+    const before = await this.read()
+    const up = keyboardUp(before)
+    const seen = (tokens: Token[]) => inField(tokens, text) === "seen" || (/^[\x00-\x7f]*$/.test(text) && asciiSeen(tokens, text))
+    // Text the screen showed before the paste (a chat with the same address) says nothing of what Cmd+V put in.
+    const already = seen(before)
+    const putBack = this.clipboard!(text)
+    let tokens: Token[] = []
+    try {
+      await Bun.sleep(PASTE_WAIT)
+      await this.input("key cmd+v")
+      // Answered while the text is still on the Mac's clipboard: allowed after it was put back, the old one went in.
+      await this.allowPaste((tokens) => !already && seen(tokens))
+      for (let look = 0; look < 2; look++) {
+        await Bun.sleep(600)
+        tokens = await this.read()
+        if (!already && seen(tokens)) return undefined
+      }
+    } finally {
+      // The person's own Cmd+V on the Mac gets what they copied, not this text.
+      try {
+        putBack()
+      } catch (error) {
+        logLine(`pasting: this Mac's clipboard not put back: ${error instanceof Error ? error.message : error}`)
+      }
+    }
+    const shown = tokens.map((t) => t.text).join("")
+    const some = runs(text).pieces.some(([kind, piece]) => (kind === "han" || (kind === "latin" && piece.length > 2)) && readAs(piece).test(shown))
+    logLine(`pasting: not read back${already ? ", on the screen before" : some ? ", part of it read" : ""}${up ? "" : ", no keyboard seen"}`)
+    if (already) return `pasted "${text}", not confirmed: the screen showed it before the paste too. Look at the field with \`manina screen\`, and correct it if it is not the text`
+    if (!some && !up) throw coded(new InputError(NO_FOCUS.replace("type again", "paste again")), "no_focus", "iphone.type")
+    const reads = fieldReads(tokens, text)?.text
+    const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
+    if (some) return note
+    throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, and now and then more time (paste again). If iOS's paste alert is still on the screen, tap Don't Allow Paste. Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
+  }
+
+  /**
+   * iOS asks before it pastes from another device on a keyboard's Cmd+V: "“Spotlight” would like to paste from
+   * “…MacBook Pro”", with Allow Paste and Don't Allow Paste (on our test 13 Pro every time, in Spotlight and Safari's
+   * address bar; Apple's apps have no setting for it). The screen is looked at for that alert for about 3 s, until the
+   * text is read in place without it (`pasted`), and its Allow Paste tapped where a picture shows the pointer on it, as
+   * `tap --text` does. The grey pointer on the alert's grey buttons was not seen there 3 times in 3 (our test 13 Pro),
+   * so with the pointer's travel measured it is clicked there all the same: the read-back says whether the text went
+   * in, and a click beside it is never said to be ok. With the default travel it is not clicked, and says so.
+   */
+  private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<void> {
+    for (let look = 0; look < PASTE_ALERT_LOOKS; look++) {
+      const frame = await this.frame()
+      const tokens = await this.textOn(frame)
+      const button = allowPasteButton(tokens)
+      if (!button) {
+        if (pasted(tokens)) return
+        await Bun.sleep(500)
+        continue
+      }
+      const { width, height } = await new Bun.Image(frame).metadata()
+      const box = { left: button.left * width, top: button.top * height, right: button.right * width, bottom: button.bottom * height }
+      logLine(`pasting: iOS asks whether to allow it; Allow Paste at ${button.left.toFixed(2)},${button.top.toFixed(2)}`)
+      try {
+        await this.tapConfirmed((box.left + box.right) / 2, (box.top + box.bottom) / 2, [width, height], undefined, async (shown, [x, y]) => {
+          // The button still the one there, and the pointer on it (a quarter of its height above or below counts).
+          const still = allowPasteButton(await this.textOn(shown))
+          const slack = (box.bottom - box.top) / 4
+          if (!still || x < still.left * width || x > still.right * width || y < still.top * height - slack || y > still.bottom * height + slack) {
+            throw new InputError("the pointer was not seen on Allow Paste")
+          }
+        }, box)
+      } catch (error) {
+        const calibration = this.calibration()
+        logLine(`pasting: Allow Paste not confirmed under the pointer (${error instanceof Error ? error.message : error}), travel ${calibration}`)
+        if (calibration === "default" || calibration === "failed") {
+          throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: this iPhone's pointer travel is not measured (\`manina iphone pointer ${this.saved.name} measure\`). Tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), "pointer_unseen", "iphone.type")
+        }
+        await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
+      }
+      return
+    }
+  }
+
   private async typeText(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
@@ -2481,7 +2601,7 @@ export class IPhone implements Device {
           if (!this.placed.has(taken) && !inText(tokens) && !inText(await this.readSharp())) {
             logLine(`typing: ${taken} taken but not read above y ${(top - 0.09).toFixed(2)}: ${tokens.filter((t) => t.bottom < top).map((t) => `${t.text}@${t.bottom.toFixed(2)}`).join(" ")}`)
             await this.input("key esc")
-            throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+            throw coded(new InputError(`chose "${taken}" from the candidates, but it did not show in the text afterwards: look at the field with \`manina screen\` and type what is missing. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
           }
           taken = undefined
         }
@@ -2548,7 +2668,7 @@ export class IPhone implements Device {
         if (!found) found = await this.fromPanel(tokens, [...wanted][0]!)
         if (!found) {
           await this.input("key esc") // nothing half-typed stays in the field
-          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts. ${UNPASTED}`), "candidate_not_found", "iphone.type")
+          throw coded(new InputError(`no candidate starts "${wanted}" (saw: ${bar.map((c) => c.text).join(" ") || "none"}): look at the field with \`manina screen\`, and type what is missing in shorter parts. ${this.unpasted()}`), "candidate_not_found", "iphone.type")
         }
         // Space takes the first candidate. Right then Return did once, but in the Spotlight field of our test
         // phone (iOS 26) Return put in the letters keyed instead ("zhangwei" for 张伟). After a candidate was
@@ -2574,7 +2694,7 @@ export class IPhone implements Device {
             await Bun.sleep(500)
             if ((await this.read()).some((t) => /^(部首|笔画|词频)$/.test(t.text.trim()))) {
               await this.input("key esc")
-              throw coded(new InputError(`"${found.token.text}" was not taken from the panel of candidates: look at the field with \`manina screen\`, and type what is missing. ${UNPASTED}`), "candidate_not_found", "iphone.type")
+              throw coded(new InputError(`"${found.token.text}" was not taken from the panel of candidates: look at the field with \`manina screen\`, and type what is missing. ${this.unpasted()}`), "candidate_not_found", "iphone.type")
             }
           }
         }
@@ -2652,7 +2772,7 @@ export class IPhone implements Device {
       held = inField(strip, text, this.placed)
       if (!held) reads = fieldReads(strip, text)?.text ?? reads
     }
-    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${UNPASTED}`), "typed_not_seen", "iphone.type")
+    if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
     if (!held) {
       logLine(`typing: "${text}" not read in order on one line${reads === undefined ? "" : `; the field reads "${reads}"`}`)
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
@@ -2929,7 +3049,39 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
   return { text: line.map((t) => t.text.trim()).join(" "), top: Math.min(...line.map((t) => t.top)), bottom: Math.max(...line.map((t) => t.bottom)) }
 }
 
-/** Said with a failed text: typing failed, and what is on the clipboard is not known, so pasting is no way round it. */
+/** How many times, half a second apart, the screen is looked at for iOS's Allow Paste alert after Cmd+V: about 3 s. */
+const PASTE_ALERT_LOOKS = 6
+
+/**
+ * The Allow Paste button of iOS's alert before a paste from another device (允许粘贴 in Chinese), never Don't Allow
+ * Paste (不允许粘贴): pieces read next to each other on one line, run together. A Mac reads a word a piece ("Allow",
+ * "Paste" on our test 13 Pro), and a piece standing alone was never the button.
+ */
+export function allowPasteButton(tokens: Token[]): Token | undefined {
+  const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "")
+  const next = (a: Token, b: Token) => b.left - a.right < 1.5 * (a.bottom - a.top)
+  const found: Token[] = []
+  for (const line of linesOf(tokens)) {
+    for (let i = 0; i < line.length; i++) {
+      const before = line[i - 1]
+      if (before && next(before, line[i]!) && /(don['’]?t|不)$/.test(plain(before.text))) continue
+      let text = ""
+      for (let j = i; j < line.length && (j === i || next(line[j - 1]!, line[j]!)) && text.length < 10; j++) {
+        text += plain(line[j]!.text)
+        if (text !== "allowpaste" && text !== "允许粘贴") continue
+        const run = line.slice(i, j + 1)
+        found.push({ text: line.slice(i, j + 1).map((t) => t.text).join(" "), left: Math.min(...run.map((t) => t.left)), top: Math.min(...run.map((t) => t.top)), right: Math.max(...run.map((t) => t.right)), bottom: Math.max(...run.map((t) => t.bottom)) })
+        break
+      }
+    }
+  }
+  return found.length === 1 ? found[0] : undefined
+}
+
+/** How long after this Mac's clipboard is set the phone is given before Cmd+V, in ms: it has the Mac's clipboard by then. */
+const PASTE_WAIT = 6500
+
+/** Said with a failed text: typing failed, and what is on the clipboard is not known, so tapping Paste is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
 
 /** A keyboard on the screen: one with letters (any language), or the pad of digits a number field brings up. */

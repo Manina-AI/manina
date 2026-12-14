@@ -715,7 +715,11 @@ export function createApp(options: AppOptions) {
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()
-    else {
+    else if (body.op === "paste") {
+      if (!device.paste) throw coded(new InputError("paste is for an iPhone driven from a Mac: on Android, `manina type` puts any text in"), "unsupported", "server")
+      const note = await device.paste(body.text)
+      if (note) return c.json({ ok: true, phone, note })
+    } else {
       const note = await device.type(body.text)
       if (note) return c.json({ ok: true, phone, note })
     }

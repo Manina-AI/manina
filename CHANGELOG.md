@@ -6,6 +6,15 @@
   on this computer only, and `manina intents run NAME --phase P --set key=value` does them one by one, with Manina's
   model finding each target. A tap whose check is not seen is done again, up to 3 times; inputs are checked before
   anything is done; a `final` tap runs only within 15 minutes after the approval phase was done, and only once.
+- Runs: a key of a calculator's keypad on its bottom row (0, =) is not taken for a row under a floating bar, and the
+  page is not scrolled up after it. The digit it adds changes so little of the screen that the press looked like one
+  that did nothing. On our test iPhone, "Calculate 1250 / 25" scrolled up 7 times in 3 runs; now 0 in 6.
+- iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
+  in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
+  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on an
+  iPhone 17 Pro Max), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
+  back as `type` does, and puts back the text the Mac's clipboard held. From Windows, and on Android, it is refused.
+  On a Mac, a `type` that fails says to paste the part it did not put in this way.
 - Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
   tapped again unless the plan names it in more steps, or the plan is written again. Where everything the plan adds
   was added, the run ends as done when the screen shows the goal; else as needs, saying to check what was added. On
@@ -18,6 +27,13 @@
   is never typed before the run is at it (something done for the line before it changed the screen), one the model
   passes over is typed first, and one that finds no field focused taps the field once more and types again. An app
   already in front counts as opened.
+- iPhone `manina push` when the link opens in Chrome: a tap on the download bar's "Save…" that opened nothing (the
+  pointer stopped just below it) ended the push with 'its "Save in" sheet did not show Files'. "Save…" is now found
+  and tapped again, up to 4 times, until Chrome's sheet comes.
+- iPhone from a Windows PC: an iPhone that had lost its pairing with the PC could not pair again while Windows kept
+  its own half (the iPhone's Pair did nothing, with no prompt on the PC). `manina iphone pair` now removes that old
+  pairing for a phone that does not listen, and so does the helper when the phone keeps linking and dropping;
+  `manina iphone forget` removes it too, and `manina doctor` says when one was found.
 
 ## 0.2.19 · 2026-12-15
 

@@ -91,6 +91,26 @@ export const macos: Host = {
 
   appPath: () => startedFromApp(),
 
+  clipboard(text) {
+    // pbcopy and pbpaste use the locale's encoding, and a server started by launchd has no locale: Chinese would go on
+    // the clipboard as other characters.
+    const env = { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" }
+    const copy = (text: string) => {
+      const done = Bun.spawnSync(["/usr/bin/pbcopy"], { stdin: Buffer.from(text), env })
+      if (done.exitCode !== 0) throw new Error(`this Mac's clipboard could not be set: ${done.stderr.toString().trim() || `pbcopy exited ${done.exitCode}`}`)
+    }
+    // Only text is put back: pbpaste gives nothing for a picture, which is left replaced.
+    const held = Bun.spawnSync(["/usr/bin/pbpaste"], { env })
+    const before = held.exitCode === 0 ? held.stdout.toString() : ""
+    // Universal Clipboard carries the clipboard only from a Mac someone used lately: on our test Mac, idle 75 min, the
+    // phone pasted its own old clipboard. The person is said to be active for the 10 s the phone is given to take it.
+    Bun.spawn(["/usr/bin/caffeinate", "-u", "-t", "10"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref()
+    copy(text)
+    return () => {
+      if (before) copy(before)
+    }
+  },
+
   openSettings(pane) {
     Bun.spawn(["/usr/bin/open", PANES[pane]], { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
     if (pane !== "accessibility") return

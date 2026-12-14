@@ -414,6 +414,9 @@ export const actBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
   z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
+  // iPhone from a Mac: through this Mac's clipboard and Universal Clipboard, then Cmd+V. Refused elsewhere (422,
+  // `unsupported`).
+  z.object({ op: z.literal("paste"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
 ])
 export type ActRequest = z.infer<typeof actBody>
 export interface Acted {

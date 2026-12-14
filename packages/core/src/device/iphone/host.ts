@@ -27,6 +27,12 @@ export interface Host {
    * made for that (`readByPc`, and in phone.ts where `pc` is asked) are taken on it alone.
    */
   pc?: boolean
+  /**
+   * The helper takes `unpair`: it removes the computer's own Bluetooth pairing with a phone. Windows keeps one the
+   * iPhone has lost, and then drops the iPhone's new pairing without a word, so it is removed as a window opens for
+   * a phone that does not listen, and when the phone is forgotten. A Mac has none to remove.
+   */
+  unpairs?: boolean
   /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
   lanAddress(): string | undefined
   /**
@@ -45,6 +51,12 @@ export interface Host {
   openSettings?(pane: SettingsPane): void
   /** Where the app this was started from is: the one to allow under Accessibility. */
   appPath?(): string | undefined
+  /**
+   * Put text on this computer's clipboard, for Universal Clipboard to carry to an iPhone signed in to the same Apple
+   * ID (`manina paste`); returns what puts back the text it held before. A Mac only: no other computer's clipboard
+   * reaches an iPhone.
+   */
+  clipboard?(text: string): () => void
 }
 
 /** What a host's pairing follower may ask of the radio. */

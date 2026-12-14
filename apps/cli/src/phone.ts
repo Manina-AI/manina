@@ -9,7 +9,7 @@ import type { Output } from "./output.ts"
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
 // No model is asked anything by these commands.
 
-export const PHONE_COMMANDS = ["screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait"] as const
+export const PHONE_COMMANDS = ["screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait"] as const
 
 const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   screen: "manina screen [FILE] [--text] [--phone P]",
@@ -20,6 +20,7 @@ const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   back: "manina back [--phone P]",
   home: "manina home [--phone P]",
   type: 'manina type "TEXT" [--phone P]',
+  paste: 'manina paste "TEXT" [--phone P]',
   wait: 'manina wait "TEXT" [--gone] [--timeout SECONDS] [--phone P]',
 }
 
@@ -102,7 +103,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     body = { op: command, phone: chosen }
   } else {
     if (a.rest.length === 0) throw new UsageError(usage)
-    body = { op: "type", text: a.rest.join(" "), phone: chosen }
+    body = { op: command === "paste" ? "paste" : "type", text: a.rest.join(" "), phone: chosen }
   }
   const done = await api.post<Acted>("/phones/act", body)
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
