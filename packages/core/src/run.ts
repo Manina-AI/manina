@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { InvalidAnswerError, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -17,7 +17,7 @@ import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { ocr, sameText, textReader } from "./device/view.ts"
-import type { ActionKind, AdbCommand, ErrorClass, FailureCode, Stage } from "./stats.ts"
+import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
@@ -527,6 +527,9 @@ export function keysApart(plan: Tagged): Tagged {
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
+/** A step of the person's own that presses a key of the keyboard: "Press Enter", "按回车". */
+const PRESS_KEY = /^(?:press|hit)\s+(?:the\s+)?(?:enter|return|search|go|delete|backspace)\b|^按\s*(?:下\s*)?(?:回车|换行|搜索|删除|退格)/i
+const keyLine = (line: string) => KEYBOARD_KEY.test(line) || PRESS_KEY.test(line)
 /** A step that taps a row by its name, in quotes, four characters or more (a key's are three at most, `KEY`). */
 const FIND_ROW = /(?:tap|click|open|select|choose|点击?|打开|选择?|进入)\s*(?:on\s+)?(?:the\s+)?["“「'][^"“”「」']{4,}["”」']/i
 /** The op of the way a line of the plan names for a swipe. */
@@ -626,6 +629,16 @@ class Loop {
   private ownTextOff = false
   /** Lines whose text `typed` gave once, and every line with the same text: it gives none of them again. */
   private ownTyped = new Set<number>()
+  /**
+   * The line of the person's own steps the run is at (0 first): the one after the furthest line something was done
+   * on the phone for, with the screen changed after it. `ownActed`: the line the last step did something for, or -1.
+   */
+  private ownAt = 0
+  private ownActed = -1
+  /** The line of the person's own steps this step does, as ownLine chose it; -1: none of theirs in particular. */
+  private ownDoing = -1
+  /** This step is for a line of the person's own past the one the run is at: no text is typed for it. */
+  private ownAhead = false
   /** The texts typed in this run. */
   private typedTexts = new Set<string>()
   /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
@@ -1216,6 +1229,10 @@ class Loop {
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     const nothing = this.changed && this.action?.action === "swipe" && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
+    // An app opened counts though the screen stayed: it was in front already (on our test iPhone, Safari reopened on
+    // the same page, and "Open Safari" was done again and again).
+    if (this.ownActed >= 0 && (this.changed || this.action?.action === "open")) this.ownAt = Math.max(this.ownAt, this.ownActed + 1)
+    this.ownActed = -1
     if (this.action) this.unmoved = nothing ? this.unmoved + 1 : 0
     if (this.changed) this.tried = { back: false, replan: false, swipe: false }
     // Each screen another page than the last but about the same as the one before it: going back and forth. About:
@@ -1385,9 +1402,9 @@ class Loop {
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(shown.plan)
-    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
-    const at = Math.min(no, lines.length) - 1
-    const line = lines[at] ?? ""
+    let no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
+    let at = Math.min(no, lines.length) - 1
+    let line = lines[at] ?? ""
     // A swipe for a step that is a swipe, in a plan the planner wrote from this very screen with nothing done since:
     // the planner, which sees the screen, asks for it, and it is made whatever the actor's confidence, once a screen.
     // (On a real Android phone, 我的设备 with the version below the fold: the planner wrote "swipe up" at each look,
@@ -1404,6 +1421,19 @@ class Loop {
     const toEnd = answer.op.startsWith("SWIPE_") && TO_END.test(line)
     const atEnd = toEnd && this.action?.action === "swipe" && !this.changed && this.acted > 0
     let decision: Decision = atEnd ? { kind: "done" } : told || toEnd ? decide(answer, 0) : decide(answer)
+    // The person's own steps: a line other than the one chosen, or the chosen line done its own way (see ownLine).
+    const mine = this.ownLine(no - 1, decision, shown)
+    this.ownDoing = mine
+    if (mine >= 0) {
+      const target = this.ownSteps[mine]!
+      if (mine !== no - 1) this.note(`your step "${target}" comes first: doing it`)
+      const done = await this.doLine(target, shot)
+      ;[no, at, line, decision] = [mine + 1, mine, target, done.decision]
+      answer = { ...answer, op: done.op, step: `step ${no}`, stepText: target, point: done.point ?? null }
+      step.op = done.op
+      step.text = target
+    }
+    this.ownAhead = this.ownPlan(shown) && no - 1 > this.ownAt
     if (this.covered) {
       this.covered = false
       this.tried.swipe = true
@@ -1573,7 +1603,74 @@ class Loop {
     this.forLine = line
     const did = this.action?.action
     this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line)) || (did === "swipe" && SWIPE.test(line))
+    if (this.ownPlan(shown) && no >= 1 && no <= this.ownSteps.length && (step.by === "you" || (did && did !== "wait"))) this.ownActed = no - 1
     return more
+  }
+
+  /** `shown` is the person's own steps, as they wrote them (a message sent while it runs may have changed the plan). */
+  private ownPlan(shown: Tagged): boolean {
+    return this.own && planLines(shown.plan).join("\n") === this.ownSteps.join("\n")
+  }
+
+  /**
+   * With the person's own steps, the line (0 first) this step does in place of what the actor chose for line `i`, or
+   * -1 to go on as chosen. Text is typed only for a line that is only text to type (typedText), and only when the run
+   * is at that line (`ownAt`: something done for the line before it changed the screen); a field with no focus is the
+   * phone's to say (no_focus).
+   * - Chosen past a line to type that the run is at and that is not typed yet: that line is typed first (on the real
+   *   phone, Maps: "Press Enter" with the line typing "Starbucks" passed over).
+   * - A TYPE, or an unsure action for a line to type, past the line the run is at: that line is done (on the real
+   *   phone, Safari: the line typing "hummingbird" chosen before Safari was open).
+   * - A TYPE, or an unsure action, for the line to type the run is at: it is typed, however unsure the actor is.
+   * - A TYPE for a line that taps, presses a key or opens an app: that line's tap, key or app (on the real phone,
+   *   Settings: TYPE at 0.04 for "Tap General", with no text to type, ended the run). So too an OPEN for a line that
+   *   names no app, and a KEY for one that names no key ("open the app (Tap General)" ended a run).
+   */
+  private ownLine(i: number, decision: Decision, shown: Tagged): number {
+    const lines = this.ownSteps
+    if (!this.ownPlan(shown) || !(i >= 0 && i < lines.length) || decision.kind === "done") return -1
+    if (decision.kind === "handback" && decision.reason !== "unsure") return -1
+    const at = Math.min(this.ownAt, lines.length - 1)
+    if (i > at && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
+    const line = lines[i]!
+    const toType = Boolean(typedText(line))
+    const typing = decision.kind === "type" || (decision.kind === "handback" && toType)
+    // An op that takes what the line does not give: an app to open, a key to press.
+    const misfit = (decision.kind === "open" && !appFromStep(line) && !namedApp(line)) || (decision.kind === "key" && !keyLine(line))
+    if (!typing && !misfit) return -1
+    if (i > at) return at
+    return toType && (this.ownTyped.has(i) || this.ownTextOff) ? -1 : i
+  }
+
+  /** The person's line `line`, a tap on a field, done once more on a new look at the screen: whether it was tapped. */
+  private async focusAgain(line: string): Promise<boolean> {
+    try {
+      const shot = await makeShot(await this.device.frame(this.o.signal))
+      const done = await this.doLine(line, shot)
+      if (done.decision.kind !== "tap") return false
+      this.note(`no field had the focus: "${line}" once more`)
+      await this.device.tap(...toDevice(shot, done.decision.x, done.decision.y), this.o.signal)
+      this.record(tapAction(done.decision.x, done.decision.y, shot.width, shot.height))
+      await this.settle()
+      return true
+    } catch (error) {
+      if (this.stopped) throw error
+      return false
+    }
+  }
+
+  /** What doing the person's own line `line` is: its text typed, its app opened, its key pressed, or its target tapped where the model finds it. */
+  private async doLine(line: string, shot: Shot): Promise<{ decision: Decision; op: string; point?: { x: number; y: number } }> {
+    if (typedText(line)) return { decision: { kind: "type" }, op: "TYPE" }
+    if (appFromStep(line) || namedApp(line)) return { decision: { kind: "open" }, op: "OPEN" }
+    if (keyLine(line)) return { decision: { kind: "key" }, op: "KEY" }
+    try {
+      const got = await this.brain.actor.locate({ shot, text: line, runId: this.result.id, signal: this.o.signal })
+      if (got.on_screen && got.present_prob >= 0.5) return { decision: { kind: "tap", x: got.point.x, y: got.point.y }, op: "TAP", point: got.point }
+    } catch (error) {
+      if (this.stopped) throw error
+    }
+    return { decision: { kind: "handback", reason: "offscreen" }, op: "TAP" }
   }
 
   /**
@@ -2011,10 +2108,10 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that).
+      // and the next frame shows that). Not for a line of the person's own the run has not reached (ownAhead).
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
-      else if (quoted) {
+      else if (quoted && !this.ownAhead) {
         this.ownTextOff = true
         if (!(await this.typeQuoted(quoted, step, signal)).failed) return true
       }
@@ -2027,8 +2124,14 @@ class Loop {
       // needed after it: the run either asks, which latches, or ends.)
       const own = this.typed(answer)
       if (own) {
-        const typing = await this.typeQuoted(own, step, signal)
+        let typing = await this.typeQuoted(own, step, signal)
         if (!typing.failed) return true
+        // No field had the focus: the line before (the tap on the field) missed it. It is done once more, and the
+        // text typed again (on our test iPhone, Maps: "Tap the search field" grew the sheet, and no keyboard came up).
+        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.ownSteps[this.ownDoing - 1]!))) {
+          typing = await this.typeQuoted(own, step, signal)
+          if (!typing.failed) return true
+        }
         step.value = own // what was tried, kept as main's TYPE path keeps it when its write fails or the run stops
         if (this.stopped) throw typing.error
         // The phone's own words: an Error's message, or a string it rejected with; nothing for false or 0.
@@ -2190,24 +2293,21 @@ class Loop {
   }
 
   /**
-   * On a TYPE, the text the person's own step types, only when the step is certain:
-   * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
+   * On a TYPE, the text the person's own step types, only for the line this step does (`ownDoing`, see ownLine: a
+   * line that is only text to type, which the run is at), however unsure the actor is of the TYPE, and only when:
    * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
-   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText);
    * - nothing in this run could have put that text on the phone yet: main's quoted-text fallback never tried to
    *   type, the person was never asked anything (ownTextOff; after a write of its own failed, the run asks or ends),
    *   and no line with that text was given before (ownTyped).
    * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
-   * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
-   * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
+   * file's line, never from the plan (a file with no line of its own has the goal for its plan).
    * The text given counts as tried, whether the phone then types it or fails: a failed write may still have landed.
    * Lines count as having the same text only when their texts are equal, case and all: "Tea" is not "tea".
    */
   private typed(answer: ActResult): string {
-    if (this.ownTextOff || answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""
+    if (this.ownTextOff || answer.fromPlan || answer.stepFromPlan || this.ownDoing < 0) return ""
     const lines = this.ownSteps
-    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
-    const text = no >= 1 && no <= lines.length && !this.ownTyped.has(no - 1) ? typedText(lines[no - 1]!) : ""
+    const text = this.ownTyped.has(this.ownDoing) ? "" : typedText(lines[this.ownDoing] ?? "")
     if (text) lines.forEach((line, i) => typedText(line) === text && this.ownTyped.add(i))
     return text
   }
