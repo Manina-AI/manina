@@ -1,8 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.18 · 2026-12-14
 
+- MCP: Manina's own model comes first. `run` and a new `find_tap` (tap one thing described in words) lead the tool
+  list and end with the screen's text, `screen` answers with the text on the screen (the picture when asked for, or
+  when no text could be read), and `tap` at x, y is the fallback. An agent given only a goal acts through Manina's
+  model instead of tapping places it read off a picture.
 - Android: when adb is missing, the message gives the one command that installs it on this computer (Homebrew on a Mac, winget on Windows, the distribution's package on Linux) beside `manina android setup`, and says to restart the server after.
+- Sign-in: Google and Apple sign-ins renew through manina.ai only, as email and GitHub sign-ins already do, so a
+  computer that cannot reach `securetoken.googleapis.com` stays signed in. A sign-in saved by an older version
+  switches once, on its next renewal that still reaches Google; if the switch fails, the Google sign-in goes on
+  working and the next renewal tries again. One that can no longer reach Google says to run `manina login` once.
+- README: a link to the page for language models (`/llm`) and a five-line `locate` quick start.
+- The sign-in renewal check asks manina.ai's home page whether it can be reached. It asked a route that takes POST
+  only, so every check came back 404.
+- Usage stats (`docs/data.md`): a pairing that ends with this computer's Bluetooth unusable or still starting is no
+  longer counted as Bluetooth turned off (`bluetooth_starting`, `bluetooth_error`); a direct tap on an iPhone that
+  clicked without its pointer seen is counted (`tap_unconfirmed`), and a run's count of pointers not seen says how
+  many had no pointer anywhere on the picture (`pointer_nowhere`).
 - Runs: a goal that says not to go to the Home Screen ("do not go Home", "without going to the Home Screen", 不要回主屏幕) no longer starts from it, and the actor's Home is not pressed: the planner writes another way.
 - `find`: a row, tab or item whose label is read nowhere on the screen is said to be off it (`on screen false`), and `--tap` taps nothing. On our test phone the model placed rows below the fold at present 1.00 on another row or at the bottom edge, and `find --tap` tapped there.
 - Runs: a tap that left the page as it was is not made again at the same place. At an app's back button the phone's own way back is tried, then the planner writes another way from the screen, told that nothing there answers a tap; the run goes on. On our test phone, from Settings' search results (no back button there), runs tapped the top left five to eight times.
