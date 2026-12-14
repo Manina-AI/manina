@@ -197,8 +197,8 @@ On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plug
 <details>
 <summary>Or add it as an MCP server (Claude Code, Codex, Cursor and others)</summary>
 
-`manina mcp` gives the same commands as MCP tools: look at the screen, tap, type, swipe, back, home, wait, put a file
-on the phone, list the phones, and `run` a whole goal with Manina's model. Use it or the skill, not both.
+`manina mcp` gives the same commands as MCP tools, Manina's model first: `run` a task, `find_tap` a thing described
+in words, read the `screen` as text, then type, swipe, back, home, wait, put a file on the phone and list the phones. Use it or the skill, not both.
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code

@@ -7,10 +7,11 @@ Android phone through the [manina](https://github.com/Manina-AI/manina) command 
 mirrors its screen to your Mac or Windows PC over AirPlay and takes taps over Bluetooth; an Android phone connects
 over adb. It is a portable Agent Plugins v1 package and adds:
 
-- the `manina` MCP server (`npx -y manina mcp`): `devices`, `screen`, `tap`, `press`, `drag`, `swipe`, `type`,
-  `back`, `home`, `wait`, `find`, `push` (a file from this computer onto the phone), and `run` / `runs` / `stop`
-  to hand a whole goal to Manina's own phone model.
-  Tools show up as `mcp__manina__<tool>`; `screen` returns the picture itself. Every tool is the `manina` command
+- the `manina` MCP server (`npx -y manina mcp`): `run` / `runs` / `stop` to hand a task to Manina's own phone
+  model, `find_tap` to tap one thing described in words, `screen`, `type`, `swipe`, `back`, `home`, `wait`,
+  `find`, `tap` (at x, y, a fallback), `press`, `drag`, `push` (a file from this computer onto the phone) and
+  `devices`. Tools show up as `mcp__manina__<tool>`; `screen` returns the text on the screen, and the picture
+  with `picture: true`. Every tool is the `manina` command
   of the same name ([docs/mcp.md](../../docs/mcp.md)).
 - the `manina:phone` skill: the look-act loop and when to stop and ask you. It is the same as
   [`skills/phone`](../../skills/phone).
@@ -52,7 +53,7 @@ MCP tools. With several phones connected, the tools take `phone` (`iphone:NAME`,
   `gh attestation verify manina-darwin-arm64.tar.gz -R Manina-AI/manina`.
 - The direct tools (`screen`, `tap`, `type`, `swipe` and the rest) talk to the phone from your computer, through a
   local server on `127.0.0.1` (token in the config dir, mode 0600), and send nothing to Manina's models. A picture
-  from `screen` goes to the model Hermes uses.
+  from `screen` (`picture: true`) goes to the model Hermes uses.
 - `find` sends a picture of the screen and the words describing the target to Manina's service (Manina-4B-Lite),
   which says where it is; the skill uses `find --tap` as its way to tap. `run` sends the goal and pictures of the
   screen to Manina's service, which plans and picks the actions. Both need `manina login` and are billed to your
@@ -87,7 +88,7 @@ mcp_servers:
 ```
 
 The read-only tools (`devices`, `screen`, `wait`, `runs`) are marked `readOnlyHint`. Those that touch a control in an app
-(`tap`, `press`, `drag`, `type`, `find`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
+(`tap`, `press`, `drag`, `type`, `find`, `find_tap`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
 buy or delete.
 
 ## Development

@@ -182,7 +182,7 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 <details>
 <summary>或者作为 MCP server 接入（Claude Code、Codex、Cursor 等）</summary>
 
-`manina mcp` 把同样的命令作为 MCP 工具提供：看屏幕、点击、输入、滑动、返回、回主屏、等待文字、把文件放到手机上、列出手机，以及用 Manina 的模型 `run` 一整个目标。skill 和 MCP 二选一即可。
+`manina mcp` 把同样的命令作为 MCP 工具提供，Manina 的模型优先：`run` 一个任务，`find_tap` 点一个用文字描述的东西，`screen` 以文字读屏幕，以及输入、滑动、返回、回主屏、等待文字、把文件放到手机上、列出手机。skill 和 MCP 二选一即可。
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code
