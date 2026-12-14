@@ -6,7 +6,7 @@ import { goalTooLong, type Acted, type AuthState, type DeviceList, type Found, t
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
-import { findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
+import { approveFlow, findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
@@ -396,6 +396,7 @@ const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
 manina intents add NAME --flow FILE
 manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--mode ask|auto|always]
+manina intents approve NAME [--phone P]
 manina intents rm NAME|ID`
 
 export async function intents(api: Connection, out: Output, args: string[]): Promise<number> {
@@ -452,6 +453,14 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const intent = findIntent((await listed()).intents, rest[0]!)
     await api.delete(`/intents/${encodeURIComponent(intent.id!)}`)
     out.print({ deleted: intent.id }, "Deleted " + intent.title)
+  } else if (sub === "approve") {
+    // A person's yes to a flow's approval phase, which the phases after it need.
+    const a = parse(rest, { phone: "value" }, INTENTS_USAGE)
+    if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
+    const flow = findFlow(a.rest[0]!)
+    if (!flow) throw new Error(`no flow "${a.rest[0]}" on this computer (manina intents)`)
+    approveFlow(flow, a.value("phone") ?? "")
+    out.print({ approved: flow.id, phase: flow.flow.approval }, `Approved ${flow.title} ${flow.flow.approval}: the phases after it may run in the next 15 minutes.`)
   } else if (sub === "run") {
     const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
@@ -489,7 +498,9 @@ async function flowCommand(api: Connection, out: Output, intent: FlowIntent, arg
     phone: {
       find: (what, tap) => api.post<Found>("/find", { what, tap, phone: o.phone }),
       type: (text) => api.post<Acted>("/phones/act", { op: "type", text, phone: o.phone }),
-      run: (task) => follow(api, out, { ...task, phone: o.phone, mode: o.mode }),
+      paste: (text) => api.post<Acted>("/phones/act", { op: "paste", text, phone: o.phone }),
+      // Unattended: nobody answers "not sure" on the way. Approval and final steps are the gate.
+      run: (task) => follow(api, out, { ...task, phone: o.phone, mode: o.mode ?? "auto" }),
       sleep: (ms) => Bun.sleep(ms),
     },
   })

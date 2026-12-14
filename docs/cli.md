@@ -552,7 +552,7 @@ A flow names the inputs it takes, the app it starts in, and phases of steps:
 {
   "version": 1,
   "inputs": { "text": { "type": "text", "max": 500 } },
-  "start": { "app": "Notes", "home": "the notes list" },
+  "start": { "app": "Notes", "home": "the Notes title above the list of notes" },
   "phases": {
     "write": [
       { "do": "tap", "what": "the new note button at the bottom right", "check": "an empty note" },
@@ -567,23 +567,30 @@ manina intents add "Quick note" --flow note.json
 manina intents run "Quick note" --set text="Buy milk" --json
 ```
 
-- **Steps.** `run` (`goal`, `steps`, `maxSteps`, 12 by default) is a run as `manina run` does it. `tap` and `see`
-  find `what` with Manina's model (as `manina find` does) and look again up to 3 times, 1.5 s apart; `optional`
-  goes on when it is not there. `type` types `text`. `use` does a phase of another flow on this computer
-  (`{ "do": "use", "intent": "Save video", "phase": "save" }`), from that flow's start. `paste` is refused in this
-  version.
+- **Steps.** `run` (`goal`, `steps`, `maxSteps`, 12 by default) is a run as `manina run --mode auto` does it
+  (`--mode` sets another). `tap` and `see` find `what` with Manina's model (as `manina find` does) and look again
+  up to 3 times, 1.5 s apart. An `optional` tap is made only when the model is sure (0.9) the thing is there, and
+  else skipped. `type` types `text`; `paste` puts it in as `manina paste` does. `use` does a phase of another flow
+  on this computer (`{ "do": "use", "intent": "Save video", "phase": "save" }`), from that flow's start.
+- **Locate finds the nearest look-alike.** Asked for something that is not there, the model can still point at
+  something like it, sure of it: inside a note, "the notes list" is the back button. So `home` and `check` name
+  something only that page shows, and count as seen only when the model is sure and what it found is not the back or
+  close button.
 - **check** is what the screen shows after a step. It is looked for 1.5 s after it, and when it is not seen a tap
   is done again, up to `tries` (3) times. `once` is never done again; `then` is a whole step done right after the tap
   (for a control that shows for a few seconds), checked by its own `check`.
 - **Inputs** are filled into `{{name}}`. A missing one, one longer than its `max`, a key the flow does not take,
   and `{{name}}` with no input are refused before anything is done; so is a flow with a field it does not know.
-- **start**: the app is opened first. When `home` is not seen, one run tries to get back there; when it is still
-  not seen, nothing more is done.
-- **Phases and approval.** `--phase` names the phase (the first by default). The phase named by `approval` must
-  have been done on this computer, for this flow and `--phone`, in the last 15 minutes before a later phase runs,
-  and a later phase does not open the app again: it goes on from the screen the person approved. A `final` tap (a
-  publish, send or payment) goes only in a phase after the approval phase: the target is looked for once more
-  right before it is tapped, it is never tapped again, and it uses up the approval.
+- **start**: the app is opened first, on whatever page it was left. When `home` is not seen, one run tries to get
+  there; when it is still not seen, nothing more is done.
+- **Phases and approval.** `--phase` names the phase (the first by default). After the phase named by `approval`
+  ends done, a person says yes with `manina intents approve NAME [--phone P]` within 15 minutes (this is what an
+  approval step in n8n calls), and the phases after it run only in the 15 minutes after that yes, on this computer,
+  for this flow and `--phone`. A later phase does not open the app again: it goes on from the screen the person
+  approved. A `final` tap (a publish, send or payment) goes only in a phase after the approval phase: the target is
+  looked for once more right before it is tapped, it is never tapped again, and it uses up the yes. Before the
+  approval, a tap whose target the model places on a later `final` step's target is not made, and the phase ends as
+  `needs`.
 - **Result**: each step with `n`, `do`, `ok` and `why`, and `status` `done`, `needs` (the phone did not show what a
   step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
 

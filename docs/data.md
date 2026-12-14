@@ -6,7 +6,7 @@ themselves are in [cli.md](cli.md).
 - **`manina run` with the Manina account** sends the goal and pictures of the screen to Manina's service, which
   plans and picks actions. Signed-in intents belong to the account. An intent saved as steps (`--flow`) is kept
   on this computer only, in `flows.json` in the config dir, with when its approval phase was last done on each
-  phone in `flow-approvals.json`.
+  phone, and when a person approved it, in `flow-approvals.json`.
 - **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
   provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent

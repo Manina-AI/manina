@@ -104,6 +104,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents add NAME --flow FILE     an intent as steps, kept on this computer (docs/cli.md#intents-as-steps)
   intents run NAME|ID [--phone P]  run one now; a flow: [--phase P] [--set KEY=VALUE ...]
+  intents approve NAME [--phone P]  a person's yes to a flow's approval phase, for the phases after it
   intents rm NAME|ID
   schedule [list]                  scheduled intents and when they run next from this computer
   schedule install | uninstall     run schedules in the background (launchd / systemd), from login on

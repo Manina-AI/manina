@@ -1,6 +1,6 @@
 // An intent as a list of steps (`manina intents run NAME --phase P --set key=value`): each step is done here, one
 // request to the server at a time. Every target goes through Manina's model: a tap or a look is POST /find (its
-// locate), a goal is POST /runs, typed text is POST /phones/act. Flows are kept on this computer only.
+// locate), a goal is POST /runs, typed or pasted text is POST /phones/act. Flows are kept on this computer only.
 
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -52,27 +52,51 @@ export function removeFlow(id: string): void {
   writePrivate(flowsFile(), JSON.stringify(listFlows().filter((f) => f.id !== id), null, 2))
 }
 
-/** How long a phase after the approval phase may follow it. */
+/** How long a person has to approve after the approval phase was done, and a later phase to follow the yes. */
 export const APPROVAL_MS = 15 * 60_000
 const noteKey = (intent: string, phone: string) => `${intent} ${phone}`
-const approvals = () => readJson<Record<string, number>>(notesFile(), {})
-function approve(key: string, at: number | undefined): void {
+/** When the approval phase was last done on a phone, and when a person said yes to it. */
+type Note = { done: number; yes?: number }
+const approvals = () => readJson<Record<string, Note>>(notesFile(), {})
+function note(key: string, value: Note | undefined): void {
   const notes = approvals()
-  if (at === undefined) delete notes[key]
-  else notes[key] = at
+  if (value === undefined) delete notes[key]
+  else notes[key] = value
   writePrivate(notesFile(), JSON.stringify(notes))
+}
+
+/** `manina intents approve NAME`: a person's yes to the approval phase done on this phone in the last 15 minutes. */
+export function approveFlow(intent: FlowIntent, phoneKey: string, now = Date.now()): void {
+  const phase = intent.flow.approval
+  if (!phase) throw new UsageError(`${intent.title} has no approval phase`)
+  const key = noteKey(intent.id, phoneKey)
+  const done = approvals()[key]?.done
+  if (done === undefined || now - done > APPROVAL_MS) throw new Error(`${phase} was not done on this phone in the last 15 minutes: run --phase ${phase} first`)
+  note(key, { done, yes: now })
 }
 
 /** What a flow does on the phone. */
 export interface FlowPhone {
   find(what: string, tap: boolean): Promise<Found>
   type(text: string): Promise<Acted>
+  paste(text: string): Promise<Acted>
   run(task: { goal: string; steps?: string; maxSteps: number }): Promise<{ status: RunStatus; text?: string }>
   sleep(ms: number): Promise<void>
 }
 
 /** Look again up to 3 times, 1.5 s apart; a check waits 1.5 s before it looks. */
 export const LOOK = { times: 3, apartMs: 1500, checkAfterMs: 1500 }
+/**
+ * How sure the model must be that a thing is there: for an optional tap, and for `home` and `check`, which name a
+ * page. Locate also gives a high number for the nearest look-alike (inside a note, "the notes list" is the back
+ * button at 0.98), so a page is not taken as seen when what was found is its back or close button.
+ */
+export const SURE = 0.9
+const BACK = "the back or close button at the top of the screen"
+/** Two located points this near, in picture pixels, are taken as one control. */
+const NEAR = 60
+const near = (a: Found, b: Found) => Math.hypot(a.x - b.x, a.y - b.y) < NEAR
+const finalWhats = (s: FlowStep): string[] => (s.do !== "tap" ? [] : [...(s.final ? [s.what] : []), ...(s.then ? finalWhats(s.then) : [])])
 
 export interface FlowResult {
   intent: string
@@ -86,7 +110,7 @@ class Needs extends Error {}
 
 /**
  * Run one phase of a flow. Refused before anything is done: a phase that is not there, an input missing, too long or
- * not declared, a `paste`, a `use` of a flow that is not here or has a final step, and a phase after the approval
+ * not declared, a `use` of a flow that is not here or has a final step, and a phase after the approval
  * phase when that one was not done on this phone in the last 15 minutes.
  */
 export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Record<string, string>; phoneKey: string; phone: FlowPhone; say?: (line: string) => void; now?: () => number }): Promise<FlowResult> {
@@ -102,7 +126,6 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
   const walk = (steps: FlowStep[], depth: number): void => {
     for (const s of steps) {
       reached.push(s)
-      if (s.do === "paste") throw new UsageError("paste is not in this version of Manina: use type")
       if (s.do === "tap" && s.then) walk([s.then], depth)
       if (s.do !== "use") continue
       if (depth >= 3) throw new UsageError(`"use" goes more than 3 flows deep at ${s.intent}`)
@@ -131,15 +154,17 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     if (values[key!] === undefined && !input.optional) throw new UsageError(`give ${key}: --set ${key}=…`)
     values[key!] ??= ""
   }
-  const fill = (text: string) => text.replace(PLACEHOLDER, (_, key: string) => values[key]!)
+  const fill = (text: string) => text.replace(PLACEHOLDER, (_, key: string) => values[key] ?? o.set[key] ?? "")
 
   const key = noteKey(o.intent.id, o.phoneKey)
   const approvalAt = flow.approval === undefined ? -1 : names.indexOf(flow.approval)
   const afterApproval = approvalAt >= 0 && names.indexOf(phase) > approvalAt
   if (afterApproval) {
-    const at = approvals()[key]
-    if (at === undefined || now() - at > APPROVAL_MS) throw new Error(`${phase} runs only in the 15 minutes after ${flow.approval} was done on this phone: run --phase ${flow.approval} first`)
+    const yes = approvals()[key]?.yes
+    if (yes === undefined || now() - yes > APPROVAL_MS) throw new Error(`${phase} runs only in the 15 minutes after a person approved ${flow.approval} on this phone: run --phase ${flow.approval}, then manina intents approve "${o.intent.title}"`)
   }
+  // Before the approval, no tap may land on what a later phase publishes, sends or pays with.
+  const finalTargets = approvalAt >= 0 && !afterApproval ? names.slice(approvalAt + 1).flatMap((p) => flow.phases[p]!.flatMap(finalWhats)).map(fill) : []
 
   const { phone } = o
   const result: FlowResult = { intent: o.intent.title, phase, steps: [], status: "done" }
@@ -149,17 +174,32 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     o.say?.(`${String(n).padStart(3)} ${what.padEnd(5)} ${ok ? "ok" : "not done"}  ${why}`)
     if (!ok) throw new Needs(why)
   }
-  const look = async (what: string, times: number) => {
+  /** Whether `what` is on the screen; a page (`home`, `check`) only when the model is sure and it is not the back button. */
+  const seen = async (what: string, page: boolean) => {
+    const hit = await phone.find(what, false)
+    if (!page || !hit.on_screen) return hit.on_screen
+    if (hit.present_prob < SURE) return false
+    const back = await phone.find(BACK, false)
+    return !(back.on_screen && near(hit, back))
+  }
+  const look = async (what: string, times: number, page = false) => {
     for (let n = 1; n <= times; n++) {
       if (n > 1) await phone.sleep(LOOK.apartMs)
-      if ((await phone.find(what, false)).on_screen) return true
+      if (await seen(what, page)) return true
     }
     return false
   }
-  /** A tap on `what`, looking for it up to 3 times; whether it was tapped. */
-  const tapOn = async (what: string) => {
+  /** A tap on `what`, looking for it up to 3 times: whether it was tapped, or why it was not made. */
+  const tapOn = async (what: string, optional?: boolean): Promise<boolean | string> => {
     for (let n = 1; n <= LOOK.times; n++) {
       if (n > 1) await phone.sleep(LOOK.apartMs)
+      const hit = await phone.find(what, false)
+      // An optional tap is made only when the model is sure: else the nearest look-alike would be tapped.
+      if (!hit.on_screen || (optional && hit.present_prob < SURE)) continue
+      for (const target of finalTargets) {
+        const final = await phone.find(target, false)
+        if (final.on_screen && near(hit, final)) return `${what} is where ${target} is, which only a phase after the approval taps: nothing was tapped`
+      }
       if ((await phone.find(what, true)).tapped) return true
     }
     return false
@@ -167,7 +207,7 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
   const checked = async (check: string | undefined) => {
     if (!check) return true
     await phone.sleep(LOOK.checkAfterMs)
-    return look(fill(check), LOOK.times)
+    return look(fill(check), LOOK.times, true)
   }
   /** One step: "" when it was done, else why it was not. */
   const act = async (s: FlowStep): Promise<string> => {
@@ -178,8 +218,8 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     }
     if (s.do === "type" || s.do === "paste") {
       const text = fill(s.text)
-      if (text) await phone.type(text)
-      return (await checked(s.check)) ? "" : `${s.check} not seen after typing`
+      if (text) await (s.do === "paste" ? phone.paste(text) : phone.type(text))
+      return (await checked(s.check)) ? "" : `${s.check} not seen after ${s.do === "paste" ? "pasting" : "typing"}`
     }
     if (s.do === "use") return ""
     const what = fill(s.what)
@@ -191,14 +231,16 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
       // A publish, send or payment: looked up once more right before the tap, and never done twice.
       if (!(await look(what, 1))) return `${what} not seen: nothing was tapped`
       const hit = await phone.find(what, true)
-      if (hit.tapped) approve(key, undefined)
+      if (hit.tapped) note(key, undefined)
       if (!hit.tapped) return `${what} was gone before the tap: nothing was tapped`
       if (s.then) return act(s.then)
       return (await checked(s.check)) ? "" : `tapped once; ${s.check} not seen after it, and it is not tapped again`
     }
     const tries = s.once ? 1 : (s.tries ?? 3)
     for (let taps = 0; ; ) {
-      if (!(await tapOn(what))) return taps === 0 && s.optional ? "" : taps === 0 ? `${what} not seen` : `${what} not seen again after ${taps} tap${taps > 1 ? "s" : ""}`
+      const tapped = await tapOn(what, s.optional)
+      if (typeof tapped === "string") return tapped
+      if (!tapped) return taps === 0 && s.optional ? "" : taps === 0 ? `${what} not seen` : `${what} not seen again after ${taps} tap${taps > 1 ? "s" : ""}`
       taps++
       const missed = s.then ? await act(s.then) : (await checked(s.check)) ? "" : `${s.check} not seen after the tap`
       if (!missed) return ""
@@ -215,18 +257,19 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
   }
   const done = (why: string): [boolean, string] => [!why, why || "done"]
   const start = async (st: NonNullable<Flow["start"]>) => {
-    const opened = await phone.run({ goal: `Open ${st.app}`, steps: `Open ${st.app}`, maxSteps: 4 })
-    if (opened.status !== "done") return record("start", false, `${st.app} did not open (${opened.status})`)
-    if (!st.home || (await look(st.home, LOOK.times))) return record("start", true, `${st.app} open`)
-    // The app was left elsewhere: one try to get back, else nothing more is done.
+    // Any page of the app counts as open: which page it is, `home` says.
+    const opened = await phone.run({ goal: `Open the ${st.app} app (any page of ${st.app} counts)`, steps: `Open ${st.app}`, maxSteps: 4 })
+    if (!st.home) return record("start", opened.status === "done", opened.status === "done" ? `${st.app} open` : `${st.app} did not open (${opened.status})`)
+    if (await look(st.home, LOOK.times, true)) return record("start", true, `${st.app} open`)
+    // The app was left elsewhere (or did not open): one try to get there, else nothing more is done.
     const back = await phone.run({ goal: `In ${st.app}, go back to ${st.home}`, maxSteps: 8 })
-    if (back.status === "done" && (await look(st.home, LOOK.times))) return record("start", true, `${st.app} open, back at ${st.home}`)
+    if (await look(st.home, LOOK.times, true)) return record("start", true, `${st.app} open, back at ${st.home}`)
     record("start", false, `${st.home} not seen in ${st.app}: nothing else was done`)
   }
   try {
     if (flow.start && !afterApproval) await start(flow.start)
     for (const s of flow.phases[phase]!) await step(s)
-    if (phase === flow.approval) approve(key, now())
+    if (phase === flow.approval) note(key, { done: now() })
   } catch (error) {
     if (error instanceof Needs) result.status = "needs"
     else {
