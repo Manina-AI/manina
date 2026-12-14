@@ -973,3 +973,20 @@ test("a text typed once in the run is not typed again when the screen shows it",
   await run({ actor, planner }, field, { goal: "type 王玥 Manina2026", maxSteps: 3 })
   expect(did.filter((d) => d.startsWith("type "))).toEqual(["type 王玥 Manina2026"])
 })
+
+// On our test phone: "Tap Alarms" in Clock, already on Alarms, at 0.69, ended a run given steps with nobody to ask.
+test("an unsure tap for a step the person wrote is made where the model also finds the step's target, unattended", async () => {
+  const tries = async (at: { x: number; y: number }) => {
+    let n = 0
+    const actor: Actor = {
+      id: "a",
+      act: async () => (++n === 1 ? answer({ op_prob: 0.69, step_text: "Tap Alarms", point: { x: 270, y: 1100 }, present_prob: 0.9 }) : answer({ op: "DONE", step: "done" })),
+      locate: async () => ({ point: at, on_screen: true, present_prob: 0.9 }),
+    }
+    const { device, did } = phone(true, "iphone")
+    const result = await run({ actor }, device, { goal: "Open Alarms in Clock", steps: "Tap Alarms", maxSteps: 5 })
+    return [result.status, did]
+  }
+  expect(await tries({ x: 272, y: 1104 })).toEqual(["done", ["tap 270 1100"]])
+  expect(await tries({ x: 60, y: 200 })).toEqual(["needs", []])
+})

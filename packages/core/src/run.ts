@@ -1822,6 +1822,20 @@ class Loop {
   }
 
   /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
+  /** Whether the model, asked to find a step's target on this shot, finds it at the place `at` (pixels). */
+  private async foundAt(at: { x: number; y: number }, what: string, shot: Shot): Promise<boolean> {
+    if (!what.trim()) return false
+    try {
+      const got = await this.brain.actor.locate({ shot, text: what, runId: this.result.id, signal: this.o.signal })
+      if (!got.on_screen || got.present_prob < 0.5) return false
+      const [a, b] = [tapAction(at.x, at.y, shot.width, shot.height), tapAction(got.point.x, got.point.y, shot.width, shot.height)]
+      return a.action === "tap" && b.action === "tap" && near(a, b)
+    } catch (error) {
+      if (this.stopped) throw error
+      return false
+    }
+  }
+
   private async handBack(reason: string, step: Step, failure: Failure = { code: WHY_KIND[reason] ?? "needs_person", stage: "run.decide" }): Promise<boolean> {
     const message = WHY[reason] ?? reason
     const ask = this.mode === "ask" && this.o.ask
@@ -1995,7 +2009,11 @@ class Loop {
     if (d.kind === "handback" && d.reason === "unsure") {
       const guess = decide(answer, 0)
       if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back" || (guess.kind === "handback" && guess.reason === "home")) {
-        if (this.mode === "ask") {
+        // A tap for a step the person wrote, with nobody to ask: the model is asked once more, to find the step's
+        // target on this screen; where it finds it where the tap was going, the tap is made. (On our test phone,
+        // "Tap Alarms" in Clock, already on Alarms, at 0.69: the run ended there, and the agent paged 84 alarms itself.)
+        const found = this.mode === "ask" && !this.o.ask && this.own && guess.kind === "tap" && (await this.foundAt(guess, line || text, shot))
+        if (this.mode === "ask" && !found) {
           // Unattended: replans once, else ends as "needs".
           if (!this.o.ask) return this.handBack("unsure", step)
           const yes = await this.ask(`Manina isn't sure: ${answer.op} ${text}. Do it?`, false, `${answer.op} ${text}`.trim())
