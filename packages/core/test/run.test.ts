@@ -1028,3 +1028,35 @@ test("the plan's last step is not tapped again on the page it opened", async () 
   expect(result.status).toBe("needs")
   expect(checks).toContain("check")
 })
+
+// On our test iPhone 13 Pro (with #399): Safari already in front, "Open Safari" changed nothing and was done again
+// and again; an OPEN for "Tap General" ended the run with "open the app (Tap General)".
+test("own steps: an app opened that was in front already is done, and an OPEN on a tap line taps", async () => {
+  const tries = async (steps: string, script: ReturnType<typeof answer>[]) => {
+    const { device, did } = phone(true, "iphone")
+    device.open = async (app) => void did.push("open " + app) // in front already: the screen stays
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+    await run({ actor }, device, { goal: "g", steps, maxSteps: 4 })
+    return did
+  }
+  const open = (step: number, text: string) => answer({ op: "OPEN", step: `step ${step}`, step_text: text })
+  expect(await tries('Open Safari\nTap the address bar\ntype "hi"', [open(1, "Open Safari"), answer({ op: "TYPE", op_prob: 0.04, step: "step 3", point: null }), answer({ op: "DONE", step: "done" })])).toEqual(["open Safari", "tap 270 120"])
+  expect(await tries("Open Settings\nTap General", [open(1, "Open Settings"), open(2, "Tap General"), answer({ op: "DONE", step: "done" })])).toEqual(["open Settings", "tap 270 120"])
+})
+
+// On our test iPhone 13 Pro (with #399): Maps' "Tap the search field" grew the sheet, no keyboard came up, and the
+// text of the person's own line was handed back.
+test("own steps: a line to type with no field focused taps the field of the line before once more, and types", async () => {
+  const { device, did } = phone(true, "iphone")
+  let focus = false
+  const tap = device.tap
+  device.tap = async (x, y, signal) => ((focus = y < 200), tap(x, y, signal))
+  device.type = async (text) => {
+    if (!focus) throw coded(new InputError("no keyboard"), "no_focus", "iphone.type")
+    did.push("type " + text)
+  }
+  const script = [answer({ step: "step 1", point: { x: 270, y: 900 }, present_prob: 0.99 }), answer({ op: "TYPE", step: "step 2" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+  const result = await run({ actor }, device, { goal: "g", steps: 'Tap the search field\ntype "Eiffel Tower"', maxSteps: 5 })
+  expect([result.status, did]).toEqual(["done", ["tap 270 900", "tap 270 120", "type Eiffel Tower"]])
+})

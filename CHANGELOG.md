@@ -3,11 +3,12 @@
 ## Unreleased
 
 - Runs with your own steps: a line that types (`type "hummingbird"`) is typed when the run has reached it, however
-  unsure the model is, and a TYPE the model gives for a line that taps or presses a key does that tap or key. On our
-  test iPhone 13 Pro, "Tap General" in Settings got a TYPE at 0.04 and the run ended with "type the text (Tap
-  General)"; Safari and Maps searches ended the same way, Maps after passing over its type line. A line to type is
-  never typed before the run is at it (something done for the line before it changed the screen), and one the model passes over is typed
-  first.
+  unsure the model is, and a TYPE, OPEN or key the model gives for a line that taps or presses a key does that tap or
+  key. On our test iPhone 13 Pro, "Tap General" in Settings got a TYPE at 0.04 and the run ended with "type the text
+  (Tap General)"; Safari and Maps searches ended the same way, Maps after passing over its type line. A line to type
+  is never typed before the run is at it (something done for the line before it changed the screen), one the model
+  passes over is typed first, and one that finds no field focused taps the field once more and types again. An app
+  already in front counts as opened.
 
 ## 0.2.19 · 2026-12-15
 

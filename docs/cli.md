@@ -294,7 +294,7 @@ type 今天天气很好
 ```
 
 The run follows which of your lines it is at: the one after the last line something was done for, once the screen
-changed after it. It types a line's text only when it is at that line, whatever the model reading the screen chose
+changed after it (an app opened counts though the screen stayed: it was in front already). It types a line's text only when it is at that line, whatever the model reading the screen chose
 for it (TYPE however unsure, or an unsure action on that line), and only if all of these hold:
 
 - the step is the model's own (with TypeSafe's Jev, a step and an action Jev picked, not the ones Manina took to be
@@ -305,7 +305,9 @@ for it (TYPE however unsure, or an unsure action on that line), and only if all 
 The model choosing a line past a line to type that the run is at, not typed yet, types that line first. A TYPE, or
 an unsure action, for a line to type that the run has not reached does the line it is at. A TYPE for a line that
 taps, presses a key (`Press Enter`, `按回车`) or opens an app does that line: its target is looked for on the screen
-and tapped, the key pressed, the app opened.
+and tapped, the key pressed, the app opened; so does an OPEN for a line that names no app, and a KEY for one that
+names no key. When the phone says no field had the focus, the line before (the tap on the field) is done once more
+and the text typed again, before the step is handed back.
 
 The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
 few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks

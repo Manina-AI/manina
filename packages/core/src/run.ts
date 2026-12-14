@@ -17,7 +17,7 @@ import { irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { ocr, sameText, textReader } from "./device/view.ts"
-import type { ActionKind, AdbCommand, ErrorClass, FailureCode, Stage } from "./stats.ts"
+import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
@@ -529,6 +529,7 @@ const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|�
 const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** A step of the person's own that presses a key of the keyboard: "Press Enter", "按回车". */
 const PRESS_KEY = /^(?:press|hit)\s+(?:the\s+)?(?:enter|return|search|go|delete|backspace)\b|^按\s*(?:下\s*)?(?:回车|换行|搜索|删除|退格)/i
+const keyLine = (line: string) => KEYBOARD_KEY.test(line) || PRESS_KEY.test(line)
 /** A step that taps a row by its name, in quotes, four characters or more (a key's are three at most, `KEY`). */
 const FIND_ROW = /(?:tap|click|open|select|choose|点击?|打开|选择?|进入)\s*(?:on\s+)?(?:the\s+)?["“「'][^"“”「」']{4,}["”」']/i
 /** The op of the way a line of the plan names for a swipe. */
@@ -1228,7 +1229,9 @@ class Loop {
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     const nothing = this.changed && this.action?.action === "swipe" && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
-    if (this.ownActed >= 0 && this.changed) this.ownAt = Math.max(this.ownAt, this.ownActed + 1)
+    // An app opened counts though the screen stayed: it was in front already (on our test iPhone, Safari reopened on
+    // the same page, and "Open Safari" was done again and again).
+    if (this.ownActed >= 0 && (this.changed || this.action?.action === "open")) this.ownAt = Math.max(this.ownAt, this.ownActed + 1)
     this.ownActed = -1
     if (this.action) this.unmoved = nothing ? this.unmoved + 1 : 0
     if (this.changed) this.tried = { back: false, replan: false, swipe: false }
@@ -1620,7 +1623,8 @@ class Loop {
    *   phone, Safari: the line typing "hummingbird" chosen before Safari was open).
    * - A TYPE, or an unsure action, for the line to type the run is at: it is typed, however unsure the actor is.
    * - A TYPE for a line that taps, presses a key or opens an app: that line's tap, key or app (on the real phone,
-   *   Settings: TYPE at 0.04 for "Tap General", with no text to type, ended the run).
+   *   Settings: TYPE at 0.04 for "Tap General", with no text to type, ended the run). So too an OPEN for a line that
+   *   names no app, and a KEY for one that names no key ("open the app (Tap General)" ended a run).
    */
   private ownLine(i: number, decision: Decision, shown: Tagged): number {
     const lines = this.ownSteps
@@ -1628,17 +1632,38 @@ class Loop {
     if (decision.kind === "handback" && decision.reason !== "unsure") return -1
     const at = Math.min(this.ownAt, lines.length - 1)
     if (i > at && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
-    const typing = decision.kind === "type" || (decision.kind === "handback" && Boolean(typedText(lines[i]!)))
-    if (!typing) return -1
+    const line = lines[i]!
+    const toType = Boolean(typedText(line))
+    const typing = decision.kind === "type" || (decision.kind === "handback" && toType)
+    // An op that takes what the line does not give: an app to open, a key to press.
+    const misfit = (decision.kind === "open" && !appFromStep(line) && !namedApp(line)) || (decision.kind === "key" && !keyLine(line))
+    if (!typing && !misfit) return -1
     if (i > at) return at
-    return typedText(lines[i]!) && (this.ownTyped.has(i) || this.ownTextOff) ? -1 : i
+    return toType && (this.ownTyped.has(i) || this.ownTextOff) ? -1 : i
+  }
+
+  /** The person's line `line`, a tap on a field, done once more on a new look at the screen: whether it was tapped. */
+  private async focusAgain(line: string): Promise<boolean> {
+    try {
+      const shot = await makeShot(await this.device.frame(this.o.signal))
+      const done = await this.doLine(line, shot)
+      if (done.decision.kind !== "tap") return false
+      this.note(`no field had the focus: "${line}" once more`)
+      await this.device.tap(...toDevice(shot, done.decision.x, done.decision.y), this.o.signal)
+      this.record(tapAction(done.decision.x, done.decision.y, shot.width, shot.height))
+      await this.settle()
+      return true
+    } catch (error) {
+      if (this.stopped) throw error
+      return false
+    }
   }
 
   /** What doing the person's own line `line` is: its text typed, its app opened, its key pressed, or its target tapped where the model finds it. */
   private async doLine(line: string, shot: Shot): Promise<{ decision: Decision; op: string; point?: { x: number; y: number } }> {
     if (typedText(line)) return { decision: { kind: "type" }, op: "TYPE" }
     if (appFromStep(line) || namedApp(line)) return { decision: { kind: "open" }, op: "OPEN" }
-    if (KEYBOARD_KEY.test(line) || PRESS_KEY.test(line)) return { decision: { kind: "key" }, op: "KEY" }
+    if (keyLine(line)) return { decision: { kind: "key" }, op: "KEY" }
     try {
       const got = await this.brain.actor.locate({ shot, text: line, runId: this.result.id, signal: this.o.signal })
       if (got.on_screen && got.present_prob >= 0.5) return { decision: { kind: "tap", x: got.point.x, y: got.point.y }, op: "TAP", point: got.point }
@@ -2099,8 +2124,14 @@ class Loop {
       // needed after it: the run either asks, which latches, or ends.)
       const own = this.typed(answer)
       if (own) {
-        const typing = await this.typeQuoted(own, step, signal)
+        let typing = await this.typeQuoted(own, step, signal)
         if (!typing.failed) return true
+        // No field had the focus: the line before (the tap on the field) missed it. It is done once more, and the
+        // text typed again (on our test iPhone, Maps: "Tap the search field" grew the sheet, and no keyboard came up).
+        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.ownSteps[this.ownDoing - 1]!))) {
+          typing = await this.typeQuoted(own, step, signal)
+          if (!typing.failed) return true
+        }
         step.value = own // what was tried, kept as main's TYPE path keeps it when its write fails or the run stops
         if (this.stopped) throw typing.error
         // The phone's own words: an Error's message, or a string it rejected with; nothing for false or 0.
