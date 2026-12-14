@@ -750,11 +750,23 @@ test("own steps: a step that is only text to type types exactly that, with no mo
     expect([step, result.status, fields.subject, result.steps[0]?.value]).toEqual([step, "done", text, text])
     expect(asked).toEqual([])
   }
-  // The step the actor names is the one typed, not the first.
-  const script = [answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "DONE", step: "done" })]
+  // A line to type the actor passes over is typed first, then the one it names.
+  const script = [answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "TYPE", step: "step 2", step_text: "type the city" }), answer({ op: "DONE", step: "done" })]
   const { device, typed } = mail()
   await run({ actor: { id: "a", act: async () => script.shift()!, locate: nowhere } }, device, { goal: "g", steps: 'type "Tom"\ntype "Paris"' })
-  expect(typed).toEqual(["Paris"])
+  expect(typed).toEqual(["Tom", "Paris"])
+})
+
+// On the real iPhone (0.2.18, own steps): TYPE at 0.04 for "Tap General" ended the run with "type the text", and a
+// patch that typed on any unsure TYPE typed "hummingbird" before Safari was open.
+test("own steps: an unsure TYPE does the line the run is at, and types only on a line to type it has reached", async () => {
+  const unsure = (step: number) => answer({ op: "TYPE", op_prob: 0.04, step: `step ${step}`, step_text: "type", point: null })
+  const script = [unsure(3), unsure(2), unsure(3), unsure(4), answer({ op: "DONE", step: "done" })]
+  const { device, did } = phone(true, "iphone")
+  device.pressKey = async (key) => void did.push("key " + key)
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+  const result = await run({ actor }, device, { goal: "g", steps: 'Open Safari\nTap the address bar\ntype "hummingbird"\nPress Enter', maxSteps: 10 })
+  expect([result.status, did]).toEqual(["done", ["open Safari", "tap 270 120", "type hummingbird", "key enter"]])
 })
 
 // On the real phone (2026-12-08, "the sum of the first 20 primes" on the calculator): shown twelve keys, four of them

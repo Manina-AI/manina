@@ -293,14 +293,19 @@ tap the search field
 type 今天天气很好
 ```
 
-When the run types for such a line, it takes the text from the line if all of these hold:
+The run follows which of your lines it is at: the one after the last line something was done for, once the screen
+changed after it. It types a line's text only when it is at that line, whatever the model reading the screen chose
+for it (TYPE however unsure, or an unsure action on that line), and only if all of these hold:
 
-- the model reading the screen answers TYPE with an `op_prob` of 0.7 or more (this bar is only for taking the text
-  from your line);
-- it names the step by its number itself (with TypeSafe's Jev, a step Jev picked, not the one Manina took to be due),
-  and that number is the line's;
+- the step is the model's own (with TypeSafe's Jev, a step and an action Jev picked, not the ones Manina took to be
+  due);
 - so far in the run, Manina has not tried to type the text of a step it was unsure of, no typing from your lines has
   failed, no line with the same text was typed this way, and you have not been asked anything.
+
+The model choosing a line past a line to type that the run is at, not typed yet, types that line first. A TYPE, or
+an unsure action, for a line to type that the run has not reached does the line it is at. A TYPE for a line that
+taps, presses a key (`Press Enter`, `按回车`) or opens an app does that line: its target is looked for on the screen
+and tapped, the key pressed, the app opened.
 
 The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
 few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks
