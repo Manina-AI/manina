@@ -73,6 +73,14 @@ test("without a stream, taps, swipes and ASCII text go through `input`, and a dr
   expect(phone.drag!(1, 2, 3, 4, 500)).rejects.toThrow(UnsupportedError)
 })
 
+test("without a stream, an app the table does not know is opened by its name in the phone's package names", async () => {
+  const { run, calls } = fake(one, { "pm list packages": "package:com.android.settings\npackage:ai.test.feed\npackage:ai.test.feed.debug\n" })
+  const phone = await openAndroid("", run)
+  await phone.open!("Test Feed")
+  expect(calls.at(-1)).toBe("-s abc123 shell monkey -p ai.test.feed -c android.intent.category.LAUNCHER 1")
+  expect(phone.open!("测试视频")).rejects.toThrow(UnsupportedError)
+})
+
 test("a swipe goes over half the screen and lifts still moving, so a full-screen video feed turns to the next one", () => {
   const steps = swipeSteps("up", 1080, 1920, () => 0.5)
   const moves = steps.filter((step) => step.down)

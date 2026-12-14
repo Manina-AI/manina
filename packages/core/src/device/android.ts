@@ -411,7 +411,8 @@ class Android implements Device {
 
   /**
    * An app the table in apps.ts knows is started by its package; with a stream, any other is looked for by the
-   * start of its name as the phone shows it.
+   * start of its name as the phone shows it, and without one by its name in the package names the phone has
+   * ("Test Feed" is ai.test.feed, "Instagram" com.instagram.android).
    */
   async open(app: string, signal?: AbortSignal) {
     const packages = appPackages(app)
@@ -428,6 +429,7 @@ class Android implements Device {
       }
       throw new UnsupportedError()
     }
+    if (packages.length === 0) packages.push(...(await this.packagesNamed(app, signal)))
     if (packages.length === 0) throw new UnsupportedError()
     let last: unknown
     for (const pkg of packages) {
@@ -440,6 +442,17 @@ class Android implements Device {
       }
     }
     throw last
+  }
+
+  /**
+   * The packages on the phone whose name holds every word of `app` (letters and digits, two or more), shortest first,
+   * three at most: an app's own package is usually the shortest. None for a name with no such word (测试视频).
+   */
+  private async packagesNamed(app: string, signal?: AbortSignal): Promise<string[]> {
+    const words = app.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2)
+    if (words.length === 0) return []
+    const listed = (await this.shell(["pm", "list", "packages"], signal)).split("\n").map((line) => line.trim().replace(/^package:/, ""))
+    return listed.filter((pkg) => pkg && words.every((word) => pkg.toLowerCase().includes(word))).sort((a, b) => a.length - b.length).slice(0, 3)
   }
 
   /** The text on the screen, from the phone's accessibility tree (texts.ts). */
