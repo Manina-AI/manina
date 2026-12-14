@@ -472,6 +472,8 @@ const MOMENT_MS = 300
 const UNMOVED = 2
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
+/** Where the bottom edge starts (thousandths of the height): a tab bar or a floating search bar can lie over the page there. */
+const BOTTOM_BAND = 850
 /**
  * Checks of the screen against the goal, at most, in one run: each is one planner call. Not counted: the check at
  * the end of a plan done in order (see `due`), which is how a task longer than one plan goes on. The account's
@@ -666,6 +668,8 @@ class Loop {
   /** Taps in a row at about the same place after which the screen stayed the same, and that place. */
   private repeats = 0
   private spot?: { x: number; y: number }
+  /** The last tap was at the bottom edge and left the page as it was: the next action scrolls the page up. */
+  private covered = false
   /**
    * Taps in a row at one place, each leaving the page as it was (the pointer's own circle and a blinking cursor still
    * change a few pixels, so `repeats` does not see them), and that place.
@@ -1243,6 +1247,10 @@ class Loop {
         if (!pressed) this.stillBack = false
       }
       this.lastTap = tapped
+      // A tap at the bottom edge that left the page as it was: the row is under a bar that floats over the page (on
+      // our test phone, General in iOS Settings under its Search bar; the actor then said done, or tapped it five
+      // times). The next action scrolls the page up, once a screen, and the actor taps the row where it is then.
+      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe)
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1394,6 +1402,14 @@ class Loop {
     const toEnd = answer.op.startsWith("SWIPE_") && TO_END.test(line)
     const atEnd = toEnd && this.action?.action === "swipe" && !this.changed && this.acted > 0
     let decision: Decision = atEnd ? { kind: "done" } : told || toEnd ? decide(answer, 0) : decide(answer)
+    if (this.covered) {
+      this.covered = false
+      this.tried.swipe = true
+      this.note("the tap at the bottom edge changed nothing: scrolling the page up")
+      decision = { kind: "swipe", direction: "up" }
+      answer = { ...answer, op: "SWIPE_UP" }
+      step.op = "SWIPE_UP"
+    }
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
     if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }

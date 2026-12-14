@@ -365,6 +365,7 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
   let code = 0
   for (const [i, what] of targets.entries()) {
     const argv = ["find", "--tap", ...phone(given), "--", what]
+    const before = await readSeen(given, command)
     out = new Kept()
     code = await command(argv, out)
     let scrolled = 0
@@ -378,6 +379,21 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
       }
       out = new Kept()
       code = await command(argv, out)
+    }
+    // Tapped at the bottom edge and nothing changed: the thing is under a bar that floats over the page (on our test
+    // phone, General in iOS Settings under its Search bar). The page is scrolled up once and the model finds it again.
+    const at = out.data as { y?: number; on_screen?: boolean } | undefined
+    if (!scrolled && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
+      await Bun.sleep(1000)
+      if (alike((await readSeen(given, command))?.text, before.text)) {
+        // A quarter of the screen: a whole swipe takes it up under the title bar, where the model finds it less well.
+        const [x, from, to] = [String(Math.round(before.width / 2)), String(Math.round(before.height * 0.6)), String(Math.round(before.height * 0.35))]
+        await command(["drag", x, from, x, to, ...phone(given)], quiet())
+        await Bun.sleep(2000) // the page glides on after the drag: found while it moves, the place is not where it stops
+        out = new Kept()
+        code = await command(argv, out)
+        out.text += " · the tap at the bottom edge changed nothing: scrolled up a little and tapped it again"
+      }
     }
     if (scrolled) out.text += ` · scrolled down ${scrolled} time${scrolled > 1 ? "s" : ""}`
     if (scrolled === SCROLLS && (out.data as { on_screen?: boolean })?.on_screen === false) out.text += ` (it stops after ${SCROLLS}; call it again to go on)`
@@ -405,11 +421,25 @@ function quiet(): Kept {
 
 /** The pieces of text on the screen now, top to bottom; undefined when it cannot be read. */
 async function readText(given: Input, command: Command): Promise<string[] | undefined> {
+  return (await readSeen(given, command))?.text
+}
+
+/** Whether two readings of a screen are the same page: four in five of their pieces in both (a read may differ a little). */
+function alike(a: string[] | undefined, b: string[]): boolean {
+  if (!a) return false
+  const [x, y] = [new Set(a.filter((t) => t.length >= 2)), new Set(b.filter((t) => t.length >= 2))]
+  const both = [...x].filter((t) => y.has(t)).length
+  return x.size >= 2 && y.size >= 2 && both / (x.size + y.size - both) >= 0.8
+}
+
+/** The text on the screen now and the screen's size in pixels; undefined when it cannot be read. */
+async function readSeen(given: Input, command: Command): Promise<{ text: string[]; width: number; height: number } | undefined> {
   const file = join(tmpdir(), `manina-mcp-${process.pid}-${++shots}.jpg`)
   const out = quiet()
   try {
     const code = await command(["screen", file, "--text", ...phone(given)], out)
-    return code === 0 ? ((out.data as Seen | undefined)?.text ?? []).map((piece) => piece.text) : undefined
+    const screen = out.data as Seen | undefined
+    return code === 0 && screen ? { text: (screen.text ?? []).map((piece) => piece.text), width: screen.width, height: screen.height } : undefined
   } catch {
     return undefined
   } finally {
