@@ -59,7 +59,7 @@ async function install() {
   }
   const macos = oldMacos();
   if (macos) {
-    console.error(`manina: Manina needs macOS ${MACOS_MIN} or later; this Mac has macOS ${macos}. Update macOS (System Settings → General → Software Update), then run manina again.`);
+    console.error(`manina: Manina needs macOS ${MACOS_MIN} or later; this Mac has macOS ${macos}. Update macOS (System Preferences → Software Update), then run manina again.`);
     process.exit(1);
   }
   if (!fs.existsSync(program)) await install();

@@ -123,7 +123,7 @@ main() {
     macos=$(sw_vers -productVersion 2>/dev/null || true)
     case "$macos" in
       "" | *[!0-9.]* | .*) ;;
-      *) [ "${macos%%.*}" -ge 13 ] || fail "Manina needs macOS 13 or later; this Mac has macOS $macos. Update macOS (System Settings > General > Software Update), then run this again." ;;
+      *) [ "${macos%%.*}" -ge 13 ] || fail "Manina needs macOS 13 or later; this Mac has macOS $macos. Update macOS (System Preferences > Software Update), then run this again." ;;
     esac
   fi
   name="manina-$os-$arch"

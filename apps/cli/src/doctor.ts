@@ -103,7 +103,7 @@ export function macosCheck(productVersion = macosVersion()): Check | undefined {
     name: "version",
     ok: false,
     saw: `Manina needs macOS ${MACOS_MIN} or later; this Mac has macOS ${productVersion}`,
-    next: "update macOS: System Settings → General → Software Update",
+    next: "update macOS: System Preferences → Software Update",
   }
 }
 
