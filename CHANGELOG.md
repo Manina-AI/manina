@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
+  the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
+  click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
+  it four times and ended as needs); the pointer is now moved onto it first: 9 in 10 with the same pointer travel.
+
 ## 0.2.18 · 2026-12-14
 
 - MCP: Manina's own model comes first. `run` and a new `find_tap` (tap one thing described in words) lead the tool

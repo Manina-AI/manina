@@ -63,6 +63,13 @@ test("a button the pointer lit up around the place is the pointer on it; a row o
   }
   expect(litAround(button(false), button(true), (40 / 480) * 1000, (70 / 1040) * 1000)).toBeDefined()
   expect(litAround(button(false), button(true), (100 / 480) * 1000, (70 / 1040) * 1000)).toBeUndefined()
+  // On our test 13 Pro: Notes' compose button lit up while the disc stopped below it, off the button. Taken with the
+  // disc, the box held the disc, and the click there missed; the button alone does not.
+  const beside = button(true)
+  for (let y = 84; y <= 104; y++) for (let x = 44; x <= 64; x++) if (Math.hypot(x - 54, y - 94) <= 10) beside.data[y * 480 + x] = 200
+  const disc: [number, number] = [(54 / 480) * 1000, (94 / 1040) * 1000]
+  expect(litAround(button(false), beside, (40 / 480) * 1000, (70 / 1040) * 1000, disc)!.bottom).toBeLessThan(disc[1])
+  expect(litAround(button(false), beside, (40 / 480) * 1000, (70 / 1040) * 1000)!.bottom).toBeGreaterThan(disc[1])
   // A whole row lit up is not one control: too wide.
   const row = screen()
   for (let y = 300; y < 340; y++) for (let x = 0; x < 480; x++) row.data[y * 480 + x] = 70
