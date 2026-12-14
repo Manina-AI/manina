@@ -14,6 +14,12 @@
   was not seen and the click went there; a pointer stopped just above a tab bar was also taken for not seen. On our
   test 13 Pro: Clock's Alarms tab 11 of 18 before, 10 of 10 now; Phone's Contacts tab 6 of 10, now 10; Notes' new-note
   button 8 of 10, now 10; Settings rows as before, a little faster.
+- Mac: Manina runs on macOS 13 Ventura and later. Each release's Mac helpers (Manina.app, the AirPlay receiver and the
+  OpenSSL and libplist in it) were built for the macOS of the Mac that built them (15), though nothing in them needs
+  it; the program itself, built with Bun, already ran on 13. They are now built for 13, a release fails if one of its
+  Mac programs asks for more, and a job tries both Mac archives on macOS 14. On an older Mac, the installer, `npm i -g
+  manina`, Homebrew and `manina doctor` say that Manina needs macOS 13 or later and which macOS the Mac has, before
+  anything is downloaded.
 - iPhone taps: a pointer that stopped beside a button iOS lit up is no longer taken for on it. iOS lights a button while
   the pointer is still just outside it, and the lit area with the pointer's own disc counted as the button, so the
   click went in beside it. On our test 13 Pro, Notes' new-note button was missed 3 times in 10 this way (a run tapped
