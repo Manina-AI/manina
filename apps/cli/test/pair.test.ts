@@ -230,3 +230,9 @@ test("connected with no picture: what is wrong on this computer comes first, wit
   expect(lines.join("\n")).toContain("this PC is at 10.0.0.5 (WLAN), on the network “Home”")
   expect(lines.at(-1)).toContain("Control Centre → Screen Mirroring → “Manina”")
 })
+
+test("state: the window closed while Manina may not use this Mac's Bluetooth: that is said, not the hint to tap the Mac", () => {
+  const text = screen(view(phone({ ...waiting, bluetooth: "permission denied", pairingSeconds: 0 })))
+  expect(text).toContain("Manina may not use this Mac's Bluetooth, so no iPhone could pair. System Settings → Privacy & Security → Bluetooth → turn on Terminal")
+  expect(text).not.toContain("to open it again")
+})

@@ -76,6 +76,8 @@ export const FAILURES = [
   // a direct phone command when more than one phone could be meant and none was named
   "several_phones",
   "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
+  // this computer's Bluetooth, while an iPhone pairs: off, not allowed for Manina, or not started
+  "bluetooth_off", "bluetooth_permission", "bluetooth_error",
   // the phone: the screen
   "screenshot_failed", "mirroring_lost", "video_helper_stopped", "ocr_failed",
   // the phone: Bluetooth, the pointer and the keyboard
