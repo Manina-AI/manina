@@ -587,6 +587,10 @@ export class Phones {
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
     if (android.some((phone) => phone.state === "device")) return openAndroid("")
     if (!hostsIphone() && (await simulators()).length) return openSimulator("")
+    // A Mac or PC with no iPhone paired yet and no Android phone plugged in: an iPhone user is not sent to set up adb.
+    if (!hostsIphone() && iphoneHost() !== undefined && !android.length) {
+      throw new NotReadyError("not_paired", `no phone: pair an iPhone with \`manina iphone pair\`, or plug in an Android phone with USB debugging on`)
+    }
     if (!hostsIphone()) return openAndroid("")
     return this.ready()
   }
