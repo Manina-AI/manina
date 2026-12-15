@@ -210,6 +210,16 @@ test("an unsure Home is asked about, and a yes presses it", async () => {
   expect(result.steps.some((step) => step.by === "you")).toBe(false)
 })
 
+test("with nobody to ask, a step that says to go Home presses Home however unsure the actor is", async () => {
+  const script = [answer({ op: "HOME", op_prob: 0.012, step_text: "Press Home" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  // The plan is the planner's (on our test phone the run began over Calendar), not the person's own steps.
+  const planner: Planner = { id: "p", plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Press Home\n2. Open Settings") }
+  const { device, did } = phone(true)
+  await run({ actor, planner }, device, { goal: "Go back to the Home Screen and open the Settings app" })
+  expect(did[0]).toBe("home")
+})
+
 test("a stopped run ends as stopped, and a run that goes nowhere ends at the limit", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const stop = new AbortController()
