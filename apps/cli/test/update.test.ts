@@ -201,14 +201,20 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   after(["devices"], { now: 1000 + 86_400_000 })
   expect([asked, said.length]).toEqual([2, 4])
   // Not with --json, off a terminal, in CI, when turned off, from source, or after `manina update` and `doctor` (it has its own check).
-  for (const o of [{ json: true }, { tty: false }, { env: { ...env, CI: "1" } }, { env: { ...env, MANINA_NO_UPDATE_CHECK: "1" } }, { compiled: false }]) after(["devices"], o)
+  for (const o of [{ json: true }, { env: { ...env, CI: "1" } }, { env: { ...env, MANINA_NO_UPDATE_CHECK: "1" } }, { compiled: false }]) after(["devices"], o)
   after(["update"])
   after(["doctor"])
   expect(said).toHaveLength(4)
+  // Off a terminal (a script, an agent's shell): once a day.
+  for (const now of [5000, 6000]) after(["screen", "--text"], { tty: false, now })
+  expect(said).toHaveLength(5)
+  after(["screen", "--text"], { tty: false, now: 5000 + 86_400_000 })
+  expect(said).toHaveLength(6)
+  expect(said[5]).toBe(said[0])
   // This version or older is nothing to say; an npm install is told its own command.
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: VERSION }))
   after(["devices"])
-  expect(said).toHaveLength(4)
+  expect(said).toHaveLength(6)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: "manina update --install", step: "run `manina update --install`" })
 })

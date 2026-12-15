@@ -14,6 +14,9 @@
   from a still screen, before every task. When neither works, the task ends in needs before any model is asked, with
   the command to measure it or set it by hand. It went on with the default travel, so its taps could land off and
   each step still cost a model call.
+- A newer release is said in a script or an agent's shell too: off a terminal and without `--json`, a command adds
+  ``manina X is out (you have Y): run `…` `` on stderr once a day, after its own output. Before, only a terminal (each
+  command), `--json` and MCP (once a day) said it, so a script or an agent that ran plain commands never heard of one.
 
 ## 0.2.20 · 2026-12-15
 
