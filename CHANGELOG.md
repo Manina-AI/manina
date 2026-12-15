@@ -1,11 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.2.20 · 2026-12-15
+
+- Two Manina versions on one computer no longer restart each other's server. With an MCP server pinned to (or cached
+  by `npx` at) one version beside a command line updated to the next, every call of one replaced the other's server,
+  and the iPhone dropped off Bluetooth each time. An older `manina` now uses a newer server as it is and says so once;
+  a newer one still replaces an older server, so an update applies as before. On our test Mac + iPhone 13 Pro, 12
+  calls alternating 0.2.18 and 0.2.19: 13 server starts and 11 drops before, none after.
+- Windows: a server started by a scheduled task of another version is used as it is (noted in `task-version.json`),
+  with a note on how to make the task run this manina. A command of another version stopped the server, started the
+  task, waited a minute for a server of its own version that never came, and failed; each call did it again.
+- Android: two troubles of adb itself get their own codes, a step to take, and a check in `manina doctor`:
+  `adb_server_failed` (adb could not start or reach its server: close the program holding port 5037, `adb
+  kill-server`) and `adb_version_mismatch` (another adb of a different version stops this one's server, and the
+  phone's link drops each time: use one adb). A server failure is asked again once, a second later.
+- A run with no phone named, on a Mac or PC with no iPhone paired and no Android phone plugged in, now says to pair
+  an iPhone (`manina iphone pair`) or plug in an Android phone, code `not_paired`. It said "adb not found" and to set
+  up Android.
+- iPhone: a tap given up because the pointer was not seen there says whether the phone's pointer travel was never
+  measured (`uncalibrated`) or measuring failed (`calibration_failed`); `pointer_unseen` stays for a phone with a
+  travel of its own.
+- n8n: a template that publishes a video to Instagram Reels or TikTok from your own iPhone with `manina run`, `find
+  --tap` and `type`, and stops before the publish button for a person to publish, save a draft or cancel
+  (`integrations/n8n`).
+- Hermes plugin: the phone skill is the same as `skills/phone` again (with `manina paste`).
 
 - iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
   three, and the countdown says so; it closes within 15 seconds once the command stops (Ctrl-C, the terminal closed).
-  Of the people who started pairing in the last 30 days, most saw the window close while they were still at the
-  steps, and retried, some up to 20 times. A pairing that ends without the phone mirroring now also tells the
+  The steps on the phone can take longer than three minutes, and a window that closed in the middle of them meant
+  starting again. A pairing that ends without the phone mirroring now also tells the
   anonymous stats why, in fixed words: whether the receiver was found on the network, the firewall, and whether the
   iPhone reached the receiver at all; or whether any Bluetooth device came; or what the Bluetooth helper said.
 
