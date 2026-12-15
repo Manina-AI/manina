@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { IPhone } from "../src/device/iphone/phone.ts"
+import { codeOf } from "../src/stats.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -97,3 +98,15 @@ test("one phone alone, its device new in this pairing, is turned away as before,
 }, 20_000)
 
 const phone_ = phone
+
+test("once the receiver ended, the last picture it decoded is not taken for the phone's screen", async () => {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  let picture: Uint8Array | undefined = Uint8Array.of(1, 2, 3)
+  Object.assign(phone, { mirroring: true, receiver: "Manina", video: { frame: async () => picture, reset: () => (picture = undefined) } })
+  expect(await phone.frame()).toEqual(Uint8Array.of(1, 2, 3))
+  ;(phone as unknown as { heard(event: { type: string; code: number | null }): void }).heard({ type: "exit", code: null })
+  expect(codeOf(await phone.frame().catch((e: unknown) => e))?.code).toBe("mirroring_lost")
+  // Not mirroring, a picture still held is not given either.
+  Object.assign(phone, { mirroring: false, video: { frame: async () => Uint8Array.of(1), reset: () => {} } })
+  expect(codeOf(await phone.frame().catch((e: unknown) => e))?.code).toBe("mirroring_lost")
+})
