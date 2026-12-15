@@ -62,8 +62,9 @@ computer serves that page itself, on its local network address, at an address ma
 working when the command ends; nothing goes through Manina's servers, and the page shows only the two names to
 choose. That the page opens says the iPhone is on this computer's Wi-Fi, and the terminal says so; a QR code up for
 a minute with Bluetooth connected and the page never opened says the iPhone is likely on another network. With
-`--json`, piped, NO_COLOR or TERM=dumb it prints the page's address as one line instead; with a server on another
-computer, neither. Each step says
+`--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code and the block together, it prints the
+page's address as one line instead (on stderr); with a server on another computer, neither. The page is served on
+the address the receiver is announced on. Each step says
 where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
 alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
 for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows

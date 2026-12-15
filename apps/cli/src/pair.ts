@@ -4,7 +4,7 @@
 // without colour or cursor moves, the steps said once and each new status line once. Above the block, a QR code
 // opens the same steps on the iPhone (pair-page.ts), served by this computer on its LAN address.
 import { allDone, connectSteps, currentStep, hintAfterMs, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
-import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/core"
+import { BLUETOOTH_NAME, iphoneHost, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
@@ -329,7 +329,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   // The same steps on the iPhone, from a QR code: served on this computer's LAN address only, while this command
   // waits. Not with a server on another computer: the iPhone is to reach that one, not this one.
   let served: ReturnType<typeof Bun.serve> | undefined
-  const host = remoteEndpoint() ? undefined : await lanHost().catch(() => undefined)
+  // The address the receiver is announced on, so that the page loading means the iPhone reaches what it mirrors to.
+  const host = remoteEndpoint() ? undefined : (iphoneHost()?.lanAddress() ?? (await lanHost().catch(() => undefined)))
   if (host) {
     const made = new PairPage(pageState(status, mac, bluetoothName(mac)), () => note(REACHED))
     try {
@@ -340,11 +341,17 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   using _served = { [Symbol.dispose]: () => (page?.close(), served?.stop(true)) }
   if (page && served) {
     const url = `http://${host}:${served.port}${page.path}`
-    if (tty && !out.json) {
-      const wall = mac?.windows ? [st.dim("Windows may ask whether manina may use private networks: Allow, so the iPhone can open the page."), ""] : []
-      process.stderr.write([st.bold("Scan this with the iPhone's Camera: the same steps open on the iPhone, ticked as they are done."), ...qrLines(url), "", ...wall].map(shown).join("\n") + "\n")
+    const wall = mac?.windows ? [st.dim("Windows may ask whether manina may use private networks: Allow, so the iPhone can open the page."), ""] : []
+    const code = [st.bold("Scan this with the iPhone's Camera: the same steps open on the iPhone, ticked as they are done."), ...qrLines(url), "", ...wall]
+    // Drawn only where it fits whole above the block (and a few notes): a code cut off at the top cannot be scanned.
+    const width = process.stderr.columns || 80
+    const block = render({ status, mac, otherPhones, notes, retry, clock: tty }, st).reduce((n, line) => n + Math.max(1, Math.ceil(Bun.stringWidth(shown(line)) / width)), 0)
+    const fits = (process.stderr.rows ?? 0) >= code.length + block + 4
+    // On stderr, never in the JSON on stdout.
+    if (tty && !out.json && fits) {
+      process.stderr.write(code.map(shown).join("\n") + "\n")
       qrAt = Date.now()
-    } else process.stderr.write(`The same steps on the iPhone, in Safari: ${url}\n`)
+    } else process.stderr.write(`The same steps on the iPhone, in Safari: ${url}${tty && !out.json ? " (make this window taller for a QR code to scan)" : ""}\n`)
   }
   // Another of this computer's phones that connects while this one waits to pair is most likely this iPhone, paired
   // before under that name: its device is that phone's, and no new name's window takes it.
