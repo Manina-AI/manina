@@ -1001,7 +1001,11 @@ export class IPhone implements Device {
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
     } else if (event.type === "video") this.video.push(event.data)
-    else if (event.type === "exit") this.mirroring = false
+    else if (event.type === "exit") {
+      // The receiver ended: its last picture is no longer the phone's screen.
+      this.mirroring = false
+      this.video.reset()
+    }
   }
 
   /**
@@ -1037,8 +1041,12 @@ export class IPhone implements Device {
     }
   }
 
+  /**
+   * The mirrored screen now. Not mirroring, there is none (`mirroring_lost`), even when the decoder still holds the
+   * last picture: a task given it would ask the model about a screen that no longer changes.
+   */
   async frame(): Promise<Uint8Array> {
-    const picture = await this.video.frame()
+    const picture = this.mirroring ? await this.video.frame() : undefined
     if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
     return picture
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- iPhone: a task stops at its next look once the phone's screen no longer comes to this computer. When the receiver
+  ended, the last picture it decoded was still handed out, so the task went on asking the model about a screen that
+  never changed and tapping blind. On our test PC with an iPhone 15, the receiver ended 25 s into a task: 11 more
+  steps, each a model call, before it ended in needs; now it ends in needs at that look, with no model asked.
+
 ## 0.2.20 · 2026-12-15
 
 - Two Manina versions on one computer no longer restart each other's server. With an MCP server pinned to (or cached
