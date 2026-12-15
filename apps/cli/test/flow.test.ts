@@ -134,3 +134,11 @@ test("home is judged by the planner when there is one, not by where locate point
   const result = await run(intent, phone)
   expect([result.status, done]).toEqual(["done", ["run Open the Notes app (any page of Notes counts)", "run " + back, "type hi"]])
 })
+
+test("a final target that the planner says is not on the screen does not keep a tap off its look-alike", async () => {
+  const intent = notes({ prepare: [{ do: "tap", what: "checkmark" }], publish: [{ do: "tap", what: "next", final: true }] }, { approval: "prepare" })
+  // Locate puts "next" on the checkmark, sure of it; the planner sees no Next.
+  const { phone, done } = fakePhone(new Set(["checkmark", "next"]), {}, { checkmark: [650, 80, 1], next: [652, 82, 0.98] }, () => "done", new Set())
+  const result = await run(intent, phone, { phase: "prepare" })
+  expect([result.status, done]).toEqual(["done", ["tap checkmark"]])
+})

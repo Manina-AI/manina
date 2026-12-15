@@ -210,7 +210,11 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
       // Only this flow's own steps: a used flow is another app, where a final target is only a look-alike.
       for (const target of inside ? [] : finalTargets) {
         const final = await phone.find(target, false)
-        if (final.on_screen && final.present_prob >= SURE && near(hit, final)) return `${what} is where ${target} is, which only a phase after the approval taps: nothing was tapped`
+        if (!(final.on_screen && final.present_prob >= SURE && near(hit, final))) continue
+        // Locate puts a final target that is not there on its look-alike (a checkmark for a Next hidden by the
+        // keyboard, at 0.98): the planner says whether the screen shows it. With no planner, the tap is not made.
+        const judged = planner ? await phone.check(target) : undefined
+        if (!judged || judged.yes) return `${what} is where ${target} is, which only a phase after the approval taps: nothing was tapped`
       }
       if ((await phone.find(what, true)).tapped) return true
     }

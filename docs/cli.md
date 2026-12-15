@@ -468,6 +468,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more).
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- With your own steps, a tap the actor is unsure of (confidence under 0.5) for a line that taps is made where the
+  model finds that line's target on the screen, not where the actor pointed; when the model does not find it there,
+  the step is handed back as one Manina is unsure of. Without your own steps such a tap is made where it was chosen.
 - A swipe after which only what plays on the screen changed (a video), its text reading as before the swipe, moved
   nothing, and counts as a screen that did not change: two in a row and the planner writes the plan again. After
   two such swipes in a row, a check that finds the goal done is not taken: the planner writes the plan once more
@@ -591,7 +594,8 @@ manina intents run "Quick note" --set text="Buy milk" --json
   approved. A `final` tap (a publish, send or payment) goes only in a phase after the approval phase: the target is
   looked for once more right before it is tapped, it is never tapped again, and it uses up the yes. Before the
   approval, a tap of the flow's own (not one of a flow it uses) whose target the model places on a later `final`
-  step's target, found there at 0.9 or more, is not made, and the phase ends as `needs`.
+  step's target, found there at 0.9 or more, is not made when the planner also says the screen shows that target
+  (or no planner can say), and the phase ends as `needs`.
 - **Result**: each step with `n`, `do`, `ok` and `why`, and `status` `done`, `needs` (the phone did not show what a
   step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
 
