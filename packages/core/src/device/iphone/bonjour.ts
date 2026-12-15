@@ -101,16 +101,29 @@ export function seenAs(receivers: Receiver[], identity: string, name: string, ho
   return { ...(mine ? { name: mine.name } : {}), alike: [...new Set(alike)].sort(), ...(own ? { own: own.name } : {}) }
 }
 
+/**
+ * What one look at the network found: the receivers that answered, and whether macOS refused to send the question
+ * at all. From macOS 15, Local Network privacy keeps an app that was not allowed (System Settings → Privacy &
+ * Security → Local Network) and everything it started off the local network: a datagram to it fails at once with
+ * EHOSTUNREACH, and Bonjour does not announce what it registers (Apple's TN3179). Terminal is let through by itself.
+ */
+export interface Look {
+  receivers: Receiver[]
+  /** The question could not be sent, as macOS refuses it to a program kept off the local network. */
+  denied: boolean
+}
+
 /** Asks the local network for its AirPlay receivers and gathers the answers for `ms`; none on any failure. */
-export function browseAirPlay(ms = 1500, from?: string): Promise<Receiver[]> {
+export function lookAirPlay(ms = 1500, from?: string): Promise<Look> {
   return new Promise((resolve) => {
     const packets: Uint8Array[] = []
     let socket: ReturnType<typeof createSocket> | undefined
+    let denied = false
     const done = () => {
       try {
         socket?.close()
       } catch {}
-      resolve(parseReplies(packets))
+      resolve({ receivers: parseReplies(packets), denied })
     }
     try {
       socket = createSocket({ type: "udp4" })
@@ -120,7 +133,10 @@ export function browseAirPlay(ms = 1500, from?: string): Promise<Receiver[]> {
         try {
           if (from) socket!.setMulticastInterface(from)
         } catch {}
-        socket!.send(airplayQuery(), 5353, "224.0.0.251")
+        socket!.send(airplayQuery(), 5353, "224.0.0.251", (error) => {
+          // Only on a network this computer is on: with none, the question has nowhere to go either.
+          if ((error as NodeJS.ErrnoException | null)?.code === "EHOSTUNREACH" && from) denied = true
+        })
       })
       setTimeout(done, ms).unref?.()
     } catch {
@@ -128,3 +144,6 @@ export function browseAirPlay(ms = 1500, from?: string): Promise<Receiver[]> {
     }
   })
 }
+
+/** The AirPlay receivers the local network lists, gathered for `ms`; none on any failure. */
+export const browseAirPlay = (ms = 1500, from?: string): Promise<Receiver[]> => lookAirPlay(ms, from).then((look) => look.receivers)

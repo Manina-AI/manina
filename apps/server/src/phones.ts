@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type ReceiverFirewall, VERSION } from "@manina/core"
+import { allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, macFirewall, macReceivers, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -235,9 +235,13 @@ export class Phones {
   private held = new Map<string, { phone: IPhone; watch: IPhoneWatch }>()
   /** Whether the pairing prompt can be clicked here, and when that was looked at. */
   private click?: { at: number; may: Promise<boolean | undefined> }
-  /** Windows: whether the firewall lets the iPhone's screen in to the receiver, once looked at; and the look going on. */
-  private firewall?: ReceiverFirewall
+  /**
+   * Whether the firewall lets the iPhone's screen in to the receiver, once looked at (a Mac's may block all incoming
+   * connections, which is not changed for the person); the look going on; and when a Mac's was looked at last.
+   */
+  private firewall?: ReceiverFirewall | "block_all"
   private firewallLook?: Promise<void>
+  private firewallAt = 0
 
   constructor(private resolveBrain: () => Brain | Promise<Brain>) {}
 
@@ -459,10 +463,30 @@ export class Phones {
    * "Connecting…"). install.ps1 and `manina update` make the rule; an npm install, a new version's receiver, or an
    * administrator prompt turned down leaves none. It is looked at once, and when missing Windows is asked for an
    * administrator to make it; `again` (a pairing opened) asks again after a no.
+   *
+   * A Mac with its firewall on: a receiver blocked (macOS's own prompt answered Deny) or not let in yet (the prompt
+   * never seen) gets no screen either. macOS is asked for an administrator's password to let it in, the same way.
+   * Blocking all incoming connections is the person's choice: it is said, looked at again every ten seconds.
    */
   private allowReceiver(again = false): void {
-    if (process.platform !== "win32" || this.firewallLook) return
+    if (this.firewallLook) return
     if (this.firewall === "allowed" || (this.firewall === "not_allowed" && !again)) return
+    if (process.platform === "darwin") {
+      if (!again && Date.now() - this.firewallAt < 10_000) return
+      this.firewallAt = Date.now()
+      const receivers = macReceivers()
+      if (!receivers.length) return
+      this.firewallLook = (async () => {
+        const state = macFirewall(receivers)
+        if (state === undefined) return
+        if (state === "off" || state === "allowed") return void (this.firewall = "allowed")
+        if (state === "block_all") return void (this.firewall = "block_all")
+        this.firewall = "asking"
+        this.firewall = (await allowOnMacFirewall(receivers)) ? "allowed" : "not_allowed"
+      })().finally(() => (this.firewallLook = undefined))
+      return
+    }
+    if (process.platform !== "win32") return
     const receiver = receiverProgram()
     if (!receiver) return
     this.firewallLook = (async () => {
@@ -495,18 +519,21 @@ export class Phones {
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
     if (process.platform === "win32") {
-      return { app, windows: { name: BLUETOOTH_NAME, ...(this.firewall ? { firewall: this.firewall } : {}) } }
+      const firewall = this.firewall === "block_all" ? undefined : this.firewall
+      return { app, windows: { name: BLUETOOTH_NAME, ...(firewall ? { firewall } : {}) } }
     }
     // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
     this.computerName ??= Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"], { stderr: "ignore" }).stdout.toString().trim()
-    const named = this.computerName ? { app, bluetoothName: this.computerName } : { app }
     const host = iphoneHost()
+    // Kept off the local network: the app to allow under Local Network is named by where it is.
+    const appPath = statuses.some((s) => s.localNetwork === "denied") ? host?.appPath?.() : undefined
+    const named = { app, ...(this.computerName ? { bluetoothName: this.computerName } : {}), ...(this.firewall ? { firewall: this.firewall } : {}), ...(appPath ? { appPath } : {}) }
     if (!host?.mayClick || !(statuses.length === 0 || statuses.some((s) => !s.paired || s.pairingSeconds > 0))) return named
     const now = Date.now()
     if (!this.click || now - this.click.at > CLICK_MS) this.click = { at: now, may: host.mayClick() }
     const accessibility = await this.click.may
-    const appPath = accessibility === false ? host.appPath?.() : undefined
-    return accessibility === undefined ? named : { ...named, accessibility, ...(appPath ? { appPath } : {}) }
+    const clickPath = accessibility === false ? host.appPath?.() : undefined
+    return accessibility === undefined ? named : { ...named, accessibility, ...(clickPath ? { appPath: clickPath } : {}) }
   }
 
   /** Open a pane of this Mac's System Settings. */

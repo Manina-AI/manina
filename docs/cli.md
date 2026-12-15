@@ -87,6 +87,14 @@ the second.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
    as the computer.
 
+On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
+macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
+with what it started, off the Wi-Fi, so the receiver is not announced and the iPhone does not list it (Terminal
+needs nothing; iTerm, an editor or a coding agent's app does, and System Settings opens at that place); and a firewall
+that is on, where the receiver (a program called "receiver") is blocked or was never allowed on macOS's own prompt.
+For the firewall, Manina asks for your password once (macOS's prompt) to let the receiver in; each version's receiver
+is new to the firewall. A firewall that blocks all incoming connections is left as it is, and said.
+
 When Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
 helper again and opens the window to pair), and Screen Mirroring is chosen again on the phone once it has paired.
