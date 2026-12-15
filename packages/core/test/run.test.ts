@@ -289,6 +289,9 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
 test("a step that spends money, sends, posts or deletes is a final step, unless it only opens or views a place", () => {
   expect(["Tap Send", "点击确认", "Tap OK to have it deleted", "Tap Buy", "点击转账", "Tap Top-Up", "Send 20 CAD to Sam", "给小王发一封电子邮件", "Empty Trash", "打开微信发送消息给小王", "Open Purchase History"].filter((step) => !isFinalStep(step))).toEqual([])
   expect(["Tap WLAN", "打开支付宝", "Open Settings", "Open Order history", "打开我的订阅", "Go to checkout", "Set an alarm for 7 AM"].filter(isFinalStep)).toEqual([])
+  // "Empty" naming where to tap, as a plan on our test phone wrote it to close a menu: no final step; emptying still is.
+  expect(["Tap the empty area above the keypad to dismiss the AssistiveTouch menu", "Tap an empty space to close the popup"].filter(isFinalStep)).toEqual([])
+  expect(["Empty the trash", "Tap Empty", "Empty Recently Deleted"].filter((step) => !isFinalStep(step))).toEqual([])
 })
 
 test("clearing what is typed in a field is no final step; clearing a history or a list still is", () => {

@@ -192,8 +192,9 @@ const KINDS = {
   send: /\bsen[dt]s?\b|\bsending\b|发送|发给|发出|发.{0,4}(?:消息|信息|短信|邮件|e ?mail|微信|图片|照片|文件|语音|视频|红包|朋友圈|帖子)/i,
   post: /\bpost(?:s|ed|ing)?\b|\bpublish(?:es|ed|ing)?\b|发布|发表/i,
   // Any word for doing away with something: "Empty Trash", "Clear history", "清空回收站". "Clear search" is asked about too.
+  // "Empty" naming a place to tap is not one ("Tap the empty area above the keypad to dismiss the menu").
   delete:
-    /\b(?:delet(?:es?|ed|ing)|empt(?:y|ies|ied|ying)|clear(?:s|ed|ing)?|eras(?:es?|ed|ing)|wip(?:es?|ed|ing)|remov(?:es?|ed|ing)|trash(?:es|ed|ing)?|discard(?:s|ed|ing)?|purg(?:es?|ed|ing))\b|删|清空|清除|移除|抹掉|丢弃/i,
+    /\b(?:delet(?:es?|ed|ing)|empt(?:y(?! (?:area|space|spot|part|region|place|background)s?\b)|ies|ied|ying)|clear(?:s|ed|ing)?|eras(?:es?|ed|ing)|wip(?:es?|ed|ing)|remov(?:es?|ed|ing)|trash(?:es|ed|ing)?|discard(?:s|ed|ing)?|purg(?:es?|ed|ing))\b|删|清空|清除|移除|抹掉|丢弃/i,
 }
 /** The button that ends any of them. */
 const CONFIRM = /\b(?:submit(?:s|ted|ting)?|confirm(?:s|ed|ing)?)\b|提交|确认/i
