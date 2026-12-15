@@ -2346,8 +2346,8 @@ export class IPhone implements Device {
   /**
    * Text put into the focused field through the clipboard (`manina paste`): on this Mac's clipboard, which Universal
    * Clipboard carries to the phone, then Cmd+V on the keyboard, and read back as typing is. The phone takes the Mac's
-   * clipboard only some seconds after it was set: on an iPhone 17 Pro Max (2026-12-11, its app's own Paste button) a
-   * paste soon after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
+   * clipboard only some seconds after it was set: on our test phone (an app's own Paste button) a paste soon
+   * after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
    */
   /**
    * The end of a failed text: what is on the phone's clipboard is not known, so not the app's Paste. From a Mac,
