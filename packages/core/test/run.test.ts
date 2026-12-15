@@ -1012,6 +1012,18 @@ test("a tap at the bottom edge that changes nothing is followed by a scroll up, 
   expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
 })
 
+// On our test iPhone: Safari's reload button on an error page changed nothing at each tap, the scroll moved the page, and
+// the run went round reload and scroll until it was handed back.
+test("a step whose tap at the bottom edge changes nothing is scrolled for once, not at every other step", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap Reload", point: { x: 270, y: 1100 }, present_prob: 0.99 }), locate: nowhere }
+  const { device, did } = phone()
+  let moved = 0
+  device.swipe = async (direction) => void (did.push("swipe " + direction), moved++)
+  device.frame = async () => png(540, 1170, (x, y) => (y > 100 && y < 140 + 40 * moved ? 255 : 0))
+  await run({ actor }, device, { goal: "Reload the page", steps: "Tap Reload", maxSteps: 8 })
+  expect(did.filter((d) => d === "swipe up")).toHaveLength(1)
+})
+
 // On our test iPhone: 0 and = on Calculator's bottom row were each taken for a row under a floating bar and followed by a scroll up.
 test("a key of a keypad at the bottom edge that changes nothing is not followed by a scroll up", async () => {
   let n = 0
