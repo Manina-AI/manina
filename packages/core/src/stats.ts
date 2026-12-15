@@ -87,9 +87,10 @@ export const FAILURES = [
   "spotlight_failed", "app_not_found", "no_effect", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen", "no_focus",
   // a direct tap on a label read off the screen, refused before anything is clicked
   "text_not_found", "text_ambiguous", "text_moving",
-  // Android, through adb: adb missing, the computer not allowed, the phone offline, a screenshot or the phone's
-  // list of what is on its screen not given, input refused, an adb command that failed otherwise
-  "adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
+  // Android, through adb: adb missing, its server not started (another program holds its port), another adb of a
+  // different version stopping this one's server, the computer not allowed, the phone offline, a screenshot or the
+  // phone's list of what is on its screen not given, input refused, an adb command that failed otherwise
+  "adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
   // the phone, when nothing above says more
   "unsupported", "phone_error",
   // the models
