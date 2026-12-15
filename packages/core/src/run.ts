@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { InvalidAnswerError, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { InvalidAnswerError, decide, trustedDone, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -2152,6 +2152,14 @@ class Loop {
    */
   private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string, tag: { written: string; risk?: Risk }): Promise<boolean> {
     if (d.kind === "done") {
+      // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
+      // the planner not asked (on our test phone, two of every three planner calls were this check).
+      const sure = !this.dueDone && !this.own ? trustedDone(answer, this.goal) : undefined
+      if (sure) {
+        this.note("Manina's model is sure the screen shows the goal reached")
+        this.end("done", sure)
+        return false
+      }
       const verdict = await this.verdict(shot)
       // Said done, and the screen did not show it: the step is the check that was made, not a DONE the run went on
       // past (read as an early, wrong done in a run's steps).

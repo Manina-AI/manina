@@ -23,6 +23,10 @@ export interface ActResult {
   plan: string | null
   balanceMicroUsd: number | null
   freeCreditMicroUsd: number | null
+  /** With a DONE: how sure the model is that the screen shows the goal reached (0-1), when it says. */
+  doneVerifiedProb?: number
+  /** With a DONE: what the model read off the screen for a goal that asks something, when it says. */
+  answer?: string
   /**
    * The op is the plan step's own verb, put in by the actor's adapter because the model was unsure of its own:
    * not the model's choice (see typesafeActor).
@@ -70,7 +74,34 @@ export function readAct(body: string | object): ActResult {
     plan: r.plan ?? null,
     balanceMicroUsd: r.balanceMicroUsd ?? null,
     freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
+    ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
+    ...(typeof r.answer === "string" && r.answer.trim() ? { answer: r.answer.trim().slice(0, 500) } : {}),
   }
+}
+
+/** The bars a DONE must clear to end a run without the planner's check: those our free line already uses. */
+export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }
+
+/**
+ * A goal that changes something on the phone (makes, writes, sends, sets, deletes, buys, calculates...): its DONE is
+ * always checked by the planner, who sees whether this run made it. Read-only goals (open, go to, show, read, tell)
+ * are the rest.
+ */
+const CHANGES = /\b(?:add|create|make|new|write|type|enter|edit|rename|send|post|reply|comment|delete|remove|clear|turn|switch|enable|disable|set|change|toggle|calculate|compute|buy|order|pay|book|reserve|save|share|call|install|uninstall|upload|download|record|start|stop|play|pause|like|follow|subscribe|invite|join|accept|decline|submit|sign|log|move|copy|paste|archive|mark|pin|mute|block|update|reset|schedule|remind)\b|新建|新增|添加|创建|写|输入|编辑|改|发送|发布|回复|评论|删除|清空|清除|打开.{0,6}开关|开启|关闭|设置为|设为|切换|计算|算一下|购买|下单|支付|付款|预订|预约|保存|分享|拨打|打电话|安装|卸载|上传|下载|录|开始|停止|播放|暂停|点赞|关注|订阅|邀请|加入|接受|拒绝|提交|登录|退出|移动|复制|粘贴|归档|标记|置顶|静音|屏蔽|更新|重置|提醒/i
+/** A goal that asks to find something out, whose DONE should say what was found. */
+const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
+
+/**
+ * A DONE the model is sure of, for a goal that only goes somewhere or reads something: the run's text when it ends done
+ * on it, with no planner check. Asked something, the model must also say what it read, which is the text. Anything less
+ * (undefined) goes to the check as before.
+ */
+export function trustedDone(r: ActResult, goal: string): string | undefined {
+  if (r.op !== "DONE" || r.step !== "done" || r.opProb < TRUSTED_DONE.opProb || (r.doneVerifiedProb ?? 0) < TRUSTED_DONE.verified) return undefined
+  if (CHANGES.test(goal)) return undefined
+  // What it read, for a goal that asks something; else just done (the model also words a DONE of its own then).
+  if (!ASKS_SOMETHING.test(goal)) return "done"
+  return r.answer || undefined
 }
 
 export type Direction = "up" | "down" | "left" | "right"
