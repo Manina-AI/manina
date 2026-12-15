@@ -115,6 +115,21 @@ const NAME = process.platform === "win32" && process.env.MANINA_DEBUG ? "Manina 
  */
 export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
+/**
+ * While `manina iphone pair` keeps asking (`holdPairing`, every second), the window stays open up to this long from
+ * when it opened; it closes HOLD_MS after the last ask, or at PAIRING_MS when that is later.
+ */
+const PAIRING_HELD_MS = 600_000
+const HOLD_MS = 15_000
+
+/**
+ * What the window saw, for the usage stats: whether an AirPlay sender reached the receiver at all, and whether a
+ * Bluetooth central connected or asked to pair.
+ */
+export interface PairingSeen {
+  contacted: boolean
+  bluetoothSeen: boolean
+}
 
 /**
  * A Bluetooth device as said to a person: a Mac's id begins with what tells it apart; a PC's
@@ -451,6 +466,11 @@ export class IPhone implements Device {
   private mirroring = false
   private model = ""
   private pairingUntil = 0
+  /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
+  private pairingOpened = 0
+  private heldUntil = 0
+  /** Whether an AirPlay sender reached the receiver while the window was open. */
+  private contacted = false
   private pairingTimer?: ReturnType<typeof setTimeout>
   private pairingCheck?: ReturnType<typeof setInterval>
   /** Counts mirroring sessions: a new one may come from another phone. */
@@ -637,10 +657,32 @@ export class IPhone implements Device {
   private openFor(ms: number) {
     const until = Date.now() + ms
     if (!this.pairingUntil || this.mirroring || until <= this.pairingUntil) return
+    this.closeAt(until)
+  }
+
+  private closeAt(until: number) {
     this.pairingUntil = until
     clearTimeout(this.pairingTimer)
-    this.pairingTimer = setTimeout(() => this.closeWindow(), ms)
+    this.pairingTimer = setTimeout(() => this.closeWindow(), until - Date.now())
     this.pairingTimer.unref()
+  }
+
+  /**
+   * The command that opened the window is still waiting for the phone: the window stays open HOLD_MS more, up to
+   * PAIRING_HELD_MS from when it opened. Nothing else of the window changes (who is let in stays as `pair` set it).
+   */
+  holdPairing(): void {
+    const now = Date.now()
+    const cap = this.pairingOpened + PAIRING_HELD_MS
+    if (!this.pairingUntil || now >= cap) return
+    this.heldUntil = now + HOLD_MS
+    const until = Math.min(cap, now + HOLD_MS)
+    if (until > this.pairingUntil) this.closeAt(until)
+  }
+
+  /** What this window saw so far (`PairingSeen`). */
+  pairingSeen(): PairingSeen {
+    return { contacted: this.contacted, bluetoothSeen: this.radio.contactSince(this.pairingOpened) }
   }
 
   /**
@@ -745,13 +787,21 @@ export class IPhone implements Device {
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
-      pairingSeconds: Math.max(0, Math.ceil((this.pairingUntil - Date.now()) / 1000)),
+      pairingSeconds: this.secondsLeft(),
       pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
     }
   }
 
+  /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
+  private secondsLeft(): number {
+    if (!this.pairingUntil) return 0
+    const now = Date.now()
+    const until = this.heldUntil > now ? Math.max(this.pairingUntil, this.pairingOpened + PAIRING_HELD_MS) : this.pairingUntil
+    return Math.max(0, Math.ceil((until - now) / 1000))
+  }
+
   /**
-   * For three minutes a new phone may pair over Bluetooth, and the first phone on the local network to start
+   * For three minutes (ten while `manina iphone pair` waits: `holdPairing`) a new phone may pair over Bluetooth, and the first phone on the local network to start
    * mirroring becomes the one that may. After that only they are let in.
    *
    * A phone that is already paired keeps what works: the device it has stays its own while it listens (`offered`),
@@ -764,6 +814,9 @@ export class IPhone implements Device {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
+    this.pairingOpened = Date.now()
+    this.heldUntil = 0
+    this.contacted = false
     if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
     // A pairing Windows still holds for this phone, which the phone has lost, makes Windows drop the new one silently.
@@ -910,6 +963,7 @@ export class IPhone implements Device {
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
+    if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
       setTimeout(() => this.lookAround(true), 2000).unref?.()

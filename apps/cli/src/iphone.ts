@@ -7,7 +7,7 @@ import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
 import { pair } from "./pair.ts"
 
-const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (three minutes), step by step; one
+const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
                               the first is main unless named), --phone iphone:NAME
 manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver
