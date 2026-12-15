@@ -162,3 +162,14 @@ export function isDonePlan(plan: string): boolean {
 export function doneAnswer(plan: string): string | undefined {
   return (isDonePlan(plan) && DONE_LINE.exec(planLines(plan)[0]!)?.[1]?.trim()) || undefined
 }
+
+const NEEDS_LINE = /^["“「]?NEEDS\s*[:：]\s*(\S.*?)["”」]?$/i
+
+/**
+ * A planner's answer that the run cannot go on from this screen, the one line `NEEDS: <why>` (an error page that a
+ * reload did not clear): why, or undefined for any other plan.
+ */
+export function needsReason(plan: string): string | undefined {
+  const lines = planLines(plan)
+  return (lines.length === 1 && NEEDS_LINE.exec(lines[0]!)?.[1]?.trim()) || undefined
+}

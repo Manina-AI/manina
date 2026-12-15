@@ -110,6 +110,16 @@ test("a done the screen does not show is the check that was made, not a DONE ste
   expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
 })
 
+test("a planner's NEEDS answer ends the run as needs with what it says, never done", async () => {
+  const script = [answer({ op: "DONE", step: "done" }), answer({ op: "DONE", step: "done" })]
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "NEEDS: The page could not be opened: Safari Can't Find the Server" : "1. Tap Reload") }
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true)
+  const result = await run({ actor, planner }, device, { goal: "Open https://example.invalid/ in Safari", mode: "auto" })
+  expect(result).toMatchObject({ status: "needs", text: "The page could not be opened: Safari Can't Find the Server" })
+  expect(did).toEqual([])
+})
+
 test("a run whose model call timed out says which call, and that it may be started again", async () => {
   const actor: Actor = { id: "a", act: async () => Promise.reject(new ApiError("unavailable", 0, true, undefined, "/v1/act, waited 30 s")), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })
