@@ -826,9 +826,8 @@
   the phone. The page is served by this computer on the local network, only while the command waits, at an address
   no one can guess; nothing goes through Manina's servers. When it opens, the terminal says the iPhone reached this
   computer over Wi-Fi; when Bluetooth has connected and the page was never opened in a minute, it says the iPhone is
-  likely not on this computer's Wi-Fi (or the network keeps devices apart). Most pairings that fail stop at Screen
-  Mirroring after Bluetooth connected, and nothing said why. The anonymous stats say whether the QR code was shown
-  and opened. With `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is
+  likely not on this computer's Wi-Fi (or the network keeps devices apart). The anonymous stats say whether the QR code was
+  shown and opened. With `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is
   printed as one line instead.
 
 - iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
