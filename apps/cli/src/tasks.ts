@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
-import { goalTooLong, type Acted, type AuthState, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
+import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
@@ -499,6 +499,12 @@ async function flowCommand(api: Connection, out: Output, intent: FlowIntent, arg
       find: (what, tap) => api.post<Found>("/find", { what, tap, phone: o.phone }),
       type: (text) => api.post<Acted>("/phones/act", { op: "type", text, phone: o.phone }),
       paste: (text) => api.post<Acted>("/phones/act", { op: "paste", text, phone: o.phone }),
+      // No planner that sees the screen (or a server from before /check): the flow judges pages by locate.
+      check: (text) =>
+        api.post<Checked>("/check", { text, phone: o.phone }).catch((error) => {
+          if (error instanceof ServerError && (error.status === 404 || error.code === "model_not_connected")) return undefined
+          throw error
+        }),
       // Unattended: nobody answers "not sure" on the way. Approval and final steps are the gate.
       run: (task) => follow(api, out, { ...task, phone: o.phone, mode: o.mode ?? "auto" }),
       sleep: (ms) => Bun.sleep(ms),

@@ -80,6 +80,8 @@ export interface FlowPhone {
   find(what: string, tap: boolean): Promise<Found>
   type(text: string): Promise<Acted>
   paste(text: string): Promise<Acted>
+  /** Whether the screen is that page, as the planner judges a goal done (POST /check); undefined with no such planner. */
+  check(text: string): Promise<{ yes: boolean; why: string } | undefined>
   run(task: { goal: string; steps?: string; maxSteps: number }): Promise<{ status: RunStatus; text?: string }>
   sleep(ms: number): Promise<void>
 }
@@ -87,9 +89,10 @@ export interface FlowPhone {
 /** Look again up to 3 times, 1.5 s apart; a check waits 1.5 s before it looks. */
 export const LOOK = { times: 3, apartMs: 1500, checkAfterMs: 1500 }
 /**
- * How sure the model must be that a thing is there: for an optional tap, and for `home` and `check`, which name a
- * page. Locate also gives a high number for the nearest look-alike (inside a note, "the notes list" is the back
- * button at 0.98), so a page is not taken as seen when what was found is its back or close button.
+ * How sure locate must be that a thing is there: for an optional tap, for a final target a tap before the approval
+ * must keep off, and for `home` and `check` with no planner that sees the screen. Locate also gives a high number
+ * for the nearest look-alike (inside a note, "the notes list" is the back button at 0.98): a page is judged by the
+ * planner when there is one, and else not taken as seen when what was found is its back or close button.
  */
 export const SURE = 0.9
 const BACK = "the back or close button at the top of the screen"
@@ -175,7 +178,15 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     if (!ok) throw new Needs(why)
   }
   /** Whether `what` is on the screen; a page (`home`, `check`) only when the model is sure and it is not the back button. */
+  let planner = true
+  /** How many `use`s deep the step being done is. */
+  let inside = 0
   const seen = async (what: string, page: boolean) => {
+    if (page && planner) {
+      const judged = await phone.check(what)
+      if (judged) return judged.yes
+      planner = false
+    }
     const hit = await phone.find(what, false)
     if (!page || !hit.on_screen) return hit.on_screen
     if (hit.present_prob < SURE) return false
@@ -196,9 +207,10 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
       const hit = await phone.find(what, false)
       // An optional tap is made only when the model is sure: else the nearest look-alike would be tapped.
       if (!hit.on_screen || (optional && hit.present_prob < SURE)) continue
-      for (const target of finalTargets) {
+      // Only this flow's own steps: a used flow is another app, where a final target is only a look-alike.
+      for (const target of inside ? [] : finalTargets) {
         const final = await phone.find(target, false)
-        if (final.on_screen && near(hit, final)) return `${what} is where ${target} is, which only a phase after the approval taps: nothing was tapped`
+        if (final.on_screen && final.present_prob >= SURE && near(hit, final)) return `${what} is where ${target} is, which only a phase after the approval taps: nothing was tapped`
       }
       if ((await phone.find(what, true)).tapped) return true
     }
@@ -252,8 +264,13 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     doing = s.do
     if (s.do !== "use") return record(s.do, ...done(await act(s)))
     const used = findFlow(s.intent)!
-    if (used.flow.start) await start(used.flow.start)
-    for (const inner of used.flow.phases[s.phase]!) await step(inner)
+    inside++
+    try {
+      if (used.flow.start) await start(used.flow.start)
+      for (const inner of used.flow.phases[s.phase]!) await step(inner)
+    } finally {
+      inside--
+    }
   }
   const done = (why: string): [boolean, string] => [!why, why || "done"]
   const start = async (st: NonNullable<Flow["start"]>) => {

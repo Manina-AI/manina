@@ -6,7 +6,8 @@
   phases, on this computer only, and `manina intents run NAME --phase P --set key=value` does them one by one, with
   Manina's model finding each target. A tap whose check is not seen is done again, up to 3 times; inputs are checked
   before anything is done; a `final` tap runs only within 15 minutes after a person approved the phase before it
-  (`manina intents approve NAME`), and only once, and no tap before that approval may land on its target.
+  (`manina intents approve NAME`), and only once, and no tap before that approval may land on its target. Whether
+  the screen is the page a step names is asked of Manina's planner (`POST /check`), as it judges a run's goal done.
 - Runs: a key of a calculator's keypad on its bottom row (0, =) is not taken for a row under a floating bar, and the
   page is not scrolled up after it. The digit it adds changes so little of the screen that the press looked like one
   that did nothing. On our test iPhone, "Calculate 1250 / 25" scrolled up 7 times in 3 runs; now 0 in 6.

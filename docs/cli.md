@@ -572,10 +572,11 @@ manina intents run "Quick note" --set text="Buy milk" --json
   up to 3 times, 1.5 s apart. An `optional` tap is made only when the model is sure (0.9) the thing is there, and
   else skipped. `type` types `text`; `paste` puts it in as `manina paste` does. `use` does a phase of another flow
   on this computer (`{ "do": "use", "intent": "Save video", "phase": "save" }`), from that flow's start.
-- **Locate finds the nearest look-alike.** Asked for something that is not there, the model can still point at
-  something like it, sure of it: inside a note, "the notes list" is the back button. So `home` and `check` name
-  something only that page shows, and count as seen only when the model is sure and what it found is not the back or
-  close button.
+- **Pages are judged by the planner.** `home` and `check` name a page ("the notes list"), and Manina's planner is
+  asked whether the screen shows it, the way it judges a run's goal done (`POST /check`, one planner call). Locate
+  alone would find the nearest look-alike: inside a note, "the notes list" is the back button, at 0.98. With no
+  planner that sees the screen, a page counts as seen only when locate is sure (0.9) and what it found is not the
+  back or close button.
 - **check** is what the screen shows after a step. It is looked for 1.5 s after it, and when it is not seen a tap
   is done again, up to `tries` (3) times. `once` is never done again; `then` is a whole step done right after the tap
   (for a control that shows for a few seconds), checked by its own `check`.
@@ -589,8 +590,8 @@ manina intents run "Quick note" --set text="Buy milk" --json
   for this flow and `--phone`. A later phase does not open the app again: it goes on from the screen the person
   approved. A `final` tap (a publish, send or payment) goes only in a phase after the approval phase: the target is
   looked for once more right before it is tapped, it is never tapped again, and it uses up the yes. Before the
-  approval, a tap whose target the model places on a later `final` step's target is not made, and the phase ends as
-  `needs`.
+  approval, a tap of the flow's own (not one of a flow it uses) whose target the model places on a later `final`
+  step's target, found there at 0.9 or more, is not made, and the phase ends as `needs`.
 - **Result**: each step with `n`, `do`, `ok` and `why`, and `status` `done`, `needs` (the phone did not show what a
   step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
 

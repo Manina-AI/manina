@@ -13,7 +13,7 @@ beforeEach(() => {
  * A phone that shows `screen`, each thing at a place of its own unless `at` says where and how sure the model is;
  * a tap on a thing, or a run, goes where `taps` says (nowhere when it says nothing).
  */
-function fakePhone(screen: Set<string>, taps: Record<string, (screen: Set<string>) => void> = {}, at: Record<string, [number, number, number]> = {}, runs: (goal: string) => "done" | "needs" = () => "done") {
+function fakePhone(screen: Set<string>, taps: Record<string, (screen: Set<string>) => void> = {}, at: Record<string, [number, number, number]> = {}, runs: (goal: string) => "done" | "needs" = () => "done", pages?: Set<string>) {
   const done: string[] = []
   const place = (what: string): [number, number, number] => at[what] ?? [[...what].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 10_000, 7), 500, 1]
   const phone: FlowPhone = {
@@ -25,6 +25,8 @@ function fakePhone(screen: Set<string>, taps: Record<string, (screen: Set<string
     },
     type: async (text) => (done.push("type " + text), { ok: true, phone: "p" }),
     paste: async (text) => (done.push("paste " + text), { ok: true, phone: "p" }),
+    // With `pages`, a planner that sees the screen says which page it is; without, there is none.
+    check: async (text) => (pages ? { yes: pages.has(text), why: "" } : undefined),
     run: async ({ goal }) => (done.push("run " + goal), taps[goal]?.(screen), { status: runs(goal) }),
     sleep: async () => {},
   }
@@ -111,6 +113,24 @@ test("start goes back to home when the app opens elsewhere, and home is not its 
   const screen = new Set(["the notes list", "the back or close button at the top of the screen"])
   const back = "In Notes, go back to the notes list"
   const { phone, done } = fakePhone(screen, { [back]: (s) => void s.delete("the back or close button at the top of the screen") }, { "the notes list": [20, 60, 0.98], "the back or close button at the top of the screen": [24, 58, 1] }, (goal) => (goal === back ? "done" : "needs"))
+  const result = await run(intent, phone)
+  expect([result.status, done]).toEqual(["done", ["run Open the Notes app (any page of Notes counts)", "run " + back, "type hi"]])
+})
+
+test("a used flow's tap is not kept off a final target: that is another app's look-alike", async () => {
+  saveFlow("Save video", JSON.stringify({ version: 1, phases: { save: [{ do: "tap", what: "files share" }] } }))
+  const intent = notes({ prepare: [{ do: "use", intent: "Save video", phase: "save" }], publish: [{ do: "tap", what: "post", final: true }] }, { approval: "prepare" })
+  const { phone, done } = fakePhone(new Set(["files share", "post"]), {}, { "files share": [300, 900, 1], post: [305, 902, 1] })
+  const result = await run(intent, phone, { phase: "prepare" })
+  expect([result.status, done]).toEqual(["done", ["tap files share"]])
+})
+
+test("home is judged by the planner when there is one, not by where locate points", async () => {
+  // Locate finds "the notes list" (not on the back button), but the planner says this is not that page.
+  const intent = notes({ write: [{ do: "type", text: "{{text}}" }] }, { start: { app: "Notes", home: "the notes list" } })
+  const back = "In Notes, go back to the notes list"
+  const pages = new Set<string>()
+  const { phone, done } = fakePhone(new Set(["the notes list"]), { [back]: () => void pages.add("the notes list") }, {}, () => "done", pages)
   const result = await run(intent, phone)
   expect([result.status, done]).toEqual(["done", ["run Open the Notes app (any page of Notes counts)", "run " + back, "type hi"]])
 })
