@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { InvalidAnswerError, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { InvalidAnswerError, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
 import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -927,6 +927,10 @@ class Loop {
         try {
           const before = this.acted
           more = await this.step(n)
+          if (more && this.plannerNeeds) {
+            this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
+            more = false
+          }
           // Done: a step the run went on from, or the one that ended it done. One that ended it otherwise is not.
           if (more || this.result.status === "done") this.counts.steps_done++
           // Waiting and planning again on a screen that stays the same are not progress: a run that only does those is stuck.
@@ -1084,9 +1088,18 @@ class Loop {
     }
   }
 
+  /** What the planner said when it found that the run cannot go on (its `NEEDS:` answer). */
+  private plannerNeeds?: string
   /** A plan from the planner, with its lines as written and its tags; undefined when none came. It replaces nothing. */
   private async planner(shot: Shot, ask: Ask & { kind: "plan" | "replan" | "check" }): Promise<Tagged | undefined> {
     const answer = await this.askPlanner(shot, ask)
+    // The planner says the run cannot go on (an error page that a reload did not clear): no plan; the run ends as needs
+    // with what it said, never done (on our test phone, Safari reloaded an address that does not exist 43 steps long).
+    const why = answer ? needsReason(answer) : undefined
+    if (why) {
+      this.plannerNeeds = why
+      return undefined
+    }
     // A chat planner is shown the screen only when it checks: the plan it writes otherwise is from the goal alone.
     if (answer && (ask.kind === "check" ? this.brain.planner?.sees : this.brain.planner?.plansSeeing)) this.plannedAt = this.acted
     return answer ? keysApart(readRisks(answer)) : undefined
@@ -2036,6 +2049,10 @@ class Loop {
   }
 
   private async handBack(reason: string, step: Step, failure: Failure = { code: WHY_KIND[reason] ?? "needs_person", stage: "run.decide" }): Promise<boolean> {
+    if (this.plannerNeeds) {
+      this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
+      return false
+    }
     const message = WHY[reason] ?? reason
     const ask = this.mode === "ask" && this.o.ask
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
