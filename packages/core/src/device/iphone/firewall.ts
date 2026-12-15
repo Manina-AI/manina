@@ -76,7 +76,8 @@ export async function allowReceiverRule(receiver: string, version: string): Prom
 // incoming connections when it is in its list as allowed, or signed with a certificate Apple issued while
 // "automatically allow downloaded signed software" is on. The receiver is signed for no one in particular (ad hoc),
 // and has a new path with each version: macOS asks once for each, "accept incoming network connections?", for a
-// program called "receiver", and until it is answered Allow the iPhone's screen does not come in.
+// program called "receiver". Answered Deny, it is listed as blocked and the iPhone's screen does not come in. Not in
+// the list at all, it was let in on a real Mac (an iPhone 13 Pro mirrored), and then listed as Allow by itself.
 
 /** Where it is, and the command that reads and changes it. */
 export const MAC_FIREWALL = "/usr/libexec/ApplicationFirewall/socketfilterfw"
@@ -84,7 +85,7 @@ export const MAC_FIREWALL = "/usr/libexec/ApplicationFirewall/socketfilterfw"
 /**
  * What the Mac's firewall does with the receivers: `off`; `block_all`, it blocks all incoming connections (Options);
  * `allowed`, it lets them in; `blocked`, one is in its list as blocked (its prompt was answered Deny); `unlisted`, one
- * is not in its list and not signed so as to be let in (its prompt is up, was never seen, or is still to come).
+ * is not in its list and not signed so as to be let in (said for the stats: it was let in on a real Mac).
  */
 export type MacFirewall = "off" | "block_all" | "allowed" | "blocked" | "unlisted"
 
