@@ -551,6 +551,8 @@ const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** A step of the person's own that presses a key of the keyboard: "Press Enter", "按回车". */
 const PRESS_KEY = /^(?:press|hit)\s+(?:the\s+)?(?:enter|return|search|go|delete|backspace)\b|^按\s*(?:下\s*)?(?:回车|换行|搜索|删除|退格)/i
 const keyLine = (line: string) => KEYBOARD_KEY.test(line) || PRESS_KEY.test(line)
+/** A step that goes to the Home Screen: "Press Home", "Go back to the Home Screen", "回到主屏幕". */
+const HOME_LINE = /^(?:press(?:\s+the)?\s+home\b|(?:go|return)\s+(?:back\s+)?(?:to\s+)?(?:the\s+)?home(?:\s+screen)?\b)|^(?:按\s*主屏幕|(?:回|返回)到?\s*(?:主屏幕|主屏|桌面))/i
 /** A step that taps a row by its name, in quotes, four characters or more (a key's are three at most, `KEY`). */
 const FIND_ROW = /(?:tap|click|open|select|choose|点击?|打开|选择?|进入)\s*(?:on\s+)?(?:the\s+)?["“「'][^"“”「」']{4,}["”」']/i
 /** The op of the way a line of the plan names for a swipe. */
@@ -1479,7 +1481,11 @@ class Loop {
     // each swipe and handed back after eight, halfway down.)
     const toEnd = answer.op.startsWith("SWIPE_") && TO_END.test(line)
     const atEnd = toEnd && this.action?.action === "swipe" && !this.changed && this.acted > 0
-    let decision: Decision = atEnd ? { kind: "done" } : told || toEnd ? decide(answer, 0) : decide(answer)
+    // Home for a step that says to go Home ("Press Home"), with nobody to ask: pressed however sure the actor is, as an
+    // app is opened for "Open Settings". (On our test phone, "Press Home" over Calendar was answered HOME at 0.012
+    // twice, replanned to the same plan and ended as stuck, Home never pressed.)
+    const home = !this.o.ask && answer.op === "HOME" && HOME_LINE.test(line)
+    let decision: Decision = atEnd ? { kind: "done" } : told || toEnd || home ? decide(answer, 0) : decide(answer)
     // The person's own steps: a line other than the one chosen, or the chosen line done its own way (see ownLine).
     const lowTap = decision.kind === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
     const mine = this.ownLine(no - 1, decision, shown, lowTap)
