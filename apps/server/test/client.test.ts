@@ -1,7 +1,7 @@
 // `connect` against a stand-in server of this or another version (connect-worker.ts), each in a config dir and HOME
 // of the test's own: no real server is started, and none of this computer's is reached.
 import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
@@ -9,7 +9,7 @@ import { VERSION } from "@manina/core"
 const WORKER = join(import.meta.dir, "connect-worker.ts")
 
 /** A stand-in server of `version`, with a task going on or not, then one command's `connect`: what each saw. */
-async function connectTo(version: string, task: boolean) {
+async function connectTo(version: string, task: boolean, taskNote?: object) {
   const dir = mkdtempSync(join(tmpdir(), "manina-connect-"))
   const env = { PATH: process.env.PATH ?? "", HOME: dir, MANINA_HOME: join(dir, "manina"), MANINA_CONFIG_DIR: join(dir, "config"), CLAUDE_CONFIG_DIR: join(dir, "claude"), CODEX_HOME: join(dir, "codex"), MANINA_TELEMETRY: "0" }
   const old = Bun.spawn(["bun", WORKER, "serve"], { env: { ...env, SERVE_VERSION: version, ...(task ? { SERVE_TASKS: "1" } : {}) }, stdout: "pipe" })
@@ -22,6 +22,7 @@ async function connectTo(version: string, task: boolean) {
     }
   }
   while (named()?.pid !== old.pid) await Bun.sleep(20)
+  if (taskNote) writeFileSync(join(dir, "config", "task-version.json"), JSON.stringify(taskNote))
   let replacement: number | undefined
   try {
     const client = Bun.spawn(["bun", WORKER], { env, stdout: "pipe", stderr: "pipe" })
@@ -56,4 +57,20 @@ test("a server of this version is used as it is", async () => {
   const seen = await connectTo(VERSION, true)
   expect(seen).toMatchObject({ code: 0, oldEnded: false, server: VERSION, stderr: "", error: "no such thing" })
   expect(await requests(seen.old)).not.toContain("POST /shutdown")
+})
+
+test("a newer server is used as it is, even with no task going on: two versions on one computer never take turns", async () => {
+  const seen = await connectTo("999.0.0", false)
+  expect(seen).toMatchObject({ code: 0, oldEnded: false, server: "999.0.0" })
+  expect(await requests(seen.old)).not.toContain("POST /shutdown")
+})
+
+test("a server of the version a Windows scheduled task was seen to start is used as it is: the task is not started again at every call", async () => {
+  const seen = await connectTo("0.0.1", false, { client: VERSION, task: "\\ManinaServe", server: "0.0.1" })
+  expect(seen).toMatchObject({ code: 0, oldEnded: false, server: "0.0.1" })
+  expect(seen.stderr).toContain("the scheduled task \\ManinaServe starts Manina 0.0.1")
+  expect(await requests(seen.old)).not.toContain("POST /shutdown")
+  // Noted by another version of the command: this one replaces it as before.
+  const other = await connectTo("0.0.1", false, { client: "0.0.2", task: "\\ManinaServe", server: "0.0.1" })
+  expect(other).toMatchObject({ oldEnded: true, server: VERSION })
 })

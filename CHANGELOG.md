@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
+  three, and the countdown says so; it closes within 15 seconds once the command stops (Ctrl-C, the terminal closed).
+  Of the people who started pairing in the last 30 days, most saw the window close while they were still at the
+  steps, and retried, some up to 20 times. A pairing that ends without the phone mirroring now also tells the
+  anonymous stats why, in fixed words: whether the receiver was found on the network, the firewall, and whether the
+  iPhone reached the receiver at all; or whether any Bluetooth device came; or what the Bluetooth helper said.
+
 - Intents as steps: `manina intents add NAME --flow FILE` saves a list of steps (tap, see, type, paste, run, use) in
   phases, on this computer only, and `manina intents run NAME --phase P --set key=value` does them one by one, with
   Manina's model finding each target. A tap whose check is not seen is done again, up to 3 times; inputs are checked
@@ -28,8 +35,8 @@
   that did nothing. On our test iPhone, "Calculate 1250 / 25" scrolled up 7 times in 3 runs; now 0 in 6.
 - iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
   in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
-  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on an
-  iPhone 17 Pro Max), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
+  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on our
+  test phone), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
   back as `type` does, and puts back the text the Mac's clipboard held. From Windows, and on Android, it is refused.
   On a Mac, a `type` that fails says to paste the part it did not put in this way.
 - Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not

@@ -7,7 +7,7 @@ import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/co
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
-import { MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
+import { factWords, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
 
 /** How the block is drawn: colours and bold on a terminal, plain when piped. */
@@ -293,7 +293,12 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   if (pairing.again) note(`Letting iphone:${status.name} in again (its pointer did not show).`)
   let mac: MacState | undefined
   let otherPhones: PairView["otherPhones"] = []
+  /** What was found on this computer while the phone did not mirror, as words for the usage stats. */
+  let found: ReturnType<typeof factWords> | undefined
   const poll = async () => {
+    // Still waiting: the window stays open (up to ten minutes), and closes soon after this command stops. A server
+    // from before the hold says 404, and closes it at three minutes as it did.
+    await api.post("/iphone/pair/hold", { phone: `iphone:${status.name}`, ...found }).catch(() => {})
     const list = await api.get<DeviceList>("/devices")
     mac = list.mac
     otherPhones = list.devices.flatMap((d) => (d.iphone && d.iphone.name !== status.name ? [{ receiver: d.iphone.receiver, name: d.iphone.name, keyboard: d.iphone.keyboard }] : []))
@@ -331,6 +336,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
       const since = waiting.since
       void mirrorFacts(status.receiver, Boolean(mac?.windows)).then((facts) => {
         checked = "done"
+        found = factWords(facts)
         if (!status.mirroring) note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))
       })
     }
@@ -368,6 +374,9 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
       ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits tap “${bluetoothName(mac)}” under Settings → Bluetooth on the iPhone.`
       : !status.keyboard
         ? `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, then run \`${retry}\` again.`
+        : status.pointerSeen && status.phoneIp
+          // A phone this computer knows (its device checked, its address kept) is let in after the window too.
+          ? `The pairing window closed before mirroring. iphone:${status.name} is already known to ${here(mac)}, so there is no need to pair again: ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone, ")}`
         : `The pairing window closed before mirroring, and the iPhone is not let in until it opens again: run \`${retry}\`, then ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone: ")}`
   out.print(status, "✕ " + said)
   return 1

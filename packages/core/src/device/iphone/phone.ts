@@ -115,6 +115,21 @@ const NAME = process.platform === "win32" && process.env.MANINA_DEBUG ? "Manina 
  */
 export const MAIN_IPHONE = "main"
 const PAIRING_MS = 180_000
+/**
+ * While `manina iphone pair` keeps asking (`holdPairing`, every second), the window stays open up to this long from
+ * when it opened; it closes HOLD_MS after the last ask, or at PAIRING_MS when that is later.
+ */
+const PAIRING_HELD_MS = 600_000
+const HOLD_MS = 15_000
+
+/**
+ * What the window saw, for the usage stats: whether an AirPlay sender reached the receiver at all, and whether a
+ * Bluetooth central connected or asked to pair.
+ */
+export interface PairingSeen {
+  contacted: boolean
+  bluetoothSeen: boolean
+}
 
 /**
  * A Bluetooth device as said to a person: a Mac's id begins with what tells it apart; a PC's
@@ -451,6 +466,11 @@ export class IPhone implements Device {
   private mirroring = false
   private model = ""
   private pairingUntil = 0
+  /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
+  private pairingOpened = 0
+  private heldUntil = 0
+  /** Whether an AirPlay sender reached the receiver while the window was open. */
+  private contacted = false
   private pairingTimer?: ReturnType<typeof setTimeout>
   private pairingCheck?: ReturnType<typeof setInterval>
   /** Counts mirroring sessions: a new one may come from another phone. */
@@ -637,10 +657,32 @@ export class IPhone implements Device {
   private openFor(ms: number) {
     const until = Date.now() + ms
     if (!this.pairingUntil || this.mirroring || until <= this.pairingUntil) return
+    this.closeAt(until)
+  }
+
+  private closeAt(until: number) {
     this.pairingUntil = until
     clearTimeout(this.pairingTimer)
-    this.pairingTimer = setTimeout(() => this.closeWindow(), ms)
+    this.pairingTimer = setTimeout(() => this.closeWindow(), until - Date.now())
     this.pairingTimer.unref()
+  }
+
+  /**
+   * The command that opened the window is still waiting for the phone: the window stays open HOLD_MS more, up to
+   * PAIRING_HELD_MS from when it opened. Nothing else of the window changes (who is let in stays as `pair` set it).
+   */
+  holdPairing(): void {
+    const now = Date.now()
+    const cap = this.pairingOpened + PAIRING_HELD_MS
+    if (!this.pairingUntil || now >= cap) return
+    this.heldUntil = now + HOLD_MS
+    const until = Math.min(cap, now + HOLD_MS)
+    if (until > this.pairingUntil) this.closeAt(until)
+  }
+
+  /** What this window saw so far (`PairingSeen`). */
+  pairingSeen(): PairingSeen {
+    return { contacted: this.contacted, bluetoothSeen: this.radio.contactSince(this.pairingOpened) }
   }
 
   /**
@@ -671,6 +713,16 @@ export class IPhone implements Device {
     if (from === "measured") return this.saved.approximate ? "approx" : "auto"
     if (from === "env" || from === "saved") return "manual"
     return this.measureFailed ? "failed" : "default"
+  }
+
+  /**
+   * The code of a tap given up because the pointer was not seen where it was aimed: with no travel of this phone's,
+   * whether measuring it was tried and failed (`calibration_failed`) or never tried (`uncalibrated`), since the aim
+   * itself is then the likely cause; with one, `pointer_unseen`.
+   */
+  unseenCode(): "calibration_failed" | "uncalibrated" | "pointer_unseen" {
+    const calibration = this.calibration()
+    return calibration === "failed" ? "calibration_failed" : calibration === "default" ? "uncalibrated" : "pointer_unseen"
   }
 
   /** A swipe of (dx, dy) in POINTER's units, as long on this phone's screen as it is on that one's. */
@@ -735,13 +787,21 @@ export class IPhone implements Device {
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
-      pairingSeconds: Math.max(0, Math.ceil((this.pairingUntil - Date.now()) / 1000)),
+      pairingSeconds: this.secondsLeft(),
       pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
     }
   }
 
+  /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
+  private secondsLeft(): number {
+    if (!this.pairingUntil) return 0
+    const now = Date.now()
+    const until = this.heldUntil > now ? Math.max(this.pairingUntil, this.pairingOpened + PAIRING_HELD_MS) : this.pairingUntil
+    return Math.max(0, Math.ceil((until - now) / 1000))
+  }
+
   /**
-   * For three minutes a new phone may pair over Bluetooth, and the first phone on the local network to start
+   * For three minutes (ten while `manina iphone pair` waits: `holdPairing`) a new phone may pair over Bluetooth, and the first phone on the local network to start
    * mirroring becomes the one that may. After that only they are let in.
    *
    * A phone that is already paired keeps what works: the device it has stays its own while it listens (`offered`),
@@ -754,6 +814,9 @@ export class IPhone implements Device {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
+    this.pairingOpened = Date.now()
+    this.heldUntil = 0
+    this.contacted = false
     if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
     // A pairing Windows still holds for this phone, which the phone has lost, makes Windows drop the new one silently.
@@ -900,6 +963,7 @@ export class IPhone implements Device {
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
+    if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
       setTimeout(() => this.lookAround(true), 2000).unref?.()
@@ -1766,7 +1830,7 @@ export class IPhone implements Device {
   ): Promise<void> {
     const inside = box && { left: (box.left * 1000) / width, top: (box.top * 1000) / height, right: (box.right * 1000) / width, bottom: (box.bottom * 1000) / height }
     const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height], inside })
-    if (!there) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
+    if (!there) throw coded(new InputError(POINTER_UNSEEN), this.unseenCode(), "iphone.input")
     // What is under the pointer is checked on the very picture that showed it there, and nothing waits after that.
     await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
     signal?.throwIfAborted()
@@ -2346,8 +2410,8 @@ export class IPhone implements Device {
   /**
    * Text put into the focused field through the clipboard (`manina paste`): on this Mac's clipboard, which Universal
    * Clipboard carries to the phone, then Cmd+V on the keyboard, and read back as typing is. The phone takes the Mac's
-   * clipboard only some seconds after it was set: on an iPhone 17 Pro Max (2026-12-11, its app's own Paste button) a
-   * paste soon after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
+   * clipboard only some seconds after it was set: on our test phone (an app's own Paste button) a paste soon
+   * after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
    */
   /**
    * The end of a failed text: what is on the phone's clipboard is not known, so not the app's Paste. From a Mac,
@@ -2441,7 +2505,7 @@ export class IPhone implements Device {
         const calibration = this.calibration()
         logLine(`pasting: Allow Paste not confirmed under the pointer (${error instanceof Error ? error.message : error}), travel ${calibration}`)
         if (calibration === "default" || calibration === "failed") {
-          throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: this iPhone's pointer travel is not measured (\`manina iphone pointer ${this.saved.name} measure\`). Tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), "pointer_unseen", "iphone.type")
+          throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: this iPhone's pointer travel is not measured (\`manina iphone pointer ${this.saved.name} measure\`). Tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), this.unseenCode(), "iphone.type")
         }
         await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
       }

@@ -58,6 +58,11 @@ export const isOldBond = (stage: string) => stage.includes("old Bluetooth pairin
 
 /** A stage that says an attempt to pair failed or was refused: stale once a later one pairs or a phone listens. */
 const FAILED = /pairing (?:failed|denied)/i
+/**
+ * A stage the helper or the host says when a phone reached this computer over Bluetooth: it asked to pair, pairing
+ * failed or completed, it subscribed to a report, or it had forgotten this computer. Not "advertising as …".
+ */
+const CONTACT = /pairing|subscri|forgotten|reached the iPhone/i
 
 /**
  * This computer as a Bluetooth keyboard and pointer for its iPhones. The helper program holds the radio; this
@@ -106,6 +111,8 @@ export class Radio {
    */
   private ended = 0
   private spawnedAt = 0
+  /** When a Bluetooth central last connected, subscribed or asked to pair (for the usage stats: `contactSince`). */
+  private contactAt = 0
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -118,7 +125,10 @@ export class Radio {
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
       wanted: () => Boolean(this.owners.length || this.accepting),
-      note: (stage) => (this.status.stage = stage),
+      note: (stage) => {
+        this.status.stage = stage
+        if (CONTACT.test(stage)) this.contactAt = Date.now()
+      },
     })
     // Asking for the state also asks the phone to pair again while it is connected and not bonded.
     this.poll = setInterval(() => this.send({ op: "state" }), 1000)
@@ -179,6 +189,7 @@ export class Radio {
           this.status.radio = m.message
           this.status.advertising = false
         } else if (m.event === "setup") {
+          if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
           if (typeof m.id === "string") this.stages.set(m.id, m.stage)
           else this.status.stage = m.stage
         }
@@ -198,11 +209,13 @@ export class Radio {
           this.offerAgain()
         }
         else if (m.event === "bond" && typeof m.id === "string") {
+          this.contactAt = Date.now()
           const stage = m.removed ? OLD_BOND_REMOVED : oldBondKept(String(m.status))
           this.stages.set(m.id, stage)
           this.bond = stage
         }
         else if (m.event === "paired") {
+          this.contactAt = Date.now()
           this.bond = undefined
           if (FAILED.test(this.status.stage)) this.status.stage = "Bluetooth pairing complete"
           this.paired(m.id)
@@ -275,6 +288,11 @@ export class Radio {
   /** Whether the device `id` listens to the reports now. */
   listens(id: string): boolean {
     return this.listening.includes(id)
+  }
+
+  /** Whether a Bluetooth central connected, subscribed or asked to pair since `at` (ms since the epoch). */
+  contactSince(at: number): boolean {
+    return this.contactAt >= at && this.contactAt > 0
   }
 
   /** What the radio is doing for the phone whose device is `owner`. */
@@ -378,6 +396,11 @@ export class Radio {
 /** The radio as one phone sees it: its own readiness, and reports sent to its own device alone. */
 export class RadioView {
   constructor(private radio: Radio, readonly phone: RadioPhone) {}
+
+  /** Whether a Bluetooth central connected, subscribed or asked to pair since `at`. */
+  contactSince(at: number): boolean {
+    return this.radio.contactSince(at)
+  }
 
   get status(): RadioStatus {
     return this.radio.statusOf(this.phone.owner())
