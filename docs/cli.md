@@ -56,7 +56,14 @@ the step to sign in first (Enter opens the page in your browser; Esc stops waiti
 `/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone one stage at a time (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` draws them as one block redrawn in place, with the pairing window counting down; piped,
-with NO_COLOR or TERM=dumb it says each line once instead). Each step says
+with NO_COLOR or TERM=dumb it says each line once instead). Above the block, `manina iphone pair` draws a QR code:
+scanned with the iPhone's Camera, it opens the same four steps in Safari, ticked on the phone as they are done. This
+computer serves that page itself, on its local network address, at an address made for this pairing that stops
+working when the command ends; nothing goes through Manina's servers, and the page shows only the two names to
+choose. That the page opens says the iPhone is on this computer's Wi-Fi, and the terminal says so; a QR code up for
+a minute with Bluetooth connected and the page never opened says the iPhone is likely on another network. With
+`--json`, piped, NO_COLOR or TERM=dumb it prints the page's address as one line instead; with a server on another
+computer, neither. Each step says
 where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
 alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
 for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows

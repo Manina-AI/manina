@@ -101,6 +101,7 @@ export function radioState(said: string): RadioState {
 export interface ToldFacts {
   announced?: "yes" | "no" | "unknown"
   firewall?: "allowed" | "blocked" | "no_rule" | "block_all" | "off" | "unknown"
+  qr?: "not_shown" | "shown_not_opened" | "opened"
 }
 
 /**
@@ -198,7 +199,7 @@ export class IPhoneWatch {
       : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
       : {}
-    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why })
+    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why, qr: this.facts.qr ?? "not_shown" })
     this.pairing = undefined
   }
 
