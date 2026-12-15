@@ -139,10 +139,10 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   Check the resulting screen before another action. Even without a note, `ok` does not verify what the app did.
   How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before its
   first task or tap there (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
-  iPhone. Nothing aims with another iPhone's numbers: where the screen moves or something hides the pointer, it
-  goes to the Home Screen and measures there, three tries in all; a task then starts from the Home Screen, and a
-  tap is not made (the screen it was meant for is gone: open it again). When no try works, the task or tap is
-  refused with the command to measure it (`manina iphone pointer NAME measure`). `manina iphone status` and
+  iPhone. A task does not aim with another iPhone's numbers: where the screen moves or something hides the pointer,
+  it goes to the Home Screen (on a PC, Settings) and measures there once more. When neither works, the task ends
+  before its first step, with no model asked, and says the command to measure it (`manina iphone pointer NAME
+  measure`); the next task tries again. `manina iphone status` and
   `manina doctor` say when an iPhone is not measured yet. `manina iphone pointer` shows each iPhone's numbers and where they come from; `manina iphone pointer
   NAME measure` measures again (after the tracking speed was changed, say), `manina iphone pointer NAME X0 WIDTH
   HEIGHT` sets them by hand (they come before what is measured), and `default` goes back to measuring.

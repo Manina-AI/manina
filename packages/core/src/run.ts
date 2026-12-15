@@ -1053,19 +1053,18 @@ class Loop {
 
   /**
    * An iPhone's pointer travel measured before the first step when it is still the default (`Device.calibrate`).
-   * Not measured, the run says so and goes on with the default travel, corrected on the picture as before: false
-   * only when the run was stopped meanwhile.
+   * Not measured, the run ends in needs before its first step, so no model is called: aimed with another phone's
+   * travel, taps land off, and every step a model call. The text says what to do.
+   * False when the run ended (or was stopped) meanwhile.
    */
   private async calibrated(): Promise<boolean> {
     if (!this.device.calibrate || this.stopped) return true
     try {
       await this.device.calibrate(this.o.signal)
     } catch (error) {
-      if (this.stopped) {
-        this.end("stopped", "stopped")
-        return false
-      }
-      this.note(`going on with the default pointer travel, so taps may land off: ${(error as Error).message}`)
+      if (this.stopped) this.end("stopped", "stopped")
+      else this.end("needs", `nothing was done and no model was asked: ${(error as Error).message}`, describeFailure(error, { code: "calibration_failed", stage: "iphone.input" }))
+      return false
     }
     return true
   }
