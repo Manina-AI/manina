@@ -1096,3 +1096,13 @@ test("own steps: a line to type with no field focused taps the field of the line
   const result = await run({ actor }, device, { goal: "g", steps: 'Tap the search field\ntype "Eiffel Tower"', maxSteps: 5 })
   expect([result.status, did]).toEqual(["done", ["tap 270 900", "tap 270 120", "type Eiffel Tower"]])
 })
+
+// On our test iPhone 15 on a PC: TikTok's editor, `Tap "Next" at the bottom right` at 0.25-0.29 was tapped 80-140 px
+// above Next (on Text, Voice, Captions), and the run ended as needs; sure of it (0.9994), the actor tapped Next.
+test("own steps: a tap the actor is unsure of goes where the model locates the line's target", async () => {
+  const script = [answer({ step_text: 'Tap "Next"', point: { x: 470, y: 980 }, present_prob: 0.9, confidence: 0.29 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 470, y: 1086 }, on_screen: true, present_prob: 0.95 }) }
+  const { device, did } = phone(true, "iphone")
+  const result = await run({ actor }, device, { goal: "Go on to the caption page", steps: 'Tap "Next" at the bottom right', maxSteps: 3 })
+  expect([result.status, did]).toEqual(["done", ["tap 470 1086"]])
+})

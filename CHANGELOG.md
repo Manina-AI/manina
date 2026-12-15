@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Runs with your own steps: a tap the model is unsure of (confidence under 0.5) for a line that taps goes where the
+  model finds the line's target on the screen, and the step is handed back when it is not there. On our test iPhone
+  15 on a PC, TikTok's editor with `Tap "Next" at the bottom right`: twice at 0.25-0.29 the tap landed 80-140 px above
+  Next, on the row of Text, Voice and Captions, and the run ended as needs.
 - Runs: a key of a calculator's keypad on its bottom row (0, =) is not taken for a row under a floating bar, and the
   page is not scrolled up after it. The digit it adds changes so little of the screen that the press looked like one
   that did nothing. On our test iPhone, "Calculate 1250 / 25" scrolled up 7 times in 3 runs; now 0 in 6.
