@@ -241,7 +241,7 @@ test("a tap with the default travel still (measuring failed) clicks nothing wher
 
 test("a tap given up for an unseen pointer says whether the travel was never measured, or measuring failed", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
-  const kept = phone(X, "moving")
+  const kept = phone(X, "sheet")
   expect(await kept.fake.verify()).toBe(true)
   expect(kept.fake.unseenCode()).toBe("uncalibrated")
   await kept.fake.calibrate().catch(() => {})

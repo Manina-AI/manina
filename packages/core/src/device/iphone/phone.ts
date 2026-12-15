@@ -1824,7 +1824,7 @@ export class IPhone implements Device {
    * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. Clicked where the
    * aim ends, the pointer seen or not (over an icon it may not show); but once measuring was tried and failed, with
    * the default travel still, another iPhone's travel lands the pointer up to 150 units off where the picture cannot
-   * correct it (on a 17 Pro Max): clicked only once a look shows the pointer on the place. Never measured (on a PC at
+   * correct it (on our test phone): clicked only once a look shows the pointer on the place. Never measured (on a PC at
    * the Home Screen, `measureIfDue` waits), it clicks as before.
    */
   async tap(x: number, y: number): Promise<void> {

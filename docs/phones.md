@@ -359,7 +359,7 @@ runs on two phones go at once and two on one phone do not.
   command, three times at most while the server runs (the note is in `manina iphone pointer`). Once measuring failed,
   with the default travel still, a task's tap or a coordinate `tap` clicks only once a look shows the pointer on the
   place, and else taps nothing (`pointer_unseen`, with the measure command; a task plans another way or asks the
-  person): on a 17 Pro Max the default first aim was 93–149 units off. Never measured yet (on a PC at the Home
+  person): on our test phone the default first aim was 93–149 units off. Never measured yet (on a PC at the Home
   Screen, where it waits), a tap clicks as before. `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
