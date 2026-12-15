@@ -600,7 +600,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
   (or no planner can say), and the phase ends as `needs`.
 - **Result**: each step with `n`, `do`, `ok` and `why`, and `status` `done`, `needs` (the phone did not show what a
   step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
-- **n8n.** The [n8n template](https://n8n.io/workflows/25207-post-instagram-reels-and-tiktok-videos-from-iphone-with-manina-ai/) posts a video to Instagram Reels or TikTok from your iPhone with a flow like this.
+- **n8n.** The [n8n template](https://n8n.io/workflows/25207-post-instagram-reels-and-tiktok-videos-from-iphone-with-manina-ai/) posts a video to Instagram Reels or TikTok from your iPhone with a flow like this ([Setup guide](https://manina.ai/docs/n8n)).
 
 ## Commands
 
