@@ -32,11 +32,39 @@ export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
 
 export { ADB_NOT_FOUND, adbProgram, ownPlatformTools, PLATFORM_TOOLS, USB_DEBUGGING } from "./android/program.ts"
 
+/** adb could not start or reach its own server on this computer. */
+export const ADB_SERVER_FAILED =
+  "adb could not start its server on this computer (it listens on port 5037): another program may hold that port, such as Android Studio, an emulator or a phone manager with an adb of its own. Close it, run `adb kill-server`, then try again"
+/** Another adb of a different version runs its server here: each one stops the other's, and the phone's link with it. */
+export const ADB_TWO_VERSIONS =
+  "two adb programs of different versions are used on this computer (another one comes with Android Studio, an emulator or a phone manager): each stops the other's server, and the phone's link drops with it. Use one adb: close the other program or take its adb off the PATH, run `adb kill-server`, then try again"
+
+/** What adb prints when the server running is another adb's, which it then stops: "adb server version (41) doesn't match this client (40); killing...". */
+const OTHER_ADB = /adb server version \((\d+)\) doesn't match this client \((\d+)\)/
+/** What adb prints when its server could not be started or reached. */
+const NO_SERVER = /cannot connect to daemon|failed to start daemon|smartsocket|didn't ACK|failed to check server version/i
+/** When adb last said it stopped another adb's server, ms since the epoch. */
+let otherAdbAt = 0
+/** How long another adb's server, stopped once, counts as still in use (it comes back when its program next calls). */
+const OTHER_ADB_MS = 10 * 60_000
+
+/** Whether another adb of a different version was seen using this computer's adb server lately (`ADB_TWO_VERSIONS`). */
+export function otherAdbLately(now = Date.now()): boolean {
+  return now - otherAdbAt < OTHER_ADB_MS
+}
+
+/** What adb printed besides its output: another adb's server it stopped is noted (`otherAdbLately`). */
+export function adbNoted(err: string, now = Date.now()): void {
+  if (OTHER_ADB.test(err)) otherAdbAt = now
+}
+
 /**
- * The usage stats' code for what adb said when it failed: the phone not allowing this computer, or gone offline
- * (or no longer there); undefined for anything else.
+ * The usage stats' code for what adb said when it failed: its server not started, another adb's in the way, the
+ * phone not allowing this computer, or gone offline (or no longer there); undefined for anything else.
  */
 export function adbSaid(said: string): FailureCode | undefined {
+  if (OTHER_ADB.test(said)) return "adb_version_mismatch"
+  if (NO_SERVER.test(said)) return "adb_server_failed"
   if (/unauthorized|failed to authenticate/i.test(said)) return "unauthorized"
   if (/offline|device '[^']*' not found|no devices\/emulators found/i.test(said)) return "offline"
   return undefined
@@ -45,16 +73,29 @@ export function adbSaid(said: string): FailureCode | undefined {
 export const adb: Adb = async (args, signal) => {
   const program = adbProgram()
   if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
-  let child
-  try {
-    child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
-  } catch {
-    throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
+  const once = async () => {
+    let child
+    try {
+      child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
+    } catch {
+      throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
+    }
+    const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
+    adbNoted(err)
+    return { out, err, code }
   }
-  const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
+  let { out, err, code } = await once()
+  // A server that was ending as this asked (`adb kill-server` a moment before, or another adb stopping it) is started
+  // again by the next command: asked again once, a second later (on our test Mac, the first ask after a kill failed so).
+  if (code !== 0 && adbSaid(err) === "adb_server_failed" && !signal?.aborted) {
+    await Bun.sleep(1000)
+    ;({ out, err, code } = await once())
+  }
   if (code !== 0) {
-    const error = new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
-    const said = adbSaid(err)
+    // Another adb in the way, said by this command or seen lately: what to do about it, then what adb said.
+    const said = adbSaid(err) ?? (otherAdbLately() ? "adb_version_mismatch" : undefined)
+    const why = said === "adb_server_failed" ? `${ADB_SERVER_FAILED}. ` : said === "adb_version_mismatch" ? `${ADB_TWO_VERSIONS}. ` : ""
+    const error = new Error(`${why}adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
     throw said ? coded(error, said, "android.adb", { adb: adbCommand(args) }) : error
   }
   return out
@@ -179,6 +220,11 @@ class Android implements Device {
   private hidKeys = false
   /** The phone cannot have one: its /dev/uhid is closed to adb, or making one ended the stream. */
   private noTouchscreen = false
+  /**
+   * The phone refused input when the stream started. The stream injects without waiting for an answer, so a refusal
+   * never comes back through it (reproduced on our Android 6 test phone): `input` is asked instead.
+   */
+  private refusing = false
   private idle?: ReturnType<typeof setTimeout>
   /** The size of the last picture given: places to tap are in its pixels. */
   private size?: [number, number]
@@ -199,11 +245,28 @@ class Android implements Device {
       throw coded(error, code, "android.adb", { adb: adbCommand(args) })
     })
   }
-  /** `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. */
+  /**
+   * `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. Later ones
+   * pass it on, and adb's error then holds what the command said.
+   */
   private async shell(args: string[], signal?: AbortSignal, code?: FailureCode) {
-    const out = new TextDecoder().decode(await this.adb(["shell", ...args], signal, code))
+    const said = await this.adb(["shell", ...args], signal, code).catch((error: Error) => {
+      throw REFUSED.test(String(error?.message)) ? refusedError() : error
+    })
+    const out = new TextDecoder().decode(said)
     if (REFUSED.test(out)) throw refusedError()
     return out
+  }
+
+  /**
+   * `input` on the phone. A phone that refuses it says so on Android 7 and later; on Android 6 and earlier `input` dies
+   * of it with nothing printed and an exit code adb does not pass on (killed, 137: reproduced on our MIUI test phone),
+   * and the reason is only in the crash log, which is read then, in the same shell.
+   */
+  private async input(args: string[], signal?: AbortSignal) {
+    const sdk = await this.sdkLevel(signal)
+    const crashed = sdk > 0 && sdk < 24 ? ["|| { [ $? = 137 ] && logcat -d -b crash -t 20 | grep -m1 INJECT_EVENTS; }"] : []
+    await this.shell(["input", ...args, ...crashed], signal)
   }
 
   private async sdkLevel(signal?: AbortSignal): Promise<number> {
@@ -232,6 +295,7 @@ class Android implements Device {
         return undefined
       }
       this.touchscreen = false
+      this.refusing = await this.refuses()
       if (!this.noTouchscreen && (await this.makeTouchscreen(link))) return link
       if (!link.alive) link = await this.connect!(this.serial)
       return link
@@ -293,8 +357,14 @@ class Android implements Device {
     return true
   }
 
-  /** Throws when the server said the phone refused what was injected just now. */
+  /** Whether the phone refuses input from this computer: KEYCODE_UNKNOWN, which does nothing, is refused too. */
+  private refuses(signal?: AbortSignal): Promise<boolean> {
+    return this.input(["keyevent", "0"], signal).then(() => false, (error: Error) => error.message === REFUSED_HELP)
+  }
+
+  /** Throws when the phone refused what was injected just now: it did at the stream's start and still does, or the server said so. */
   private async refused(link: Link) {
+    if (this.refusing && (this.refusing = await this.refuses())) throw refusedError()
     if (await link.nextLine((line) => REFUSED.test(line) || line.includes("Could not inject"), 60)) throw refusedError()
   }
 
@@ -322,13 +392,13 @@ class Android implements Device {
 
   async tap(x: number, y: number, signal?: AbortSignal) {
     if (await this.gesture(tapSteps(x, y), signal)) return
-    await this.shell(["input", "tap", String(x), String(y)], signal)
+    await this.input(["tap", String(x), String(y)], signal)
   }
 
   /** A swipe that goes nowhere is a press held for as long as the swipe takes. */
   async press(x: number, y: number, ms: number, signal?: AbortSignal) {
     if (await this.gesture(pressSteps(x, y, ms), signal)) return
-    await this.shell(["input", "swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
+    await this.input(["swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
   }
 
   async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal) {
@@ -338,7 +408,7 @@ class Android implements Device {
 
   async swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
     if (await this.gesture(swipeSteps(direction, w, h), signal)) return
-    await this.shell(["input", "swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
+    await this.input(["swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
   }
 
   private async key(bit: number, keycode: number, name: string, signal?: AbortSignal) {
@@ -351,7 +421,7 @@ class Android implements Device {
       link.send(message.key(0, keycode))
       link.send(message.key(1, keycode))
       await this.refused(link)
-    } else await this.shell(["input", "keyevent", name], signal)
+    } else await this.input(["keyevent", name], signal)
   }
 
   back(signal?: AbortSignal) {
@@ -361,7 +431,7 @@ class Android implements Device {
     return this.key(HOME, 3, "KEYCODE_HOME", signal)
   }
   async pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
-    await this.shell(["input", "keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
+    await this.input(["keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
   }
 
   async type(text: string, signal?: AbortSignal) {
@@ -375,7 +445,7 @@ class Android implements Device {
     if (link && (await this.sdkLevel(signal)) >= 24) return this.throughClipboard(link, text)
     if (ascii) {
       const escaped = text.replace(/[\\'"`$&|;<>()*?!#~{}[\]^]/g, (c) => "\\" + c).replaceAll(" ", "%s")
-      await this.shell(["input", "text", escaped], signal)
+      await this.input(["text", escaped], signal)
       return
     }
     await this.adbKeyboard(text, signal)
@@ -467,7 +537,7 @@ class Android implements Device {
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)
     // KEYCODE_UNKNOWN does nothing, but a phone that refuses input from the computer refuses it too.
-    const help = await this.shell(["input", "keyevent", "0"], signal).then(() => undefined, (error: Error) => error.message)
+    const help = await this.input(["keyevent", "0"], signal).then(() => undefined, (error: Error) => error.message)
     const link = await this.stream()
     const note = link
       ? undefined

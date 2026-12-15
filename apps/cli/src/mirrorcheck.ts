@@ -92,6 +92,16 @@ export interface ServerSide {
   localNetwork?: "denied"
 }
 
+/**
+ * The facts as the words the usage stats take (POST /iphone/pair/hold): whether the receiver was found on the
+ * network, and the firewall in front of it (on a Mac, a firewall that is on and does not list the receiver is "no_rule").
+ */
+export function factWords(f: MirrorFacts): { announced: "yes" | "no" | "unknown"; firewall: "allowed" | "blocked" | "no_rule" | "block_all" | "off" | "unknown" } {
+  const announced = f.listed === undefined ? "unknown" : f.listed ? "yes" : "no"
+  if (f.windows) return { announced, firewall: f.firewall ?? "unknown" }
+  return { announced, firewall: f.macFirewall === "unlisted" ? "no_rule" : (f.macFirewall ?? "unknown") }
+}
+
 /** Look at this computer for what keeps the picture of the iPhone mirroring to `receiver` away. */
 export async function mirrorFacts(receiver: string, windows = process.platform === "win32", server: ServerSide = {}): Promise<MirrorFacts> {
   // From the address the receiver is announced on: asked from no address in particular, a Mac asks a VPN or a bridge.

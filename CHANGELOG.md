@@ -8,6 +8,52 @@
   that app and opens Local Network. With the Mac's firewall on and the receiver (a program called "receiver", new with
   each version) denied on macOS's prompt, Manina now asks for your password once to let it in, and `manina iphone
   pair` and `manina doctor` say so, with the command to run by hand.
+
+## 0.2.20 · 2026-12-15
+
+- Two Manina versions on one computer no longer restart each other's server. With an MCP server pinned to (or cached
+  by `npx` at) one version beside a command line updated to the next, every call of one replaced the other's server,
+  and the iPhone dropped off Bluetooth each time. An older `manina` now uses a newer server as it is and says so once;
+  a newer one still replaces an older server, so an update applies as before. On our test Mac + iPhone 13 Pro, 12
+  calls alternating 0.2.18 and 0.2.19: 13 server starts and 11 drops before, none after.
+- Windows: a server started by a scheduled task of another version is used as it is (noted in `task-version.json`),
+  with a note on how to make the task run this manina. A command of another version stopped the server, started the
+  task, waited a minute for a server of its own version that never came, and failed; each call did it again.
+- Android: two troubles of adb itself get their own codes, a step to take, and a check in `manina doctor`:
+  `adb_server_failed` (adb could not start or reach its server: close the program holding port 5037, `adb
+  kill-server`) and `adb_version_mismatch` (another adb of a different version stops this one's server, and the
+  phone's link drops each time: use one adb). A server failure is asked again once, a second later.
+- A run with no phone named, on a Mac or PC with no iPhone paired and no Android phone plugged in, now says to pair
+  an iPhone (`manina iphone pair`) or plug in an Android phone, code `not_paired`. It said "adb not found" and to set
+  up Android.
+- iPhone: a tap given up because the pointer was not seen there says whether the phone's pointer travel was never
+  measured (`uncalibrated`) or measuring failed (`calibration_failed`); `pointer_unseen` stays for a phone with a
+  travel of its own.
+- n8n: a template that publishes a video to Instagram Reels or TikTok from your own iPhone with `manina run`, `find
+  --tap` and `type`, and stops before the publish button for a person to publish, save a draft or cancel
+  (`integrations/n8n`).
+- Hermes plugin: the phone skill is the same as `skills/phone` again (with `manina paste`).
+
+- iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
+  three, and the countdown says so; it closes within 15 seconds once the command stops (Ctrl-C, the terminal closed).
+  The steps on the phone can take longer than three minutes, and a window that closed in the middle of them meant
+  starting again. A pairing that ends without the phone mirroring now also tells the
+  anonymous stats why, in fixed words: whether the receiver was found on the network, the firewall, and whether the
+  iPhone reached the receiver at all; or whether any Bluetooth device came; or what the Bluetooth helper said.
+
+- Intents as steps: `manina intents add NAME --flow FILE` saves a list of steps (tap, see, type, paste, run, use) in
+  phases, on this computer only, and `manina intents run NAME --phase P --set key=value` does them one by one, with
+  Manina's model finding each target. A tap whose check is not seen is done again, up to 3 times; inputs are checked
+  before anything is done; a `final` tap runs only within 15 minutes after a person approved the phase before it
+  (`manina intents approve NAME`), and only once, and no tap before that approval may land on its target. Whether
+  the screen is the page a step names is asked of Manina's planner (`POST /check`), as it judges a run's goal done.
+- Runs with your own steps: when the model finds nothing to tap, at any line, the screen is checked against the
+  goal, and the run ends as done when it is. On our test iPhone 15 on a PC, `Open Instagram` then `Tap the Home tab
+  at the bottom left` ended "Manina is lost on this screen" right after the Open, on the Home feed, in 2 of 5 runs.
+- Runs with your own steps: when the last line was tapped and the model chooses it again, a check that says the goal
+  is not done is made once more, on a new look at the screen, before the run ends as needs (the tap is still not
+  made twice). The same Instagram run ended "the page it opened asks for the same step again" with the Home feed on
+  the screen in 2 of 5 runs.
 - Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
   against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
   `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no
@@ -21,8 +67,8 @@
   that did nothing. On our test iPhone, "Calculate 1250 / 25" scrolled up 7 times in 3 runs; now 0 in 6.
 - iPhone: `manina paste "TEXT"` puts text into the focused field through the clipboard, for when `type` cannot get it
   in (a rare name whose character is not among the candidates). From a Mac signed in to the same Apple ID as the
-  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on an
-  iPhone 17 Pro Max), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
+  phone, it sets the Mac's clipboard, waits 6 s for Universal Clipboard to carry it (a paste sooner failed on our
+  test phone), presses Cmd+V, taps Allow Paste when iOS asks whether to paste from the Mac, reads the field
   back as `type` does, and puts back the text the Mac's clipboard held. From Windows, and on Android, it is refused.
   On a Mac, a `type` that fails says to paste the part it did not put in this way.
 - Runs: a button that adds or saves ("+", Add, Save, 添加, 保存), once tapped with the screen changed after it, is not
