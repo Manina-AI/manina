@@ -464,8 +464,9 @@ export class Phones {
    * administrator prompt turned down leaves none. It is looked at once, and when missing Windows is asked for an
    * administrator to make it; `again` (a pairing opened) asks again after a no.
    *
-   * A Mac with its firewall on: a receiver blocked (macOS's own prompt answered Deny) or not let in yet (the prompt
-   * never seen) gets no screen either. macOS is asked for an administrator's password to let it in, the same way.
+   * A Mac with its firewall on: a receiver in its list as blocked (macOS's own prompt answered Deny) gets no screen
+   * either, and macOS is asked for an administrator's password to let it in, the same way. One not in the list is
+   * let in on a real Mac (tried: it mirrored, and was then listed as Allow by itself): nothing is asked for it.
    * Blocking all incoming connections is the person's choice: it is said, looked at again every ten seconds.
    */
   private allowReceiver(again = false): void {
@@ -481,6 +482,7 @@ export class Phones {
         if (state === undefined) return
         if (state === "off" || state === "allowed") return void (this.firewall = "allowed")
         if (state === "block_all") return void (this.firewall = "block_all")
+        if (state !== "blocked") return
         this.firewall = "asking"
         this.firewall = (await allowOnMacFirewall(receivers)) ? "allowed" : "not_allowed"
       })().finally(() => (this.firewallLook = undefined))

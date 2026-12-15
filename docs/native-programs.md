@@ -191,9 +191,9 @@ listing it within a second or two. Windows Firewall has to let it in
 (`install.ps1` and `manina update` make the rule; when there is none, the server asks Windows for an administrator to
 make it as an iPhone pairs, or connects over Bluetooth without mirroring). On a Mac it listens on a port the system
 chooses, so it never takes the Mac's own AirPlay Receiver's (7000), and is announced under its own name and device
-id. A Mac's firewall, when on, has to let it in too: it is signed ad hoc, so "automatically allow signed software"
-does not cover it, and the server asks macOS for an administrator to add it (`socketfilterfw --add --unblockapp`)
-when it is blocked or not in the firewall's list. Its Bonjour announcement needs the Local Network permission of the
+id. A Mac's firewall, when on, must not block it: it is signed ad hoc, so "automatically allow signed software" does
+not cover it, and when it is listed as blocked (macOS's prompt answered Deny) the server asks macOS for an
+administrator to let it in (`socketfilterfw --add --unblockapp`). Not in the list, it was let in on a real Mac. Its Bonjour announcement needs the Local Network permission of the
 app the server was started from (macOS 15 and later; Terminal has it by itself).
 
 **In:** lines.

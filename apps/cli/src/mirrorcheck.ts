@@ -144,8 +144,6 @@ export function mirrorChecks(f: MirrorFacts): Check[] {
       checks.push({ mark: "bad", text: "The Mac's firewall blocks all incoming connections: System Settings → Network → Firewall → Options, turn off “Block all incoming connections”." })
     else if (f.macFirewall === "blocked")
       checks.push({ mark: "bad", text: `The Mac's firewall blocks the receiver (macOS asked whether “receiver” may accept incoming connections, and it was denied): System Settings → Network → Firewall → Options → “receiver” → Allow incoming connections.${unblock}` })
-    else if (f.macFirewall === "unlisted")
-      checks.push({ mark: "bad", text: `The Mac's firewall is on and has not let the receiver in: when macOS asks whether “receiver” may accept incoming connections, choose Allow.${unblock}` })
     else if (f.macFirewall === "allowed") checks.push({ mark: "ok", text: "The Mac's firewall lets the receiver in." })
     else if (f.macFirewall === "off" || f.blockAll === false) checks.push({ mark: "ok", text: "The Mac's firewall does not block the receiver." })
   }

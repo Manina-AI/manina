@@ -231,7 +231,7 @@ test("connected with no picture: what is wrong on this computer comes first, wit
   expect(lines.at(-1)).toContain("Control Centre → Screen Mirroring → “Manina”")
 })
 
-test("a Mac with no picture: Local Network privacy and a firewall that has not let the receiver in are said first", async () => {
+test("a Mac with no picture: Local Network privacy and a firewall that blocks the receiver are said first", async () => {
   const { mirrorDiagnosis } = await import("../src/mirrorcheck.ts")
   const lines = mirrorDiagnosis(
     {
@@ -239,7 +239,7 @@ test("a Mac with no picture: Local Network privacy and a firewall that has not l
       receiver: "Manina",
       addresses: [{ name: "", address: "192.168.1.20" }],
       receiverPath: "/Users/a/.manina/versions/0.3.0/manina-darwin-arm64/native/receiver",
-      macFirewall: "unlisted",
+      macFirewall: "blocked",
       blockAll: false,
       localNetwork: "denied",
       app: "iTerm",
@@ -248,7 +248,7 @@ test("a Mac with no picture: Local Network privacy and a firewall that has not l
   )
   expect(lines[1]).toStartWith("  1. ✕ macOS keeps iTerm off the local network")
   expect(lines[1]).toContain("Local Network → turn on iTerm")
-  expect(lines[2]).toStartWith("  2. ✕ The Mac's firewall is on and has not let the receiver in")
+  expect(lines[2]).toStartWith("  2. ✕ The Mac's firewall blocks the receiver")
   expect(lines[2]).toContain("--unblockapp '/Users/a/.manina/versions/0.3.0/manina-darwin-arm64/native/receiver'")
 })
 

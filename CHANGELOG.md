@@ -5,9 +5,9 @@
 - iPhone from a Mac: connected over Bluetooth with no picture, the steps now say when the Mac itself keeps the
   picture away. macOS 15 and later keep an app not allowed under Privacy & Security → Local Network off the Wi-Fi, so
   started from iTerm, an editor or a coding agent's app the receiver was never listed on the iPhone: the step names
-  that app and opens Local Network. With the Mac's firewall on, the receiver (a program called "receiver", new with
-  each version) was blocked, or never allowed on macOS's prompt: Manina now asks for your password once to let it in,
-  and `manina iphone pair` and `manina doctor` say so, with the command to run by hand.
+  that app and opens Local Network. With the Mac's firewall on and the receiver (a program called "receiver", new with
+  each version) denied on macOS's prompt, Manina now asks for your password once to let it in, and `manina iphone
+  pair` and `manina doctor` say so, with the command to run by hand.
 - Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
   against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
   `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no
