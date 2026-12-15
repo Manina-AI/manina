@@ -32,11 +32,39 @@ export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
 
 export { ADB_NOT_FOUND, adbProgram, ownPlatformTools, PLATFORM_TOOLS, USB_DEBUGGING } from "./android/program.ts"
 
+/** adb could not start or reach its own server on this computer. */
+export const ADB_SERVER_FAILED =
+  "adb could not start its server on this computer (it listens on port 5037): another program may hold that port, such as Android Studio, an emulator or a phone manager with an adb of its own. Close it, run `adb kill-server`, then try again"
+/** Another adb of a different version runs its server here: each one stops the other's, and the phone's link with it. */
+export const ADB_TWO_VERSIONS =
+  "two adb programs of different versions are used on this computer (another one comes with Android Studio, an emulator or a phone manager): each stops the other's server, and the phone's link drops with it. Use one adb: close the other program or take its adb off the PATH, run `adb kill-server`, then try again"
+
+/** What adb prints when the server running is another adb's, which it then stops: "adb server version (41) doesn't match this client (40); killing...". */
+const OTHER_ADB = /adb server version \((\d+)\) doesn't match this client \((\d+)\)/
+/** What adb prints when its server could not be started or reached. */
+const NO_SERVER = /cannot connect to daemon|failed to start daemon|smartsocket|didn't ACK|failed to check server version/i
+/** When adb last said it stopped another adb's server, ms since the epoch. */
+let otherAdbAt = 0
+/** How long another adb's server, stopped once, counts as still in use (it comes back when its program next calls). */
+const OTHER_ADB_MS = 10 * 60_000
+
+/** Whether another adb of a different version was seen using this computer's adb server lately (`ADB_TWO_VERSIONS`). */
+export function otherAdbLately(now = Date.now()): boolean {
+  return now - otherAdbAt < OTHER_ADB_MS
+}
+
+/** What adb printed besides its output: another adb's server it stopped is noted (`otherAdbLately`). */
+export function adbNoted(err: string, now = Date.now()): void {
+  if (OTHER_ADB.test(err)) otherAdbAt = now
+}
+
 /**
- * The usage stats' code for what adb said when it failed: the phone not allowing this computer, or gone offline
- * (or no longer there); undefined for anything else.
+ * The usage stats' code for what adb said when it failed: its server not started, another adb's in the way, the
+ * phone not allowing this computer, or gone offline (or no longer there); undefined for anything else.
  */
 export function adbSaid(said: string): FailureCode | undefined {
+  if (OTHER_ADB.test(said)) return "adb_version_mismatch"
+  if (NO_SERVER.test(said)) return "adb_server_failed"
   if (/unauthorized|failed to authenticate/i.test(said)) return "unauthorized"
   if (/offline|device '[^']*' not found|no devices\/emulators found/i.test(said)) return "offline"
   return undefined
@@ -45,16 +73,29 @@ export function adbSaid(said: string): FailureCode | undefined {
 export const adb: Adb = async (args, signal) => {
   const program = adbProgram()
   if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
-  let child
-  try {
-    child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
-  } catch {
-    throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
+  const once = async () => {
+    let child
+    try {
+      child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
+    } catch {
+      throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
+    }
+    const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
+    adbNoted(err)
+    return { out, err, code }
   }
-  const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
+  let { out, err, code } = await once()
+  // A server that was ending as this asked (`adb kill-server` a moment before, or another adb stopping it) is started
+  // again by the next command: asked again once, a second later (on our test Mac, the first ask after a kill failed so).
+  if (code !== 0 && adbSaid(err) === "adb_server_failed" && !signal?.aborted) {
+    await Bun.sleep(1000)
+    ;({ out, err, code } = await once())
+  }
   if (code !== 0) {
-    const error = new Error(`adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
-    const said = adbSaid(err)
+    // Another adb in the way, said by this command or seen lately: what to do about it, then what adb said.
+    const said = adbSaid(err) ?? (otherAdbLately() ? "adb_version_mismatch" : undefined)
+    const why = said === "adb_server_failed" ? `${ADB_SERVER_FAILED}. ` : said === "adb_version_mismatch" ? `${ADB_TWO_VERSIONS}. ` : ""
+    const error = new Error(`${why}adb ${args.join(" ")}: exit ${code} ${err.trim()}`)
     throw said ? coded(error, said, "android.adb", { adb: adbCommand(args) }) : error
   }
   return out

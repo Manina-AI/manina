@@ -715,6 +715,16 @@ export class IPhone implements Device {
     return this.measureFailed ? "failed" : "default"
   }
 
+  /**
+   * The code of a tap given up because the pointer was not seen where it was aimed: with no travel of this phone's,
+   * whether measuring it was tried and failed (`calibration_failed`) or never tried (`uncalibrated`), since the aim
+   * itself is then the likely cause; with one, `pointer_unseen`.
+   */
+  unseenCode(): "calibration_failed" | "uncalibrated" | "pointer_unseen" {
+    const calibration = this.calibration()
+    return calibration === "failed" ? "calibration_failed" : calibration === "default" ? "uncalibrated" : "pointer_unseen"
+  }
+
   /** A swipe of (dx, dy) in POINTER's units, as long on this phone's screen as it is on that one's. */
   private scaled(dx: number, dy: number): [number, number] {
     const [, width, height] = this.travel()
@@ -1820,7 +1830,7 @@ export class IPhone implements Device {
   ): Promise<void> {
     const inside = box && { left: (box.left * 1000) / width, top: (box.top * 1000) / height, right: (box.right * 1000) / width, bottom: (box.bottom * 1000) / height }
     const there = await this.point((x * 1000) / width, (y * 1000) / height, { confirm: true, signal, size: [width, height], inside })
-    if (!there) throw coded(new InputError(POINTER_UNSEEN), "pointer_unseen", "iphone.input")
+    if (!there) throw coded(new InputError(POINTER_UNSEEN), this.unseenCode(), "iphone.input")
     // What is under the pointer is checked on the very picture that showed it there, and nothing waits after that.
     await check?.(there.frame, [(there.at[0] * width) / 1000, (there.at[1] * height) / 1000])
     signal?.throwIfAborted()
@@ -2400,8 +2410,8 @@ export class IPhone implements Device {
   /**
    * Text put into the focused field through the clipboard (`manina paste`): on this Mac's clipboard, which Universal
    * Clipboard carries to the phone, then Cmd+V on the keyboard, and read back as typing is. The phone takes the Mac's
-   * clipboard only some seconds after it was set: on an iPhone 17 Pro Max (2026-12-11, its app's own Paste button) a
-   * paste soon after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
+   * clipboard only some seconds after it was set: on our test phone (an app's own Paste button) a paste soon
+   * after failed, and one after 6 s or more had the text. What the Mac's clipboard held is put back after.
    */
   /**
    * The end of a failed text: what is on the phone's clipboard is not known, so not the app's Paste. From a Mac,
@@ -2495,7 +2505,7 @@ export class IPhone implements Device {
         const calibration = this.calibration()
         logLine(`pasting: Allow Paste not confirmed under the pointer (${error instanceof Error ? error.message : error}), travel ${calibration}`)
         if (calibration === "default" || calibration === "failed") {
-          throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: this iPhone's pointer travel is not measured (\`manina iphone pointer ${this.saved.name} measure\`). Tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), "pointer_unseen", "iphone.type")
+          throw coded(new InputError(`iOS asked whether to allow pasting from this Mac, and its Allow Paste button could not be tapped, so nothing was pasted: this iPhone's pointer travel is not measured (\`manina iphone pointer ${this.saved.name} measure\`). Tap Don't Allow Paste on the phone (allowed now, it would paste what this Mac's clipboard holds now), then paste again`), this.unseenCode(), "iphone.type")
         }
         await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
       }

@@ -449,6 +449,17 @@ export interface Found {
   tapped: boolean
 }
 
+/**
+ * POST /check: whether the phone's screen shows `text` (a page, "the notes list"), as the planner judges a run's goal
+ * done on a screen. 422 with code `model_not_connected` when no planner that sees the screen is connected.
+ */
+export const checkBody = z.object({ text: z.string().trim().min(1).max(200), phone: z.string().optional() })
+export interface Checked {
+  yes: boolean
+  /** The planner's answer: DONE, or what it would do to get there. */
+  why: string
+}
+
 /** GET /history */
 export interface History {
   runs: RunResult[]

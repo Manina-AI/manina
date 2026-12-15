@@ -52,7 +52,7 @@ export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "
  */
 export const FORMS = ["find", "find_tap", "run", "run_steps", "tap_xy", "tap_text", "screen", "screen_text", "wait", "wait_gone", "doctor", "doctor_ask"] as const
 export type Form = (typeof FORMS)[number]
-export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
+export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "approve", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
 
 /**
  * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,
@@ -87,9 +87,10 @@ export const FAILURES = [
   "spotlight_failed", "app_not_found", "no_effect", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen", "no_focus",
   // a direct tap on a label read off the screen, refused before anything is clicked
   "text_not_found", "text_ambiguous", "text_moving",
-  // Android, through adb: adb missing, the computer not allowed, the phone offline, a screenshot or the phone's
-  // list of what is on its screen not given, input refused, an adb command that failed otherwise
-  "adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
+  // Android, through adb: adb missing, its server not started (another program holds its port), another adb of a
+  // different version stopping this one's server, the computer not allowed, the phone offline, a screenshot or the
+  // phone's list of what is on its screen not given, input refused, an adb command that failed otherwise
+  "adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
   // the phone, when nothing above says more
   "unsupported", "phone_error",
   // the models

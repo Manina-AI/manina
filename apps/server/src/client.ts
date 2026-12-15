@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
 import { openSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { coded, configDir, keptPids, maninasNow, VERSION, type Way } from "@manina/core"
+import { coded, compareVersions, configDir, keptPids, maninasNow, VERSION, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
@@ -42,8 +42,11 @@ export async function connectLocal(way?: Way): Promise<Connection> {
   const info = await alone(start)
   const said = await health(info)
   if (info.version === VERSION && said?.iphones) return new Connection(endpoint(info), statsHeaders(way))
-  // One of another version, or of this one from before several iPhones, kept while its task goes on.
-  const note = info.version === VERSION ? "the Manina server running is from before several iPhones: it is replaced once its task ends" : `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
+  // One of another version, or of this one from before several iPhones, kept while its task goes on; a newer one, kept.
+  const note =
+    info.version === VERSION ? "the Manina server running is from before several iPhones: it is replaced once its task ends"
+    : newer(info) ? `the Manina server running is ${info.version}, newer than this ${VERSION}: it is used as it is (\`manina serve --restart\` starts this one in its place)`
+    : `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
   process.stderr.write(`manina: ${note}\n`)
   return new Connection(endpoint(info), statsHeaders(way), note, !said?.iphones)
 }
@@ -64,6 +67,13 @@ async function busy(info: ServerInfo): Promise<boolean> {
 }
 
 /**
+ * A server newer than this command is never replaced by it. Two Manina programs on one computer (an MCP server of one
+ * version beside a command line of another) would otherwise replace each other's server on every call, and each
+ * replacement restarts Bluetooth: the iPhone drops off and links again, over and over. The newer one stays.
+ */
+const newer = (info: ServerInfo) => (compareVersions(info.version, VERSION) ?? 0) > 0
+
+/**
  * One client at a time starts the server: two at once would start two, each holding the phone. The lock is a
  * write transaction on a database in the config dir, which ends with the process that holds it.
  */
@@ -82,15 +92,15 @@ async function alone<T>(work: () => Promise<T>): Promise<T> {
 
 /**
  * Start the server, in place of one of another version, and wait until it answers. One of another version with a
- * task going on is not replaced: it is the one to use, until a command finds it with none. What the old one did in
- * the background goes on: one that ran schedules is started with them, by the installed service when it was the
- * service's (it ended cleanly, so the service would not start it again before the next login).
+ * task going on is not replaced: it is the one to use, until a command finds it with none; nor is a newer one (`newer`).
+ * What the old one did in the background goes on: one that ran schedules is started with them, by the installed
+ * service when it was the service's (it ended cleanly, so the service would not start it again before the next login).
  */
 async function start(): Promise<ServerInfo> {
   let info = await current() // another client may have started it while this one waited
   if (info) return info
   const old = await alive(readServerInfo())
-  if (old && (await busy(old))) return old
+  if (old && (newer(old) || (await busy(old)))) return old
   // Another version (`manina update`): an iPhone that mirrors goes on mirroring when the receiver did not change.
   return replace(old, true)
 }
