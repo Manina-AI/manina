@@ -18,10 +18,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
-import { configDir, VERSION, writePrivate } from "@manina/core"
+import { compareVersions, configDir, VERSION, writePrivate } from "@manina/core"
 import { compiled } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
+
+export { compareVersions }
 import { AGENTS, MARK, SKILL } from "./skill.ts"
 
 const REPO = "https://github.com/Manina-AI/manina"
@@ -34,32 +36,8 @@ export const CHECK = "__check-update"
 
 type Env = Record<string, string | undefined>
 
-const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
 /** A version's name: the only names made into folders, named in current-version, or removed. */
 const VERSION_NAME = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
-
-/** -1, 0 or 1 as `a` is older than, the same as or newer than `b`, by semver; undefined when either is not a version. */
-export function compareVersions(a: string, b: string): number | undefined {
-  const x = SEMVER.exec(a)
-  const y = SEMVER.exec(b)
-  if (!x || !y) return undefined
-  for (const i of [1, 2, 3]) {
-    const d = Number(x[i]) - Number(y[i])
-    if (d) return Math.sign(d)
-  }
-  const p = x[4]?.split(".") ?? []
-  const q = y[4]?.split(".") ?? []
-  // A release is newer than its prereleases.
-  if (!p.length || !q.length) return Math.sign(q.length - p.length)
-  for (let i = 0; i < Math.min(p.length, q.length); i++) {
-    const [s, t] = [p[i]!, q[i]!]
-    const [m, n] = [/^\d+$/.test(s), /^\d+$/.test(t)]
-    if (m && n && Number(s) !== Number(t)) return Math.sign(Number(s) - Number(t))
-    if (m !== n) return m ? -1 : 1
-    if (!m && s !== t) return s < t ? -1 : 1
-  }
-  return Math.sign(p.length - q.length)
-}
 
 /** GitHub has no stable release yet: releases/latest leads to the list of releases. */
 export class NoStableRelease extends Error {
