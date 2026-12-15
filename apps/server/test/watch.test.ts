@@ -135,3 +135,22 @@ test("a pairing that times out on a PC whose Bluetooth cannot act as a keyboard 
   expect(ended("this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)")).toBe("bluetooth_error")
   expect(ended("starting")).toBe("bluetooth_starting")
 })
+
+test("a pairing that times out says why: what the pair command found, whether a sender or a central came, what the radio said", () => {
+  const ended = (o: Partial<IPhoneStatus>, saw = { contacted: false, bluetoothSeen: false }, told = {}) => {
+    sent = []
+    let s = status({ pairingSeconds: 180, ...o })
+    const watch = new IPhoneWatch(() => s, () => 0, () => 0, () => saw)
+    watch.paired()
+    watch.told(told)
+    s = { ...s, pairingSeconds: 0 }
+    watch.check()
+    watch.stop()
+    const { result, took, ...why } = sent.find(([event]) => event === "pairing_ended")![1]
+    return why
+  }
+  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes" })
+  expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no" })
+  expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes" })
+  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter" })
+})

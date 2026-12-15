@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
+  three, and the countdown says so; it closes within 15 seconds once the command stops (Ctrl-C, the terminal closed).
+  Of the people who started pairing in the last 30 days, most saw the window close while they were still at the
+  steps, and retried, some up to 20 times. A pairing that ends without the phone mirroring now also tells the
+  anonymous stats why, in fixed words: whether the receiver was found on the network, the firewall, and whether the
+  iPhone reached the receiver at all; or whether any Bluetooth device came; or what the Bluetooth helper said.
+
 - Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
   against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
   `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no

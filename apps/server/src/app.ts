@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, IPhone, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
@@ -452,6 +452,12 @@ export function createApp(options: AppOptions) {
     const name = phones.pairTarget(await named(c))
     using _ = await changing(name, "paired again")
     return c.json(await phones.openPairing(name))
+  })
+  // `manina iphone pair` still waits: the window stays open (up to ten minutes), with what it found on its computer.
+  app.post("/iphone/pair/hold", async (c) => {
+    const { phone, ...facts } = pairHoldBody.parse(await jsonBody(c, true))
+    phones.holdPairing(phones.pairTarget(iphoneOf(phone)), facts)
+    return c.json({ ok: true })
   })
   // A pane of System Settings, opened for the person to turn on or allow what an iPhone needs there.
   app.post("/mac/settings", async (c) => {

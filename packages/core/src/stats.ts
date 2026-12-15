@@ -7,7 +7,7 @@
 // Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
-import { MODES, RUN_STATUSES } from "@manina/contracts"
+import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
 
@@ -213,6 +213,14 @@ export type ActionKind = (typeof ACTION_KINDS)[number]
 export const MISSING = ["none", "bluetooth_off", "bluetooth_permission", "bluetooth_starting", "bluetooth_error", "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device"] as const
 export type Missing = (typeof MISSING)[number]
 
+/**
+ * This computer's Bluetooth as the helper said it, when a pairing ended on `bluetooth_error`: its power state, the
+ * helper still starting, stopped or too old, a PC with no adapter or one that cannot act as a keyboard, the keyboard
+ * not published or not advertised; "other" for anything else.
+ */
+export const RADIO_STATES = ["unknown", "resetting", "unsupported", "starting", "helper_stopped", "helper_outdated", "no_adapter", "no_peripheral_role", "not_advertised", "other"] as const
+export type RadioState = (typeof RADIO_STATES)[number]
+
 /** How long something lasted, or how long ago it was. */
 export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
 export type Span = (typeof SPANS)[number]
@@ -409,8 +417,18 @@ export const EVENTS = {
   doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
-  /** Whether pairing gets all the way, and what was missing when it did not. */
-  pairing_ended: { result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS) },
+  /**
+   * Whether pairing gets all the way, and what was missing when it did not; and what was seen of why. Not mirroring:
+   * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
+   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
+   * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
+   * Bluetooth not usable: what the helper said of it (RADIO_STATES).
+   */
+  pairing_ended: {
+    result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS),
+    announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES),
+  },
   /**
    * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.
    * The first mirroring since a start, with pairing closed, is mirroring chosen again after a restart.
