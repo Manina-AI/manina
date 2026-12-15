@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A goal that begins by opening an app ("Open Calculator and …") asks the planner once to start, not twice. Its first
+  plan was written on the Home Screen, where it could only say to open the app, and the planner was asked again as
+  soon as the app was open. Now Manina's model opens the app first and the planner writes the plan from the app's own
+  screen. On our test iPhone 13 Pro, 3 rounds each, the planner's cost per run fell from 7,606 to 5,823 millionths of
+  a dollar on a calculator task and from 10,601 to 4,277 on a page that does not load, with every run ending as before.
 - iPhone: a task stops at its next look once the phone's screen no longer comes to this computer. When the receiver
   ended, the last picture it decoded was still handed out, so the task went on asking the model about a screen that
   never changed and tapping blind. On our test PC with an iPhone 15, the receiver ended 25 s into a task: 11 more
