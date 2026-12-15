@@ -151,6 +151,31 @@ test("a phone that pairs over Bluetooth late in the window still has two minutes
   ;(main.fake as any).closeWindow()
 })
 
+test("while `manina iphone pair` waits, the window stays open up to ten minutes; once it stops waiting, the window closes", async () => {
+  write({ identity: MAIN.identity })
+  const main = phone("main", { listening: null, mirroring: false })
+  main.fake.pair()
+  main.fake.holdPairing()
+  expect(main.fake.status().pairingSeconds).toBe(600)
+  // Held every second, it is still open after the three minutes, counting down to ten.
+  for (let s = 0; s < 400; s++) {
+    await Bun.sleep(1000)
+    main.fake.holdPairing()
+  }
+  expect(main.fake.status().pairingSeconds).toBe(200)
+  // The command stops: the window closes soon after.
+  await Bun.sleep(20_000)
+  expect(main.fake.status().pairingSeconds).toBe(0)
+  // Held to the end, it closes at ten minutes.
+  main.fake.pair()
+  for (let s = 0; s < 600; s++) {
+    await Bun.sleep(1000)
+    main.fake.holdPairing()
+  }
+  expect(main.fake.status().pairingSeconds).toBe(0)
+  ;(main.fake as any).closeWindow()
+}, 20_000)
+
 test("the first phone's window closes with nothing paired: its receiver is no longer announced", () => {
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })

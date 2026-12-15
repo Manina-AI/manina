@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { adb, adbSaid, androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { adb, adbNoted, adbSaid, androidDevices, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -159,7 +159,22 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(codeOf(await openAndroid("", noList).catch((e: unknown) => e))).toEqual({ code: "adb_failed", stage: "android.adb", adb: "devices" })
   expect([["-s", "R5CT", "shell", "input", "tap", "1", "2"], ["shell", "[ -w /dev/uhid ] && echo yes"], ["exec-out", "screencap", "-p"], ["push", "a", "b"], ["reboot"]].map(adbCommand)).toEqual(["input", "shell", "screencap", "push", "other"])
   // Every code is a declared word: a command that failed so can be counted.
-  for (const code of ["adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
+  for (const code of ["adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
     expect(invalid("cli_command", { command: "tap", ok: false, failure_code: code, failure_stage: "android.adb" })).toBeUndefined()
   }
+})
+
+test("adb's own troubles are told apart: its server not started, and another adb of a different version stopping it", () => {
+  // As adb said them on our test Mac (a port held by another program; 1.0.40 and 1.0.41 asked in turn).
+  expect(adbSaid("adb: failed to check server version: protocol fault (couldn't read status): Connection reset by peer")).toBe("adb_server_failed")
+  expect(adbSaid("* cannot start server on remote host\nerror: cannot connect to daemon at tcp:5037: Connection refused")).toBe("adb_server_failed")
+  expect(adbSaid("adb server version (41) doesn't match this client (40); killing...\n* daemon started successfully")).toBe("adb_version_mismatch")
+  // Said on a command that worked: remembered for a while, so the next failure, and `manina doctor`, can say why.
+  const now = Date.now()
+  expect(otherAdbLately(now + 3_600_000)).toBe(false)
+  adbNoted("List of devices attached", now)
+  expect(otherAdbLately(now)).toBe(false)
+  adbNoted("adb server version (40) doesn't match this client (41); killing...\n* daemon started successfully", now)
+  expect(otherAdbLately(now + 60_000)).toBe(true)
+  expect(otherAdbLately(now + 3_600_000)).toBe(false)
 })
