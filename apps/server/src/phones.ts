@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -86,6 +86,23 @@ export function missing(s: IPhoneStatus): Missing {
   return "none"
 }
 
+/** What the helper said of this computer's Bluetooth, as one of RADIO_STATES: never its own words. */
+export function radioState(said: string): RadioState {
+  if (["unknown", "resetting", "unsupported", "starting"].includes(said)) return said as RadioState
+  if (said === "the Bluetooth helper stopped") return "helper_stopped"
+  if (said === HELPER_OUTDATED) return "helper_outdated"
+  if (/no Bluetooth adapter/.test(said)) return "no_adapter"
+  if (/cannot act as a keyboard/.test(said)) return "no_peripheral_role"
+  if (/could not (?:publish|advertise)|advertising stopped/.test(said)) return "not_advertised"
+  return "other"
+}
+
+/** What `manina iphone pair` found on its computer while the phone did not mirror (POST /iphone/pair/hold). */
+export interface ToldFacts {
+  announced?: "yes" | "no" | "unknown"
+  firewall?: "allowed" | "blocked" | "no_rule" | "block_all" | "off" | "unknown"
+}
+
 /**
  * How long a link must stay down before it counts as gone, in ms. An iPhone left idle or locked lets Bluetooth
  * sleep and the helper links it again at once: a drop shorter than this is the same connection going on.
@@ -110,11 +127,20 @@ export class IPhoneWatch {
   private drops = { mirroring: 0, bluetooth: 0 }
   private seen = { mirroring: false, bluetooth: false }
   private pairing?: number
+  private facts: ToldFacts = {}
   private timer?: ReturnType<typeof setInterval>
   private stopped = false
 
-  /** `lastInput`: when input was last sent to the phone, to tell whether it was idle when a link dropped. */
-  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined) {}
+  /**
+   * `lastInput`: when input was last sent to the phone, to tell whether it was idle when a link dropped. `windowSaw`: what
+   * the pairing window saw (an AirPlay sender, a Bluetooth central), said when the pairing ends.
+   */
+  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen = () => ({ contacted: false, bluetoothSeen: false })) {}
+
+  /** What `manina iphone pair` found on its computer, said when this pairing ends. */
+  told(facts: ToldFacts): void {
+    if (this.pairing !== undefined) this.facts = { ...this.facts, ...facts }
+  }
 
   start(): void {
     this.timer ??= setInterval(() => this.check(), 1000)
@@ -141,6 +167,7 @@ export class IPhoneWatch {
   paired(): void {
     if (this.pairing !== undefined) return
     this.pairing = this.now()
+    this.facts = {}
     stat("pairing_started", {})
   }
 
@@ -165,7 +192,13 @@ export class IPhoneWatch {
 
   private endPairing(result: "succeeded" | "timed_out" | "forgotten", lacking: Missing) {
     if (this.pairing === undefined) return
-    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing) })
+    const yes = (on: boolean) => (on ? "yes" : "no") as "yes" | "no"
+    const why =
+      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
+      : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
+      : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
+      : {}
+    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why })
     this.pairing = undefined
   }
 
@@ -287,7 +320,7 @@ export class Phones {
       if (status.keyboard && !status.mirroring) this.allowReceiver()
       return status
     }
-    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput)
+    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => phone.pairingSeen())
     watch.start()
     this.held.set(name, { phone, watch })
     return phone
@@ -346,7 +379,7 @@ export class Phones {
         : undefined
     for (const [other, { phone }] of this.held) {
       if (other !== chosen && phone.status().pairingSeconds > 0) {
-        throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (three minutes at most)`), "busy", "phones.pick")
+        throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (ten minutes at most)`), "busy", "phones.pick")
       }
     }
     const known = iphoneNames()
@@ -363,6 +396,17 @@ export class Phones {
     this.allowReceiver(true)
     this.held.get(chosen)?.watch.paired()
     return { ...phone.status(), ...(advice ? { advice } : {}) }
+  }
+
+  /**
+   * `manina iphone pair` still waits for the iPhone `name`: its window stays open a little longer (`holdPairing`), and
+   * what the command found on its computer goes with the pairing's end in the usage stats.
+   */
+  holdPairing(name: string, facts: ToldFacts): void {
+    const held = this.held.get(name)
+    if (!held || !this.pairing(name)) return
+    held.phone.holdPairing()
+    held.watch.told(facts)
   }
 
   /**
@@ -522,6 +566,8 @@ export class Phones {
       problems.push("android: " + (error as Error).message)
       return [] as DeviceInfo[]
     })
+    // Listed all the same, but another adb keeps stopping this one's server: the phone's link drops each time.
+    if (otherAdbLately() && !problems.some((p) => p.includes(ADB_TWO_VERSIONS))) problems.push("android: " + ADB_TWO_VERSIONS)
     devices.push(...(await simulators()))
     if (iphoneHost()) {
       // Each by what --phone takes for it: "iphone" for the one that means, "iphone:NAME" for the others.
@@ -587,6 +633,10 @@ export class Phones {
     const android = await androidDevices().catch(() => [] as DeviceInfo[])
     if (android.some((phone) => phone.state === "device")) return openAndroid("")
     if (!hostsIphone() && (await simulators()).length) return openSimulator("")
+    // A Mac or PC with no iPhone paired yet and no Android phone plugged in: an iPhone user is not sent to set up adb.
+    if (!hostsIphone() && iphoneHost() !== undefined && !android.length) {
+      throw new NotReadyError("not_paired", `no phone: pair an iPhone with \`manina iphone pair\`, or plug in an Android phone with USB debugging on`)
+    }
     if (!hostsIphone()) return openAndroid("")
     return this.ready()
   }

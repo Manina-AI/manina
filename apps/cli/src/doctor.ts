@@ -1,7 +1,7 @@
 import { ServerError, turnedAway, type Connection } from "@manina/client"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
-import { ADB_NOT_FOUND, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
+import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, MACOS_MIN, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
@@ -62,6 +62,8 @@ export function wrapped(text: string, width: number): string[] {
 /** The first failed check, for the usage stats: which one, and for some of them which way it failed. */
 function failureOf(c: Check): FailureCode {
   if (c.name === "phone" && c.saw === NO_ADB.saw) return "adb_not_found"
+  if (c.name === "phone" && c.saw === ADB_SERVER.saw) return "adb_server_failed"
+  if (c.name === "phone" && c.saw === OTHER_ADB.saw) return "adb_version_mismatch"
   if (c.name === "phone" && / is (unauthorized|no permissions)$/.test(c.saw)) return "unauthorized"
   if (c.name === "phone" && / is offline$/.test(c.saw)) return "offline"
   if (c.name === "phone") return c.saw.startsWith("several") ? "several_phones" : c.saw.startsWith("could not list") ? "server_refused" : "no_phone"
@@ -88,9 +90,30 @@ export async function versionCheck(o: Parameters<typeof newerRelease>[0] & { tim
   return { check: { name: "version", ok: true, saw: answered ? `${VERSION}, the newest` : `${VERSION}; could not ask GitHub for the newest` } }
 }
 
+/** This Mac's macOS (sw_vers), or nothing on another system or when it cannot be read. */
+function macosVersion(): string | undefined {
+  if (process.platform !== "darwin") return undefined
+  const found = Bun.spawnSync(["/usr/bin/sw_vers", "-productVersion"], { stdout: "pipe", stderr: "ignore" })
+  return (found.exitCode === 0 && found.stdout.toString().trim()) || undefined
+}
+
+/** On a Mac, its macOS against the oldest Manina runs on (MACOS_MIN): one line of the version check. */
+export function macosCheck(productVersion = macosVersion()): Check | undefined {
+  if (!productVersion) return undefined
+  if (Number.parseInt(productVersion, 10) >= MACOS_MIN) return { name: "version", ok: true, saw: `macOS ${productVersion} (Manina needs macOS ${MACOS_MIN} or later)` }
+  return {
+    name: "version",
+    ok: false,
+    saw: `Manina needs macOS ${MACOS_MIN} or later; this Mac has macOS ${productVersion}`,
+    next: "update macOS: System Preferences → Software Update",
+  }
+}
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
 export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string, version = () => versionCheck()): Promise<number> {
   const [checks, latest] = await Promise.all([diagnose(connectTo, chosen), version()])
+  const macos = macosCheck()
+  if (macos) checks.push(macos)
   if (latest) checks.push(latest.check)
   const failed = checks.some((c) => !c.ok && !c.optional)
   stat("doctor_ended", doctorStat(checks, !failed))
@@ -176,7 +199,12 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   // An Android phone not ready: what it lacks, and the step that gives it.
   for (const d of devices.filter((d) => d.platform === "android" && d.state !== "device")) checks.push(androidNotReady(d))
   const adbMissing = list.problems.some((p) => p.startsWith(`android: ${ADB_NOT_FOUND}`))
-  if (chosen && !devices.length) {
+  // adb there but its server not started, or another adb stopping it: that, before anything about the phone.
+  const adbTrouble = adbProblem(list.problems)
+  if (adbTrouble && (!chosen || chosen.startsWith("android") || !devices.length)) checks.push(adbTrouble)
+  if (adbTrouble === ADB_SERVER && !devices.length) {
+    // The phone could not be looked for: the step is the server's, not "no phone".
+  } else if (chosen && !devices.length) {
     checks.push(
       chosen.startsWith("android") && adbMissing
         ? NO_ADB
@@ -283,6 +311,16 @@ const NO_ADB: Check = {
   next: `run \`manina android setup\` (it downloads Google's platform-tools for Manina); then ${ANDROID_STEPS}`,
 }
 
+const ADB_SERVER: Check = { name: "phone", ok: false, saw: "adb could not start its server, so no Android phone could be looked for", next: ADB_SERVER_FAILED }
+const OTHER_ADB: Check = { name: "phone", ok: false, saw: "another adb of a different version keeps stopping this one's server (the phone's link drops each time)", next: ADB_TWO_VERSIONS }
+
+/** What the server's list says went wrong with adb itself, as a check: its server not started, or another adb in the way. */
+export function adbProblem(problems: string[]): Check | undefined {
+  if (problems.some((p) => p.startsWith("android: ") && p.includes(ADB_TWO_VERSIONS))) return OTHER_ADB
+  if (problems.some((p) => p.startsWith("android: ") && p.includes(ADB_SERVER_FAILED))) return ADB_SERVER
+  return undefined
+}
+
 /** An Android phone adb lists, not ready: what it lacks and what gives it. */
 function androidNotReady(d: DeviceInfo): Check {
   const saw = `android:${d.id} is ${d.state ?? "not ready"}`
@@ -334,7 +372,10 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (pointerRefused(s)) checks.push(pointerRefusedCheck())
-  else if (!s.paired) {
+  else if (!s.paired && isOldBond(s.stage)) {
+    // Windows held a pairing the iPhone lost: said plainly, with what was done about it.
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
+  } else if (!s.paired) {
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
   } else if (!s.keyboard) {
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `wait ten seconds and run \`manina doctor\` again; still not connected: unlock the iPhone and keep it near ${THIS_COMPUTER}` })

@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { adb, adbSaid, androidDevices, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { adb, adbNoted, adbSaid, androidDevices, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -65,12 +65,21 @@ test("without a stream, taps, swipes and ASCII text go through `input`, and a dr
   await phone.swipe("up", 1000, 2000)
   await phone.type("a b$c")
   expect(calls.slice(1)).toEqual([
+    "-s abc123 shell getprop ro.build.version.sdk",
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1560 500 460 320",
     "-s abc123 shell input text a%sb\\$c",
   ])
   expect(phone.drag!(1, 2, 3, 4, 500)).rejects.toThrow(UnsupportedError)
+})
+
+test("without a stream, an app the table does not know is opened by its name in the phone's package names", async () => {
+  const { run, calls } = fake(one, { "pm list packages": "package:com.android.settings\npackage:ai.test.feed\npackage:ai.test.feed.debug\n" })
+  const phone = await openAndroid("", run)
+  await phone.open!("Test Feed")
+  expect(calls.at(-1)).toBe("-s abc123 shell monkey -p ai.test.feed -c android.intent.category.LAUNCHER 1")
+  expect(phone.open!("测试视频")).rejects.toThrow(UnsupportedError)
 })
 
 test("a swipe goes over half the screen and lifts still moving, so a full-screen video feed turns to the next one", () => {
@@ -101,6 +110,32 @@ test("with a stream and the phone's own touch screen, gestures and keys are its 
   await phone.home()
   expect(sent.map((b) => [b.readUInt16BE(1), b[6]])).toEqual([[2, 2], [2, 0], [2, 1], [2, 0]])
   await phone.drag!(100, 100, 500, 500, 200)
+})
+
+test("a phone that refuses input says so: Android 6's `input` killed with the reason in the crash log, a later one's error, and the stream", async () => {
+  const codeIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error)?.code)
+  const CRASH = "E AndroidRuntime: java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission"
+  // Android 6 (as our MIUI test phone did): `input` prints nothing and is killed; the crash log is read in the same shell.
+  const six = fake(one, { getprop: "23\n", "logcat -d -b crash": CRASH })
+  expect(await codeIn((await openAndroid("", six.run)).tap(1, 2))).toBe("inject_refused")
+  expect(six.calls.at(-1)).toBe("-s abc123 shell input tap 1 2 || { [ $? = 137 ] && logcat -d -b crash -t 20 | grep -m1 INJECT_EVENTS; }")
+  expect(await codeIn((await openAndroid("", fake(one, { getprop: "23\n" }).run)).tap(1, 2))).toBe("none")
+  // Android 7 and later pass on the exit code: adb's error holds what `input` said.
+  const later: Adb = async (args) => {
+    if (args[0] === "devices") return Buffer.from(one)
+    if (args.includes("getprop")) return Buffer.from("34\n")
+    throw new Error(`adb ${args.join(" ")}: exit 255 Exception occurred while executing 'tap': ${CRASH.split(": ").slice(1).join(": ")}`)
+  }
+  expect(await codeIn(openAndroid("", later).then((phone) => phone.tap(1, 2)))).toBe("inject_refused")
+  // The stream injects without an answer: refused at its start, each injected gesture asks `input` again until it is allowed.
+  const { connect } = link()
+  const replies: Record<string, string> = { "keyevent 0": CRASH }
+  const phone = await openAndroid("", fake(one, replies).run, undefined, connect)
+  await phone.frame()
+  expect(await codeIn(phone.tap(1, 2))).toBe("inject_refused")
+  delete replies["keyevent 0"]
+  expect(await codeIn(phone.tap(1, 2))).toBe("none")
+  expect(await codeIn(phone.tap(1, 2))).toBe("none")
 })
 
 test("control messages are framed as scrcpy 3.3.3 reads them", () => {
@@ -151,7 +186,22 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(codeOf(await openAndroid("", noList).catch((e: unknown) => e))).toEqual({ code: "adb_failed", stage: "android.adb", adb: "devices" })
   expect([["-s", "R5CT", "shell", "input", "tap", "1", "2"], ["shell", "[ -w /dev/uhid ] && echo yes"], ["exec-out", "screencap", "-p"], ["push", "a", "b"], ["reboot"]].map(adbCommand)).toEqual(["input", "shell", "screencap", "push", "other"])
   // Every code is a declared word: a command that failed so can be counted.
-  for (const code of ["adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
+  for (const code of ["adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
     expect(invalid("cli_command", { command: "tap", ok: false, failure_code: code, failure_stage: "android.adb" })).toBeUndefined()
   }
+})
+
+test("adb's own troubles are told apart: its server not started, and another adb of a different version stopping it", () => {
+  // As adb said them on our test Mac (a port held by another program; 1.0.40 and 1.0.41 asked in turn).
+  expect(adbSaid("adb: failed to check server version: protocol fault (couldn't read status): Connection reset by peer")).toBe("adb_server_failed")
+  expect(adbSaid("* cannot start server on remote host\nerror: cannot connect to daemon at tcp:5037: Connection refused")).toBe("adb_server_failed")
+  expect(adbSaid("adb server version (41) doesn't match this client (40); killing...\n* daemon started successfully")).toBe("adb_version_mismatch")
+  // Said on a command that worked: remembered for a while, so the next failure, and `manina doctor`, can say why.
+  const now = Date.now()
+  expect(otherAdbLately(now + 3_600_000)).toBe(false)
+  adbNoted("List of devices attached", now)
+  expect(otherAdbLately(now)).toBe(false)
+  adbNoted("adb server version (40) doesn't match this client (41); killing...\n* daemon started successfully", now)
+  expect(otherAdbLately(now + 60_000)).toBe(true)
+  expect(otherAdbLately(now + 3_600_000)).toBe(false)
 })

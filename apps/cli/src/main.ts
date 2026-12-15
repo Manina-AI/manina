@@ -1,4 +1,4 @@
-import { MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
+import { coded, MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
@@ -85,6 +85,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
+  paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
+                                   its Apple ID; waits 6 s for the phone, taps iOS's Allow Paste, puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
                                    (all take --phone; with several phones it has to be said)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
@@ -100,7 +102,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md)
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
-  intents run NAME|ID [--phone P]  run one now
+  intents add NAME --flow FILE     an intent as steps, kept on this computer (docs/cli.md#intents-as-steps)
+  intents run NAME|ID [--phone P]  run one now; a flow: [--phase P] [--set KEY=VALUE ...]
+  intents approve NAME [--phone P]  a person's yes to a flow's approval phase, for the phases after it
   intents rm NAME|ID
   schedule [list]                  scheduled intents and when they run next from this computer
   schedule install | uninstall     run schedules in the background (launchd / systemd), from login on
@@ -160,7 +164,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -354,6 +358,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "back":
       case "home":
       case "type":
+      case "paste":
       case "wait":
         await phone(api, out, command, args)
         return 0
@@ -386,7 +391,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
 async function ensureServer(connectTo: (way?: Way) => Promise<Connection>): Promise<ServerInfo> {
   await connectTo()
   const info = await running()
-  if (!info) throw new Error("the manina server did not start")
+  if (!info) throw coded(new Error("the manina server did not start"), "server_not_started", "server.start")
   return info
 }
 

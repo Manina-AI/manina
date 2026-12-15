@@ -336,6 +336,15 @@ export interface AndroidStatus {
 
 /** POST /iphone/pair and /iphone/forget: which iPhone ("iphone:NAME"); pair takes a new name too. */
 export const phoneBody = z.object({ phone: z.string().optional() })
+/** What `manina iphone pair` found of the firewall in front of the receiver: Windows' rule for it, or the Mac's firewall. */
+export const FIREWALL_STATES = ["allowed", "blocked", "no_rule", "block_all", "off", "unknown"] as const
+/**
+ * POST /iphone/pair/hold, every second while `manina iphone pair` waits: the window stays open (up to ten minutes
+ * from when it opened), and closes soon after the asks stop. With what the command found on this computer while
+ * the phone did not mirror, as words only (for the usage stats): whether its Bonjour look found the receiver, and
+ * the firewall. The answer is `{ ok: true }`.
+ */
+export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional() })
 /**
  * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
  * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
@@ -414,6 +423,9 @@ export const actBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
   z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
+  // iPhone from a Mac: through this Mac's clipboard and Universal Clipboard, then Cmd+V. Refused elsewhere (422,
+  // `unsupported`).
+  z.object({ op: z.literal("paste"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
 ])
 export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
@@ -435,6 +447,17 @@ export interface Found {
   on_screen: boolean
   present_prob: number
   tapped: boolean
+}
+
+/**
+ * POST /check: whether the phone's screen shows `text` (a page, "the notes list"), as the planner judges a run's goal
+ * done on a screen. 422 with code `model_not_connected` when no planner that sees the screen is connected.
+ */
+export const checkBody = z.object({ text: z.string().trim().min(1).max(200), phone: z.string().optional() })
+export interface Checked {
+  yes: boolean
+  /** The planner's answer: DONE, or what it would do to get there. */
+  why: string
 }
 
 /** GET /history */

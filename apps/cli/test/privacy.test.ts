@@ -39,6 +39,7 @@ function phone(broken = false): Device {
     back: async () => {},
     home: async () => {},
     type: async (text) => void did.push("type " + text),
+    paste: async (text) => void did.push("paste " + text),
     open: async (app) => void did.push("open " + app),
   }
 }
@@ -172,7 +173,7 @@ test("each direct command counts only its name and whether it acted, including a
   out.print = () => {}
   const args = {
     screen: [join(config, "SECRET-screen.jpg")], tap: ["12", "34"], press: ["12", "34", "--for", "800"], drag: ["12", "34", "56", "78", "--hold", "500"],
-    swipe: ["up"], back: [], home: [], type: ["SECRET-TYPED"], wait: ["SECRET-LABEL"],
+    swipe: ["up"], back: [], home: [], type: ["SECRET-TYPED"], paste: ["SECRET-PASTED"], wait: ["SECRET-LABEL"],
   }
   const before = sent().length
   for (const name of PHONE_COMMANDS) {

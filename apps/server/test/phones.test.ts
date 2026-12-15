@@ -50,7 +50,7 @@ test("an iphone.json from before there could be several is one phone, main, plai
   // Forgotten, as before: nobody is let in, and the identity stays, in the shape an older Manina reads.
   const phone = Object.assign(Object.create(IPhone.prototype), {
     saved: { name: "main", identity: "02:aa:bb:cc:dd:ee", owner: "A", phoneIp: "192.168.1.9" },
-    radio: { owners: () => {}, accept: () => {} },
+    radio: { owners: () => {}, accept: () => {}, unpair: () => {} },
     air: { close: () => {}, stop: async () => {} },
   }) as IPhone
   phone.forget()

@@ -102,6 +102,16 @@ export function appFromStep(step: string): string {
 }
 
 /**
+ * The app a step or goal opens by name, known here or not ("Open TikTok", "打开 Instagram"): the name, when it is
+ * short (20 characters, two words at most), else "". Only the first clause counts, as in `appFromGoal`.
+ */
+export function namedApp(step: string): string {
+  const first = step.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim()
+  const name = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s+app)?$/i.exec(first)?.[1]?.trim() ?? ""
+  return name.length <= 20 && name.split(/\s+/).length <= 2 ? name : ""
+}
+
+/**
  * The app a goal opens first, as in "打开地图，搜索咖啡店" / "Open Settings and go to Wi-Fi", by its exact name; else "".
  * Not "Open About phone": a step may name an app in part, a goal must name it whole.
  */

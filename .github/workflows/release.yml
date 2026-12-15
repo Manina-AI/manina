@@ -93,8 +93,8 @@ jobs:
         name: Choose the platforms
         run: |
           all='[
-            {"target": "darwin-arm64", "os": "macos-15"},
-            {"target": "darwin-x64", "os": "macos-15", "arch": "x86_64"},
+            {"target": "darwin-arm64", "os": "macos-15", "deps": "arm64"},
+            {"target": "darwin-x64", "os": "macos-15", "arch": "x86_64", "deps": "x86_64"},
             {"target": "linux-x64", "os": "ubuntu-24.04"},
             {"target": "linux-arm64", "os": "ubuntu-24.04-arm"},
             {"target": "windows-x64", "os": "windows-2025"}
@@ -127,9 +127,10 @@ jobs:
       - run: bun test
 
   # Each platform's archive is built on that platform, and the program in it is run there. The Intel Mac's (the
-  # targets with an "arch") is built on Apple Silicon for that architecture, OpenSSL and libplist from source, and run
-  # there under Rosetta: Homebrew's Intel bottles and Intel runners are going away. Which platforms: "Choose the
-  # platforms" above.
+  # targets with an "arch") is built on Apple Silicon for that architecture and run there under Rosetta: Homebrew's
+  # Intel bottles and Intel runners are going away. Both Macs' helpers link OpenSSL and libplist built from source (the
+  # targets with "deps") and are built for macOS 13.0, the oldest the main program runs on (Bun's runtime is built for
+  # it): not for the runner's macOS, as Homebrew's bottles are. Which platforms: "Choose the platforms" above.
   build:
     name: Build ${{ matrix.target }}
     needs: [preflight]
@@ -143,6 +144,8 @@ jobs:
       run:
         shell: bash
     env:
+      # Read by the Mac compilers only: npm/bin/manina.js, install.sh and `manina doctor` say the same minimum.
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       HOMEBREW_NO_ENV_HINTS: 1
@@ -153,32 +156,31 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
 
-      # The Mac helpers: the AirPlay receiver links OpenSSL and libplist statically, Homebrew's for this Mac's own
-      # architecture. A slow or failed install is tried again, within its own time limit.
+      # The Mac helpers' build tools. A slow or failed install is tried again, within its own time limit.
       - name: Install what the Mac helpers build with
         if: runner.os == 'macOS'
         timeout-minutes: 12
         run: |
           packages="cmake pkg-config"
-          [[ -n "${{ matrix.arch }}" ]] || packages="$packages openssl libplist"
           for attempt in 1 2 3; do
             brew install $packages && exit 0
             echo "::warning::brew install failed (attempt $attempt)"
             sleep 10
           done
           exit 1
-      # Another architecture's OpenSSL and libplist: built from the source native/deps.sh pins, kept between runs.
-      - name: Restore the ${{ matrix.arch }} OpenSSL and libplist
-        if: matrix.arch
+      # What the AirPlay receiver links statically, OpenSSL and libplist: built from the source native/deps.sh pins for
+      # that Mac's architecture and macOS 13.0, kept between runs.
+      - name: Restore the ${{ matrix.deps }} OpenSSL and libplist
+        if: matrix.deps
         id: deps
         uses: actions/cache@v4
         with:
-          path: .build/deps-${{ matrix.arch }}
-          key: mac-deps-${{ matrix.arch }}-${{ matrix.os }}-${{ hashFiles('native/deps.sh') }}
-      - name: Build the ${{ matrix.arch }} OpenSSL and libplist
-        if: matrix.arch && steps.deps.outputs.cache-hit != 'true'
+          path: .build/deps-${{ matrix.deps }}
+          key: mac-deps-${{ matrix.deps }}-macos${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ matrix.os }}-${{ hashFiles('native/deps.sh') }}
+      - name: Build the ${{ matrix.deps }} OpenSSL and libplist
+        if: matrix.deps && steps.deps.outputs.cache-hit != 'true'
         timeout-minutes: 20
-        run: native/deps.sh ${{ matrix.arch }} .build/deps-${{ matrix.arch }}
+        run: native/deps.sh ${{ matrix.deps }} .build/deps-${{ matrix.deps }}
 
       # The Windows helpers: the receiver is built with MSYS2's MinGW and links OpenSSL and libplist statically; the
       # helper (C#) with the .NET 8 SDK. FFmpeg only makes the stream the decoder test feeds.
@@ -201,8 +203,8 @@ jobs:
           MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
           # only a build that is published names the release tag as where the receiver's source is (scripts/receiver.ts)
           MANINA_RELEASE: ${{ needs.preflight.outputs.publish }}
-          # the Intel Mac's helpers, built on Apple Silicon with the libraries above (scripts/build.ts)
-          MANINA_CROSS_DEPS: ${{ matrix.arch && format('{0}/.build/deps-{1}', github.workspace, matrix.arch) || '' }}
+          # the Mac helpers link the libraries above; the Intel Mac's are built on Apple Silicon (scripts/build.ts)
+          MANINA_MAC_DEPS: ${{ matrix.deps && format('{0}/.build/deps-{1}', github.workspace, matrix.deps) || '' }}
         run: bun scripts/build.ts ${{ matrix.target }}
       # The same in the MSYS2 shell, whose compilers native/build.sh builds the receiver with.
       - name: Build
@@ -249,7 +251,26 @@ jobs:
           "$manina" --json history
           "$manina" --json intents
           "$manina" serve --stop
+          # The same behind a proxy that reaches nothing, as a desktop or a company network sets for every program:
+          # the command still reaches its own server on 127.0.0.1 (it once went through the proxy, and every first
+          # command on such a Linux PC ended with "the manina server did not start").
+          http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 no_proxy=localhost,127.0.0.0/8 "$manina" --json history
+          "$manina" serve --stop
           rm -rf try
+
+      # Every Mac program in the archive is built for macOS 13.0 at the oldest, not for the runner's macOS.
+      - name: Check the oldest macOS
+        if: runner.os == 'macOS'
+        run: |
+          dir="$RUNNER_TEMP/minos-check"
+          rm -rf "$dir" && mkdir -p "$dir"
+          tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.tar.gz" -C "$dir"
+          cd "$dir/manina-${{ matrix.target }}"
+          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+            minos="$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }' | sort -u)"
+            echo "$program: minos $minos"
+            [[ "$minos" == "$MACOSX_DEPLOYMENT_TARGET" ]] || { echo "::error::$program is built for macOS $minos, not $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
+          done
 
       # What is built for another architecture: every program in the archive is that architecture's alone, and it runs
       # (under Rosetta): its version, and the tools `manina mcp` lists.
@@ -312,6 +333,21 @@ jobs:
           mkdir -p "$HOME"
           ${{ matrix.arch && format('arch -{0}', matrix.arch) || '' }} sh install.sh
           "$HOME/.local/bin/manina" version
+          # A Mac older than macOS 13, as sw_vers would say it: the installer and the npm launcher refuse it before
+          # downloading anything. GitHub has no runner older than macOS 15 to try the archive itself on.
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            mkdir -p "$RUNNER_TEMP/old-macos"
+            printf '#!/bin/sh\necho 12.7.6\n' > "$RUNNER_TEMP/old-macos/sw_vers"
+            chmod +x "$RUNNER_TEMP/old-macos/sw_vers"
+            for installer in "sh install.sh" "node npm/bin/manina.js version"; do
+              status=0
+              HOME="$RUNNER_TEMP/old-home" MANINA_INSTALL_DIR="$RUNNER_TEMP/old-npm" PATH="$RUNNER_TEMP/old-macos:$PATH" $installer > said.txt 2>&1 || status=$?
+              cat said.txt
+              [[ "$status" == 1 ]] || { echo "::error::$installer exited $status on macOS 12.7.6"; exit 1; }
+              grep -q "Manina needs macOS 13 or later; this Mac has macOS 12.7.6" said.txt || { echo "::error::$installer did not say macOS 13 is needed"; exit 1; }
+              [[ ! -e "$RUNNER_TEMP/old-home/.manina/versions" && ! -e "$RUNNER_TEMP/old-npm" ]] || { echo "::error::$installer downloaded on macOS 12.7.6"; exit 1; }
+            done
+          fi
           kill %1 || true
       - name: Try the installer
         if: runner.os == 'Windows'

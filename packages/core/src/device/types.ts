@@ -100,6 +100,11 @@ export interface Device {
   shows?(text: string, signal?: AbortSignal): Promise<boolean>
   /** A note when the text went in but could not all be confirmed on the screen (an iPhone on a PC). */
   type(text: string, signal?: AbortSignal): Promise<string | void>
+  /**
+   * iPhone from a Mac: the text put on the Mac's clipboard, pasted into the field that has the focus with Cmd+V once
+   * Universal Clipboard has carried it, and read back; a note as `type` gives one.
+   */
+  paste?(text: string, signal?: AbortSignal): Promise<string | void>
   /** A next step explicitly supplied by the caller can tell the phone which page the app should open on. */
   open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */

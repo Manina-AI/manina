@@ -30,8 +30,11 @@ helpers are built, and the video decoding test also needs `ffmpeg` with libx264.
 them too, so it needs the same, and packages the receiver only when the OpenSSL linked into it is 3.0 or later
 (Homebrew's is). For the other Mac's architecture, build its OpenSSL and libplist from source first:
 `native/deps.sh x86_64 .build/deps-x86_64`, then `ARCH=x86_64 DEPS=.build/deps-x86_64 native/build.sh` (into
-`.build/native-x86_64`), or `MANINA_CROSS_DEPS=.build/deps-x86_64 bun scripts/build.ts darwin-x64`; this is how the
-release builds the Intel Mac's archive on Apple Silicon.
+`.build/native-x86_64`), or `MANINA_MAC_DEPS=.build/deps-x86_64 bun scripts/build.ts darwin-x64`; this is how the
+release builds the Intel Mac's archive on Apple Silicon. The helpers are built for this Mac's macOS unless
+`MACOSX_DEPLOYMENT_TARGET` says another: the release sets `13.0`, the oldest macOS Manina runs on (Bun's runtime
+needs 13), and builds OpenSSL and libplist for it with `native/deps.sh` for both Macs, as Homebrew's are built for the
+Mac they were installed on.
 
 Starting the server with a paired phone nearby connects to that phone. Before trying anything that moves the pointer
 or types, make sure it is your own phone and nothing else is driving it.

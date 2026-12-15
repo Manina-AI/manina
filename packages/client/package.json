@@ -1,6 +1,6 @@
 {
   "name": "@manina/client",
-  "version": "0.2.18",
+  "version": "0.2.20",
   "private": true,
   "type": "module",
   "license": "BUSL-1.1",

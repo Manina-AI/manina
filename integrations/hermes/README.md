@@ -81,7 +81,7 @@ To approve every action yourself, override the server in `config.yaml` (a same-n
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.18, mcp]
+    args: [-y, manina@0.2.20, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # Hermes asks before each tool call

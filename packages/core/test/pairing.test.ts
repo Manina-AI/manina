@@ -34,12 +34,13 @@ type Fake = Record<string, any> & Pick<IPhone, "pair" | "forget" | "verify" | "s
 function phone(name: string, { listening, moves = false, mirroring = true }: { listening?: string | null; moves?: boolean; mirroring?: boolean } = {}) {
   // As the phone reads it: an older Manina's changes and their clashes taken into account.
   const me = loadIphone(name)
-  const log = { denied: [] as string[], admitted: [] as string[], checks: 0, gone: 0, input: [] as string[] }
+  const log = { denied: [] as string[], admitted: [] as string[], checks: 0, gone: 0, input: [] as string[], unpaired: [] as string[] }
   let shown = 0
   const fake = Object.create(IPhone.prototype) as Fake
   const radio = {
     status: { ready: true, phone: undefined as string | undefined, radio: "powered on", advertising: true, stage: "" },
     deny: (id: string) => log.denied.push(id),
+    unpair: (ids: string[], why: string) => log.unpaired.push(...ids.map((id) => `${why} ${id}`)),
     owners: () => {},
     accept: () => {},
   }
@@ -150,6 +151,31 @@ test("a phone that pairs over Bluetooth late in the window still has two minutes
   ;(main.fake as any).closeWindow()
 })
 
+test("while `manina iphone pair` waits, the window stays open up to ten minutes; once it stops waiting, the window closes", async () => {
+  write({ identity: MAIN.identity })
+  const main = phone("main", { listening: null, mirroring: false })
+  main.fake.pair()
+  main.fake.holdPairing()
+  expect(main.fake.status().pairingSeconds).toBe(600)
+  // Held every second, it is still open after the three minutes, counting down to ten.
+  for (let s = 0; s < 400; s++) {
+    await Bun.sleep(1000)
+    main.fake.holdPairing()
+  }
+  expect(main.fake.status().pairingSeconds).toBe(200)
+  // The command stops: the window closes soon after.
+  await Bun.sleep(20_000)
+  expect(main.fake.status().pairingSeconds).toBe(0)
+  // Held to the end, it closes at ten minutes.
+  main.fake.pair()
+  for (let s = 0; s < 600; s++) {
+    await Bun.sleep(1000)
+    main.fake.holdPairing()
+  }
+  expect(main.fake.status().pairingSeconds).toBe(0)
+  ;(main.fake as any).closeWindow()
+}, 20_000)
+
 test("the first phone's window closes with nothing paired: its receiver is no longer announced", () => {
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })
@@ -256,3 +282,17 @@ test("a pointer not shown yet right after mirroring starts is looked for once mo
   expect(looks).toBeGreaterThan(6)
   expect(main.log.denied).toEqual([])
 }, 20_000)
+
+test("forgetting removes the computer's own pairing with the phone, and a window opened later removes the one it kept, not one that listens", () => {
+  write(MAIN)
+  const main = phone("main", { listening: null })
+  main.fake.forget()
+  // A forgotten phone that pairs again: Windows' old pairing with it would make the new one fail without a word.
+  main.fake.pair()
+  expect(main.log.unpaired).toEqual(["forget A", "pair A"])
+
+  write(TWELVE)
+  const twelve = phone("twelve")
+  twelve.fake.pair()
+  expect(twelve.log.unpaired).toEqual([])
+})

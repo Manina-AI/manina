@@ -1,0 +1,1149 @@
+{
+  "name": "Publish a video to Instagram Reels or TikTok from a real iPhone with Manina AI",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Publish a video to Instagram Reels or TikTok from a real iPhone with Manina AI\n\n@[youtube](Flj8l4-J1ow)\n\nPosts a finished video from your own iPhone, with your own account, the way you would by hand. Instagram and TikTok have no upload API for personal accounts, so [Manina AI](https://manina.ai) does it on the phone: its model reads the screen and taps (`manina run`, `manina find --tap`), never fixed x, y positions. Plug any video-generating workflow in front of it.\n\n### How it works\n1. Takes a video (binary field `data`) and a caption; the sample downloads a 6 s clip.\n2. `manina push` puts the video on the iPhone and saves it to Photos.\n3. The app's intent opens Instagram or TikTok, starts a post, picks the newest video and types the caption.\n4. It stops before the publish button and waits for a person to approve, save a draft or cancel.\n5. On approval it publishes and checks the screen. Any step that fails hands back to a person with a screenshot.\n\n### Setup steps\n- [ ] Self-hosted n8n only (it runs Manina CLI on the host). Start it with `NODES_EXCLUDE=\"[]\"` so the Execute Command node is enabled (off by default since n8n 2.0).\n- [ ] Install Manina CLI (`npm i -g manina`), sign in (`manina login`) and pair the iPhone (`manina iphone pair`).\n- [ ] Sign in to Instagram and TikTok on the phone, and keep it unlocked.\n- [ ] Set `app` and `caption` in **Set Post Details**.\n\n### Customization\nEach app is one **Define ... Intent** node: the steps as data. To add an app, add one intent node and one **Route by App** rule. Swap **Wait for Approval** for Slack or Telegram *send and wait*.",
+        "height": 1140,
+        "width": 620
+      },
+      "id": "2ebe4dff-282c-5086-bf07-851446b7708b",
+      "name": "Sticky Note Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Get the video and caption\n\nThe sample downloads a short clip. Replace the download with any node that outputs a binary field `data`.",
+        "height": 400,
+        "width": 940,
+        "color": 7
+      },
+      "id": "5ac58b1a-ef03-59ce-a479-ae7458bdbcfb",
+      "name": "Sticky Note Get the video",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7d1f015b-0977-53c0-a10f-bf1e18f4fe40",
+      "name": "When Clicking Execute Workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        20,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "command": "mkdir -p \"$HOME/.n8n-files\" && cd \"$HOME/.n8n-files\" && pwd"
+      },
+      "id": "3f98f5af-81d5-57d4-88b8-84fb25b751e5",
+      "name": "Get Work Folder",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://raw.githubusercontent.com/Manina-AI/manina/main/integrations/n8n/sample-video.mp4",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "f6f17902-16d3-5074-b959-866e2fc02855",
+      "name": "Download Sample Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        420,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6d3a538a-64e7-5e71-8b83-1944e76b44cf",
+              "name": "app",
+              "value": "instagram",
+              "type": "string"
+            },
+            {
+              "id": "6d16b725-afd8-5c34-9bd8-8601e58aa4a6",
+              "name": "caption",
+              "value": "Made with n8n and Manina AI #automation",
+              "type": "string"
+            },
+            {
+              "id": "3a1a6063-cf93-5710-a1f3-2845820a08ab",
+              "name": "phone",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "91dae5de-83a2-59a8-ac1e-5b747f260965",
+              "name": "maninaCommand",
+              "value": "manina",
+              "type": "string"
+            },
+            {
+              "id": "39296e93-caf1-518b-b1be-268c84988b86",
+              "name": "videoFile",
+              "value": "={{ $('Get Work Folder').first().json.stdout }}/manina-{{ $execution.id }}.mp4",
+              "type": "string"
+            },
+            {
+              "id": "5feb04c1-1ff9-5d44-a2d2-400c4dd5d09b",
+              "name": "videoName",
+              "value": "=manina-{{ $execution.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true,
+        "include": "except",
+        "excludeFields": "exitCode, stderr, stdout"
+      },
+      "id": "aa333ca1-f32a-5ce9-9f64-6b9c127b9970",
+      "name": "Set Post Details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        620,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $json.videoFile }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "e7a3e498-7aec-5ab7-827b-f509eb87bcba",
+      "name": "Save Video to Disk",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        820,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Pick the app's steps\n\nEach **Define ... Intent** node holds one app's steps as data: what to run, tap, type and check, and where to stop.",
+        "height": 520,
+        "width": 700,
+        "color": 7
+      },
+      "id": "97fc81ba-0c44-5bf8-b7dd-2a2f94696b0f",
+      "name": "Sticky Note Pick the steps",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        920,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cf45c4ab-08b7-58ae-acc4-8b48654778c9",
+                    "leftValue": "={{ $('Set Post Details').item.json.app }}",
+                    "rightValue": "instagram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Instagram Reels"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "852eb543-c130-5094-ba68-bce88b18c83d",
+                    "leftValue": "={{ $('Set Post Details').item.json.app }}",
+                    "rightValue": "tiktok",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TikTok"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Other App"
+        }
+      },
+      "id": "ae27ba8a-0b63-5989-8102-ec985631e6dd",
+      "name": "Route by App",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        980,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ab29b29e-b146-5d69-b4bf-7ea8ff1c6b8e",
+              "name": "post",
+              "value": "={{ $('Set Post Details').item.json }}",
+              "type": "object"
+            },
+            {
+              "id": "bb15a458-07bf-5a00-aa3b-d5da098ed1f3",
+              "name": "intent",
+              "value": "{\n  \"name\": \"Instagram Reels\",\n  \"prepare\": [\n    {\n      \"do\": \"run\",\n      \"goal\": \"Open Instagram and start a new post\",\n      \"steps\": [\n        \"Open Instagram\",\n        \"Tap the \\\"+\\\" create button at the top left\"\n      ],\n      \"check\": \"the photo gallery of a new post\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the reel tab at the bottom\",\n      \"optional\": true\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the cancel button at the top right of the gallery, which ends selecting several\",\n      \"optional\": true\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the newest video, the first tile in the top row after the camera\"\n    },\n    {\n      \"do\": \"run\",\n      \"goal\": \"Go on from the video editor to the caption page\",\n      \"steps\": [\n        \"Tap \\\"Next\\\" at the bottom right\"\n      ],\n      \"check\": \"the add a caption field\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the continue button of the sheet about reels\",\n      \"optional\": true\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the add a caption field\"\n    },\n    {\n      \"do\": \"type\",\n      \"text\": \"{{caption}}\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the blue checkmark button at the top right\"\n    },\n    {\n      \"do\": \"see\",\n      \"what\": \"the next button at the bottom right\"\n    }\n  ],\n  \"publish\": [\n    {\n      \"do\": \"tap\",\n      \"what\": \"the next button at the bottom right\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the share button of the sheet about reels\",\n      \"optional\": true\n    },\n    {\n      \"do\": \"see\",\n      \"what\": \"the home feed with the reel being shared at the top\"\n    }\n  ],\n  \"draft\": [\n    {\n      \"do\": \"tap\",\n      \"what\": \"the save draft button at the bottom left\"\n    },\n    {\n      \"do\": \"see\",\n      \"what\": \"the instagram home feed or profile, with no caption page open\"\n    }\n  ]\n}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6b194909-7fac-515c-b565-de7c0b980f23",
+      "name": "Define Instagram Reels Intent",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6521e437-1d68-57fd-8081-00fd599903b0",
+              "name": "post",
+              "value": "={{ $('Set Post Details').item.json }}",
+              "type": "object"
+            },
+            {
+              "id": "d7124895-0cea-563d-a5f3-be6912eda69e",
+              "name": "intent",
+              "value": "{\n  \"name\": \"TikTok\",\n  \"prepare\": [\n    {\n      \"do\": \"run\",\n      \"goal\": \"Go to the TikTok Home feed\",\n      \"steps\": [\n        \"Open TikTok\",\n        \"Tap \\\"Home\\\" at the bottom left\"\n      ],\n      \"check\": \"the home tab selected in the bottom bar\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the \\\"+\\\" create button in the middle of the bottom bar\",\n      \"check\": \"the camera tab at the bottom\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the camera tab at the bottom\",\n      \"optional\": true\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the gallery thumbnail button at the bottom left, to upload from the photo library\",\n      \"check\": \"the select multiple option at the bottom left\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the select circle of the lowest video tile in the gallery, on the last row\",\n      \"check\": \"the red next button at the bottom right\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the red next button at the bottom right\",\n      \"once\": true,\n      \"check\": \"the your story button at the bottom left\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the red next button at the bottom right\",\n      \"once\": true,\n      \"check\": \"the add description field at the top\"\n    },\n    {\n      \"do\": \"tap\",\n      \"what\": \"the add description field at the top\"\n    },\n    {\n      \"do\": \"type\",\n      \"text\": \"{{caption}}\"\n    },\n    {\n      \"do\": \"see\",\n      \"what\": \"the red post button\"\n    }\n  ],\n  \"publish\": [\n    {\n      \"do\": \"tap\",\n      \"what\": \"the red post button\"\n    },\n    {\n      \"do\": \"see\",\n      \"what\": \"the tiktok feed or profile with the new post uploading\"\n    }\n  ],\n  \"draft\": [\n    {\n      \"do\": \"run\",\n      \"goal\": \"Save this post as a draft\",\n      \"steps\": [\n        \"Close the keyboard\",\n        \"Tap \\\"Drafts\\\" at the bottom left\"\n      ],\n      \"check\": \"the tiktok camera or feed, with no post page open\"\n    }\n  ]\n}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "18cf647f-b69a-5b8c-b52a-cb3d84586c51",
+      "name": "Define TikTok Intent",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "function build(step, post) {\n  const q = (s) => \"'\" + String(s).replace(/'/g, \"'\\\\''\") + \"'\";\n  const fill = (s) => String(s).replace(/\\{\\{\\s*caption\\s*\\}\\}/g, post.caption);\n  const m = post.maninaCommand || 'manina';\n  const phone = post.phone ? ' --phone ' + q(post.phone) : '';\n  const what = step.what ? fill(step.what) : '';\n  let command;\n  // A push is made twice at most: the phone's browser sometimes misses its own save button.\n  if (step.do === 'push') command = `for i in 1 2; do a=$(${m} push ${q(step.file)}${phone} --json); case \"$a\" in *'\"status\":\"ok\"'*) break;; esac; done; echo \"$a\"`;\n  else if (step.do === 'run') {\n    const lines = step.steps.map((line) => q(fill(line))).join(' ');\n    command = `printf '%s\\\\n' ${lines} | ${m} run ${q(fill(step.goal))} --steps -${phone} --mode auto --max-steps ${step.maxSteps || 12} --json`;\n    if (step.check) command += `; ${m} find ${q(fill(step.check))}${phone} --json`;\n  } else if (step.do === 'tap' || step.do === 'see') {\n    // A sheet that is still sliding in is not found yet: look again, up to 3 times, 1.5 s apart (once when optional).\n    // \"then\": a second tap right after the first, for controls that show only for a moment (a video player's).\n    const find = `${m} find ${q(what)}${step.do === 'tap' ? ' --tap' : ''}${phone} --json`;\n    // \"check\": what must be on the screen after the taps; all of them are made again until it is, except with \"once\"\n    // (a tap whose page leads to the publish button is never repeated: on the next page it could hit that button).\n    let first = step.then ? `${find} > /dev/null; a=$(${m} find ${q(fill(step.then))} --tap${phone} --json)` : `a=$(${find})`;\n    if (step.check) first += `; sleep 1.5; a=$(${m} find ${q(fill(step.check))}${phone} --json)`;\n    command = `for i in ${step.optional || step.once ? '1' : '1 2 3'}; do ${first}; case \"$a\" in *'\"on_screen\":true'*) break;; esac; sleep 1.5; done; echo \"$a\"`;\n  }\n  else if (step.do === 'type') command = `${m} type${phone} --json -- ${q(fill(step.text))}`;\n  else throw new Error(`unknown step kind \"${step.do}\" in the ${post.intent.name} intent`);\n  // Manina exits non-zero when a step is not done; the JSON says why, so the command itself always succeeds.\n  return { step: { ...step, what, text: step.text ? fill(step.text) : undefined }, command: `${command}; true`, post };\n}\n\n// Turns the hand-over steps and the app's intent into one item per phone step, each with the shell command that\n// runs it through Manina CLI. Nothing here knows an app: everything app-specific is in the intent.\nconst { post: details, intent } = $input.first().json;\nconst post = { ...details, intent };\nconst shared = [\n  { do: 'push', file: post.videoFile },\n  { do: 'run', goal: 'Open the Browse tab of the Files app', steps: ['Open Files', 'Tap \"Browse\" at the bottom'], check: 'the search field' },\n  { do: 'tap', what: 'the search field' },\n  { do: 'type', text: post.videoName },\n  { do: 'tap', what: `the file ${post.videoName} in the search results` },\n  { do: 'tap', what: 'the middle of the video', then: 'the share button at the bottom right', check: 'the save video option in the share sheet' },\n  { do: 'tap', what: 'the save video option in the share sheet' },\n  { do: 'tap', what: 'the close button at the top left', check: 'the cancel x button at the right of the search field', optional: true },\n  { do: 'tap', what: 'the cancel x button at the right of the search field', optional: true },\n];\nconst steps = [...shared, ...intent.prepare];\nreturn steps.map((step, i) => ({ json: { ...build(step, post), phase: 'prepare', index: i + 1, total: steps.length } }));\n\n"
+      },
+      "id": "ae46a562-b7ef-5242-a83a-bb9663344467",
+      "name": "Build Phone Steps",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Run each step on the iPhone\n\nOne Manina CLI command per step, in order. A step that is not done stops the loop and goes to a person.",
+        "height": 520,
+        "width": 1140,
+        "color": 7
+      },
+      "id": "7eab393c-7879-5d21-9d4a-101932fcd429",
+      "name": "Sticky Note Run the steps",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1660,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": "={{ $prevNode.name !== 'If Step Succeeded' }}"
+        }
+      },
+      "id": "31115b6f-4153-5e4c-9e8f-60f87081980e",
+      "name": "Loop Over Steps",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.command }}"
+      },
+      "id": "0aee6933-5331-5ba1-9131-bd2e170f9613",
+      "name": "Run Manina Command",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1960,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Manina's JSON answer for this step and decides whether the post can go on.\nconst item = $('Loop Over Steps').first().json;\nconst out = $input.first().json;\nconst answers = String(out.stdout || '').split('\\n').map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);\nconst [first, second] = answers;\nconst step = item.step;\nlet ok = false;\nlet why = '';\nif (!first) why = (out.stderr || 'Manina CLI gave no answer').slice(0, 400);\nelse if (step.do === 'run') {\n  const done = first.status === 'ok' && first.data?.status === 'done';\n  const seen = second?.data?.on_screen === true;\n  ok = done || seen;\n  why = ok ? '' : (first.error || first.data?.text || 'the run did not finish') + (step.check ? `; \"${step.check}\" is not on the screen` : '');\n} else if (step.do === 'tap' || step.do === 'see') {\n  ok = first.status === 'ok' && first.data?.on_screen === true;\n  why = ok ? '' : first.status === 'ok' ? `\"${step.what}\" is not on the screen` : first.error;\n} else {\n  ok = first.status === 'ok';\n  why = ok ? '' : first.error;\n}\nif (!ok && step.optional) ok = true;\nreturn [{ json: { ...item, ok, why, answers } }];\n"
+      },
+      "id": "d3896a7b-72c2-5e1f-ac87-8975d2293a6b",
+      "name": "Check Step Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2180,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "99118539-3add-5dc1-b8b3-ad7b8893c343",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8311c235-e030-547b-9b35-900497e9d5bc",
+      "name": "If Step Succeeded",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item for what comes next: the post and the phase whose steps all went through.\nconst last = $input.last().json;\nreturn [{ json: { ...last.post, phase: last.phase, steps: $input.all().length } }];\n"
+      },
+      "id": "28b697c2-5ae4-53ed-874e-db5bfd3b1e59",
+      "name": "Collect Step Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d689820e-2f72-5e94-8516-c10a9a65830b",
+                    "leftValue": "={{ $json.phase }}",
+                    "rightValue": "prepare",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ready for Review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b19b815b-75d3-5641-b026-06e5b2a30df2",
+                    "leftValue": "={{ $json.phase }}",
+                    "rightValue": "publish",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Published"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "322fd925-9286-566d-8ca7-49c0b2eb0cbb",
+                    "leftValue": "={{ $json.phase }}",
+                    "rightValue": "draft",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Draft Saved"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a0cb540a-7d35-5f86-b098-5899d046c11a",
+      "name": "Route by Phase",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2180,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Ask a person before publishing\n\nThe post waits on the phone, one tap before publishing. Open the form link to publish it, keep it as a draft or cancel.",
+        "height": 520,
+        "width": 920,
+        "color": 7
+      },
+      "id": "b9f125db-748b-5c1a-b241-b340e0cf8eaf",
+      "name": "Sticky Note Ask a person",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2840,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Publish this post?",
+        "formDescription": "={{ $json.intent.name }} on the iPhone is one tap from publishing this caption:\n\n{{ $json.caption }}\n\nLook at the phone before you choose.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Publish"
+                  },
+                  {
+                    "option": "Save as draft"
+                  },
+                  {
+                    "option": "Cancel"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e3639d98-44a6-5915-a921-949b9759c05d",
+      "name": "Wait for Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2900,
+        0
+      ],
+      "webhookId": "12d31501-916a-5411-b49f-fa45e57ac08d"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d304f2ff-406d-5fd6-b156-df9798c74440",
+                    "leftValue": "={{ $json.Decision }}",
+                    "rightValue": "Publish",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Publish"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "89d101d2-4a4a-538a-a9e5-b9886a224e31",
+                    "leftValue": "={{ $json.Decision }}",
+                    "rightValue": "Save as draft",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Save as Draft"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Cancel"
+        }
+      },
+      "id": "e1e3f081-efef-5111-8e86-867a8c937b7f",
+      "name": "Route by Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "function build(step, post) {\n  const q = (s) => \"'\" + String(s).replace(/'/g, \"'\\\\''\") + \"'\";\n  const fill = (s) => String(s).replace(/\\{\\{\\s*caption\\s*\\}\\}/g, post.caption);\n  const m = post.maninaCommand || 'manina';\n  const phone = post.phone ? ' --phone ' + q(post.phone) : '';\n  const what = step.what ? fill(step.what) : '';\n  let command;\n  // A push is made twice at most: the phone's browser sometimes misses its own save button.\n  if (step.do === 'push') command = `for i in 1 2; do a=$(${m} push ${q(step.file)}${phone} --json); case \"$a\" in *'\"status\":\"ok\"'*) break;; esac; done; echo \"$a\"`;\n  else if (step.do === 'run') {\n    const lines = step.steps.map((line) => q(fill(line))).join(' ');\n    command = `printf '%s\\\\n' ${lines} | ${m} run ${q(fill(step.goal))} --steps -${phone} --mode auto --max-steps ${step.maxSteps || 12} --json`;\n    if (step.check) command += `; ${m} find ${q(fill(step.check))}${phone} --json`;\n  } else if (step.do === 'tap' || step.do === 'see') {\n    // A sheet that is still sliding in is not found yet: look again, up to 3 times, 1.5 s apart (once when optional).\n    // \"then\": a second tap right after the first, for controls that show only for a moment (a video player's).\n    const find = `${m} find ${q(what)}${step.do === 'tap' ? ' --tap' : ''}${phone} --json`;\n    // \"check\": what must be on the screen after the taps; all of them are made again until it is, except with \"once\"\n    // (a tap whose page leads to the publish button is never repeated: on the next page it could hit that button).\n    let first = step.then ? `${find} > /dev/null; a=$(${m} find ${q(fill(step.then))} --tap${phone} --json)` : `a=$(${find})`;\n    if (step.check) first += `; sleep 1.5; a=$(${m} find ${q(fill(step.check))}${phone} --json)`;\n    command = `for i in ${step.optional || step.once ? '1' : '1 2 3'}; do ${first}; case \"$a\" in *'\"on_screen\":true'*) break;; esac; sleep 1.5; done; echo \"$a\"`;\n  }\n  else if (step.do === 'type') command = `${m} type${phone} --json -- ${q(fill(step.text))}`;\n  else throw new Error(`unknown step kind \"${step.do}\" in the ${post.intent.name} intent`);\n  // Manina exits non-zero when a step is not done; the JSON says why, so the command itself always succeeds.\n  return { step: { ...step, what, text: step.text ? fill(step.text) : undefined }, command: `${command}; true`, post };\n}\n\n// The intent's steps for the person's answer: publish it, or keep it as a draft.\nconst post = $('Collect Step Results').first().json;\nconst decision = $input.first().json.Decision;\nconst phase = decision === 'Publish' ? 'publish' : 'draft';\nconst steps = post.intent[phase];\nreturn steps.map((step, i) => ({ json: { ...build(step, post), phase, index: i + 1, total: steps.length } }));\n\n"
+      },
+      "id": "b0eee071-2ced-5977-9371-9448f95a7046",
+      "name": "Build Finish Steps",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "082ae2cd-b3c9-5e9e-88ea-5b06b0f2a586",
+              "name": "status",
+              "value": "cancelled",
+              "type": "string"
+            },
+            {
+              "id": "cd297dfe-4b8c-5c9e-ace5-e17075f93535",
+              "name": "message",
+              "value": "=Not published: the {{ $('Collect Step Results').item.json.intent.name }} post is left open on the iPhone for a person.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "56224704-add8-51c6-aba1-4f7a18f2d2cc",
+      "name": "Build Cancelled Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3360,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Report the result\n\nThe last step of each ending checks the screen, so these run only when the phone shows it done.",
+        "height": 400,
+        "width": 460,
+        "color": 7
+      },
+      "id": "fb646181-7281-51e9-8419-631915d4b930",
+      "name": "Sticky Note Report",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2840,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "da4160b0-29c1-52d8-96f7-549306c3d920",
+              "name": "status",
+              "value": "published",
+              "type": "string"
+            },
+            {
+              "id": "890c54c3-6be6-5eee-a2db-0a2d05a7bd47",
+              "name": "message",
+              "value": "={{ $json.intent.name }}: published and checked on the screen.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3484a4af-2d3f-5aa5-8bbc-fac51db0fa29",
+      "name": "Build Published Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2900,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "83b64f86-16f1-5b31-a0f6-53cbe07121c6",
+              "name": "status",
+              "value": "draft_saved",
+              "type": "string"
+            },
+            {
+              "id": "b75f1257-df90-5fa7-9428-86b6f8af9913",
+              "name": "message",
+              "value": "={{ $json.intent.name }}: kept as a draft on the iPhone.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c20b7e1f-9eb5-55a1-842c-7fbb7a3d4151",
+      "name": "Build Draft Saved Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3120,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Hand back to a person\n\nA step that is not done, or an app with no intent, ends here with a picture of the phone's screen.",
+        "height": 420,
+        "width": 1140,
+        "color": 7
+      },
+      "id": "981ac5f2-8c41-5042-82ba-4fe74f20fb8e",
+      "name": "Sticky Note Hand back",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1660,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5cec607e-10eb-5d08-baad-69b9ed691a71",
+              "name": "why",
+              "value": "=No intent for the app \"{{ $('Set Post Details').item.json.app }}\": use instagram or tiktok, or add an intent.",
+              "type": "string"
+            },
+            {
+              "id": "1e8eb0d0-cf61-5070-bec9-b7c105d9ba6b",
+              "name": "post",
+              "value": "={{ $('Set Post Details').item.json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4fdec396-5287-5240-b0d5-ed9850bafe26",
+      "name": "Build Unknown App Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1720,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "command": "={{ ($json.post && $json.post.maninaCommand) || 'manina' }} screen '{{ $('Get Work Folder').first().json.stdout }}/manina-{{ $execution.id }}-screen.jpg'{{ $json.post && $json.post.phone ? ' --phone ' + $json.post.phone : '' }} --json; true"
+      },
+      "id": "bc65cf3d-03dc-51a0-b606-16265408cb43",
+      "name": "Capture Phone Screen",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1960,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Get Work Folder').first().json.stdout }}/manina-{{ $execution.id }}-screen.jpg",
+        "options": {
+          "dataPropertyName": "screen"
+        }
+      },
+      "id": "ea28a6e7-0c68-5d8f-8206-75b1cb4cdde2",
+      "name": "Read Screen Picture",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        2180,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "074d82ce-5781-5a55-afcf-65405b506502",
+              "name": "status",
+              "value": "needs_person",
+              "type": "string"
+            },
+            {
+              "id": "acb18eda-df3b-5b52-a3d3-110f7017317f",
+              "name": "why",
+              "value": "={{ $('Build Unknown App Result').isExecuted ? $('Build Unknown App Result').first().json.why : $('Check Step Result').last().json.why }}",
+              "type": "string"
+            },
+            {
+              "id": "7d3424bc-fec2-5a81-ad73-59761b37b7ca",
+              "name": "step",
+              "value": "={{ $('Check Step Result').isExecuted ? $('Check Step Result').last().json.step : {} }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true,
+        "include": "except",
+        "excludeFields": "mimeType, fileType, fileName, fileExtension, fileSize"
+      },
+      "id": "37f9d0cf-2d16-50ca-a9ad-ed203d9f616c",
+      "name": "Hand Back to a Person",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2400,
+        900
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Clicking Execute Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Work Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Work Folder": {
+      "main": [
+        [
+          {
+            "node": "Download Sample Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Sample Video": {
+      "main": [
+        [
+          {
+            "node": "Set Post Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Post Details": {
+      "main": [
+        [
+          {
+            "node": "Save Video to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Video to Disk": {
+      "main": [
+        [
+          {
+            "node": "Route by App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by App": {
+      "main": [
+        [
+          {
+            "node": "Define Instagram Reels Intent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Define TikTok Intent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Unknown App Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Define Instagram Reels Intent": {
+      "main": [
+        [
+          {
+            "node": "Build Phone Steps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Define TikTok Intent": {
+      "main": [
+        [
+          {
+            "node": "Build Phone Steps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Phone Steps": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Steps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Steps": {
+      "main": [
+        [
+          {
+            "node": "Collect Step Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Manina Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manina Command": {
+      "main": [
+        [
+          {
+            "node": "Check Step Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Step Result": {
+      "main": [
+        [
+          {
+            "node": "If Step Succeeded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Step Succeeded": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Steps",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Capture Phone Screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Step Results": {
+      "main": [
+        [
+          {
+            "node": "Route by Phase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Phase": {
+      "main": [
+        [
+          {
+            "node": "Wait for Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Published Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Draft Saved Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Approval": {
+      "main": [
+        [
+          {
+            "node": "Route by Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Decision": {
+      "main": [
+        [
+          {
+            "node": "Build Finish Steps",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Finish Steps",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Cancelled Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Finish Steps": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Steps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Unknown App Result": {
+      "main": [
+        [
+          {
+            "node": "Capture Phone Screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Phone Screen": {
+      "main": [
+        [
+          {
+            "node": "Read Screen Picture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Screen Picture": {
+      "main": [
+        [
+          {
+            "node": "Hand Back to a Person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

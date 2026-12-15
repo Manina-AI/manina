@@ -26,6 +26,8 @@ export interface MirrorFacts {
   firewall?: "allowed" | "blocked" | "no_rule"
   /** Mac: the firewall blocks all incoming connections. */
   blockAll?: boolean
+  /** Mac: the firewall is turned off. */
+  firewallOff?: boolean
 }
 
 /** One check, as a line: ✓ found right, ✕ found wrong, · nothing to check here (what to do on the iPhone). */
@@ -71,14 +73,31 @@ async function windowsFacts(): Promise<Partial<MirrorFacts>> {
 }
 
 function macFacts(): Partial<MirrorFacts> {
-  try {
-    const run = Bun.spawnSync(["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getblockall"], { stderr: "ignore" })
-    const text = run.stdout.toString()
-    if (run.exitCode !== 0 || !text.trim()) return {}
-    return { blockAll: /enabled|set to block all/i.test(text) && !/disabled/i.test(text) }
-  } catch {
-    return {}
+  const ask = (flag: string) => {
+    try {
+      const run = Bun.spawnSync(["/usr/libexec/ApplicationFirewall/socketfilterfw", flag], { stderr: "ignore" })
+      const text = run.stdout.toString()
+      return run.exitCode === 0 && text.trim() ? text : undefined
+    } catch {
+      return undefined
+    }
   }
+  const all = ask("--getblockall")
+  const state = ask("--getglobalstate")
+  return {
+    ...(all ? { blockAll: /enabled|set to block all/i.test(all) && !/disabled/i.test(all) } : {}),
+    ...(state ? { firewallOff: /disabled|State = 0/i.test(state) } : {}),
+  }
+}
+
+/**
+ * The facts as the words the usage stats take (POST /iphone/pair/hold): whether the receiver was found on the
+ * network, and the firewall in front of it (on a Mac, "allowed" is a firewall that is on and does not block all).
+ */
+export function factWords(f: MirrorFacts): { announced: "yes" | "no" | "unknown"; firewall: "allowed" | "blocked" | "no_rule" | "block_all" | "off" | "unknown" } {
+  const announced = f.listed === undefined ? "unknown" : f.listed ? "yes" : "no"
+  if (f.windows) return { announced, firewall: f.firewall ?? "unknown" }
+  return { announced, firewall: f.blockAll ? "block_all" : f.firewallOff ? "off" : f.blockAll === false ? "allowed" : "unknown" }
 }
 
 /** Look at this computer for what keeps the picture of the iPhone mirroring to `receiver` away. */

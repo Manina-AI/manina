@@ -7,7 +7,7 @@ import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
 import { pair } from "./pair.ts"
 
-const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (three minutes), step by step; one
+const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
                               the first is main unless named), --phone iphone:NAME
 manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver
@@ -138,7 +138,9 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
     const shown = status.computerReceiver && status.computerReceiver !== BLUETOOTH_NAME ? `${status.computerReceiver} (or ${BLUETOOTH_NAME})` : BLUETOOTH_NAME
-    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} in the iPhone's Bluetooth settings and the iPhone in ${THIS_COMPUTER}'s.`)
+    // A Windows PC's own pairing is removed by the server's helper; a Mac's stays until removed in its settings.
+    const computer = process.platform === "win32" ? "" : ` and the iPhone in ${THIS_COMPUTER}'s`
+    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} in the iPhone's Bluetooth settings${computer}.`)
   } else if (sub === "shot") {
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest

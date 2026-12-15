@@ -68,7 +68,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 
 ## 安装
 
-在 macOS 或 Linux 上：
+在 macOS（13 Ventura 及以上）或 Linux 上：
 
 ```sh
 curl -fsSL https://manina.ai/install.sh | sh
@@ -227,6 +227,7 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 - [Your data](docs/data.md)：Manina 保存和发送什么、匿名使用统计、本地服务进程如何工作
 - [CONTRIBUTING.md](CONTRIBUTING.md)：从源码运行、构建、测试、发布；其余见 [docs/](docs/README.md)
 - [CHANGELOG.md](CHANGELOG.md)：每个版本的改动
+- [n8n template](https://n8n.io/workflows/25207-post-instagram-reels-and-tiktok-videos-from-iphone-with-manina-ai/)：从你的 iPhone 发布视频到 Instagram Reels 或 TikTok（[Setup guide](https://manina.ai/docs/n8n)）
 - 有问题或缺什么？`manina feedback ["哪里出了问题"]` 把它连同最近一次运行（另一次用 `manina feedback RUN_ID`）、Manina 版本和你的系统发给开发者，你先看到要发什么、按 Enter 才发；不需要账号（`--github` 改为打开一个 GitHub issue）。也可以自己[提一个 issue](https://github.com/Manina-AI/manina/issues)，附上 `manina version`、`manina doctor` 中失败的那项检查、你预期的结果和实际发生的情况。发布前请删掉账号和设备信息。
 
 ## Manina 全家

@@ -5,15 +5,15 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { InvalidAnswerError, AUTO_MIN_OP_PROB, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, textFromStep, typedText } from "./apps.ts"
+import { InvalidAnswerError, decide, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
-import { irreversibleTap } from "./irreversible.ts"
+import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { ocr, sameText, textReader } from "./device/view.ts"
@@ -425,6 +425,27 @@ export function homeForbidden(goal: string): boolean {
   return NO_HOME.test(goal)
 }
 
+/**
+ * A step that presses a key of a keypad ("Tap \"=\"", "Press 7", "Tap the × key", "点击等号"): a key at the bottom of
+ * a calculator changes the screen a little (a digit is 0.3-1.2% of it) and the page never scrolls, so a press that
+ * seems to change nothing is no row under a floating bar (on our test iPhone, "Calculate 1250 / 25" scrolled up after
+ * the 0 on the bottom row, 7 times in 3 runs). A key is a name of one or two signs or digits, or a key's own word.
+ */
+export function keypadKey(step: string): boolean {
+  const name = step
+    .normalize("NFKC")
+    .replace(/^\d+\.\s*/, "")
+    .trim()
+    .replace(/^(?:tap|press|click|hit|(?:点击?|按下?|轻点))\s*(?:on\s+)?(?:the\s+)?/i, "")
+    .replace(/\s*(?:key|button|sign|键|按钮|号)?\s*[.。]?$/i, "")
+    .replace(/^["'“”‘’「『(]|["'“”‘’」』)]$/g, "")
+    .trim()
+  if (KEY_WORD.test(name) || /^(?:AC|CE|DEL)$/i.test(name)) return true
+  return name.length > 0 && [...name].length <= 2 && !/\p{L}{2}/u.test(name)
+}
+/** A key named by its word: equals, plus, 等于. */
+const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|division|percent|backspace|delete|decimal(?: point)?|clear|等于?|加|减|乘|除|删除|退格|清除|小数点)$/i
+
 export function noOpStep(step: string): boolean {
   const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
   return NO_OP.test(text) && !THEN.test(text)
@@ -527,6 +548,9 @@ export function keysApart(plan: Tagged): Tagged {
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
+/** A step of the person's own that presses a key of the keyboard: "Press Enter", "按回车". */
+const PRESS_KEY = /^(?:press|hit)\s+(?:the\s+)?(?:enter|return|search|go|delete|backspace)\b|^按\s*(?:下\s*)?(?:回车|换行|搜索|删除|退格)/i
+const keyLine = (line: string) => KEYBOARD_KEY.test(line) || PRESS_KEY.test(line)
 /** A step that taps a row by its name, in quotes, four characters or more (a key's are three at most, `KEY`). */
 const FIND_ROW = /(?:tap|click|open|select|choose|点击?|打开|选择?|进入)\s*(?:on\s+)?(?:the\s+)?["“「'][^"“”「」']{4,}["”」']/i
 /** The op of the way a line of the plan names for a swipe. */
@@ -569,6 +593,7 @@ const WHY: Record<string, string> = {
   notdone: "the planner says the screen does not show the goal done, and Manina finds nothing more to do",
   round: "Manina keeps going round the plan, and the planner has no check left to say the goal is done",
   unchecked: "the planner could not check the screen against the goal, so Manina can't say it is done",
+  again: "Manina did the plan's last step, the page it opened asks for the same step again, and the screen does not show the goal done",
   reopening: "Manina keeps opening the same thing, and the page it opens is not the goal",
   unmoved: "the last swipes moved nothing on the screen (only what plays on it changed), so Manina can't say it is done",
   locked: "the iPhone is locked: unlock it on the phone, then give the task again",
@@ -625,6 +650,16 @@ class Loop {
   private ownTextOff = false
   /** Lines whose text `typed` gave once, and every line with the same text: it gives none of them again. */
   private ownTyped = new Set<number>()
+  /**
+   * The line of the person's own steps the run is at (0 first): the one after the furthest line something was done
+   * on the phone for, with the screen changed after it. `ownActed`: the line the last step did something for, or -1.
+   */
+  private ownAt = 0
+  private ownActed = -1
+  /** The line of the person's own steps this step does, as ownLine chose it; -1: none of theirs in particular. */
+  private ownDoing = -1
+  /** This step is for a line of the person's own past the one the run is at: no text is typed for it. */
+  private ownAhead = false
   /** The texts typed in this run. */
   private typedTexts = new Set<string>()
   /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
@@ -655,6 +690,17 @@ class Loop {
    * change (on the test phone, with --mode always, an order button was tapped a second time right after the first).
    */
   private finals = new Map<string, Shot>()
+  /**
+   * The adding buttons ("+", Save, 添加, see addingTap) tapped in this run with the screen changed after them, and
+   * how often, since the plan was last written; `adding`: the one the last action tapped. Such a button is tapped
+   * again only where the plan names it more often (on our test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one).
+   */
+  private adds = new Map<string, number>()
+  /** The plan those counts are for. */
+  private addsFor = ""
+  private adding?: string
+  /** This step's plan is one done in order (see dueIn): each of its lines is tapped once, in turn. */
+  private inOrder = false
   /** The app the last Open opened. */
   private lastOpen = ""
   /** `acted` when it was opened, and whether the planner was told that it is open. */
@@ -670,6 +716,11 @@ class Loop {
   private spot?: { x: number; y: number }
   /** The last tap was at the bottom edge and left the page as it was: the next action scrolls the page up. */
   private covered = false
+  /**
+   * The scroll up `covered` made moved nothing: the page does not scroll (a calculator's keypad), and a tap at its
+   * bottom edge is not followed by one again in this run.
+   */
+  private coveredStill: "no" | "swiped" | "still" = "no"
   /**
    * Taps in a row at one place, each leaving the page as it was (the pointer's own circle and a blinking cursor still
    * change a few pixels, so `repeats` does not see them), and that place.
@@ -708,6 +759,8 @@ class Loop {
   private bounces = 0
   /** The plan whose last step the actor chose, and the actions done by then: done after it, the plan is through. */
   private finished?: { plan: string; acted: number }
+  /** The plan's last step, tapped: the plan it was in, and the actions made before the tap. */
+  private lastStep?: { plan: string; acted: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -1214,6 +1267,12 @@ class Loop {
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     const nothing = this.changed && this.action?.action === "swipe" && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
+    if (this.adding && this.changed) this.adds.set(this.adding, (this.adds.get(this.adding) ?? 0) + 1)
+    this.adding = undefined
+    // An app opened counts though the screen stayed: it was in front already (on our test iPhone, Safari reopened on
+    // the same page, and "Open Safari" was done again and again).
+    if (this.ownActed >= 0 && (this.changed || this.action?.action === "open")) this.ownAt = Math.max(this.ownAt, this.ownActed + 1)
+    this.ownActed = -1
     if (this.action) this.unmoved = nothing ? this.unmoved + 1 : 0
     if (this.changed) this.tried = { back: false, replan: false, swipe: false }
     // Each screen another page than the last but about the same as the one before it: going back and forth. About:
@@ -1251,7 +1310,9 @@ class Loop {
       // A tap at the bottom edge that left the page as it was: the row is under a bar that floats over the page (on
       // our test phone, General in iOS Settings under its Search bar; the actor then said done, or tapped it five
       // times). The next action scrolls the page up, once a screen, and the actor taps the row where it is then.
-      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe)
+      // Not a key of a keypad, nor once the scroll it made moved nothing.
+      if (this.coveredStill === "swiped") this.coveredStill = this.action.action === "swipe" && !this.changed ? "still" : "no"
+      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !keypadKey(this.forLine))
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1266,8 +1327,7 @@ class Loop {
       // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
       // and the like meant for the 2nd video never made): the line is put first.
       // Any app the goal begins by opening, known here or not ("Open TikTok, ..."): a short name, two words at most.
-      const named = /^(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s+app)?$/i.exec(this.o.goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim())?.[1] ?? ""
-      const app = !first ? "" : appFromGoal(this.o.goal) || (named.length <= 20 && named.split(/\s+/).length <= 2 ? named : "")
+      const app = !first ? "" : appFromGoal(this.o.goal) || namedApp(this.o.goal)
       if (first && app && !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(planLines(first.plan)[0] ?? "")) {
         const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${app}` : `Open ${app}`
         first = Object.freeze({ plan: formatPlan([open, ...planLines(first.plan)]), written: Object.freeze([open, ...first.written]), risks: Object.freeze([undefined, ...first.risks]) })
@@ -1315,6 +1375,7 @@ class Loop {
       }
     }
     const left = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : shown.plan
+    this.inOrder = ordered
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
     // Every step of a plan done in order is done: the actor has nothing to choose, and it is as if it said done.
@@ -1384,9 +1445,9 @@ class Loop {
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(shown.plan)
-    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
-    const at = Math.min(no, lines.length) - 1
-    const line = lines[at] ?? ""
+    let no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
+    let at = Math.min(no, lines.length) - 1
+    let line = lines[at] ?? ""
     // A swipe for a step that is a swipe, in a plan the planner wrote from this very screen with nothing done since:
     // the planner, which sees the screen, asks for it, and it is made whatever the actor's confidence, once a screen.
     // (On a real Android phone, 我的设备 with the version below the fold: the planner wrote "swipe up" at each look,
@@ -1403,8 +1464,23 @@ class Loop {
     const toEnd = answer.op.startsWith("SWIPE_") && TO_END.test(line)
     const atEnd = toEnd && this.action?.action === "swipe" && !this.changed && this.acted > 0
     let decision: Decision = atEnd ? { kind: "done" } : told || toEnd ? decide(answer, 0) : decide(answer)
+    // The person's own steps: a line other than the one chosen, or the chosen line done its own way (see ownLine).
+    const lowTap = decision.kind === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
+    const mine = this.ownLine(no - 1, decision, shown, lowTap)
+    this.ownDoing = mine
+    if (mine >= 0) {
+      const target = this.ownSteps[mine]!
+      if (mine !== no - 1) this.note(`your step "${target}" comes first: doing it`)
+      const done = await this.doLine(target, shot, lowTap ? "unsure" : "offscreen")
+      ;[no, at, line, decision] = [mine + 1, mine, target, done.decision]
+      answer = { ...answer, op: done.op, step: `step ${no}`, stepText: target, point: done.point ?? null }
+      step.op = done.op
+      step.text = target
+    }
+    this.ownAhead = this.ownPlan(shown) && no - 1 > this.ownAt
     if (this.covered) {
       this.covered = false
+      this.coveredStill = "swiped"
       this.tried.swipe = true
       this.note("the tap at the bottom edge changed nothing: scrolling the page up")
       decision = { kind: "swipe", direction: "up" }
@@ -1414,6 +1490,12 @@ class Loop {
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
     if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
+    // With the person's own steps, the actor finds nothing to tap (lost, or a tap with no place): a planner that sees
+    // checks the screen against the goal before the run ends as lost, whichever line the run is at (on our test
+    // iPhone 15, Instagram: `Tap "Next"` reached the caption page, which has its own Next, and the run ended "lost";
+    // and "Open Instagram, Tap the Home tab" ended "lost" after the Open, on the Home feed).
+    const nothingLeft = decision.kind === "handback" && (decision.reason === "lost" || decision.reason === "offscreen" || (decision.reason === "unsure" && !answer.point))
+    if (nothingLeft && this.brain.planner?.sees && this.ownPlan(shown)) decision = { kind: "done" }
     // Said done with another op beside it (a tap with the step "done"): it is the check that is made, and shown.
     if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
@@ -1488,12 +1570,18 @@ class Loop {
     // About to tap again, on the same screen, what opened a page the planner found not the goal: on our test phone,
     // Settings' search result Privacy & Security > Bluetooth for "the Bluetooth page", opened, found not it, gone back
     // from and opened again until max_steps (each plan after a check was "back, then Bluetooth" once more).
+    // The last of the person's own steps, a tap that changed the screen, chosen again for the page it opened: the step
+    // is done, and a button of the same name on the next page is another step (on our test iPhone, a plan of the one line "Tap
+    // Next" tapped Next in a video editor, then Next on the caption page, which opened the sheet to publish).
+    const lastAgain = this.own && !ordered && decision.kind === "tap" && no >= lines.length && this.lastStep?.plan === shown.plan && this.lastStep.acted + 1 === this.acted && this.changed
+    this.lastStep = decision.kind === "tap" && no >= lines.length ? { plan: shown.plan, acted: this.acted } : undefined
     const dead = this.deadEnd
     const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (reopening) more = await this.anotherThan(dead!, shot, step)
+      else if (lastAgain) more = await this.lastStepAgain(shot, step)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else if (stillTap) more = await this.anotherWay(backSpot, decision, answer, shot, step, line, tag)
       else if (lost) {
@@ -1566,7 +1654,81 @@ class Loop {
     this.forLine = line
     const did = this.action?.action
     this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line)) || (did === "swipe" && SWIPE.test(line))
+    if (this.ownPlan(shown) && no >= 1 && no <= this.ownSteps.length && (step.by === "you" || (did && did !== "wait"))) this.ownActed = no - 1
     return more
+  }
+
+  /** `shown` is the person's own steps, as they wrote them (a message sent while it runs may have changed the plan). */
+  private ownPlan(shown: Tagged): boolean {
+    return this.own && planLines(shown.plan).join("\n") === this.ownSteps.join("\n")
+  }
+
+  /**
+   * With the person's own steps, the line (0 first) this step does in place of what the actor chose for line `i`, or
+   * -1 to go on as chosen. Text is typed only for a line that is only text to type (typedText), and only when the run
+   * is at that line (`ownAt`: something done for the line before it changed the screen); a field with no focus is the
+   * phone's to say (no_focus).
+   * - Chosen past a line to type that the run is at and that is not typed yet: that line is typed first (on the real
+   *   phone, Maps: "Press Enter" with the line typing "Starbucks" passed over).
+   * - A TYPE, or an unsure action for a line to type, past the line the run is at: that line is done (on the real
+   *   phone, Safari: the line typing "hummingbird" chosen before Safari was open).
+   * - A TYPE, or an unsure action, for the line to type the run is at: it is typed, however unsure the actor is.
+   * - A TYPE for a line that taps, presses a key or opens an app: that line's tap, key or app (on the real phone,
+   *   Settings: TYPE at 0.04 for "Tap General", with no text to type, ended the run). So too an OPEN for a line that
+   *   names no app, and a KEY for one that names no key ("open the app (Tap General)" ended a run).
+   * - A tap the actor is unsure of (`low`: under LOW_CONFIDENCE) for a line that taps: that line, its target found
+   *   by the model's locate (on our test iPhone 15, TikTok's editor: `Tap "Next" at the bottom right` at 0.25-0.29 was
+   *   tapped 80-140 px above Next, on the row of Text, Voice and Captions).
+   */
+  private ownLine(i: number, decision: Decision, shown: Tagged, low = false): number {
+    const lines = this.ownSteps
+    if (!this.ownPlan(shown) || !(i >= 0 && i < lines.length) || decision.kind === "done") return -1
+    if (decision.kind === "handback" && decision.reason !== "unsure") return -1
+    const at = Math.min(this.ownAt, lines.length - 1)
+    if (i > at && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
+    const line = lines[i]!
+    const toType = Boolean(typedText(line))
+    const typing = decision.kind === "type" || (decision.kind === "handback" && toType)
+    // An op that takes what the line does not give: an app to open, a key to press.
+    const misfit = (decision.kind === "open" && !appFromStep(line) && !namedApp(line)) || (decision.kind === "key" && !keyLine(line))
+    if (low && !toType && !appFromStep(line) && !namedApp(line) && !keyLine(line)) return i
+    if (!typing && !misfit) return -1
+    if (i > at) return at
+    return toType && (this.ownTyped.has(i) || this.ownTextOff) ? -1 : i
+  }
+
+  /** The person's line `line`, a tap on a field, done once more on a new look at the screen: whether it was tapped. */
+  private async focusAgain(line: string): Promise<boolean> {
+    try {
+      const shot = await makeShot(await this.device.frame(this.o.signal))
+      const done = await this.doLine(line, shot)
+      if (done.decision.kind !== "tap") return false
+      this.note(`no field had the focus: "${line}" once more`)
+      await this.device.tap(...toDevice(shot, done.decision.x, done.decision.y), this.o.signal)
+      this.record(tapAction(done.decision.x, done.decision.y, shot.width, shot.height))
+      await this.settle()
+      return true
+    } catch (error) {
+      if (this.stopped) throw error
+      return false
+    }
+  }
+
+  /**
+   * What doing the person's own line `line` is: its text typed, its app opened, its key pressed, or its target tapped
+   * where the model finds it; not found, handed back for `missing`.
+   */
+  private async doLine(line: string, shot: Shot, missing: "offscreen" | "unsure" = "offscreen"): Promise<{ decision: Decision; op: string; point?: { x: number; y: number } }> {
+    if (typedText(line)) return { decision: { kind: "type" }, op: "TYPE" }
+    if (appFromStep(line) || namedApp(line)) return { decision: { kind: "open" }, op: "OPEN" }
+    if (keyLine(line)) return { decision: { kind: "key" }, op: "KEY" }
+    try {
+      const got = await this.brain.actor.locate({ shot, text: line, runId: this.result.id, signal: this.o.signal })
+      if (got.on_screen && got.present_prob >= 0.5) return { decision: { kind: "tap", x: got.point.x, y: got.point.y }, op: "TAP", point: got.point }
+    } catch (error) {
+      if (this.stopped) throw error
+    }
+    return { decision: { kind: "handback", reason: missing }, op: "TAP" }
   }
 
   /**
@@ -1694,6 +1856,27 @@ class Loop {
   }
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
+  /**
+   * The last of the person's own steps, tapped, chosen again on the page it opened: the screen is checked against the
+   * goal. Found not done, it is looked at once more, after a moment, and checked again: the page the tap opened may
+   * still have been coming up (on our test iPhone 15, Instagram's Home tab: the check said no to the Home feed in 2 of
+   * 5 runs). Done ends the run; anything else is handed back, the step not done again.
+   */
+  private async lastStepAgain(shot: Shot, step: Step): Promise<boolean> {
+    step.op = "CHECK"
+    this.lastStep = undefined
+    let checked = await this.check(shot, "again", "Manina did the plan's last step, and the page it opened asks for it again: checking the screen against the goal")
+    if (checked === "go") {
+      await this.settle()
+      checked = await this.check(await makeShot(await this.device.frame(this.o.signal)), "done", "the screen does not show the goal done: looking at it once more")
+    }
+    if (checked === "done") {
+      this.end("done", this.answer ?? "done")
+      return false
+    }
+    return this.handBack(checked === "failed" ? "unchecked" : "again", step, { code: "not_done", stage: "run.decide" })
+  }
+
   private async checkRepeat(shot: Shot, step: Step, why: "again" | "bouncing" | "round" | "reopen" | "blind", note: string): Promise<boolean> {
     if (await this.locked()) return false
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
@@ -1989,10 +2172,10 @@ class Loop {
     }
     if (d.kind === "handback" && d.reason === "unsure") {
       // "打开X": open it, as the planner meant. 输入"X": type it (with no field focused it changes nothing,
-      // and the next frame shows that).
+      // and the next frame shows that). Not for a line of the person's own the run has not reached (ownAhead).
       const quoted = textFromStep(text)
       if (app) d = { kind: "open" }
-      else if (quoted) {
+      else if (quoted && !this.ownAhead) {
         this.ownTextOff = true
         if (!(await this.typeQuoted(quoted, step, signal)).failed) return true
       }
@@ -2005,8 +2188,14 @@ class Loop {
       // needed after it: the run either asks, which latches, or ends.)
       const own = this.typed(answer)
       if (own) {
-        const typing = await this.typeQuoted(own, step, signal)
+        let typing = await this.typeQuoted(own, step, signal)
         if (!typing.failed) return true
+        // No field had the focus: the line before (the tap on the field) missed it. It is done once more, and the
+        // text typed again (on our test iPhone, Maps: "Tap the search field" grew the sheet, and no keyboard came up).
+        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.ownSteps[this.ownDoing - 1]!))) {
+          typing = await this.typeQuoted(own, step, signal)
+          if (!typing.failed) return true
+        }
         step.value = own // what was tried, kept as main's TYPE path keeps it when its write fails or the run stops
         if (this.stopped) throw typing.error
         // The phone's own words: an Error's message, or a string it rejected with; nothing for false or 0.
@@ -2076,7 +2265,10 @@ class Loop {
     }
     if (d.kind === "type" || d.kind === "open") {
       const kind = d.kind
-      let value = kind === "open" ? app : ""
+      // An app Manina has no list of is opened by the name the step gives it ("Open TikTok"): asking the planner for
+      // it again failed whenever the planner gave no answer (on our test iPhone, "Open TikTok" as a step of one's own,
+      // 3 of 3 runs handed back).
+      let value = kind === "open" ? app || namedApp(text) : ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value
@@ -2124,6 +2316,26 @@ class Loop {
           this.end("needs", `"${final.key}" was tapped once already in this run, and is not tapped again: ${why}. Check on the phone whether it went through.`, { code: "final_step", stage: "run.decide" })
           return false
         }
+        // A plan written again starts the count again: what its "+" opened may have been closed with nothing added.
+        if (this.addsFor !== this.plan.plan) {
+          this.adds.clear()
+          this.addsFor = this.plan.plan
+        }
+        const adding = this.inOrder ? undefined : addingTap(acted(text || line))
+        const plan = planLines(this.plan.plan).map((each) => addingTap(acted(each)))
+        const named = (key?: string) => plan.filter((each) => each === key).length
+        if (adding && (this.adds.get(adding) ?? 0) >= Math.max(1, named(adding))) {
+          // Every adding step of the plan took: the goal may be done (on our test iPhone, the alarm saved and listed,
+          // and the actor went back to "+"). The planner checks; with none that sees, the plan ending on such a step is done.
+          const through = plan.every((key) => !key || (this.adds.get(key) ?? 0) >= named(key))
+          const checked = through ? await this.check(shot, "done", "everything the plan adds was added: checking the screen against the goal") : "go"
+          if (checked === "done" || (checked === "off" && plan.at(-1))) {
+            this.end("done", this.answer ?? "done")
+            return false
+          }
+          this.end("needs", `"${adding}" was tapped already in this run and the screen changed after it: it is not tapped again, so nothing is added twice. Check on the phone what was added.`, { code: "final_step", stage: "run.decide" })
+          return false
+        }
         const before = this.device.aim?.corrections ?? 0
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
         const moved = (this.device.aim?.corrections ?? 0) - before
@@ -2132,6 +2344,7 @@ class Loop {
           this.counts.pointer_corrections += moved
         }
         if (final) this.finals.set(final.key, shot)
+        this.adding = adding
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
         await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
@@ -2172,24 +2385,21 @@ class Loop {
   }
 
   /**
-   * On a TYPE, the text the person's own step types, only when the step is certain:
-   * - the actor is sure of the TYPE: its op_prob is at least the bar below which main calls an action unsure;
+   * On a TYPE, the text the person's own step types, only for the line this step does (`ownDoing`, see ownLine: a
+   * line that is only text to type, which the run is at), however unsure the actor is of the TYPE, and only when:
    * - the TYPE and the step are the actor's own, not its adapter's (ActResult.fromPlan, stepFromPlan);
-   * - `step N` is a line of the person's steps file, and that line is only text to type (typedText);
    * - nothing in this run could have put that text on the phone yet: main's quoted-text fallback never tried to
    *   type, the person was never asked anything (ownTextOff; after a write of its own failed, the run asks or ends),
    *   and no line with that text was given before (ownTyped).
    * Else "", and the TYPE goes as on main: with their steps, no text, so it is handed back. The text is from their
-   * file's line, never from the plan (a file with no line of its own has the goal for its plan). A number past their
-   * last step is none of theirs (the step loop reads it as the last step, which would type that one's text again).
+   * file's line, never from the plan (a file with no line of its own has the goal for its plan).
    * The text given counts as tried, whether the phone then types it or fails: a failed write may still have landed.
    * Lines count as having the same text only when their texts are equal, case and all: "Tea" is not "tea".
    */
   private typed(answer: ActResult): string {
-    if (this.ownTextOff || answer.fromPlan || answer.stepFromPlan || !(answer.opProb >= AUTO_MIN_OP_PROB)) return ""
+    if (this.ownTextOff || answer.fromPlan || answer.stepFromPlan || this.ownDoing < 0) return ""
     const lines = this.ownSteps
-    const no = Number(/^step (\d+)$/i.exec(answer.step)?.[1])
-    const text = no >= 1 && no <= lines.length && !this.ownTyped.has(no - 1) ? typedText(lines[no - 1]!) : ""
+    const text = this.ownTyped.has(this.ownDoing) ? "" : typedText(lines[this.ownDoing] ?? "")
     if (text) lines.forEach((line, i) => typedText(line) === text && this.ownTyped.add(i))
     return text
   }

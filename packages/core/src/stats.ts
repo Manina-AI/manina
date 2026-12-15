@@ -7,7 +7,7 @@
 // Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
-import { MODES, RUN_STATUSES } from "@manina/contracts"
+import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
 
@@ -32,7 +32,7 @@ export type Agent = (typeof AGENTS)[number]
 /** The commands, by name; anything else typed is "unknown". */
 export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "runs", "find", "intents", "iphone", "history", "mode", "telemetry",
   // the phone by hand: a picture of the screen, and one thing done on it
-  "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "wait",
+  "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait",
   // a coding agent's skill for them, and what is in the way of using the phone
   "skill", "doctor",
   // the same commands as an MCP server
@@ -52,7 +52,7 @@ export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "
  */
 export const FORMS = ["find", "find_tap", "run", "run_steps", "tap_xy", "tap_text", "screen", "screen_text", "wait", "wait_gone", "doctor", "doctor_ask"] as const
 export type Form = (typeof FORMS)[number]
-export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
+export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "approve", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
 
 /**
  * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,
@@ -87,9 +87,10 @@ export const FAILURES = [
   "spotlight_failed", "app_not_found", "no_effect", "no_keys_for_app", "keyboard_not_english", "keyboard_not_pinyin", "candidate_not_found", "typed_not_seen", "no_focus",
   // a direct tap on a label read off the screen, refused before anything is clicked
   "text_not_found", "text_ambiguous", "text_moving",
-  // Android, through adb: adb missing, the computer not allowed, the phone offline, a screenshot or the phone's
-  // list of what is on its screen not given, input refused, an adb command that failed otherwise
-  "adb_not_found", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
+  // Android, through adb: adb missing, its server not started (another program holds its port), another adb of a
+  // different version stopping this one's server, the computer not allowed, the phone offline, a screenshot or the
+  // phone's list of what is on its screen not given, input refused, an adb command that failed otherwise
+  "adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed",
   // the phone, when nothing above says more
   "unsupported", "phone_error",
   // the models
@@ -103,6 +104,10 @@ export const FAILURES = [
   "not_done",
   // a command: typed wrong, or the server could not be reached or refused it
   "usage", "server_unreachable", "server_refused",
+  // ... or failed on this computer: the server did not start in time, the config dir (or a folder it is in) cannot
+  // be made or written (EACCES, EPERM, EROFS), something else cannot, the disk is full, or another error from the
+  // system (an errno)
+  "server_not_started", "config_unwritable", "permission_denied", "disk_full", "os_error",
   "other",
 ] as const
 export type FailureCode = (typeof FAILURES)[number]
@@ -114,7 +119,7 @@ export const STAGES = [
   "iphone.host", "iphone.frame", "iphone.video", "iphone.ocr", "iphone.radio", "iphone.input", "iphone.open", "iphone.keyboard", "iphone.type",
   "android.adb",
   "provider.http", "provider.chat", "provider.answer", "manina.api", "manina.session",
-  "cli", "server", "other",
+  "cli", "server", "server.start", "other",
 ] as const
 export type Stage = (typeof STAGES)[number]
 
@@ -208,6 +213,14 @@ export type ActionKind = (typeof ACTION_KINDS)[number]
  */
 export const MISSING = ["none", "bluetooth_off", "bluetooth_permission", "bluetooth_starting", "bluetooth_error", "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device"] as const
 export type Missing = (typeof MISSING)[number]
+
+/**
+ * This computer's Bluetooth as the helper said it, when a pairing ended on `bluetooth_error`: its power state, the
+ * helper still starting, stopped or too old, a PC with no adapter or one that cannot act as a keyboard, the keyboard
+ * not published or not advertised; "other" for anything else.
+ */
+export const RADIO_STATES = ["unknown", "resetting", "unsupported", "starting", "helper_stopped", "helper_outdated", "no_adapter", "no_peripheral_role", "not_advertised", "other"] as const
+export type RadioState = (typeof RADIO_STATES)[number]
 
 /** How long something lasted, or how long ago it was. */
 export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
@@ -405,8 +418,18 @@ export const EVENTS = {
   doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
-  /** Whether pairing gets all the way, and what was missing when it did not. */
-  pairing_ended: { result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS) },
+  /**
+   * Whether pairing gets all the way, and what was missing when it did not; and what was seen of why. Not mirroring:
+   * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
+   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
+   * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
+   * Bluetooth not usable: what the helper said of it (RADIO_STATES).
+   */
+  pairing_ended: {
+    result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS),
+    announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES),
+  },
   /**
    * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.
    * The first mirroring since a start, with pairing closed, is mirroring chosen again after a restart.
