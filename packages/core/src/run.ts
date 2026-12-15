@@ -1489,11 +1489,12 @@ class Loop {
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
     if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
-    // Every one of the person's lines done, and the actor finds nothing more to tap (lost, or a tap with no place): a
-    // planner that sees checks the screen against the goal before the run ends as lost (on our test iPhone 15,
-    // Instagram: `Tap "Next"` reached the caption page, which has its own Next, and the run ended "lost").
+    // With the person's own steps, the actor finds nothing to tap (lost, or a tap with no place): a planner that sees
+    // checks the screen against the goal before the run ends as lost, whichever line the run is at (on our test
+    // iPhone 15, Instagram: `Tap "Next"` reached the caption page, which has its own Next, and the run ended "lost";
+    // and "Open Instagram, Tap the Home tab" ended "lost" after the Open, on the Home feed).
     const nothingLeft = decision.kind === "handback" && (decision.reason === "lost" || decision.reason === "offscreen" || (decision.reason === "unsure" && !answer.point))
-    if (nothingLeft && this.brain.planner?.sees && this.ownPlan(shown) && this.ownAt >= this.ownSteps.length) decision = { kind: "done" }
+    if (nothingLeft && this.brain.planner?.sees && this.ownPlan(shown)) decision = { kind: "done" }
     // Said done with another op beside it (a tap with the step "done"): it is the check that is made, and shown.
     if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
@@ -1856,12 +1857,18 @@ class Loop {
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
   /**
    * The last of the person's own steps, tapped, chosen again on the page it opened: the screen is checked against the
-   * goal. Done ends the run; anything else is handed back, the step not done again.
+   * goal. Found not done, it is looked at once more, after a moment, and checked again: the page the tap opened may
+   * still have been coming up (on our test iPhone 15, Instagram's Home tab: the check said no to the Home feed in 2 of
+   * 5 runs). Done ends the run; anything else is handed back, the step not done again.
    */
   private async lastStepAgain(shot: Shot, step: Step): Promise<boolean> {
     step.op = "CHECK"
     this.lastStep = undefined
-    const checked = await this.check(shot, "again", "Manina did the plan's last step, and the page it opened asks for it again: checking the screen against the goal")
+    let checked = await this.check(shot, "again", "Manina did the plan's last step, and the page it opened asks for it again: checking the screen against the goal")
+    if (checked === "go") {
+      await this.settle()
+      checked = await this.check(await makeShot(await this.device.frame(this.o.signal)), "done", "the screen does not show the goal done: looking at it once more")
+    }
     if (checked === "done") {
       this.end("done", this.answer ?? "done")
       return false

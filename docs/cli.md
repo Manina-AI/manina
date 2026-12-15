@@ -471,8 +471,11 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - With your own steps, a tap the actor is unsure of (confidence under 0.5) for a line that taps is made where the
   model finds that line's target on the screen, not where the actor pointed; when the model does not find it there,
   the step is handed back as one Manina is unsure of. Without your own steps such a tap is made where it was chosen.
-- With your own steps, once every line is done, an actor that finds nothing more to tap (lost, or a tap with no place
-  for it) has a planner that sees the screen check it against the goal: found done, the run ends as done.
+- With your own steps, an actor that finds nothing to tap (lost, or a tap with no place for it), at whichever line,
+  has a planner that sees the screen check it against the goal: found done, the run ends as done.
+- With your own steps, the last line, a tap that changed the screen, chosen again on the page it opened is not tapped
+  again: the screen is checked against the goal, and found not done, looked at once more and checked again before
+  the run hands back.
 - A swipe after which only what plays on the screen changed (a video), its text reading as before the swipe, moved
   nothing, and counts as a screen that did not change: two in a row and the planner writes the plan again. After
   two such swipes in a row, a check that finds the goal done is not taken: the planner writes the plan once more

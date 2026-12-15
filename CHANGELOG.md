@@ -8,6 +8,13 @@
   before anything is done; a `final` tap runs only within 15 minutes after a person approved the phase before it
   (`manina intents approve NAME`), and only once, and no tap before that approval may land on its target. Whether
   the screen is the page a step names is asked of Manina's planner (`POST /check`), as it judges a run's goal done.
+- Runs with your own steps: when the model finds nothing to tap, at any line, the screen is checked against the
+  goal, and the run ends as done when it is. On our test iPhone 15 on a PC, `Open Instagram` then `Tap the Home tab
+  at the bottom left` ended "Manina is lost on this screen" right after the Open, on the Home feed, in 2 of 5 runs.
+- Runs with your own steps: when the last line was tapped and the model chooses it again, a check that says the goal
+  is not done is made once more, on a new look at the screen, before the run ends as needs (the tap is still not
+  made twice). The same Instagram run ended "the page it opened asks for the same step again" with the Home feed on
+  the screen in 2 of 5 runs.
 - Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
   against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
   `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no
