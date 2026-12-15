@@ -161,6 +161,24 @@ test("a planner's NEEDS answer ends the run as needs with what it says, never do
   expect(did).toEqual([])
 })
 
+test("a DONE the model is sure of ends a goal that only goes somewhere without the planner's check; one that asks or changes something is checked", async () => {
+  const sure = { op: "DONE", step: "done", op_prob: 0.97, done_verified_prob: 0.98 }
+  const tries = async (goal: string, fields: object) => {
+    const asked: string[] = []
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : "1. Open Settings") }
+    const actor: Actor = { id: "a", act: async () => answer(fields), locate: nowhere }
+    const result = await run({ actor, planner }, phone(true).device, { goal, mode: "auto" })
+    return [result.status, result.text, asked.filter((k) => k === "check").length]
+  }
+  expect(await tries("Open the Settings app", sure)).toEqual(["done", "done", 0])
+  expect(await tries("Open the Settings app", { ...sure, answer: "Opened Settings" })).toEqual(["done", "done", 0])
+  // A goal that asks something is checked, whatever the model says it read.
+  expect(await tries("What is the battery level?", { ...sure, answer: "80%" })).toEqual(["done", "done", 1])
+  expect(await tries("Open Calendar, go to January 21, 2027, and tell me what is scheduled that day.", { ...sure, answer: "Thursday, January 21, 2027" })).toEqual(["done", "done", 1])
+  expect(await tries("Turn on Dark Mode", sure)).toEqual(["done", "done", 1])
+  expect(await tries("Open the Settings app", { ...sure, done_verified_prob: 0.9 })).toEqual(["done", "done", 1])
+})
+
 test("a run whose model call timed out says which call, and that it may be started again", async () => {
   const actor: Actor = { id: "a", act: async () => Promise.reject(new ApiError("unavailable", 0, true, undefined, "/v1/act, waited 30 s")), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })
