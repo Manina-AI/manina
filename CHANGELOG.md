@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
+  against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
+  `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no
+  place, and the run ended "Manina is lost on this screen" with the goal showing.
 - Runs with your own steps: a tap the model is unsure of (confidence under 0.5) for a line that taps goes where the
   model finds the line's target on the screen, and the step is handed back when it is not there. On our test iPhone
   15 on a PC, TikTok's editor with `Tap "Next" at the bottom right`: twice at 0.25-0.29 the tap landed 80-140 px above
