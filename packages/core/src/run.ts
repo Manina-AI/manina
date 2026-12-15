@@ -575,6 +575,10 @@ const BOUNCES = 3
 /** Shares of the screen that differ: from this much it is another page; up to this much, the same page. */
 const OTHER_PAGE = 0.1
 const SAME_PAGE = 0.02
+/** After an app is opened, how often its picture is looked at again, and how many looks in a row must show the same page. */
+const OPENED_LOOK_MS = 500
+const OPENED_LOOKS = 6
+const OPENED_STILL = 2
 /**
  * Where an app's back button is, in thousandths of the screen: the top left. A tap there that left the page as it
  * was is not made again; the phone's own way back is tried instead (on our test phone, Settings' search results
@@ -1047,6 +1051,25 @@ class Loop {
     }
   }
 
+  /**
+   * After an app was opened: pictures until OPENED_STILL looks in a row show the same page, OPENED_LOOKS at most (3 s
+   * on a phone), and the last one. A page that stays the same costs one more second.
+   */
+  private async stillAfterOpen(shot: Shot): Promise<Shot> {
+    const started = Date.now()
+    try {
+      for (let looks = 0, still = 0; looks < OPENED_LOOKS && still < OPENED_STILL; looks++) {
+        await Bun.sleep(this.o.pauses ? this.o.pauses.settle : OPENED_LOOK_MS)
+        const next = await makeShot(await this.device.frame(this.o.signal))
+        still = screenMoved(shot, next) <= SAME_PAGE ? still + 1 : 0
+        shot = next
+      }
+      return shot
+    } finally {
+      this.counts.screen_ms += Date.now() - started
+    }
+  }
+
   /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream), else SETTLE_MS. */
   private settle(): Promise<void> {
     if (this.o.pauses) return Bun.sleep(this.o.pauses.settle)
@@ -1275,6 +1298,10 @@ class Loop {
     } finally {
       this.counts.screen_ms += Date.now() - captureStart
     }
+    // Just opened, an app can show first the picture iOS kept of it from before and redraw a moment later: on our test
+    // phone, Calendar showed the week it was left on, a plan was written for it ("Tap 20 in the week row"), and then
+    // it went to today's week, where nothing in that plan was.
+    if (this.action?.action === "open") shot = await this.stillAfterOpen(shot)
     // The screen read alone: the first plan, and a message taken up, are planning (plan_ms).
     const captureMs = Date.now() - captureStart
     this.current = shot

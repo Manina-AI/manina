@@ -41,6 +41,22 @@ function phone(live = false, source = "adb") {
 
 const answer = (fields: object) => readAct({ op: "TAP", op_prob: 0.95, step: "step 1", latency_ms: 1, ...fields })
 
+test("just opened, an app's first picture is taken only once its page holds still", async () => {
+  // The app's first picture is the one kept from before (a dark page), then it redraws (a light one).
+  let opened = 0
+  const dark = png(540, 1170, () => 0)
+  const light = png(540, 1170, (x, y) => (y > 200 ? 255 : 0))
+  const { device } = phone(true)
+  device.open = async () => void (opened = 1)
+  device.frame = async () => (opened === 0 ? dark : opened++ === 1 ? dark : light)
+  const script = [answer({ op: "OPEN", step_text: "Open Calendar" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const bright: number[] = []
+  await run({ actor }, device, { goal: "Open Calendar", steps: "Open Calendar", mode: "auto", onShot: (shot) => bright.push(shot.thumb.data.reduce((sum, v) => sum + v, 0)) })
+  expect(bright.length).toBe(2)
+  expect(bright[1]).toBeGreaterThan(0)
+})
+
 // Without asking (once --yes), a target the actor says isn't on screen used to "continue" as if the person had done it, 13
 // times in a real run (MIUI, 关于手机 below the fold), until --max-steps. It replans once, then ends as "needs".
 test("no mode answers for the person", async () => {
