@@ -64,6 +64,12 @@ export interface IPhoneStatus {
   receiversAlike?: string[]
   /** This computer's own AirPlay Receiver (a Mac's, under its name), listed beside Manina's: not the one to choose. */
   computerReceiver?: string
+  /**
+   * `denied`: macOS (15 and later) keeps the server, and the receiver it started, off the local network, as the app
+   * it was started from is not allowed under System Settings → Privacy & Security → Local Network: the receiver is
+   * not announced, and the iPhone does not list it. Absent when it is let through, or not known.
+   */
+  localNetwork?: "denied"
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean

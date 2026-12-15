@@ -2,7 +2,7 @@
 // exactly what to choose on the iPhone (the Bluetooth name, and the receiver as the network lists it now), what
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once.
-import { allDone, connectSteps, currentStep, hintAfterMs, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, appName, connectSteps, currentStep, hintAfterMs, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -120,8 +120,15 @@ export function hintFor(v: PairView, st: Style): string | undefined {
 const FIREWALL_ASKING = "Windows Firewall does not let the receiver in yet: Windows asks for an administrator once, to make its rule (Yes on its prompt)."
 const FIREWALL_MADE = "The firewall rule for the receiver is made: the iPhone's screen can come in."
 
-/** Windows: what the server found of the firewall rule that lets the iPhone's screen in to the receiver, as a note. */
+const MAC_FIREWALL_ASKING = "This Mac's firewall does not let the receiver in yet: macOS asks for your password once, to let it in."
+
+/** What the server found of the firewall in front of the receiver, and did about it, as a note. */
 export function firewallNote(mac?: MacState): string | undefined {
+  if (mac && !mac.windows) {
+    if (mac.firewall === "asking") return MAC_FIREWALL_ASKING
+    if (mac.firewall === "not_allowed") return "This Mac's firewall was not changed, so the iPhone's screen cannot come in. Run `manina iphone pair` again and enter your password on the Mac's prompt."
+    return undefined
+  }
   const firewall = mac?.windows?.firewall
   if (firewall === "asking") return FIREWALL_ASKING
   if (firewall === "allowed") return FIREWALL_MADE
@@ -323,6 +330,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     // Windows: the server makes the receiver's firewall rule as the window opens, asking for an administrator.
     const wall = firewallNote(mac)
     if (wall === FIREWALL_MADE ? notes.includes(FIREWALL_ASKING) : wall) note(wall)
+    if (notes.includes(MAC_FIREWALL_ASKING) && mac?.firewall === "allowed") note(FIREWALL_MADE)
     if (!status.paired) for (const p of otherPhones.filter((p) => p.keyboard && !connectedBefore.has(p.name))) note(connectedAs(p.name, status.name))
     const steps = connectSteps(status, mac)
     const now = currentStep(steps)
@@ -334,7 +342,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (now?.key === "mirroring" && waiting && checked === "no" && Date.now() - waiting.since > MIRROR_CHECK_MS) {
       checked = "checking"
       const since = waiting.since
-      void mirrorFacts(status.receiver, Boolean(mac?.windows)).then((facts) => {
+      void mirrorFacts(status.receiver, Boolean(mac?.windows), { app: appName(mac), localNetwork: status.localNetwork }).then((facts) => {
         checked = "done"
         found = factWords(facts)
         if (!status.mirroring) note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))

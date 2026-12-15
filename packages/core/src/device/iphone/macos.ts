@@ -127,6 +127,7 @@ const PANES = {
   bluetooth: "x-apple.systempreferences:com.apple.BluetoothSettings",
   "bluetooth-privacy": "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth",
   accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  "local-network": "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork",
 }
 
 /**

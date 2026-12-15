@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- iPhone from a Mac: connected over Bluetooth with no picture, the steps now say when the Mac itself keeps the
+  picture away. macOS 15 and later keep an app not allowed under Privacy & Security → Local Network off the Wi-Fi, so
+  started from iTerm, an editor or a coding agent's app the receiver was never listed on the iPhone: the step names
+  that app and opens Local Network. With the Mac's firewall on and the receiver (a program called "receiver", new with
+  each version) denied on macOS's prompt, Manina now asks for your password once to let it in, and `manina iphone
+  pair` and `manina doctor` say so, with the command to run by hand.
+
 ## 0.2.20 · 2026-12-15
 
 - Two Manina versions on one computer no longer restart each other's server. With an MCP server pinned to (or cached
