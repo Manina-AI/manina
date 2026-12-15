@@ -7,7 +7,7 @@
 // Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
-import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
+import { FIREWALL_STATES, MODES, QR_STATES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
 import { REMIRROR_STEPS } from "./device/iphone/remirror.ts"
@@ -447,11 +447,13 @@ export const EVENTS = {
    * Bluetooth not usable: what the helper said of it (RADIO_STATES). Paired, not connected: whether the iPhone held a
    * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
    * neither was said ("other").
+   * Always: whether `manina iphone pair` drew its QR code, and whether the iPhone opened the page behind it (`qr`;
+   * "not_shown" without the command).
    */
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
-    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]), qr: word(QR_STATES),
   },
   /**
    * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.

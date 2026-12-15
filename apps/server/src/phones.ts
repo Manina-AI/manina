@@ -181,6 +181,7 @@ export function linkState(stage: string): "unused" | "old_bond" | "other" {
 export interface ToldFacts {
   announced?: "yes" | "no" | "unknown"
   firewall?: "allowed" | "blocked" | "no_rule" | "block_all" | "off" | "unknown"
+  qr?: "not_shown" | "shown_not_opened" | "opened"
 }
 
 /**
@@ -304,7 +305,7 @@ export class IPhoneWatch {
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
       : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
       : {}
-    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why })
+    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why, qr: this.facts.qr ?? "not_shown" })
     this.pairing = undefined
   }
 

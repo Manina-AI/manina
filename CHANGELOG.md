@@ -820,6 +820,16 @@
   (`integrations/n8n`).
 - Hermes plugin: the phone skill is the same as `skills/phone` again (with `manina paste`).
 
+- iPhone: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the same
+  four steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold, with a drawing of the
+  Screen Mirroring tile), each ticked as it is done, so there is no looking back and forth between the terminal and
+  the phone. The page is served by this computer on the local network, only while the command waits, at an address
+  no one can guess; nothing goes through Manina's servers. When it opens, the terminal says the iPhone reached this
+  computer over Wi-Fi; when Bluetooth has connected and the page was never opened in a minute, it says the iPhone is
+  likely not on this computer's Wi-Fi (or the network keeps devices apart). Most pairings that fail stop at Screen
+  Mirroring after Bluetooth connected, and nothing said why. The anonymous stats say whether the QR code was shown
+  and opened. With `--json`, piped, NO_COLOR or TERM=dumb the page's address is printed as one line instead.
+
 - iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
   three, and the countdown says so; it closes within 15 seconds once the command stops (Ctrl-C, the terminal closed).
   The steps on the phone can take longer than three minutes, and a window that closed in the middle of them meant
