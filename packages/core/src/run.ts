@@ -812,6 +812,13 @@ class Loop {
   private doneChecks = 0
   /** The planner was asked once what the app holds from before (see step). */
   private lookedIn = false
+  /**
+   * The app the run opens first, from the Home Screen (fromHome), before any plan is written: the planner writes the
+   * first plan once that app is in front, from its own screen. Written on the Home Screen, the plan could only say to
+   * open the app, and the planner was asked a second time as soon as it opened (on our test phone, the plan for
+   * Calendar was "Open Calendar" alone, then a check of the open app wrote the rest).
+   */
+  private opensFirst = ""
   /** In the plan `due` is of: the step the actor chose last (0 for none), and how often it chose an earlier one than the one before. */
   private chosen = 0
   private backward = 0
@@ -1110,6 +1117,7 @@ class Loop {
       this.counts.homes++
       this.counts.actions++
       await this.settle()
+      this.opensFirst = app
     } catch (error) {
       if (!this.stopped) this.note("couldn't go to the Home Screen first: " + (error as Error).message)
     }
@@ -1119,6 +1127,8 @@ class Loop {
   private plannerNeeds?: string
   /** A plan from the planner, with its lines as written and its tags; undefined when none came. It replaces nothing. */
   private async planner(shot: Shot, ask: Ask & { kind: "plan" | "replan" | "check" }): Promise<Tagged | undefined> {
+    // Any plan asked for meanwhile (an unsure open replanned) is the plan: none is written again for the app.
+    this.opensFirst = ""
     const answer = await this.askPlanner(shot, ask)
     // The planner says the run cannot go on (an error page that a reload did not clear): no plan; the run ends as needs
     // with what it said, never done (on our test phone, Safari reloaded an address that does not exist 43 steps long).
@@ -1367,7 +1377,12 @@ class Loop {
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) await this.take(fresh, shot)
     const planning = fresh.length > 0 || !this.plan.plan
-    if (!this.plan.plan) {
+    if (!this.plan.plan && this.opensFirst && this.auto && this.brain.planner?.plansSeeing) {
+      const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${this.opensFirst}` : `Open ${this.opensFirst}`
+      this.plan = untagged(formatPlan([open]))
+      this.emit({ type: "plan", plan: this.plan.plan, why: "the app is opened first, then the plan is written from its screen" })
+    } else if (!this.plan.plan) {
+      this.opensFirst = ""
       let first = await this.planner(shot, { kind: "plan" })
       // The run starts from the Home Screen to open the goal's app (fromHome), and the plan has no line that opens it
       // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
@@ -1399,6 +1414,14 @@ class Loop {
     let answer: ActResult
     // The plan the actor is shown, its lines as written and its tags with it: whatever plan is written from here on,
     // the step it picks is judged on this one.
+    if (this.opensFirst && this.acted > 0) {
+      this.opensFirst = ""
+      this.lookedIn = true
+      const first = await this.planner(shot, { kind: "plan" })
+      // No plan (the planner is out or failed): the goal as it was given is the plan, as with no planner.
+      this.plan = first ?? untagged(formatPlan([this.o.goal]))
+      this.emit({ type: "plan", plan: this.plan.plan, why: first ? "written from the app's screen" : "no plan was written: the goal is the plan" })
+    }
     let shown = this.plan
     let ordered = this.dueIn(shown)
     // Such a plan, its app just opened: the plan was written on the Home Screen, and what the app holds from before

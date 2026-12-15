@@ -518,6 +518,22 @@ test("before it ends as done the planner checks the screen, and a plan for what 
   expect(questions).toEqual([`Needs you: ${WHY_NOT_DONE}. Do it on the phone, then continue?`])
 })
 
+// On our test 13 Pro: written on the Home Screen, the plan for Calendar was "Open Calendar" alone, and the planner was
+// asked again as soon as Calendar was open. The app is opened first; the one plan is written from its screen.
+test("a goal that begins by opening an app: the actor opens it, and the planner writes the first plan from the app's screen", async () => {
+  const { device, did } = phone(true, "iphone")
+  const shown: string[] = []
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), plan.includes("Open") ? answer({ op: "OPEN", step: "step 1", step_text: "Open Calendar", value: "Calendar" }) : answer({ step: "step 1", step_text: "Tap 20", point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE: No events" : '1. Tap "20"') }
+  const result = await run({ actor, planner }, device, { goal: "Open Calendar, go to January 20, 2027, and tell me what is scheduled that day.", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  // Home, the open the actor chose with no plan asked for, then one plan from Calendar's screen.
+  expect(asked.filter((a) => a === "plan")).toHaveLength(1)
+  expect(shown.slice(0, 2)).toEqual(["1. Open Calendar", '1. Tap "20"'])
+  expect(did.slice(0, 2)).toEqual(["home", "open Calendar"])
+})
+
 // On the real phone a Maps search was "done" at the first look, on the results the run before had left.
 test("a goal that begins by opening an app starts from the Home Screen, unless the person wrote the steps", async () => {
   const first: string[][] = []
