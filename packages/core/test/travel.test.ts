@@ -220,6 +220,17 @@ test("before a task, the default travel is measured once where the screen is, an
   expect(byHand.fake.calibration()).toBe("manual")
 })
 
+test("a tap given up for an unseen pointer says whether the travel was never measured, or measuring failed", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const kept = phone(X, "moving")
+  expect(await kept.fake.verify()).toBe(true)
+  expect(kept.fake.unseenCode()).toBe("uncalibrated")
+  await kept.fake.calibrate().catch(() => {})
+  expect(kept.fake.unseenCode()).toBe("calibration_failed")
+  writeFileSync(file(), JSON.stringify({ ...MAIN, pointer: X }))
+  expect(phone(X).fake.unseenCode()).toBe("pointer_unseen")
+})
+
 test("for the usage stats, a task that starts unmeasured says so, and a measurement that fails says when and why", async () => {
   const sent: [string, Record<string, Value>][] = []
   setStatsSink((event, props) => sent.push([event, props]))
