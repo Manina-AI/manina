@@ -2097,6 +2097,12 @@ class Loop {
     if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
       const next = await this.planner(this.current, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+      // The planner said why the run cannot go on: that is what the run ends with, not the step it was unsure of (on
+      // our test phone, Safari's page for an address that does not exist ended as "Manina isn't sure about this step").
+      if (this.plannerNeeds) {
+        this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
+        return false
+      }
       if (next) {
         this.plan = next
         this.same = 0
