@@ -513,18 +513,29 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
   }
 }
 
-/** After a command, at a terminal: the line saying a newer release is out, each time while one is (newerRelease). */
+/**
+ * After a command, the line saying a newer release is out, on stderr: at a terminal each time while one is
+ * (newerRelease); off a terminal without --json (a script, or an agent that runs commands and reads what they
+ * write), once a day (updateHint's "plain" way), since nothing else would tell it.
+ */
 export function updateNotice(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void } = {}): void {
   try {
     const env = o.env ?? process.env
-    if (!noticeWanted(args, { json, env, tty: o.tty ?? Boolean(process.stderr.isTTY), compiled: o.compiled ?? compiled })) return
+    const tty = o.tty ?? Boolean(process.stderr.isTTY)
+    const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
+    if (!tty && !json) {
+      const hint = updateHint("plain", args, o)
+      if (hint) say(hint.message)
+      return
+    }
+    if (!noticeWanted(args, { json, env, tty, compiled: o.compiled ?? compiled })) return
     const newer = newerRelease(o)
-    if (newer) (o.say ?? ((line) => process.stderr.write(line + "\n")))(newer.line)
+    if (newer) say(newer.line)
   } catch {}
 }
 
-/** The ways a command's answer reaches an agent or a program instead of a person at a terminal. */
-export type HintWay = "json" | "mcp"
+/** The ways a command's answer reaches an agent or a program instead of a person at a terminal: plain is off a terminal without --json. */
+export type HintWay = "json" | "mcp" | "plain"
 
 /** The hint `newer` is, as it is given in --json output, MCP results and the server's GET /devices. */
 export const hintOf = (newer: Newer): UpdateHint => ({ latest: newer.latest, current: newer.current, command: newer.command, message: newer.line })

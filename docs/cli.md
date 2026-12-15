@@ -17,7 +17,9 @@ release vX instead). When `~/.local/bin` is not on your PATH, it adds it in your
 `~/.bash_profile` or `~/.bashrc`, or fish's `conf.d`), so `manina` is found in a new terminal window;
 `MANINA_NO_MODIFY_PATH=1` leaves the file alone and prints the line to add. Run from a terminal, it then asks
 `Start manina now? [Y/n]` and starts it right there; with no terminal (CI, an agent) or `MANINA_NO_START=1` it does
-not ask. Later, `manina update` brings it to the newest release. The website is
+not ask. Later, `manina update` brings it to the newest release. While a newer release is out, a command says so on
+stderr with the command that gets it (``manina X is out (you have Y): run `manina update` ``): after every command at
+a terminal, once a day in a script or an agent's shell, never instead of the command's own output. The website is
 [manina.ai](https://manina.ai).
 
 On Linux, Manina drives Android phones (over USB or wireless ADB). An iPhone pairs only with a Mac or a Windows PC: run
