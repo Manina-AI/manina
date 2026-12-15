@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- iPhone: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the same
+  four steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold, with a drawing of the
+  Screen Mirroring tile), each ticked as it is done, so there is no looking back and forth between the terminal and
+  the phone. The page is served by this computer on the local network, only while the command waits, at an address
+  no one can guess; nothing goes through Manina's servers. When it opens, the terminal says the iPhone reached this
+  computer over Wi-Fi; when Bluetooth has connected and the page was never opened in a minute, it says the iPhone is
+  likely not on this computer's Wi-Fi (or the network keeps devices apart). The anonymous stats say whether the QR code was
+  shown and opened. With `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is
+  printed as one line instead.
+- `manina iphone pair --json`: a pairing that ends without the iPhone mirroring answers `"status":"error"`, with the
+  error's code (`not_paired`, `not_mirroring`, ...), as the exit status 1 says. It answered `"status":"ok"`.
+
 ## 0.2.20 · 2026-12-15
 
 - Two Manina versions on one computer no longer restart each other's server. With an MCP server pinned to (or cached
@@ -24,16 +38,6 @@
   --tap` and `type`, and stops before the publish button for a person to publish, save a draft or cancel
   (`integrations/n8n`).
 - Hermes plugin: the phone skill is the same as `skills/phone` again (with `manina paste`).
-
-- iPhone: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the same
-  four steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold, with a drawing of the
-  Screen Mirroring tile), each ticked as it is done, so there is no looking back and forth between the terminal and
-  the phone. The page is served by this computer on the local network, only while the command waits, at an address
-  no one can guess; nothing goes through Manina's servers. When it opens, the terminal says the iPhone reached this
-  computer over Wi-Fi; when Bluetooth has connected and the page was never opened in a minute, it says the iPhone is
-  likely not on this computer's Wi-Fi (or the network keeps devices apart). The anonymous stats say whether the QR code was
-  shown and opened. With `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is
-  printed as one line instead.
 
 - iPhone: while `manina iphone pair` is waiting for the phone, the pairing window stays open up to ten minutes, not
   three, and the countdown says so; it closes within 15 seconds once the command stops (Ctrl-C, the terminal closed).
