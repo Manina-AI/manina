@@ -1106,3 +1106,14 @@ test("own steps: a tap the actor is unsure of goes where the model locates the l
   const result = await run({ actor }, device, { goal: "Go on to the caption page", steps: 'Tap "Next" at the bottom right', maxSteps: 3 })
   expect([result.status, did]).toEqual(["done", ["tap 470 1086"]])
 })
+
+// On our test iPhone 15 on a PC, Instagram's editor: `Tap "Next"` reached the caption page (its own Next at the bottom
+// right), the actor then gave a tap with no place at 0.61, and the run ended "lost" with the goal on the screen.
+test("own steps: every line done and nothing more to tap, the screen is checked and found done", async () => {
+  const script = [answer({ step_text: 'Tap "Next"', point: { x: 470, y: 1086 }, present_prob: 0.99, confidence: 0.99 }), answer({ op_prob: 0.61, step: "other", point: null })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async () => "DONE" }
+  const { device, did } = phone(true, "iphone")
+  const result = await run({ actor, planner }, device, { goal: "Go on to the caption page", steps: 'Tap "Next" at the bottom right', maxSteps: 4 })
+  expect([result.status, did]).toEqual(["done", ["tap 470 1086"]])
+})

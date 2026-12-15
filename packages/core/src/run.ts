@@ -1489,6 +1489,11 @@ class Loop {
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
     if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
+    // Every one of the person's lines done, and the actor finds nothing more to tap (lost, or a tap with no place): a
+    // planner that sees checks the screen against the goal before the run ends as lost (on our test iPhone 15,
+    // Instagram: `Tap "Next"` reached the caption page, which has its own Next, and the run ended "lost").
+    const nothingLeft = decision.kind === "handback" && (decision.reason === "lost" || decision.reason === "offscreen" || (decision.reason === "unsure" && !answer.point))
+    if (nothingLeft && this.brain.planner?.sees && this.ownPlan(shown) && this.ownAt >= this.ownSteps.length) decision = { kind: "done" }
     // Said done with another op beside it (a tap with the step "done"): it is the check that is made, and shown.
     if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
