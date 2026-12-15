@@ -158,7 +158,8 @@ export function endingText(result: RunResult, flags = true): string {
   const text = result.text && result.text !== result.status ? printable(result.text) : ""
   const next = {
     done: text,
-    needs: text && `${upper(leftToYou(text))}. Do that part on the phone yourself, or run the task again.`,
+    // One full stop after what was left, also when it ends with its own ("…the server can't be found.").
+    needs: text && `${upper(leftToYou(text)).replace(/[.。]+$/, "")}. Do that part on the phone yourself, or run the task again.`,
     error:
       text === "invalid_answer"
         ? `The model gave no usable answer for step ${steps + 1}, so nothing was done for it. Look at the phone; \`manina history show ${result.id.slice(0, 8)}\` shows what the run did.`
