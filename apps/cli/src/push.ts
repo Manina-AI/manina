@@ -101,9 +101,14 @@ async function adb(args: string[]): Promise<void> {
   if (code !== 0) throw coded(new Error(`adb ${args.filter((x) => x !== "-s").slice(-3).join(" ")}: ${(said + err).trim()}`), adbSaid(err) ?? "adb_failed", "android.adb", { adb: adbCommand(args) })
 }
 
-async function toIphone(api: Connection, out: Output, phone: string, file: string, name: string): Promise<void> {
+/** The address to serve a page to a phone on the same Wi-Fi at: the one this computer goes out from, when private. */
+export async function lanHost(): Promise<string | undefined> {
   const route = await routeAddress()
-  const host = route && lanRank(route) < 3 ? route : lanAddress()
+  return route && lanRank(route) < 3 ? route : lanAddress()
+}
+
+async function toIphone(api: Connection, out: Output, phone: string, file: string, name: string): Promise<void> {
+  const host = await lanHost()
   if (!host) throw coded(new Error("this computer has no address on a local network: put it and the iPhone on the same Wi-Fi, then push again"), "other", "iphone.open")
   const size = statSync(file).size
   const page = `/${randomBytes(12).toString("hex")}/`

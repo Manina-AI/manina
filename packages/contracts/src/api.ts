@@ -338,13 +338,15 @@ export interface AndroidStatus {
 export const phoneBody = z.object({ phone: z.string().optional() })
 /** What `manina iphone pair` found of the firewall in front of the receiver: Windows' rule for it, or the Mac's firewall. */
 export const FIREWALL_STATES = ["allowed", "blocked", "no_rule", "block_all", "off", "unknown"] as const
+/** `manina iphone pair`'s page for the iPhone: its QR code not drawn, drawn and never opened, or opened on the phone. */
+export const QR_STATES = ["not_shown", "shown_not_opened", "opened"] as const
 /**
  * POST /iphone/pair/hold, every second while `manina iphone pair` waits: the window stays open (up to ten minutes
  * from when it opened), and closes soon after the asks stop. With what the command found on this computer while
  * the phone did not mirror, as words only (for the usage stats): whether its Bonjour look found the receiver, and
- * the firewall. The answer is `{ ok: true }`.
+ * the firewall; and whether its QR code was drawn and its page opened on the iPhone. The answer is `{ ok: true }`.
  */
-export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional() })
+export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional(), qr: z.enum(QR_STATES).optional() })
 /**
  * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
  * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
