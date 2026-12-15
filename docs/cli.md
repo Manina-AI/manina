@@ -547,6 +547,60 @@ is driven and what is missing. The Android emulator works the same way.
 trying Manina without one. With several kinds connected, `--phone android[:SERIAL]`, `--phone iphone` or
 `--phone simulator[:UDID]` says which one (`iphone:NAME` among several iPhones).
 
+## Intents as steps
+
+An intent can be a list of steps instead of one goal: `manina intents add NAME --flow FILE` saves a JSON file of
+them, kept on this computer only (not shared with the account), and `manina intents run NAME` does them one by one.
+A flow names the inputs it takes, the app it starts in, and phases of steps:
+
+```json
+{
+  "version": 1,
+  "inputs": { "text": { "type": "text", "max": 500 } },
+  "start": { "app": "Notes", "home": "the Notes title above the list of notes" },
+  "phases": {
+    "write": [
+      { "do": "tap", "what": "the new note button at the bottom right", "check": "an empty note" },
+      { "do": "type", "text": "{{text}}" }
+    ]
+  }
+}
+```
+
+```sh
+manina intents add "Quick note" --flow note.json
+manina intents run "Quick note" --set text="Buy milk" --json
+```
+
+- **Steps.** `run` (`goal`, `steps`, `maxSteps`, 12 by default) is a run as `manina run --mode auto` does it
+  (`--mode` sets another). `tap` and `see` find `what` with Manina's model (as `manina find` does) and look again
+  up to 3 times, 1.5 s apart. An `optional` tap is made only when the model is sure (0.9) the thing is there, and
+  else skipped. `type` types `text`; `paste` puts it in as `manina paste` does. `use` does a phase of another flow
+  on this computer (`{ "do": "use", "intent": "Save video", "phase": "save" }`), from that flow's start.
+- **Pages are judged by the planner.** `home` and `check` name a page ("the notes list"), and Manina's planner is
+  asked whether the screen shows it, the way it judges a run's goal done (`POST /check`, one planner call). Locate
+  alone would find the nearest look-alike: inside a note, "the notes list" is the back button, at 0.98. With no
+  planner that sees the screen, a page counts as seen only when locate is sure (0.9) and what it found is not the
+  back or close button.
+- **check** is what the screen shows after a step. It is looked for 1.5 s after it, and when it is not seen a tap
+  is done again, up to `tries` (3) times. `once` is never done again; `then` is a whole step done right after the tap
+  (for a control that shows for a few seconds), checked by its own `check`.
+- **Inputs** are filled into `{{name}}`. A missing one, one longer than its `max`, a key the flow does not take,
+  and `{{name}}` with no input are refused before anything is done; so is a flow with a field it does not know.
+- **start**: the app is opened first, on whatever page it was left. When `home` is not seen, one run tries to get
+  there; when it is still not seen, nothing more is done.
+- **Phases and approval.** `--phase` names the phase (the first by default). After the phase named by `approval`
+  ends done, a person says yes with `manina intents approve NAME [--phone P]` within 15 minutes (this is what an
+  approval step in n8n calls), and the phases after it run only in the 15 minutes after that yes, on this computer,
+  for this flow and `--phone`. A later phase does not open the app again: it goes on from the screen the person
+  approved. A `final` tap (a publish, send or payment) goes only in a phase after the approval phase: the target is
+  looked for once more right before it is tapped, it is never tapped again, and it uses up the yes. Before the
+  approval, a tap of the flow's own (not one of a flow it uses) whose target the model places on a later `final`
+  step's target, found there at 0.9 or more, is not made when the planner also says the screen shows that target
+  (or no planner can say), and the phase ends as `needs`.
+- **Result**: each step with `n`, `do`, `ok` and `why`, and `status` `done`, `needs` (the phone did not show what a
+  step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
+
 ## Commands
 
 | Command | |
@@ -560,7 +614,7 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 | `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `push FILE [--phone P]` | a file from this computer onto the phone (a photo, PDF or document a task needs there). Android: `adb push` into `/sdcard/Download`, then the media scanner is asked to index it, so the gallery and file apps see it. iPhone, from a Mac or a Windows PC: this computer serves the file once on the local network at an address no one can guess, opens it in the phone's default browser over the keyboard (a small Manina page names the file) and taps through its download; it is done when the phone has fetched every byte and the browser has saved it, in Files (Safari: Downloads; Chrome: On My iPhone → Chrome). The phone and the computer must be on the same Wi-Fi; on Windows the firewall must allow manina on private networks. Not on an iOS Simulator: drag the file onto its window |
 | `doctor [--phone iphone[:NAME]\|iphone:any\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step, said to you (`on the iPhone: Control Centre → Screen Mirroring → Manina`); a phone a task is driving shows as `busy`, with the task and that `manina stop` ends it, and is not a failure; `iphone:any` checks every iPhone. Exit 1 when the phone cannot be used or no Manina account is signed in |
-| `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents run NAME`<br>`intents rm NAME` | saved intents |
+| `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents add NAME --flow FILE`<br>`intents run NAME [--phase P] [--set KEY=VALUE ...]`<br>`intents rm NAME` | saved intents; a flow is [an intent as steps](#intents-as-steps) |
 | `schedule [list]`<br>`schedule install\|uninstall`<br>`schedule run` | schedules from this computer |
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer, at this computer's time; the list starts each with its id and, for a run that did not finish, ends with how it ended and why; `show` takes the start of an id and tells the run in words (`--json`: the record as kept) |
 | `feedback [RUN_ID] ["WORDS"]` | tell the developers about a run (the last one unless RUN_ID, the start of its id; something shaped like an id that names no run is refused, not taken as words). It first shows what goes, in short, and sends it on Enter (Esc does not): your words, Manina's version, the OS, the phone's model, the actor and planner, the run as `runs.jsonl` keeps it (without the name you gave the iPhone), the lines of `server.log` written during that run, and a picture of its last screen when it was the last run; and, while Manina's server is running, the state of the phones (each one's kind and state, and an iPhone's Bluetooth, pairing and mirroring; not its name, serial or address). No GitHub account or sign-in is needed. `--show` prints all of it and sends nothing; `--yes` sends without asking (with `--json` or not in a terminal, only `--yes` sends); `--no-screenshot` leaves the picture out; `--contact EMAIL` adds where the developers may answer. It prints the feedback's id: `manina feedback --delete ID` deletes it. `--github` opens a new issue on github.com/Manina-AI/manina in your browser instead, filled in, for you to read and submit (`--no-open` prints its address). Until Manina's service takes feedback, it goes as a report of your Manina account when you are signed in, else as that GitHub issue, and it says so. A run that ends (not one you stopped) says how: `Wrong result? Tell the developers: manina feedback ID` under a done, `Not what you expected? Tell the developers: manina feedback ID` otherwise; in the interface it says `/feedback`, about the task that just ended, and `/feedback [ID] [WORDS]` shows what goes and Enter sends it (anything else typed lets it go; `/feedback send` also sends it); on the page a link under the ended task opens a line to write in and Send, which sends the same, with no account |

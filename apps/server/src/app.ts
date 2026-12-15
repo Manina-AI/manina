@@ -2,9 +2,9 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
-  account, AGENTS, Client, grayFromPng, coded, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, IPhone, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -809,6 +809,19 @@ export function createApp(options: AppOptions) {
     if (tapped) aimedUncalibrated(device)
     if (tapped) await device.tap(frameX, frameY)
     return c.json({ x, y, on_screen: onScreen, present_prob: missing ? 0 : hit.present_prob, tapped })
+  })
+
+  // Whether the screen shows a page: the planner's check of a run's goal ("is it done on this screen?") with the goal
+  // "The screen shows: TEXT". One planner call, billed as one.
+  app.post("/check", async (c) => {
+    const body = checkBody.parse(await jsonBody(c))
+    const device = await deps.pickDevice(resolvePhoneFor(c, body.phone))
+    using held = await runs.hold(device)
+    const brain = await deps.resolveBrain()
+    if (!brain.planner?.sees) throw coded(new InputError("no planner that sees the screen is connected"), "model_not_connected", "server")
+    const shot = await makeShot(await device.frame())
+    const answer = await brain.planner.plan({ goal: `The screen shows: ${body.text}`, shot, runId: crypto.randomUUID(), ask: { kind: "check", why: "done" }, signal: c.req.raw.signal })
+    return c.json({ yes: isDonePlan(answer), why: answer.trim().slice(0, 300) })
   })
 
   app.get("/history", (c) => c.json({ runs: listRuns() }))

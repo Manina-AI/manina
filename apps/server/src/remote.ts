@@ -318,6 +318,7 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "  - `{\"op\": \"paste\", \"text\": \"你好\"}` (iPhone from a Mac: through the Mac's clipboard and Universal Clipboard, then Cmd+V)",
     "  - `{\"op\": \"type\", \"text\": \"hello\"}`, `{\"op\": \"home\"}`, `{\"op\": \"back\"}`, `{\"op\": \"press\", \"x\": 100, \"y\": 200, \"ms\": 800}`",
     "- `POST /find` with `{\"what\": \"Search button\", \"tap\": true}` — locate (and optionally tap) an element",
+    "- `POST /check` with `{\"text\": \"the Wi-Fi settings page\"}` — whether the screen shows that, as the planner judges (`yes`, `why`)",
     "- `GET /docs` — fetch this API reference anytime",
     "",
     "## Using the `manina` CLI (if installed)",

@@ -52,7 +52,7 @@ export const WITH_SUBCOMMAND: readonly string[] = ["auth", "model", "intents", "
  */
 export const FORMS = ["find", "find_tap", "run", "run_steps", "tap_xy", "tap_text", "screen", "screen_text", "wait", "wait_gone", "doctor", "doctor_ask"] as const
 export type Form = (typeof FORMS)[number]
-export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
+export const SUBCOMMANDS = ["", "login", "list", "logout", "actor", "planner", "pair", "status", "forget", "shot", "input", "add", "run", "rm", "approve", "show", "export", "install", "uninstall", "on", "off", "internal"] as const
 
 /**
  * The model providers Manina has built in (packages/core/src/models.ts), by id. A provider of the person's own,

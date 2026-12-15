@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Intents as steps: `manina intents add NAME --flow FILE` saves a list of steps (tap, see, type, paste, run, use) in
+  phases, on this computer only, and `manina intents run NAME --phase P --set key=value` does them one by one, with
+  Manina's model finding each target. A tap whose check is not seen is done again, up to 3 times; inputs are checked
+  before anything is done; a `final` tap runs only within 15 minutes after a person approved the phase before it
+  (`manina intents approve NAME`), and only once, and no tap before that approval may land on its target. Whether
+  the screen is the page a step names is asked of Manina's planner (`POST /check`), as it judges a run's goal done.
 - Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
   against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
   `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no
