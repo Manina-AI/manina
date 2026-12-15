@@ -12,7 +12,7 @@ import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
-import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
+import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { aimAtReceiver, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
@@ -566,6 +566,8 @@ export class IPhone implements Device {
   /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
   private seen: Seen = { alike: [] }
   private seenAt = 0
+  /** macOS refused the last look at the network: the server, and the receiver it started, are kept off it. */
+  private offNetwork = false
   private lanAddress?: string
   /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
   private arriving?: string
@@ -890,14 +892,17 @@ export class IPhone implements Device {
 
   /**
    * Asks the network what it lists for this receiver, at most every ten seconds while the phone does not mirror:
-   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first).
+   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first). It also tells
+   * whether macOS keeps this server off the local network (Local Network privacy): the receiver it started is then
+   * not announced, and the iPhone does not list it.
    */
   private lookAround(now = false) {
     // Not under `bun test`: a test's receiver is no receiver on the network.
     if (process.env.NODE_ENV === "test") return
     if (!now && (this.mirroring || Date.now() - this.seenAt < 10_000)) return
     this.seenAt = Date.now()
-    void browseAirPlay(1500, this.lanAddress).then((receivers) => {
+    void lookAirPlay(1500, this.lanAddress).then(({ receivers, denied }) => {
+      this.offNetwork = denied && process.platform === "darwin"
       const seen = seenAs(receivers, this.saved.identity, this.receiver)
       // Not found (the answer was lost): the name it had stays, with what else was seen.
       this.seen = { ...seen, name: seen.name ?? this.seen?.name }
@@ -917,6 +922,7 @@ export class IPhone implements Device {
       receiver: this.listed,
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
+      ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),
       bluetooth: radio.radio,
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),

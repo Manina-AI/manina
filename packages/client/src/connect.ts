@@ -77,6 +77,21 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
 /** The name the iPhone shows this computer under in its Bluetooth settings: the PC's, or the Mac's computer name. */
 const listedAs = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
 
+/** The app the server was started from as System Settings lists it: its bundle's name when known ("Visual Studio Code", not "vscode"). */
+export const appName = (mac: MacState | undefined) => mac?.appPath?.split("/").pop()?.replace(/\.app$/, "") || mac?.app || "your terminal"
+
+/** A Mac: what keeps the iPhone's screen out (Local Network privacy, the firewall), said beside the step to mirror. */
+const macAside = (s: IPhoneStatus | undefined, mac: MacState | undefined) =>
+  s?.localNetwork === "denied"
+    ? `first System Settings → Privacy & Security → Local Network → turn on ${appName(mac)}: without it macOS keeps this Mac's receiver off the Wi-Fi`
+    : mac?.firewall === "asking"
+      ? "first enter your password on this Mac's prompt: it lets the iPhone's screen in through the firewall"
+      : mac?.firewall === "not_allowed"
+        ? "this Mac's firewall keeps the screen out: run `manina iphone pair` and enter your password on the Mac's prompt"
+        : mac?.firewall === "block_all"
+          ? "this Mac's firewall blocks all incoming connections: System Settings → Network → Firewall → Options → turn off “Block all incoming connections”"
+          : undefined
+
 /** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
   const app = mac?.app ?? "your terminal"
@@ -158,7 +173,8 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     where: "iPhone",
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
-    ...(s?.mirroring ? {} : { aside: firewallAside(pc?.firewall) ?? why ?? `on the same Wi-Fi as ${here}` }),
+    ...(s?.mirroring ? {} : { aside: (pc ? firewallAside(pc.firewall) : macAside(s, mac)) ?? why ?? `on the same Wi-Fi as ${here}` }),
+    ...(!s?.mirroring && !pc && s?.localNetwork === "denied" ? { pane: "local-network" as const } : {}),
     stuck: `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.

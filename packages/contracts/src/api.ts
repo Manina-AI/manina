@@ -317,10 +317,16 @@ export interface MacState {
   windows?: { name: string; firewall?: "allowed" | "asking" | "not_allowed" }
   /** The name an iPhone lists this Mac under in Settings > Bluetooth: its computer name (System Settings > General > Sharing). */
   bluetoothName?: string
+  /**
+   * A Mac, once looked at (as an iPhone connects without mirroring): whether its firewall lets the iPhone's screen in
+   * to the receiver: it does (or is off), macOS's password prompt to let it in is up, that was turned down, or it
+   * blocks all incoming connections.
+   */
+  firewall?: "allowed" | "asking" | "not_allowed" | "block_all"
 }
 
 /** POST /mac/settings: open a pane of this Mac's System Settings, for the person to allow or turn on something there. */
-export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility"]) })
+export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility", "local-network"]) })
 export type SettingsPane = z.infer<typeof settingsBody>["pane"]
 
 /** How to turn USB debugging on, on most Android phones. */
