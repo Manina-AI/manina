@@ -1117,3 +1117,29 @@ test("own steps: every line done and nothing more to tap, the screen is checked 
   const result = await run({ actor, planner }, device, { goal: "Go on to the caption page", steps: 'Tap "Next" at the bottom right', maxSteps: 4 })
   expect([result.status, did]).toEqual(["done", ["tap 470 1086"]])
 })
+
+// On our test iPhone 15 on a PC, Instagram with the lines "Open Instagram" and "Tap the Home tab at the bottom left":
+// the tap was made, the model chose it again, and the one check of the screen said no to the Home feed on it. The
+// screen is looked at once more before the run ends, and the tap is not made twice.
+test("own steps: the last line chosen again, a check that says no is made once more before the run ends", async () => {
+  const lines = "Open Instagram\nTap the Home tab at the bottom left"
+  const script = [answer({ op: "OPEN", step_text: "Open Instagram" })]
+  const actor: Actor = { id: "a", act: async () => script.shift() ?? answer({ step: "step 2", step_text: "Tap the Home tab at the bottom left", point: { x: 90, y: 1100 }, present_prob: 0.99, confidence: 0.99 }), locate: nowhere }
+  const verdicts = [lines, "DONE"]
+  const planner: Planner = { id: "p", sees: true, plan: async () => verdicts.shift() ?? lines }
+  const { device, did } = phone(true, "iphone")
+  const result = await run({ actor, planner }, device, { goal: "Go to the Instagram Home feed", steps: lines, maxSteps: 6 })
+  expect([result.status, did]).toEqual(["done", ["open Instagram", "tap 90 1100"]])
+})
+
+// On our test iPhone 15 on a PC, Instagram opened on its Home feed, and the model gave a tap with no place for the
+// line "Tap the Home tab at the bottom left": the run ended "Manina is lost on this screen" with the goal showing.
+test("own steps: nothing to tap before the last line, on a screen that shows the goal, ends done", async () => {
+  const lines = "Open Instagram\nTap the Home tab at the bottom left"
+  const script = [answer({ op: "OPEN", step_text: "Open Instagram" }), answer({ op_prob: 0.61, step: "other", point: null })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async () => "DONE" }
+  const { device, did } = phone(true, "iphone")
+  const result = await run({ actor, planner }, device, { goal: "Go to the Instagram Home feed", steps: lines, maxSteps: 4 })
+  expect([result.status, did]).toEqual(["done", ["open Instagram"]])
+})
