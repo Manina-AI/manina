@@ -716,6 +716,8 @@ class Loop {
   private spot?: { x: number; y: number }
   /** The last tap was at the bottom edge and left the page as it was: the next action scrolls the page up. */
   private covered = false
+  /** The steps of the plan the page was scrolled up for, after a tap at the bottom edge that changed nothing. */
+  private coveredFor = new Set<string>()
   /**
    * The scroll up `covered` made moved nothing: the page does not scroll (a calculator's keypad), and a tap at its
    * bottom edge is not followed by one again in this run.
@@ -1324,7 +1326,10 @@ class Loop {
       // times). The next action scrolls the page up, once a screen, and the actor taps the row where it is then.
       // Not a key of a keypad, nor once the scroll it made moved nothing.
       if (this.coveredStill === "swiped") this.coveredStill = this.action.action === "swipe" && !this.changed ? "still" : "no"
-      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !keypadKey(this.forLine))
+      // Once for a step of the plan: a scroll that moves the page also lets the next tap count as new, so a button at the
+      // bottom that does nothing visible (Safari's reload on an error page) was scrolled for at every other step, and the
+      // run went round reload and scroll until it was handed back (on our test phone, 43 steps).
+      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !keypadKey(this.forLine) && !this.coveredFor.has(this.forLine))
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1493,6 +1498,7 @@ class Loop {
     if (this.covered) {
       this.covered = false
       this.coveredStill = "swiped"
+      this.coveredFor.add(this.forLine)
       this.tried.swipe = true
       this.note("the tap at the bottom edge changed nothing: scrolling the page up")
       decision = { kind: "swipe", direction: "up" }
