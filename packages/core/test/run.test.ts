@@ -96,6 +96,20 @@ test("a run whose phone stops showing its screen is left to the person, not an e
   expect(result).toMatchObject({ status: "needs", text: expect.stringContaining("Screen Mirroring") })
 })
 
+test("an iPhone whose pointer travel could not be measured ends the run before any model is asked", async () => {
+  let calls = 0
+  const planner: Planner = { id: "p", plan: async () => (calls++, "1. Tap WLAN") }
+  const actor: Actor = { id: "a", act: async () => (calls++, answer({ step_text: "Tap WLAN" })), locate: async () => (calls++, { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device, did } = phone(true, "airplay")
+  device.calibrate = async () => {
+    throw coded(new InputError("the pointer travel of iphone:main is not measured: run `manina iphone pointer main measure`"), "calibration_failed", "iphone.input")
+  }
+  const result = await run({ actor, planner }, device, { goal: "Turn on WLAN" })
+  expect(result).toMatchObject({ status: "needs", text: expect.stringContaining("manina iphone pointer main measure") })
+  expect(calls).toBe(0)
+  expect(did).toEqual([])
+})
+
 test("a done the screen does not show is the check that was made, not a DONE step the run went past", async () => {
   const script = [
     answer({ op: "DONE", step: "done" }),

@@ -6,6 +6,14 @@
   ended, the last picture it decoded was still handed out, so the task went on asking the model about a screen that
   never changed and tapping blind. On our test PC with an iPhone 15, the receiver ended 25 s into a task: 11 more
   steps, each a model call, before it ended in needs; now it ends in needs at that look, with no model asked.
+- Windows: an iPhone's pointer travel is measured within the time a task gives it. From a PC the pointer goes about
+  half as far as from a Mac, so the default travel sent every first look to the screen's edge and the round was made
+  again at half the travel. On our test PC with an iPhone 15, measuring from the default took 36.7–50.6 s (four of
+  four over the 30 s a task allows) before, 11.7–28.5 s after; a PC now also allows 60 s.
+- A task on an iPhone whose pointer travel is still the default measures it before its first step, then once more
+  from a still screen, before every task. When neither works, the task ends in needs before any model is asked, with
+  the command to measure it or set it by hand. It went on with the default travel, so its taps could land off and
+  each step still cost a model call.
 
 ## 0.2.20 · 2026-12-15
 

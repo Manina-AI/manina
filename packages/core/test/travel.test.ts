@@ -199,51 +199,54 @@ test("a tap whose travel cannot be measured goes on with the default travel, and
   expect(fake.status().pointer).toEqual({ travel: [-71, 543, 1177], from: "default", note: expect.stringContaining("manina iphone pointer main measure") })
 }, 20_000)
 
-test("before a task, the default travel is measured once where the screen is, and not again right after a failure; a travel set by hand is not", async () => {
+test("before a task, the default travel is measured where the screen is, then once more from the Home Screen, and before every task; a travel set by hand is not", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
-  // A moving screen: one try where it is, no Home Screen, and the run goes on (it notes the error).
-  const kept = phone(X, "moving")
-  expect(await kept.fake.verify()).toBe(true)
-  expect(codeOf(await kept.fake.calibrate().catch((e: unknown) => e))?.code).toBe("calibration_failed")
-  expect(kept.state.homes).toBe(0)
-  // The next task does not measure again (MEASURE_AGAIN).
-  await kept.fake.calibrate()
-  const { fake } = phone(X)
-  expect(await fake.verify()).toBe(true)
-  await fake.calibrate()
+  // A moving screen: measured on the Home Screen at the second try (it is still).
+  const moved = phone(X, "moving")
+  expect(await moved.fake.verify()).toBe(true)
+  await moved.fake.calibrate()
+  expect(moved.state.homes).toBe(1)
   expect(close(raw().measured, X, 3)).toBe(true)
+  // A pointer that never shows: both tries fail, the error says what to do, and the next task tries again.
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const hidden = phone(X, "sheet")
+  expect(await hidden.fake.verify()).toBe(true)
+  const error = await hidden.fake.calibrate().catch((e: unknown) => e)
+  expect(codeOf(error)?.code).toBe("calibration_failed")
+  expect((error as Error).message).toContain("manina iphone pointer main measure")
+  const sent = hidden.sent.length
+  expect(codeOf(await hidden.fake.calibrate().catch((e: unknown) => e))?.code).toBe("calibration_failed")
+  expect(hidden.sent.length).toBeGreaterThan(sent)
   writeFileSync(file(), JSON.stringify({ ...MAIN, pointer: X }))
   const byHand = phone(X, "sheet")
   expect(await byHand.fake.verify()).toBe(true)
   await byHand.fake.calibrate()
   expect(byHand.state.homes).toBe(0)
   expect(byHand.fake.calibration()).toBe("manual")
-})
+}, 20_000)
 
 test("a tap given up for an unseen pointer says whether the travel was never measured, or measuring failed", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
-  const kept = phone(X, "moving")
+  const kept = phone(X, "sheet")
   expect(await kept.fake.verify()).toBe(true)
   expect(kept.fake.unseenCode()).toBe("uncalibrated")
   await kept.fake.calibrate().catch(() => {})
   expect(kept.fake.unseenCode()).toBe("calibration_failed")
   writeFileSync(file(), JSON.stringify({ ...MAIN, pointer: X }))
   expect(phone(X).fake.unseenCode()).toBe("pointer_unseen")
-})
+}, 20_000)
 
 test("for the usage stats, a task that starts unmeasured says so, and a measurement that fails says when and why", async () => {
   const sent: [string, Record<string, Value>][] = []
   setStatsSink((event, props) => sent.push([event, props]))
   try {
     writeFileSync(file(), JSON.stringify(MAIN))
-    const kept = phone(X, "moving")
+    const kept = phone(X, "sheet")
     expect(await kept.fake.verify()).toBe(true)
     await kept.fake.calibrate().catch(() => {})
-    await kept.fake.calibrate()
     expect(sent).toEqual([
       ["uncalibrated", { when: "run", calibration: "default" }],
-      ["calibration_failed", { when: "run", reason: "screen_moving", tries: 1, had_travel: false }],
-      ["uncalibrated", { when: "run", calibration: "failed" }],
+      ["calibration_failed", { when: "run", reason: "pointer_unseen", tries: 2, had_travel: false }],
     ])
     // At a tap, by itself: the same, said to be a tap's.
     sent.length = 0

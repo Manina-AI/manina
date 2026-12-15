@@ -28,7 +28,7 @@ const FROM: Record<string, string> = {
   env: "from the environment",
   saved: "set by hand with manina iphone pointer",
   measured: "measured on this iPhone",
-  default: "an iPhone 15 Pro Max's: not measured on this iPhone",
+  default: "the default, an iPhone 15 Pro Max's (half of it from a PC): not measured on this iPhone",
 }
 
 /** Where a phone's pointer travel comes from, and what its last measurement came to when it says more. */

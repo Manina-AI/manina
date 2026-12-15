@@ -327,7 +327,9 @@ runs on two phones go at once and two on one phone do not.
   phone's id is known and this is none of them. Otherwise the person is told, and nothing is turned away.
 - **Pointer travel per phone**: `MANINA_POINTER_NAME="x0 width height"` (the name in capitals, `-` as `_`), else
   `MANINA_POINTER`, else what was set by hand with `manina iphone pointer NAME X0 WIDTH HEIGHT` (`pointer` in
-  iphone.json), else what Manina measured on that phone (`measured`), else the 15 Pro Max's. Swipes (`FLICKS`),
+  iphone.json), else what Manina measured on that phone (`measured`), else the 15 Pro Max's (`POINTER`; from a PC, half of it,
+  `POINTER_PC`: there the pointer goes about half as far for the same units, *tried* on our test PC with an iPhone 15,
+  `-34 246 540`). Swipes (`FLICKS`),
   the edge swipe back and drags scale with it. `manina iphone pointer` shows each phone's and where it comes from.
 - **Measuring the travel** (`measure` in `phone.ts`, the arithmetic in `travel.ts`): before the first move that aims
   with it (`point`: a tap, a swipe, a drag) on a phone that is mirroring with nothing set, measured or in the
@@ -349,10 +351,11 @@ runs on two phones go at once and two on one phone do not.
   Pro Max as "not on a line"; the single move from home is how the travel was measured by hand on both phones.)
   Nothing is saved from a screen that moves by itself (two looks before must agree, and no look may change more
   than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
-  still off. Before a task's first step (`calibrate`), a phone whose travel is still the default measures it once on
-  the screen as it is; not measured, the run says so and goes on with the default travel, corrected on the picture
-  (`calibration_failed` in the note; the usage stats count `uncalibrated` and `calibration_failed`, with why). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
-  (`CALIBRATE_TRIES`). A measurement made by itself gives up after `MEASURE_BUDGET` (30 s) and, failed, is not tried
+  still off. Before a task's first step (`calibrate`), a phone whose travel is still the default measures it on the
+  screen as it is, then once more from a still screen (the Home Screen; on a PC, Settings), before every task; not
+  measured, the run ends in needs before its first step, with no model asked, and says how to measure it or set it
+  by hand (`calibration_failed`; the usage stats count `uncalibrated` and `calibration_failed`, with why). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
+  (`CALIBRATE_TRIES`). A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
   fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`). `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
