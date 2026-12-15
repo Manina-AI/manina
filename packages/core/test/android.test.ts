@@ -65,6 +65,7 @@ test("without a stream, taps, swipes and ASCII text go through `input`, and a dr
   await phone.swipe("up", 1000, 2000)
   await phone.type("a b$c")
   expect(calls.slice(1)).toEqual([
+    "-s abc123 shell getprop ro.build.version.sdk",
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1560 500 460 320",
@@ -109,6 +110,32 @@ test("with a stream and the phone's own touch screen, gestures and keys are its 
   await phone.home()
   expect(sent.map((b) => [b.readUInt16BE(1), b[6]])).toEqual([[2, 2], [2, 0], [2, 1], [2, 0]])
   await phone.drag!(100, 100, 500, 500, 200)
+})
+
+test("a phone that refuses input says so: Android 6's `input` killed with the reason in the crash log, a later one's error, and the stream", async () => {
+  const codeIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error)?.code)
+  const CRASH = "E AndroidRuntime: java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission"
+  // Android 6 (as our MIUI test phone did): `input` prints nothing and is killed; the crash log is read in the same shell.
+  const six = fake(one, { getprop: "23\n", "logcat -d -b crash": CRASH })
+  expect(await codeIn((await openAndroid("", six.run)).tap(1, 2))).toBe("inject_refused")
+  expect(six.calls.at(-1)).toBe("-s abc123 shell input tap 1 2 || { [ $? = 137 ] && logcat -d -b crash -t 20 | grep -m1 INJECT_EVENTS; }")
+  expect(await codeIn((await openAndroid("", fake(one, { getprop: "23\n" }).run)).tap(1, 2))).toBe("none")
+  // Android 7 and later pass on the exit code: adb's error holds what `input` said.
+  const later: Adb = async (args) => {
+    if (args[0] === "devices") return Buffer.from(one)
+    if (args.includes("getprop")) return Buffer.from("34\n")
+    throw new Error(`adb ${args.join(" ")}: exit 255 Exception occurred while executing 'tap': ${CRASH.split(": ").slice(1).join(": ")}`)
+  }
+  expect(await codeIn(openAndroid("", later).then((phone) => phone.tap(1, 2)))).toBe("inject_refused")
+  // The stream injects without an answer: refused at its start, each injected gesture asks `input` again until it is allowed.
+  const { connect } = link()
+  const replies: Record<string, string> = { "keyevent 0": CRASH }
+  const phone = await openAndroid("", fake(one, replies).run, undefined, connect)
+  await phone.frame()
+  expect(await codeIn(phone.tap(1, 2))).toBe("inject_refused")
+  delete replies["keyevent 0"]
+  expect(await codeIn(phone.tap(1, 2))).toBe("none")
+  expect(await codeIn(phone.tap(1, 2))).toBe("none")
 })
 
 test("control messages are framed as scrcpy 3.3.3 reads them", () => {

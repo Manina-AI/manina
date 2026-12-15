@@ -220,6 +220,11 @@ class Android implements Device {
   private hidKeys = false
   /** The phone cannot have one: its /dev/uhid is closed to adb, or making one ended the stream. */
   private noTouchscreen = false
+  /**
+   * The phone refused input when the stream started. The stream injects without waiting for an answer, so a refusal
+   * never comes back through it (reproduced on our Android 6 test phone): `input` is asked instead.
+   */
+  private refusing = false
   private idle?: ReturnType<typeof setTimeout>
   /** The size of the last picture given: places to tap are in its pixels. */
   private size?: [number, number]
@@ -240,11 +245,28 @@ class Android implements Device {
       throw coded(error, code, "android.adb", { adb: adbCommand(args) })
     })
   }
-  /** `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. */
+  /**
+   * `adb shell`, whose exit code Android 6 and earlier do not pass on: what it printed is checked instead. Later ones
+   * pass it on, and adb's error then holds what the command said.
+   */
   private async shell(args: string[], signal?: AbortSignal, code?: FailureCode) {
-    const out = new TextDecoder().decode(await this.adb(["shell", ...args], signal, code))
+    const said = await this.adb(["shell", ...args], signal, code).catch((error: Error) => {
+      throw REFUSED.test(String(error?.message)) ? refusedError() : error
+    })
+    const out = new TextDecoder().decode(said)
     if (REFUSED.test(out)) throw refusedError()
     return out
+  }
+
+  /**
+   * `input` on the phone. A phone that refuses it says so on Android 7 and later; on Android 6 and earlier `input` dies
+   * of it with nothing printed and an exit code adb does not pass on (killed, 137: reproduced on our MIUI test phone),
+   * and the reason is only in the crash log, which is read then, in the same shell.
+   */
+  private async input(args: string[], signal?: AbortSignal) {
+    const sdk = await this.sdkLevel(signal)
+    const crashed = sdk > 0 && sdk < 24 ? ["|| { [ $? = 137 ] && logcat -d -b crash -t 20 | grep -m1 INJECT_EVENTS; }"] : []
+    await this.shell(["input", ...args, ...crashed], signal)
   }
 
   private async sdkLevel(signal?: AbortSignal): Promise<number> {
@@ -273,6 +295,7 @@ class Android implements Device {
         return undefined
       }
       this.touchscreen = false
+      this.refusing = await this.refuses()
       if (!this.noTouchscreen && (await this.makeTouchscreen(link))) return link
       if (!link.alive) link = await this.connect!(this.serial)
       return link
@@ -334,8 +357,14 @@ class Android implements Device {
     return true
   }
 
-  /** Throws when the server said the phone refused what was injected just now. */
+  /** Whether the phone refuses input from this computer: KEYCODE_UNKNOWN, which does nothing, is refused too. */
+  private refuses(signal?: AbortSignal): Promise<boolean> {
+    return this.input(["keyevent", "0"], signal).then(() => false, (error: Error) => error.message === REFUSED_HELP)
+  }
+
+  /** Throws when the phone refused what was injected just now: it did at the stream's start and still does, or the server said so. */
   private async refused(link: Link) {
+    if (this.refusing && (this.refusing = await this.refuses())) throw refusedError()
     if (await link.nextLine((line) => REFUSED.test(line) || line.includes("Could not inject"), 60)) throw refusedError()
   }
 
@@ -363,13 +392,13 @@ class Android implements Device {
 
   async tap(x: number, y: number, signal?: AbortSignal) {
     if (await this.gesture(tapSteps(x, y), signal)) return
-    await this.shell(["input", "tap", String(x), String(y)], signal)
+    await this.input(["tap", String(x), String(y)], signal)
   }
 
   /** A swipe that goes nowhere is a press held for as long as the swipe takes. */
   async press(x: number, y: number, ms: number, signal?: AbortSignal) {
     if (await this.gesture(pressSteps(x, y, ms), signal)) return
-    await this.shell(["input", "swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
+    await this.input(["swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
   }
 
   async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal) {
@@ -379,7 +408,7 @@ class Android implements Device {
 
   async swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
     if (await this.gesture(swipeSteps(direction, w, h), signal)) return
-    await this.shell(["input", "swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
+    await this.input(["swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
   }
 
   private async key(bit: number, keycode: number, name: string, signal?: AbortSignal) {
@@ -392,7 +421,7 @@ class Android implements Device {
       link.send(message.key(0, keycode))
       link.send(message.key(1, keycode))
       await this.refused(link)
-    } else await this.shell(["input", "keyevent", name], signal)
+    } else await this.input(["keyevent", name], signal)
   }
 
   back(signal?: AbortSignal) {
@@ -402,7 +431,7 @@ class Android implements Device {
     return this.key(HOME, 3, "KEYCODE_HOME", signal)
   }
   async pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
-    await this.shell(["input", "keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
+    await this.input(["keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
   }
 
   async type(text: string, signal?: AbortSignal) {
@@ -416,7 +445,7 @@ class Android implements Device {
     if (link && (await this.sdkLevel(signal)) >= 24) return this.throughClipboard(link, text)
     if (ascii) {
       const escaped = text.replace(/[\\'"`$&|;<>()*?!#~{}[\]^]/g, (c) => "\\" + c).replaceAll(" ", "%s")
-      await this.shell(["input", "text", escaped], signal)
+      await this.input(["text", escaped], signal)
       return
     }
     await this.adbKeyboard(text, signal)
@@ -508,7 +537,7 @@ class Android implements Device {
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)
     // KEYCODE_UNKNOWN does nothing, but a phone that refuses input from the computer refuses it too.
-    const help = await this.shell(["input", "keyevent", "0"], signal).then(() => undefined, (error: Error) => error.message)
+    const help = await this.input(["keyevent", "0"], signal).then(() => undefined, (error: Error) => error.message)
     const link = await this.stream()
     const note = link
       ? undefined

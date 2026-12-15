@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
-import { openSync, readFileSync, statSync } from "node:fs"
+import { openSync, readFileSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { coded, compareVersions, configDir, keptPids, maninasNow, VERSION, type Way } from "@manina/core"
+import { coded, compareVersions, configDir, keptPids, maninasNow, VERSION, writePrivate, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
@@ -46,6 +46,7 @@ export async function connectLocal(way?: Way): Promise<Connection> {
   const note =
     info.version === VERSION ? "the Manina server running is from before several iPhones: it is replaced once its task ends"
     : newer(info) ? `the Manina server running is ${info.version}, newer than this ${VERSION}: it is used as it is (\`manina serve --restart\` starts this one in its place)`
+    : taskGives(info) ? `the scheduled task ${taskGives(info)} starts Manina ${info.version}, not this ${VERSION}: its server is used as it is (to use this one, make the task run this manina, then \`manina serve --restart\`)`
     : `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
   process.stderr.write(`manina: ${note}\n`)
   return new Connection(endpoint(info), statsHeaders(way), note, !said?.iphones)
@@ -74,6 +75,24 @@ async function busy(info: ServerInfo): Promise<boolean> {
 const newer = (info: ServerInfo) => (compareVersions(info.version, VERSION) ?? 0) > 0
 
 /**
+ * A Windows scheduled task that starts the server runs the manina it names, whatever version that is. Once this
+ * command started the task and got a server of another version back, that version is what the task gives: a server
+ * of it is used as it is from then on, not stopped and started again (and waited for) at every call, which dropped
+ * the iPhone's Bluetooth each time. The note is this command's version, the task's name and the version it gave.
+ */
+const taskNote = () => join(configDir(), "task-version.json")
+
+/** The name of the scheduled task known to give the version `info` is, to a command of this version; else undefined. */
+function taskGives(info: ServerInfo): string | undefined {
+  try {
+    const note = JSON.parse(readFileSync(taskNote(), "utf8"))
+    return note.client === VERSION && note.server === info.version && typeof note.task === "string" ? note.task : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * One client at a time starts the server: two at once would start two, each holding the phone. The lock is a
  * write transaction on a database in the config dir, which ends with the process that holds it.
  */
@@ -100,7 +119,7 @@ async function start(): Promise<ServerInfo> {
   let info = await current() // another client may have started it while this one waited
   if (info) return info
   const old = await alive(readServerInfo())
-  if (old && (newer(old) || (await busy(old)))) return old
+  if (old && (newer(old) || taskGives(old) || (await busy(old)))) return old
   // Another version (`manina update`): an iPhone that mirrors goes on mirroring when the receiver did not change.
   return replace(old, true)
 }
@@ -133,7 +152,16 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
   let info: ServerInfo | undefined
   for (let i = 0; i < (task ? 600 : 100); i++) {
     await Bun.sleep(100)
-    if ((info = await current())) return info
+    if ((info = await current())) {
+      if (task) rmSync(taskNote(), { force: true })
+      return info
+    }
+    // The task's server, of the version the task runs: noted (`taskGives`), and used.
+    const started = task && (await alive(readServerInfo()))
+    if (started && started.pid !== old?.pid && (await health(started))) {
+      writePrivate(taskNote(), JSON.stringify({ client: VERSION, task: task.name, server: started.version }))
+      return started
+    }
   }
   const last = task ? "" : lastLines(log, before, 5)
   const message = task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log` : `the manina server did not start in 10 seconds: see ${log}${last ? `, which ends:\n${last}` : ""}`
