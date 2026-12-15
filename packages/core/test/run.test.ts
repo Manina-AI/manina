@@ -161,7 +161,7 @@ test("a planner's NEEDS answer ends the run as needs with what it says, never do
   expect(did).toEqual([])
 })
 
-test("a DONE the model is sure of ends a read-only goal without the planner's check; a goal that changes something is checked", async () => {
+test("a DONE the model is sure of ends a goal that only goes somewhere without the planner's check; one that asks or changes something is checked", async () => {
   const sure = { op: "DONE", step: "done", op_prob: 0.97, done_verified_prob: 0.98 }
   const tries = async (goal: string, fields: object) => {
     const asked: string[] = []
@@ -172,8 +172,9 @@ test("a DONE the model is sure of ends a read-only goal without the planner's ch
   }
   expect(await tries("Open the Settings app", sure)).toEqual(["done", "done", 0])
   expect(await tries("Open the Settings app", { ...sure, answer: "Opened Settings" })).toEqual(["done", "done", 0])
-  expect(await tries("What is the battery level?", { ...sure, answer: "80%" })).toEqual(["done", "80%", 0])
-  expect(await tries("What is the battery level?", sure)).toEqual(["done", "done", 1])
+  // A goal that asks something is checked, whatever the model says it read.
+  expect(await tries("What is the battery level?", { ...sure, answer: "80%" })).toEqual(["done", "done", 1])
+  expect(await tries("Open Calendar, go to January 21, 2027, and tell me what is scheduled that day.", { ...sure, answer: "Thursday, January 21, 2027" })).toEqual(["done", "done", 1])
   expect(await tries("Turn on Dark Mode", sure)).toEqual(["done", "done", 1])
   expect(await tries("Open the Settings app", { ...sure, done_verified_prob: 0.9 })).toEqual(["done", "done", 1])
 })
