@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
+  the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
+  phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
+  checked against the screen instead, and an app is the same app by any of its names. Android also knows the Play
+  Store ("Open Play Store" failed every time on our test phone), Calendar, Photos, Mail, Maps, the Xiaomi app store,
+  Feishu, DingTalk, Tencent Meeting, WeCom, WhatsApp, Telegram, Discord and TikTok by name, and an English name is
+  also looked for under the Chinese names it stands for on a phone in Chinese.
 - iPhone: a run's aim starts where the last aim saw the pointer instead of going home first, and a tap at the same
   place again needs no move. On our test 13 Pro an aim took 1.38 s instead of 1.88 s over the same 8 tasks, and the
   8 taps of a calculation 8.6 s instead of 16.7 s.

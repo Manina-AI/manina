@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { InvalidAnswerError, decide, trustedDone, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
+import { appFromGoal, appFromStep, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -855,6 +855,8 @@ class Loop {
   private due: { plan?: Tagged; at: number; acted: boolean } = { at: 0, acted: false }
   /** This step found every step of such a plan done, with no word of the actor's. */
   private dueDone = false
+  /** The check made when the first plan only opened the app just opened found the goal done: the run ends done. */
+  private openDone = false
   /** Checks asked because the executor said done (MAX_DONE_CHECKS). */
   private doneChecks = 0
   /** The planner was asked once what the app holds from before (see step). */
@@ -1488,6 +1490,14 @@ class Loop {
       // No plan (the planner is out or failed): the goal as it was given is the plan, as with no planner.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
       this.emit({ type: "plan", plan: this.plan.plan, why: first ? "written from the app's screen" : "no plan was written: the goal is the plan" })
+      // A plan that only opens the app just opened (the planner answered "Open Settings" with Settings in front, or
+      // "打开 Photos" for the 相册 just opened): opening it again changes nothing, and on Android
+      // the other name was not found and the run ended as needs. The screen is checked against the goal instead.
+      const lines = first ? planLines(first.plan) : []
+      if (this.lastOpen && lines.length > 0 && lines.every((each) => sameApp(appFromStep(each) || namedApp(each), this.lastOpen))) {
+        const checked = await this.check(shot, "reopen", `the plan only opens ${this.lastOpen}, which is open: checking the screen against the goal`)
+        this.openDone = checked === "done"
+      }
     }
     let shown = this.plan
     let ordered = this.dueIn(shown)
@@ -1516,7 +1526,7 @@ class Loop {
     const modelStarted = Date.now()
     // Every step of a plan done in order is done: the actor has nothing to choose, and it is as if it said done.
     this.dueDone = ordered && !left
-    if (this.dueDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else try {
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
       // recorded: that very object, whoever made it and whenever.
@@ -2326,6 +2336,12 @@ class Loop {
    * and its tag in that plan. False when the run ends here.
    */
   private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string, tag: { written: string; risk?: Risk }): Promise<boolean> {
+    if (d.kind === "done" && this.openDone) {
+      // The planner checked this very screen and found the goal done.
+      step.checked = true
+      this.end("done", this.answer ?? "done")
+      return false
+    }
     if (d.kind === "done") {
       // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
       // the planner not asked (on our test phone, two of every three planner calls were this check).
@@ -2375,7 +2391,8 @@ class Loop {
     // that the actor does not take for it (on the real phone, TikTok on its photo picker: opened six times, to
     // the step limit). Once a run the planner is told so, and writes the way on from this screen.
     // The name it was opened by may be the planner's (an app Manina has no list of): the step's text names it.
-    const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? this.lastOpen === app : d.kind === "open" && text.toLowerCase().includes(this.lastOpen.toLowerCase()))
+    // By any name it goes by: 相册 opened and "打开 Photos" asked for is the same app.
+    const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? sameApp(this.lastOpen, app) : d.kind === "open" && (text.toLowerCase().includes(this.lastOpen.toLowerCase()) || sameApp(namedApp(text), this.lastOpen)))
     if (app && d.kind !== "type" && !reopened) d = { kind: "open" }
     if (reopened && d.kind === "open" && this.auto && !this.toldOpen) {
       this.toldOpen = true

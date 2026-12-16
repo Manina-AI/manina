@@ -11,7 +11,7 @@ const apps: string[][] = [
   ["com.xingin.xhs", "小红书", "RED", "Xiaohongshu"],
   ["com.sankuai.meituan", "美团", "Meituan"],
   ["me.ele", "饿了么"],
-  ["com.autonavi.minimap", "高德地图", "高德", "Amap"],
+  ["com.autonavi.minimap", "高德地图", "高德", "Amap", "地图", "Maps"],
   ["com.baidu.BaiduMap", "百度地图"],
   ["com.baidu.searchbox", "百度"],
   ["tv.danmaku.bili", "哔哩哔哩", "B站", "bilibili"],
@@ -25,19 +25,32 @@ const apps: string[][] = [
   ["com.android.browser", "浏览器", "Browser"],
   ["com.miui.calculator", "计算器", "Calculator"],
   ["com.android.deskclock", "时钟", "Clock"],
-  ["com.miui.notes", "便签", "Notes"],
+  ["com.miui.notes", "便签", "备忘录", "Notes"],
   ["com.miui.weather2", "天气", "Weather"],
-  ["com.miui.gallery", "相册", "Gallery"],
+  ["com.miui.gallery", "相册", "照片", "Gallery", "Photos"],
+  ["com.google.android.apps.photos", "Google Photos", "Google 相册", "Photos"],
+  ["com.android.calendar", "日历", "Calendar"],
+  ["com.android.email", "邮件", "电子邮件", "Mail", "Email"],
   ["com.android.camera", "相机", "Camera"],
   ["com.android.contacts", "电话", "联系人", "Phone", "Contacts"],
   ["com.android.mms", "短信", "Messages"],
   ["com.android.fileexplorer", "文件管理", "Files"],
   ["com.xiaomi.smarthome", "米家", "Mi Home"],
   ["com.xiaomi.shop", "小米商城"],
+  ["com.xiaomi.market", "应用商店", "小米应用商店", "App Store"],
+  ["com.android.vending", "Google Play", "Play Store", "Google Play Store", "Play 商店", "Google Play 商店", "App Store"],
   ["com.duokan.reader", "多看阅读", "多看"],
   ["com.google.android.youtube", "YouTube"],
-  ["com.google.android.apps.maps", "Google Maps", "谷歌地图"],
+  ["com.google.android.apps.maps", "Google Maps", "谷歌地图", "Maps"],
   ["com.google.android.gm", "Gmail"],
+  ["com.ss.android.lark", "飞书", "Feishu", "Lark"],
+  ["com.alibaba.android.rimet", "钉钉", "DingTalk"],
+  ["com.tencent.wemeet.app", "腾讯会议", "Tencent Meeting", "VooV Meeting"],
+  ["com.tencent.wework", "企业微信", "WeCom"],
+  ["com.whatsapp", "WhatsApp"],
+  ["org.telegram.messenger", "Telegram"],
+  ["com.discord", "Discord"],
+  ["com.zhiliaoapp.musically", "TikTok"],
 ]
 
 /** iOS shows its own apps under these names in an English UI; the planner often writes the Chinese ones. */
@@ -71,6 +84,35 @@ function clean(name: string): string {
     .replace(/^(打开|启动|open)\s*/i, "")
     .replace(/[「」"“”'‘’\s]/g, "")
     .toLowerCase()
+}
+
+/** The packages whose row names this app exactly. */
+function exactPackages(name: string): string[] {
+  const wanted = clean(name)
+  return wanted ? (apps as [string, ...string[]][]).filter(([pkg, ...names]) => pkg.toLowerCase() === wanted || names.map(clean).includes(wanted)).map(([pkg]) => pkg) : []
+}
+
+/** What an app name may stand for: itself, its English name on an iPhone, and the packages that go by it. */
+function appForms(name: string): string[] {
+  const n = name.trim()
+  return [clean(n), clean(IOS_APPS[n] ?? ""), clean(IOS_ENGLISH[n] ?? ""), ...exactPackages(n)].filter(Boolean)
+}
+
+/**
+ * Whether two names are one app: "相册", "Photos" and "Gallery" are the gallery, "设置" and "Settings" Settings. The
+ * planner writes the iPhone's English name for what the person wrote in Chinese, and an app opened as 相册 was
+ * asked for again as "Photos".
+ */
+export function sameApp(a: string, b: string): boolean {
+  const forms = new Set(appForms(a))
+  return appForms(b).some((form) => forms.has(form))
+}
+
+/** The names the phone may show this app under, for a search by name: the name, and the Chinese ones it stands for. */
+export function appLabels(app: string): string[] {
+  const name = app.trim()
+  const other = [...Object.entries(IOS_APPS), ...Object.entries(IOS_ENGLISH)].filter(([, english]) => clean(english) === clean(name)).map(([chinese]) => chinese)
+  return [...new Set([name, ...other])]
 }
 
 /** The packages that may be the app with this name, best first. */

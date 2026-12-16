@@ -1,5 +1,5 @@
 import type { Direction } from "../act.ts"
-import { appPackages } from "../apps.ts"
+import { appLabels, appPackages } from "../apps.ts"
 import { message, Scrcpy, type Decoder } from "./android/scrcpy.ts"
 import { parseDump } from "./android/texts.ts"
 import { BACK, HOME, keyReport, KEYS_DESCRIPTOR, KEYS_NAME, moveSteps, pressSteps, swipeSteps, tapSteps, TOUCH_DESCRIPTOR, TOUCH_NAME, touchReport, type Step } from "./android/touch.ts"
@@ -483,14 +483,15 @@ class Android implements Device {
 
   /**
    * An app the table in apps.ts knows is started by its package; with a stream, any other is looked for by the
-   * start of its name as the phone shows it, and without one by its name in the package names the phone has
-   * ("Test Feed" is ai.test.feed, "Instagram" com.instagram.android).
+   * start of its name as the phone shows it (also by the Chinese names an English one stands for: "Photos" is 相册
+   * on a phone in Chinese), and without one by its name in the package names the phone has ("Test Feed" is
+   * ai.test.feed, "Instagram" com.instagram.android).
    */
   async open(app: string, signal?: AbortSignal) {
     const packages = appPackages(app)
     const link = await this.stream()
     if (link) {
-      for (const name of [...packages, "?" + app]) {
+      for (const name of [...packages, ...appLabels(app).map((label) => "?" + label)]) {
         const said = link.nextLine((line) => /Starting app|No app found|No unique app/.test(line), name.startsWith("?") ? 20_000 : 5000)
         const sent = performance.now()
         link.send(message.startApp(name))
