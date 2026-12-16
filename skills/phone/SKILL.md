@@ -102,7 +102,8 @@ another try. `find` is built for this: Manina-4B-Lite looks at the screen as it 
 no screenshot goes into your context. Say which one when there are several ("the second result", "Send next to
 the message field"). It prints where it found the target and whether it tapped. When it says the target is not
 on screen, swipe or go back and try again (or `manina run "GOAL" --steps -` with the step "Scroll down to TARGET"). When the
-tap misses, describe the target more exactly (its label, colour, place) and try again.
+tap misses, describe the target more exactly (its text as the screen reads it, its kind, colour, place) and try
+again. A miss is not a reason to tap X Y: a place read off a picture misses more often than the model.
 
 `find` needs a signed-in Manina account (the free credits or a balance). When it says nothing is connected
 or the account is signed out, ask the person to sign up or sign in with `manina login`, then try again; when it

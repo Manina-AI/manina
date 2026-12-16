@@ -378,8 +378,13 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const after = tapped && out.aside
   if (after) await Bun.sleep(800) // the tapped control's page to come
   const screen = after ? await screenNow(api, a.value("phone")) : undefined
-  out.print(screen ? { ...data, screen } : data, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}`)
+  // Not found: found again through the model, by other words, not tapped at a place read off a picture.
+  const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, a.value("phone")))}` : ""
+  out.print(screen ? { ...data, screen } : data, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}`)
 }
+
+/** What `find --tap` says when the thing is not on the screen. */
+export const NOT_FOUND = 'Not tapped. Describe it again as it shows on the screen below (its text as read there, its kind and place: "the Timer tab at the top"), swipe or go back when it is further on, or `manina run "GOAL" --steps -` with the step. A tap at x y read off a picture misses more often.'
 
 /** The pieces of text on the phone's screen now, top to bottom; undefined when it cannot be read. */
 export async function screenNow(api: Connection, phone?: string): Promise<string[] | undefined> {
