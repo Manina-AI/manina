@@ -2,7 +2,7 @@
 // client can read it from any point, and is kept a while after it ended so that its end can still be read.
 
 import type { SkydiveEnd, SkydiveEvent, SkydiveList, SkydiveProgress } from "@manina/contracts"
-import { codexSignIn, logLine, skydive, SkydiveSession, type DirectDevice, type SkydiveMedia } from "@manina/core"
+import { codexSignIn, logLine, type DirectDevice, type SkydiveMedia } from "@manina/core"
 
 /** How long a session that ended can still be read, in ms. */
 const KEPT_MS = 30 * 60_000
@@ -42,6 +42,8 @@ export class Skydives {
    */
   async start(given: { phone: string; device: DirectDevice; text: string; most?: number; held: Disposable }): Promise<LiveSkydive> {
     const { device } = given
+    // Loaded now, not with the server: WebRTC is some megabytes that every other command would start with.
+    const { skydive, SkydiveSession } = await import("@manina/core/skydive")
     const media = await (this.deps.media ?? (async (device) => new SkydiveSession({ source: () => device.frame(), signIn: await codexSignIn() })))(device)
     for (const [id, old] of this.live) if (old.end && Date.now() - old.started > KEPT_MS) this.live.delete(id)
     const live: LiveSkydive = { id: crypto.randomUUID(), phone: given.phone, text: given.text, started: Date.now(), events: [], messages: [], stop: new AbortController(), waiting: [], over: Promise.resolve() }

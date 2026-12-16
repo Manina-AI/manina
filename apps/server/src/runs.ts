@@ -67,10 +67,13 @@ export interface RunDeps {
 }
 
 /** Another run is driving this phone. Two at once fight over it. */
+/** What has a phone: a run, a Skydive session (held like a run, from its start to its end), or one command. */
+export type Owner = "run" | "skydive" | "command"
+
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
-  constructor(readonly owner: "run" | "command" = "run", stage: Stage = "run.start", said?: string) {
-    super(said ?? (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or end it with `manina stop`" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
+  constructor(readonly owner: Owner = "run", stage: Stage = "run.start", said?: string) {
+    super(said ?? (owner === "run" ? "another manina run is using this phone: wait for it (`manina runs` lists it, `manina ask` says how far it is) or end it with `manina stop`" : owner === "skydive" ? "a Skydive session is using this phone: wait for it, or end it with `manina skydive stop`" : "another manina command is using this phone: wait a few seconds for it to finish, then try again"))
     coded(this, "busy", stage)
   }
 }
@@ -105,12 +108,12 @@ export class EndedError extends Error {
 /** The runs this server is doing or just did. One at a time per phone. */
 export class Runs {
   private runs = new Map<string, Live>()
-  private busy = new Map<string, "run" | "command">()
+  private busy = new Map<string, Owner>()
 
   constructor(private deps: RunDeps) {}
 
   /** Hold the phone before verification, which can itself move the pointer. */
-  async hold(device: Pick<Device, "id" | "verify">, owner: "run" | "command" = "command"): Promise<Disposable> {
+  async hold(device: Pick<Device, "id" | "verify">, owner: Owner = "command"): Promise<Disposable> {
     const current = this.busy.get(device.id)
     if (current) throw new BusyError(current, owner === "run" ? "run.start" : "server")
     this.busy.set(device.id, owner)
@@ -178,7 +181,7 @@ export class Runs {
       if (!device || owner) {
         busy ||= Boolean(owner)
         const running = owner === "run" && [...this.runs.values()].find((live) => !live.result && live.device === device!.id)
-        why.push(`${phone} ${not ? "is " + not : running ? `is running "${running.goal}"` : `is in use by ${owner === "run" ? "a run" : "another manina command"}`}`)
+        why.push(`${phone} ${not ? "is " + not : running ? `is running "${running.goal}"` : `is in use by ${owner === "run" ? "a run" : owner === "skydive" ? "a Skydive session" : "another manina command"}`}`)
         continue
       }
       try {
@@ -312,7 +315,7 @@ export class Runs {
    */
   tasks(): number {
     const ending = [...this.runs.values()].filter((live) => live.released && !live.told).length
-    return [...this.busy.values()].filter((owner) => owner === "run").length + ending
+    return [...this.busy.values()].filter((owner) => owner !== "command").length + ending
   }
 
   /** Whether a run or a command has the phone held as `id` now. */
@@ -329,7 +332,7 @@ export class Runs {
     const owner = this.busy.get(id)
     if (!owner) return undefined
     const live = owner === "run" ? [...this.runs.values()].find((run) => !run.result && run.device === id) : undefined
-    return live ? `the run "${live.goal}" (${live.id.slice(0, 8)}) is using it: wait for it, or stop it with \`manina stop --run ${live.id.slice(0, 8)}\`` : owner === "run" ? "a run is using it: wait for it, or stop it" : "another manina command is using it: wait a few seconds, then try again"
+    return live ? `the run "${live.goal}" (${live.id.slice(0, 8)}) is using it: wait for it, or stop it with \`manina stop --run ${live.id.slice(0, 8)}\`` : owner === "run" ? "a run is using it: wait for it, or stop it" : owner === "skydive" ? "a Skydive session is using it: wait for it, or stop it with `manina skydive stop`" : "another manina command is using it: wait a few seconds, then try again"
   }
 
   /** The runs that are going on, oldest first. */

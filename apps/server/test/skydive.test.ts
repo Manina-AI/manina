@@ -78,6 +78,7 @@ test("a Skydive session does the task on the phone, holds it meanwhile, takes a 
   const refused = await api.post("/phones/act", { op: "tap", x: 5, y: 5 }).catch((error) => error)
   expect(refused).toBeInstanceOf(ServerError)
   expect((refused as ServerError).code).toBe("busy")
+  expect((refused as ServerError).message).toContain("manina skydive stop")
   let progress = await api.get<SkydiveProgress>(`/skydive/${started.id}?after=0&wait=5`)
   for (let n = 0; n < 50 && !progress.events.some((event) => event.type === "done"); n++) progress = await api.get<SkydiveProgress>(`/skydive/${started.id}?after=0&wait=1`)
   expect(did).toEqual(["tap 100 200"])

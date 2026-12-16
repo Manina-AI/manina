@@ -8,8 +8,8 @@ import type { Output } from "./output.ts"
 import { screenNow, screenParagraph } from "./tasks.ts"
 
 const USAGE = `manina skydive "TASK" [--phone P] [--most N]   Skydive does the task on the phone (--most: that many actions at most)
-manina skydive send "TEXT"                     say more to the session going on
-manina skydive stop                            stop it
+manina skydive send "TEXT" [--phone P]         say more to the session going on (--phone: the one on that phone)
+manina skydive stop [--phone P]                stop it
     (it runs on a ChatGPT account: manina login openai-codex, or the Codex CLI's own sign-in)`
 
 /** How each ending reads, and whether the command ends with 0. */
@@ -21,11 +21,12 @@ const ENDINGS: Record<SkydiveEnd["reason"], [ok: boolean, words: string]> = {
   failed: [false, "Skydive failed"],
 }
 
-/** The one session going on, for a command that names none. */
-async function going(api: Connection): Promise<SkydiveList["sessions"][number]> {
-  const { sessions } = await api.get<SkydiveList>("/skydive")
-  if (sessions.length === 0) throw new Error("no Skydive session is going on")
-  if (sessions.length > 1) throw new Error(`${sessions.length} Skydive sessions are going on (${sessions.map((s) => `${s.id.slice(0, 8)} on ${s.phone}`).join(", ")}): stop each with Ctrl-C where it runs`)
+/** The session going on, on `phone` when one is named: there must be one and no more. */
+async function going(api: Connection, phone?: string): Promise<SkydiveList["sessions"][number]> {
+  const all = (await api.get<SkydiveList>("/skydive")).sessions
+  const sessions = phone ? all.filter((session) => session.phone === phone) : all
+  if (sessions.length === 0) throw new Error(phone && all.length ? `no Skydive session is going on on ${phone} (there is one on ${all.map((s) => s.phone).join(", ")})` : "no Skydive session is going on")
+  if (sessions.length > 1) throw new Error(`${sessions.length} Skydive sessions are going on: say which with --phone (${sessions.map((s) => s.phone).join(", ")})`)
   return sessions[0]!
 }
 
@@ -42,14 +43,14 @@ export async function skydive(api: Connection, out: Output, args: string[]): Pro
   const a = parse(args, { phone: "value", most: "value" }, USAGE)
   const [first, ...more] = a.rest
   if (first === "stop" && more.length === 0) {
-    const live = await going(api)
+    const live = await going(api, a.value("phone"))
     const { stopped } = await api.post<{ stopped: boolean }>(`/skydive/${live.id}/stop`)
     out.print({ id: live.id, stopped }, stopped ? "Stopping the Skydive session." : "It had ended already.")
     return 0
   }
   if (first === "send") {
     if (more.length === 0) throw new UsageError(USAGE)
-    const live = await going(api)
+    const live = await going(api, a.value("phone"))
     const { taken } = await api.post<{ taken: boolean }>(`/skydive/${live.id}/message`, { text: more.join(" ") })
     out.print({ id: live.id, taken }, taken ? "Sent." : "It had ended already.")
     return taken ? 0 : 1

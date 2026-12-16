@@ -26,7 +26,9 @@ manina skydive stop                                     # or Ctrl-C where it run
   it does not always say when it is done, so the screen is what tells), `nothing` (it never acted in 18 s), `stopped`,
   `failed` (with the error). The command exits 0 for `finished` and `idle`, 1 otherwise.
 - `--most N` ends the session after N actions. The task is 600 characters at most.
-- The phone is the session's until it ends: a run or a direct command on it meanwhile is refused as busy.
+- The phone is the session's until it ends: a run or a direct command on it meanwhile is refused as busy, and
+  told that `manina skydive stop` ends the session. With sessions on several phones, `send` and `stop` take
+  `--phone` to say which.
 - Nothing is asked before an action. Skydive acts at once on what it sees; there is no `--mode`, and the checks a
   run makes [before something that cannot be undone](cli.md#what-it-asks-before-doing) are not made. Do not give it
   a task whose mistakes cost something.

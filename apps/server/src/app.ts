@@ -741,7 +741,7 @@ export function createApp(options: AppOptions) {
   app.post("/skydive", async (c) => {
     const body = skydiveBody.parse(await jsonBody(c))
     const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
-    const held = await runs.hold(device, "run")
+    const held = await runs.hold(device, "skydive")
     try {
       const live = await skydives.start({ phone, device, text: body.text, most: body.most, held })
       return c.json({ id: live.id, phone })
