@@ -2,13 +2,18 @@
 
 ## Unreleased
 
-- iPhone: a run is faster. After an action it waits only until the mirrored picture holds still, not a fixed
-  0.7 s. A Mac now mirrors the phone at 30 pictures a second, not 5 (a Windows PC stays at 5; `MANINA_AIRPLAY`
-  sets it): on our test 13 Pro a tap by text took 1.86 s against 2.11 s, none missed, the receiver's CPU no higher. A run that taps one place at every other tap for one step of the plan, with
-  other places between (the screen going back and forth), now has its plan written again after the third, as with
-  two places in turn; on our test phone such a round went on for 7 steps. Each step in `runs.jsonl` and `--json`
-  also says where its time went: `aim_ms`, `do_ms`, `settle_ms`, `check_ms`, `replan_ms` ([data.md](docs/data.md)).
-
+- iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
+  start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
+  little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the
+  phone at 30 pictures a second, not 5 (a Windows PC stays at 5; `MANINA_AIRPLAY` sets it): on our test 13 Pro a
+  tap by text took 1.86 s against 2.11 s, none missed, the receiver's CPU no higher. A run that taps one place at
+  every other tap for one step of the plan, with other places between (the screen going back and forth), now has
+  its plan written again after the third, as with two places in turn; on our test phone such a round went on for 7
+  steps. Each step in `runs.jsonl` and `--json` also says where its time went: `aim_ms`, `do_ms`, `settle_ms`,
+  `check_ms`, `replan_ms` ([data.md](docs/data.md)).
+- Runs: a plan line that says to go to the Home Screen ("Press Home") is made Home when the actor answers it with a
+  tap, a press, a swipe or Back. On our test phone it was answered with taps at three places in a row, and the run
+  went round for 40 seconds before Home was pressed; on our test 13 Pro it was answered with Back.
 - A command sent while the server is being replaced (`manina serve --restart`, an update, or another version's
   command starting its own) waits for the new server, 15 s at most, instead of failing with the connection refused.
   It had found the old server still answering, and by the time it sent its request that server had gone. On our

@@ -568,10 +568,10 @@ const HOME_LINE = /^(?:press(?:\s+the)?\s+home\b|(?:go|return)\s+(?:back\s+)?(?:
 const LONG_PRESS = /^(?:long[-\s]?press(?:es)?|press\s+and\s+hold|touch\s+and\s+hold|tap\s+and\s+hold|hold\s+down|长按)\s*(?:on\s+)?(.+?)[.。]?$/i
 const DRAG = /^(?:drag|move)\s+(.+?)\s+(?:onto|on\s+to|into|in\s+to|on\s+top\s+of|over|to)\s+(.+?)[.。]?$/i
 const DRAG_ZH = /^(?:把|将)?(.+?)拖(?:动)?(?:到|进|至|入)(.+?)[。]?$/
-/** How long a long press holds, a drag holds before it moves, and waits over its end before it lets go (iOS makes a folder only after a moment over an icon). */
+/** How long a long press holds, a drag holds before it moves, and waits over its end before it lets go (iOS makes a folder only after a moment over an icon: on our test 13 Pro, over a Dock icon, 3 s made one in 7 drags of 8, 1.5 s in none of 11). */
 export const PRESS_MS = 1000
-export const DRAG_HOLD_MS = 800
-export const DRAG_DWELL_MS = 1500
+export const DRAG_HOLD_MS = 1000
+export const DRAG_DWELL_MS = 3000
 
 export type Gesture = { kind: "press"; target: string } | { kind: "drag"; from: string; to: string }
 
@@ -1595,6 +1595,13 @@ class Loop {
     if (way && answer.op.startsWith("SWIPE_") && answer.op !== way && SWIPE.test(line)) {
       answer = { ...answer, op: way }
       step.op = way
+    }
+    // A step that says to go Home ("Press Home") answered with a tap, a press, a swipe or Back is made Home. (On our
+    // test phone, "Press Home" was answered with taps at three places in a row, and the run went round for 40
+    // seconds before Home was pressed; on our test 13 Pro it was answered BACK.)
+    if (HOME_LINE.test(line) && /^(?:TAP|PRESS|SWIPE_|BACK$)/.test(answer.op)) {
+      answer = { ...answer, op: "HOME", point: null }
+      step.op = "HOME"
     }
     const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && (!way || answer.op === way) && this.plannedAt === this.acted && !this.tried.swipe
     if (told) this.tried.swipe = true

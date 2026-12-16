@@ -621,6 +621,16 @@ test("a swipe the planner asks for on this very screen is made, though the actor
   expect(asked).toEqual(["plan", "check done"])
 })
 
+// On our test phone: "Press Home" answered with taps at three places in a row.
+test("a step that says to go Home, answered with a tap, presses Home", async () => {
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Press Home") }
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 1 ? answer({ step_text: "Press Home", point: { x: 130, y: 87 }, present_prob: 0.9, confidence: 0.9 }) : answer({ op: "DONE", step: "done" })), locate: nowhere }
+  const { device, did } = phone(true)
+  expect((await run({ actor, planner }, device, { goal: "g" })).status).toBe("done")
+  expect(did).toEqual(["home"])
+})
+
 // On our test 13 Pro: "Swipe right on the Home Screen" answered SWIPE_LEFT, and the run went back and forth.
 test("a swipe the other way than the plan's line says is made the line's way", async () => {
   const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Swipe right on the Home Screen") }

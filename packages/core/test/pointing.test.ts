@@ -237,17 +237,20 @@ test("a tap that must land on its place clicks nothing once cancelled, or when t
   expect((await aimed([[240, 520]], true, screen([HOME]), { check: async () => {} })).sent.at(-1)).toBe("click")
 }, 10_000)
 
-test("after an action an iPhone waits until its picture holds still: less than the fixed wait on a still screen, all of it on one that changes", async () => {
+test("after an action an iPhone waits until its picture holds still, and for a page that starts moving late", async () => {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
-  const settling = async (changing: boolean) => {
+  // The screen starts changing `from` ms after the action (never, when undefined), and goes on changing.
+  const settling = async (from?: number) => {
     const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
     let n = 0
-    // every look is a new picture; on a changing screen each shows another page, on a still one the same
-    Object.assign(phone, { pictureLag: 100, fps: 5, frame: async () => Uint8Array.of(n++), gray: async () => screen([], changing ? (n * 40) % 256 : 40) })
     const start = Date.now()
+    // every look is a new picture; on a changing screen each shows another page, on a still one the same
+    Object.assign(phone, { pictureLag: 100, fps: 30, frame: async () => Uint8Array.of(n++ % 256), gray: async () => screen([], from !== undefined && Date.now() - start >= from ? (n * 40) % 256 : 40) })
     await phone.settle(700)
     return Date.now() - start
   }
-  expect(await settling(false)).toBeLessThan(500)
-  expect(await settling(true)).toBeGreaterThanOrEqual(700)
+  expect(await settling()).toBeLessThan(650)
+  expect(await settling(0)).toBeGreaterThanOrEqual(700)
+  // On our test 13 Pro a page sliding in after 0.43 s was caught halfway, and the step was tapped again.
+  expect(await settling(450)).toBeGreaterThanOrEqual(700)
 })

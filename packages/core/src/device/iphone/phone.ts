@@ -16,6 +16,7 @@ import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
+import { findPatch, patchAt, type Patch } from "./dragging.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, differs, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
@@ -217,6 +218,16 @@ function calibrationFailed(when: "run" | "tap" | "command", error: unknown, trie
   const reason = (error as { reason?: unknown } | undefined)?.reason
   stat("calibration_failed", { when, reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error", tries, had_travel: hadTravel })
 }
+/**
+ * A drag's first part, made slowly (thousandths of the screen); a drag farther than DRAG_CHECKED is let go where it
+ * pressed when nothing came along; pointer units off the place that are corrected; how long it waits for a picture,
+ * and before it presses again.
+ */
+const DRAG_FIRST = 15
+const DRAG_CHECKED = 200
+const DRAG_OFF = 12
+const DRAG_LOOK_MS = 300
+const DRAG_AGAIN_MS = 500
 /** The swipes, in `move` units on the phone POINTER was measured on: another phone's travel scales them. */
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const POINTER_UNSEEN =
@@ -440,8 +451,12 @@ function missed(home: Uint8Array, after: Uint8Array, round: number): void {
 
 /** How long `stillPicture` waits at most for the picture to stop changing after `home`, in ms. */
 const HOME_STILL_MS = 800
-/** How long the phone takes to show what an action did, before the picture can show it (with its lag), in ms. */
-const REACT_MS = 100
+/**
+ * How long the phone may take to start showing what an action did, before the picture can show it (with its lag), in
+ * ms. At 100, on our test 13 Pro, "Tap Wi-Fi" in Settings was taken for still at 0.43 s, the page caught sliding in,
+ * and the step tapped again; at 400 the wait for a change is the fixed 0.7 s of before at 5 pictures a second.
+ */
+const REACT_MS = 400
 /** The share of a thumbnail that must differ for the screen to be changing (`settle`): more than the pointer's disc. */
 const SETTLING = 0.005
 
@@ -1100,7 +1115,8 @@ export class IPhone implements Device {
    * that only lights a button, a key typed) took the whole fixed wait before, on our test phone 0.7 s at every step.
    * Its first change can show only after the phone reacted, the picture's lag and the next picture (`least`); after
    * that, still means no picture changed by more than the pointer for as long as a new one would take to come with
-   * the lag (`quiet`). At 5 pictures a second that is 0.4 s for a still screen on a Mac; more pictures a second make it less.
+   * the lag (`quiet`). For a still screen on a Mac that is 0.7 s at 5 pictures a second, as the fixed wait was, and
+   * 0.53 s at 30.
    */
   async settle(most: number, signal?: AbortSignal): Promise<void> {
     const start = Date.now()
@@ -1937,7 +1953,7 @@ export class IPhone implements Device {
       tapConfirmed: (x, y, size, signal, check, box) => this.tapConfirmed(x, y, size, signal, check, box),
       homeFrame: (signal) => this.homeFrame(signal),
       press: (x, y, ms) => this.press(x, y, ms),
-      drag: (x, y, toX, toY, hold) => this.drag(x, y, toX, toY, hold),
+      drag: (x, y, toX, toY, hold, signal, dwell) => this.drag(x, y, toX, toY, hold, signal, dwell),
       swipe: (direction) => this.swipe(direction),
       back: (signal) => this.goBack(undefined, signal),
       home: (signal) => this.home(signal),
@@ -1953,21 +1969,87 @@ export class IPhone implements Device {
   }
 
   /**
-   * The pointer to (x, y), the button held down, then moved to (toX, toY) at the speed `point` is measured at
-   * (no acceleration there: the distance comes out as asked), and let go.
+   * The pointer to (x, y), the button held down, then moved to (toX, toY) and let go after `dwell`. What it pressed
+   * on is followed on the screen (`dragging.ts`), and the pointer is brought onto (toX, toY) from where that is seen:
+   * on our test 13 Pro, the one long move went 5 to 8% short of what the travel says, and an icon was dropped half a
+   * row above the Dock icon it was meant for. Once it is seen that nothing came along (a press on an icon whose
+   * long-press menu was open closes the menu, and the icon stays), the drag is made once more from the start.
    */
-  async drag(x: number, y: number, toX: number, toY: number, hold: number, _signal?: AbortSignal, dwell = 150): Promise<void> {
+  async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell = 150): Promise<void> {
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    const from: [number, number] = [Math.round((x * 1000) / width), Math.round((y * 1000) / height)]
+    const to: [number, number] = [Math.round((toX * 1000) / width), Math.round((toY * 1000) / height)]
+    for (let attempt = 0; ; attempt++) {
+      const there = await this.point(...from)
+      const patch = patchAt(await this.gray(there?.frame ?? (await this.frame())), ...from)
+      if (!(await this.dragOnce(from, to, patch, hold, dwell, signal, attempt === 0))) return
+      logLine(`drag: nothing came along from ${from.join(",")}: pressed again`)
+      await Bun.sleep(DRAG_AGAIN_MS)
+    }
+  }
+
+  /** One drag (`drag`): true when nothing came along and it was let go where it pressed, to be pressed again. */
+  private async dragOnce(from: [number, number], to: [number, number], patch: Patch | undefined, hold: number, dwell: number, signal: AbortSignal | undefined, retry: boolean): Promise<boolean> {
     const [, across, down] = this.travel()
-    await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
+    const units = (a: [number, number], b: [number, number]) => [Math.round(((b[0] - a[0]) * across) / 1000), Math.round(((b[1] - a[1]) * down) / 1000)] as const
+    const part = (share: number): [number, number] => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share]
+    let at = from
+    const moveTo = async (next: [number, number], step: number) => {
+      const [dx, dy] = units(at, next)
+      if (dx || dy) await this.input(`move ${dx} ${dy} ${step}`)
+      at = next
+    }
+    const far = Math.hypot(to[0] - from[0], to[1] - from[1])
+    await this.input("press")
     try {
-      await this.input("press")
       await Bun.sleep(hold)
-      await this.input(`move ${Math.round(((toX - x) * across) / width)} ${Math.round(((toY - y) * down) / height)} 10`)
+      signal?.throwIfAborted()
+      // A small first part slowly, the rest in three parts without a stop: an icon comes up and its menu goes in the
+      // one touch that opened the menu (a longer slow part slid over the menu's buttons instead); and on our test
+      // 13 Pro, an icon held still for a second over the Home Screen on the way made no folder where it was dropped.
+      await moveTo(part(Math.min(1, DRAG_FIRST / Math.max(1, far))), 2)
+      const start = at
+      for (let i = 1; i <= 3; i++) await moveTo([start[0] + ((to[0] - start[0]) * i) / 3, start[1] + ((to[1] - start[1]) * i) / 3], 10)
+      // Over the place, it is looked for: on by what is still off (one long move went 5 to 8% short). Still where it
+      // was pressed, nothing came along: back there before letting go (a page dragged down opens Search).
+      const seen = patch && (await this.follow(patch, to, signal, 3))
+      logLine(`drag: ${seen ? "seen at " + seen.map(Math.round).join(",") : "not seen"} for ${to.join(",")}`)
+      if (seen && Math.hypot(...units(seen, to)) > DRAG_OFF) {
+        at = seen
+        await moveTo(to, 10)
+      }
+      // Not seen there: nothing came along (an icon still in its long-press menu is drawn larger, and is not found
+      // where it was either), and the pointer is back where it pressed before it is let go, whether or not it presses
+      // again. Let go elsewhere, it chooses what it is over: on our test 13 Pro, a long-press menu that stayed open
+      // had the pointer let go over its Remove App, and over Cellular in Settings' menu.
+      if (!seen && patch && far > DRAG_CHECKED) {
+        await moveTo(from, 10)
+        await Bun.sleep(DRAG_LOOK_MS)
+        if (retry) return true
+        logLine(`drag: nothing came along from ${from.join(",")}`)
+        return false
+      }
       await Bun.sleep(dwell)
+      return false
     } finally {
       await this.input("release")
     }
+  }
+
+  /**
+   * Where the patch is near `near` once it stands still: what a drag carries comes after the pointer, and was seen a
+   * third of the way behind it 300 ms after a move. Looked at until two looks agree, `looks` at most.
+   */
+  private async follow(patch: Patch, near: [number, number], signal?: AbortSignal, looks = 6): Promise<[number, number] | undefined> {
+    let last: [number, number] | undefined
+    for (let look = 0; look < looks; look++) {
+      await Bun.sleep(DRAG_LOOK_MS / 2)
+      signal?.throwIfAborted()
+      const seen = findPatch(patch, await this.gray(await this.frame()), ...near, 0.3)
+      if (seen && last && Math.hypot(seen[0] - last[0], seen[1] - last[1]) < 6) return seen
+      last = seen
+    }
+    return last
   }
 
   async swipe(direction: Direction): Promise<void> {
