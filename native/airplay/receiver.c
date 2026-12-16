@@ -434,6 +434,17 @@ static void take_over(HANDLE pipe, unsigned short port) {
 #endif
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    // "--pipe PATH" first: started outside its server (so that it is not in the job of the scheduled task that
+    // started the server), with no input or output of the server's; it waits on the named pipe PATH for the server,
+    // as a kept receiver waits for the next one.
+    int outside = argc > 2 && !strcmp(argv[1], "--pipe");
+    if (outside) {
+        snprintf(keep_path, sizeof keep_path, "%s", argv[2]);
+        keep_seconds = 60;
+        argv[2] = argv[0], argv += 2, argc -= 2;
+    }
+#endif
     if (argc != 7 && argc != 8) return 2;  // name, MAC, key, width, height, fps, optional LAN IPv4
     unsigned char mac[6];
     if (sscanf(argv[2], "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx", &mac[0], &mac[1], &mac[2],
@@ -441,9 +452,14 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa)) return 1;
-    _setmode(_fileno(stdout), _O_BINARY);
-    media = _fdopen(_dup(_fileno(stdout)), "wb");
-    if (!media || !freopen("NUL", "w", stdout)) return 1;
+    if (outside) {
+        media = fopen("NUL", "wb");  // nothing goes anywhere until the server connects (`take_over` says it all again)
+        if (!media) return 1;
+    } else {
+        _setmode(_fileno(stdout), _O_BINARY);
+        media = _fdopen(_dup(_fileno(stdout)), "wb");
+        if (!media || !freopen("NUL", "w", stdout)) return 1;
+    }
 #else
     media = fdopen(dup(STDOUT_FILENO), "wb");
     if (!media || !freopen("/dev/null", "w", stdout)) return 1;

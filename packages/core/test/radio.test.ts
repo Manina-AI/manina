@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Radio } from "../src/device/iphone/radio.ts"
+import { Radio, stopResident } from "../src/device/iphone/radio.ts"
 
 // A stand-in for the helper's `radio`: it writes down every line it is sent, says phones A and B listen, takes
 // every report, and when a window opens says that A (a phone already) and then C paired. A stand-in started while
@@ -221,3 +221,74 @@ done
   expect(sent.false!.map((m) => m.op)).toEqual(["init", "stop"])
   expect(sent.true!.filter((m) => m.op === "unpair")).toEqual([{ op: "unpair", ids: ["A"], why: "pair" }])
 })
+
+test("a helper that stays between servers (Windows) is reached again by the next server, with nothing published anew, and ends once no phone is paired", async () => {
+  // As the Windows helper is with `radio --pipe`: it serves the pipe, says who listens once told the phones, and
+  // stays when its server goes while a phone is paired. It writes down each start and each line.
+  const log = join(dir, "resident-log")
+  writeFileSync(join(dir, "resident-helper"), `#!${process.execPath}
+const { appendFileSync } = require("node:fs")
+const note = (s) => appendFileSync(${JSON.stringify(log)}, s + "\\n")
+note("start")
+let owners = []
+let buffer = ""
+Bun.listen({ unix: process.argv[4], socket: {
+  data(s, d) {
+    buffer += d.toString()
+    const lines = buffer.split("\\n")
+    buffer = lines.pop()
+    for (const line of lines) {
+      const m = JSON.parse(line)
+      note(m.op)
+      if (m.op === "init") (owners = m.owners), s.write(JSON.stringify({ event: "hid", ready: owners }) + "\\n")
+      if (m.op === "owners") owners = m.ids
+      if (m.op === "stop") process.exit(0)
+    }
+  },
+  close() { if (!owners.length) process.exit(0) },
+} })
+`)
+  chmodSync(join(dir, "resident-helper"), 0o755)
+  const config = process.env.MANINA_CONFIG_DIR
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-config-"))
+  try {
+    const host = { helper: "resident-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined, residentRadio: true }
+    const serve = async (owners: string[]) => {
+      const a = new Radio({ host, name: "Manina", owners }).view({ owner: () => "A", paired: () => {} })
+      for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+      return a
+    }
+    // A server, then the next: the helper the first one started answers the second, and is started once.
+    const first = await serve(["A"])
+    expect(first.status.ready).toBe(true)
+    await first.stop()
+    const { pid } = JSON.parse(readFileSync(join(process.env.MANINA_CONFIG_DIR!, "radio.json"), "utf8"))
+    expect(() => process.kill(pid, 0)).not.toThrow()
+    const second = await serve(["A"])
+    expect(second.status.ready).toBe(true)
+    await second.stop()
+    // `manina serve --stop`: it ends.
+    await stopResident()
+    expect(alive(pid)).toBe(false)
+    // The last phone forgotten: it ends with its server.
+    const third = await serve(["A"])
+    const { pid: next } = JSON.parse(readFileSync(join(process.env.MANINA_CONFIG_DIR!, "radio.json"), "utf8"))
+    third.owners([])
+    await third.stop()
+    for (let i = 0; i < 100 && alive(next); i++) await Bun.sleep(20)
+    expect(alive(next)).toBe(false)
+    expect(readFileSync(log, "utf8").trim().split("\n").filter((l) => l !== "state")).toEqual(["start", "init", "init", "stop", "start", "init", "owners"])
+  } finally {
+    if (config === undefined) delete process.env.MANINA_CONFIG_DIR
+    else process.env.MANINA_CONFIG_DIR = config
+  }
+}, 20_000)
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}

@@ -1,4 +1,4 @@
-import { coded, MODES, readConfig, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
+import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
@@ -218,6 +218,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "serve": {
         if (args.includes("--stop")) {
           const stopped = await stopServer()
+          // The Bluetooth helper that stays between servers (Windows) ends too: Manina is stopped.
+          await stopResident()
           out.print({ stopped }, stopped ? "The server has stopped." : "The server is not running.")
           return 0
         }

@@ -12,6 +12,7 @@ export const windows: Host = {
   pictureLag: 250,
   pc: true,
   unpairs: true,
+  residentRadio: true,
 
   /** None: the receiver's own mDNS responder (lib/mdnsd) chooses the interface on Windows. */
   lanAddress: () => undefined,

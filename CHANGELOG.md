@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Windows: the Bluetooth keyboard and pointer stay published while the server restarts, updates or ends when idle,
+  as long as an iPhone is paired: the helper that publishes them stays between servers, and the next server takes it
+  over. Published again, the keyboard left our test iPhone 15 holding the link without listening on it, in about
+  one restart in eight, until Bluetooth was turned off and on on the iPhone. The helper is started outside the job
+  of a scheduled task that starts the server, and so is the AirPlay receiver: a receiver kept through
+  `manina serve --restart` kept the task "running", and the task started no next server. `manina serve --stop`
+  ends the helper too.
 - iPhone: each aim's line in server.log says where its time went: measuring the pointer's travel, going home, the
   move, and each round of looks with its correction ("in 2067 ms: home 610, move 120, looks 450 + 520").
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to

@@ -2,6 +2,8 @@
 // Bluetooth radio and AirPlay receiver. Its radio holds the Bluetooth name, so a new phone never lists this one,
 // and its receiver is a second "Manina" under Screen Mirroring. Found by the processes' command lines.
 
+import { resident } from "./keep.ts"
+
 /** A Manina process that is not this server's. */
 export interface OtherManina {
   pid: number
@@ -107,7 +109,9 @@ function readNow(): string {
 /** Every other Manina running on this computer now (or a few seconds ago). */
 export async function runningManinas(self = process.pid): Promise<OtherManina[]> {
   const text = fresh() ?? (await (pending ??= read().finally(() => (pending = undefined))))
-  return otherManinas(text, self)
+  // This computer's own Bluetooth helper that stays between servers (Windows) is no other Manina's.
+  const radio = resident()?.pid
+  return otherManinas(text, self).filter((o) => o.pid !== radio)
 }
 
 /** The same, listed now rather than a few seconds ago: whether processes that were asked to end have. */

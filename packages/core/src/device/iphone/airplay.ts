@@ -1,4 +1,6 @@
 import type { Socket, Subprocess } from "bun"
+import { randomBytes } from "node:crypto"
+import { launchOutside } from "./keep.ts"
 
 /** What the receiver reports. */
 export type AirPlayEvent =
@@ -35,6 +37,12 @@ export interface AirPlayOptions {
    * mirroring going on in it goes on. When it cannot be reached, `fallback` runs first and a new receiver is started.
    */
   adopt?: { socket: string; pid: number; fallback: () => void }
+  /**
+   * Started outside this server's process (`launchOutside`, Windows), reached on a pipe of its own: a receiver kept
+   * for the next server (`stop(keep)`) is then not in the job of the scheduled task that started this server, which
+   * would stay "running" because of it and start no next server. When that fails, a child of this server's own.
+   */
+  outside?: boolean
 }
 
 /**
@@ -57,11 +65,12 @@ export class AirPlay {
 
   constructor(o: AirPlayOptions) {
     this.onEvent = o.onEvent
-    if (!o.adopt) {
+    if (!o.adopt && !o.outside) {
       this.spawn(o)
       return
     }
-    const { socket, pid, fallback } = o.adopt
+    this.launched = !o.adopt
+    let pid = o.adopt?.pid ?? 0
     this.ended = new Promise<void>((done) => {
       const handlers = {
         open: (s: Socket<undefined>) => {
@@ -76,7 +85,16 @@ export class AirPlay {
       // The receiver opens its socket once it sees its server's input close, a moment after that server went:
       // asked again for up to ADOPT_MS while it runs.
       const attempt = async () => {
-        for (const until = Date.now() + ADOPT_MS; ; await Bun.sleep(100)) {
+        let socket = o.adopt?.socket
+        if (!socket) {
+          const name = `manina-receiver-${randomBytes(6).toString("hex")}`
+          socket = `\\\\.\\pipe\\${name}`
+          const started = await launchOutside(o.program, ["--pipe", socket, ...this.args(o)])
+          if (!started) throw new Error("not started")
+          pid = started
+        }
+        // A receiver just started answers once it announced itself, within seconds.
+        for (const until = Date.now() + (o.adopt ? ADOPT_MS : 15_000); ; await Bun.sleep(100)) {
           try {
             return await Bun.connect({ unix: socket, socket: handlers })
           } catch (error) {
@@ -85,16 +103,20 @@ export class AirPlay {
         }
       }
       attempt().catch(() => {
-        fallback()
+        if (!o.adopt && pid && alive(pid)) process.kill(pid)
+        o.adopt?.fallback()
         this.spawn(o)
         void this.child!.exited.then(() => done())
       })
     })
   }
 
+  private args(o: AirPlayOptions): string[] {
+    return [o.name, o.identity, o.keyFile, String(o.width), String(o.height), String(o.fps), ...(o.lanAddress ? [o.lanAddress] : [])]
+  }
+
   private spawn(o: AirPlayOptions) {
-    const args = [o.name, o.identity, o.keyFile, String(o.width), String(o.height), String(o.fps)]
-    if (o.lanAddress) args.push(o.lanAddress)
+    const args = this.args(o)
     // Detached on Windows: else it is in the job of this server's process, and ends with it, kept or not. It still
     // ends by itself when its input closes and it was not kept.
     const detached = process.platform === "win32"
@@ -103,9 +125,12 @@ export class AirPlay {
     void this.read(this.child)
   }
 
+  /** Started outside this server (`outside`), not taken over from a server before it. */
+  private launched = false
+
   /** Whether this receiver was taken over from a server before this one. */
   get kept(): boolean {
-    return this.adopted !== undefined
+    return this.adopted !== undefined && !this.launched
   }
 
   /** The receiver's pid, once it runs. */

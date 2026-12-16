@@ -642,7 +642,7 @@ export class IPhone implements Device {
     }
     endStaleReceivers(identity)
     this.airStamp = stamp(options.program)
-    return new AirPlay(options)
+    return new AirPlay({ ...options, outside: process.platform === "win32" && process.env.NODE_ENV !== "test" })
   }
 
   /** The receiver stopped: none is announced until the phone pairs again. */

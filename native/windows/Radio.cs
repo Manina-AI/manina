@@ -74,6 +74,9 @@ sealed class Radio
     /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
     Windows.Devices.Radios.Radio? radio;
     bool published;
+    /// Started once (`init`): an `init` from a later server (the helper stays between servers: `radio --pipe`) says
+    /// what there is again, and publishes nothing anew.
+    bool started;
     /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
     readonly SemaphoreSlim advertiseGate = new(1, 1);
     /// First publishings that failed in a row, for the wait before the next; whether one is waiting to be tried.
@@ -82,6 +85,9 @@ sealed class Radio
 
     public async Task Run()
     {
+        // Served on a pipe, the helper stays between servers while a phone is paired; no window stays open then.
+        Program.Stays = () => { lock (gate) return owners.Count > 0; };
+        Program.Detached = () => { lock (gate) accepting = false; };
         await foreach (var m in Program.InputLines())
         {
             try { await Input(m); }
@@ -820,6 +826,20 @@ sealed class Radio
                     owners = new(list, StringComparer.OrdinalIgnoreCase);
                     foreach (var d in m["denied"]?.AsArray() ?? []) denied.Add((string)d!);
                     accepting = (bool?)m["accepting"] == true;
+                    if (started)
+                    {
+                        // A later server: the keyboard stayed published and advertised, and the iPhones kept listening
+                        // to it (published again, an iPhone could keep the link without listening on it: reproduced on
+                        // our test PC and iPhone 15). Said again for the new server, with nothing published anew.
+                        LetGo();
+                        Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
+                        if (published && hidProvider?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started)
+                            Program.Emit(new JsonObject { ["event"] = "advertising" });
+                        ReachPhones();
+                        ReportState(always: true);
+                        break;
+                    }
+                    started = true;
                 }
                 await Start(); // reaches the phones once advertising
                 break;

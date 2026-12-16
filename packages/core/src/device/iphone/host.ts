@@ -33,6 +33,13 @@ export interface Host {
    * a phone that does not listen, and when the phone is forgotten. A Mac has none to remove.
    */
   unpairs?: boolean
+  /**
+   * The Bluetooth helper stays between servers (`radio --pipe`): the keyboard and pointer stay published while the
+   * server restarts, updates or ends when idle, and the next server reaches the helper there is. On Windows a
+   * keyboard published again could leave the iPhone holding the link without listening on it, until Bluetooth was
+   * turned off and on on the iPhone (reproduced on our test PC and iPhone 15). A Mac's helper ends with its server.
+   */
+  residentRadio?: boolean
   /** This computer's IPv4 address on the local network (Wi-Fi or Ethernet, not a VPN). */
   lanAddress(): string | undefined
   /**

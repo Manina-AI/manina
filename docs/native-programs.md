@@ -29,6 +29,20 @@ The computer as a Bluetooth LE keyboard and pointer (HID over GATT) for its iPho
 (a computer has one Bluetooth address, so two could not both advertise), and each report is addressed to one
 phone. Runs for as long as the server holds an iPhone. One JSON object per line each way.
 
+**`radio --pipe NAME`** (Windows, `Host.residentRadio`): the same lines on the named pipe `\\.\pipe\NAME` instead
+of stdin and stdout, which only this user can open, from this computer only, one server at a time. The helper stays
+between servers while a phone is paired: the server that goes (a restart, an update that did not change the helper,
+an idle end, a crash) lets go of the pipe, the keyboard and pointer stay published, and the next server connects and
+says `init` again, which publishes nothing anew and is answered with `radio`, `advertising` and `hid` as they are.
+Published again, the keyboard could leave the iPhone holding the link without listening on it until Bluetooth was
+turned off and on on the iPhone (reproduced on our test PC and iPhone 15). With no owner when its server goes, it
+ends; a pairing window does not stay open between servers. Nobody connecting within a minute of its start, it ends.
+Its log lines come as `log` events (those said between servers, the latest 500, to the next one). The server starts
+it through WMI (`launchOutside` in `keep.ts`): a process the server starts is in the job of the scheduled task that
+started the server, and the task stays "running" while any process of its job does, so `schtasks /Run` would start
+no next server. `radio.json` in the config dir says its pid, pipe and the SHA-256 of its program; a server of another
+build sends it `stop` and starts its own, and `manina serve --stop` ends it.
+
 **In:**
 
 | Line | Meaning |
@@ -86,6 +100,7 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"bond","id":ID,"removed":B,"status":S}` | Windows only: the PC held its own pairing with a phone that did not listen, and removed it (or could not: `status` says why). Windows keeps a pairing the iPhone has lost, and then drops the iPhone's new pairing request without a word, so the phone could never pair again. Said after `unpair` with `pair`, and by the helper itself when an owner links and drops three times without listening. |
 | `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. |
 | `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |
+| `{"event":"log","line":S}` | `radio --pipe` only: a line for the server's log (its stderr is the server's otherwise). |
 
 What it must enforce itself: a report goes only to the device it is addressed to, and only when that device is
 bonded, listening, an owner (or any, while accepting) and not denied. A phone that reads a report characteristic
@@ -174,7 +189,7 @@ over 30 seconds stops the helper, and the next read starts another. One that end
 
 ## The receiver
 
-`receiver NAME IDENTITY KEYFILE WIDTH HEIGHT FPS [LAN_IPV4]`
+`receiver [--pipe PATH] NAME IDENTITY KEYFILE WIDTH HEIGHT FPS [LAN_IPV4]`
 
 The AirPlay mirroring receiver, one for each iPhone: the first is `Manina` with `airplay.pem`, another `Manina
 NAME` with `airplay-NAME.pem`, each with its own identity. `NAME` is shown under Screen Mirroring; `IDENTITY` is a
@@ -199,7 +214,7 @@ make it as an iPhone pairs, or connects over Bluetooth without mirroring).
 | `owner any` | The next IPv4 sender from a private (10, 172.16–31, 192.168) or link-local (169.254) address becomes the owner, the only IPv4 sender admitted from then on, and `P` reports it. A link-local IPv6 sender that connects meanwhile does not become the owner. |
 | `owner 127.0.0.1` | Admit no IPv4 sender but this computer itself. A sender with a link-local IPv6 address is still admitted (below). |
 | `display W H FPS` | The size and rate offered to the next mirroring session. |
-| `keep SECONDS PATH` | When the input closes, do not end; wait up to `SECONDS` (1 to 120) for the next server on `PATH` (the rest of the line): on a Mac a Unix socket made only for this user, on Windows a named pipe `\\.\pipe\NAME` that only this user can open, from this computer only. Nobody comes, and it ends as if its input closed. On a Mac it also leaves the server's process group; on Windows the server starts it detached, out of the server's job. |
+| `keep SECONDS PATH` | When the input closes, do not end; wait up to `SECONDS` (1 to 120) for the next server on `PATH` (the rest of the line): on a Mac a Unix socket made only for this user, on Windows a named pipe `\\.\pipe\NAME` that only this user can open, from this computer only. Nobody comes, and it ends as if its input closed. On a Mac it also leaves the server's process group. |
 
 **Out:** binary events: a type byte, the payload's length (4 bytes, little-endian), a number (4 bytes,
 little-endian), the payload.
@@ -223,6 +238,12 @@ and last `R` with the port it has listened on all along. The server that went wr
 config dir (pid, socket, and the receiver program's path and SHA-256 when it started); the next one takes the
 receiver over only when its own receiver program is the same build (so also after an update that did not change it),
 and ends it otherwise (`packages/core/src/device/iphone/keep.ts`).
+
+**`--pipe PATH`** (Windows): started outside the server, through WMI as the helper's `radio --pipe` is, so that a
+receiver kept through `manina serve --restart` is not in the job of the scheduled task that started the server (the
+task would stay "running", and start no next server). It has no input or output of the server's: it waits up to a
+minute on the named pipe `PATH` for the server, as if kept, and is taken over by it. When that fails, the server
+starts it as its own child, as before.
 
 The owner is an IPv4 address and is checked for IPv4 senders only. A sender whose source address is link-local
 IPv6 is admitted whatever the owner is (`manina_peer_allowed`): that is how a phone on a cable to the computer

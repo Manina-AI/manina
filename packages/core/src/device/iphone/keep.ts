@@ -81,20 +81,81 @@ export function keptReceiver(identity: string, program: string): { kept?: Kept; 
   return kept.sha256 === stamp(program)?.sha256 ? { kept } : { replaced: true }
 }
 
-/** The pids of the receivers kept waiting for the next server now. */
+/**
+ * The Bluetooth helper that stays between servers (Windows, `Host.residentRadio`): the keyboard and pointer stay
+ * published while a server restarts, updates or ends when idle, so an iPhone listening to them never sees them go
+ * and come back. Published again, the iPhone could keep the link without listening on it (reproduced on our test PC
+ * and iPhone 15). It serves a pipe; this note says where, for the next server.
+ */
+export interface Resident {
+  pid: number
+  /** The pipe the next server connects to: `\\.\pipe\NAME` on Windows, a Unix socket elsewhere (tests). */
+  socket: string
+  /** What its program's file held when it started: another build is ended and started anew. */
+  sha256: string
+}
+
+const residentFile = () => join(configDir(), "radio.json")
+
+export function noteResident(resident: Resident): void {
+  writePrivate(residentFile(), JSON.stringify(resident))
+}
+
+/** The Bluetooth helper that stays between servers, when it runs. */
+export function resident(): Resident | undefined {
+  try {
+    const found = JSON.parse(readFileSync(residentFile(), "utf8")) as Resident
+    return running(found.pid) ? found : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function forgetResident(): void {
+  rmSync(residentFile(), { force: true })
+}
+
+/** The pids of the receivers kept waiting for the next server now, and of the Bluetooth helper that stays between servers. */
 export function keptPids(): number[] {
+  const radio = resident()?.pid
   let files: string[]
   try {
     files = readdirSync(configDir()).filter((f) => /^kept-[0-9a-f]{12}\.json$/.test(f))
   } catch {
-    return []
+    return radio ? [radio] : []
   }
-  return files.flatMap((f) => {
+  return [...(radio ? [radio] : []), ...files.flatMap((f) => {
     try {
       const kept = JSON.parse(readFileSync(join(configDir(), f), "utf8")) as Kept
       return kept.until > Date.now() && running(kept.pid) ? [kept.pid] : []
     } catch {
       return []
     }
-  })
+  })]
+}
+
+/**
+ * Start a process that may outlive this server (it serves a pipe, not stdin and stdout), and say its pid. On Windows
+ * through WMI: a process the server starts is in the job of the scheduled task that started the server (when one
+ * did), and the task is "running" while any process of its job is, so `schtasks /Run` would start no server after
+ * this one while it runs; the job cannot be left (CREATE_BREAKAWAY_FROM_JOB is refused), and a process WMI starts is
+ * not in it (tried on our test PC). Elsewhere, and when WMI fails, detached.
+ */
+export async function launchOutside(program: string, args: string[]): Promise<number | undefined> {
+  if (process.platform === "win32") {
+    const line = [program, ...args].map((a) => `"${a}"`).join(" ").replaceAll("'", "''")
+    const script = `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='${line}'}; if ($r.ReturnValue -eq 0) { $r.ProcessId }`
+    try {
+      const child = Bun.spawn(["powershell", "-NoProfile", "-Command", script], { stdout: "pipe", stderr: "ignore", windowsHide: true })
+      const pid = Number((await new Response(child.stdout).text()).trim())
+      if (pid > 0) return pid
+    } catch {}
+  }
+  try {
+    const child = Bun.spawn([program, ...args], { stdio: ["ignore", "ignore", "ignore"], detached: true, windowsHide: true })
+    child.unref()
+    return child.pid
+  } catch {
+    return undefined
+  }
 }

@@ -1,7 +1,146 @@
-import type { Subprocess } from "bun"
+import type { Socket } from "bun"
+import { randomBytes } from "node:crypto"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { nativePath, THIS_COMPUTER, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
+import { forgetResident, launchOutside, noteResident, resident, stamp } from "./keep.ts"
 import { coded } from "../../stats.ts"
+
+/**
+ * The helper as this server talks to it: its own child on stdin and stdout, or one that stays between servers
+ * (`Host.residentRadio`) on its pipe. Lines in, lines out.
+ */
+interface Helper {
+  write(line: string): void
+  /** This server lets go of it: a child ends, one that stays waits for the next server. */
+  end(): void
+  output: ReadableStream<Uint8Array>
+  /** It ended, or (one that stays) this server is no longer connected to it. */
+  exited: Promise<unknown>
+  kill(): void
+  pid?: number
+}
+
+function spawned(program: string): Helper {
+  const child = Bun.spawn([program, "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
+  return {
+    write: (line) => (child.stdin.write(line), child.stdin.flush()),
+    end: () => child.stdin.end(),
+    output: child.stdout,
+    exited: child.exited,
+    kill: () => child.kill(),
+    pid: child.pid,
+  }
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const kill = (pid: number) => {
+  try {
+    process.kill(pid)
+  } catch {}
+}
+
+/** How long a server tries to reach the helper on its pipe: one that stays answers at once, a new one within seconds (ms). */
+const REACH_MS = 3_000
+const START_MS = 15_000
+
+/** The helper's pipe, reached while it runs, for `ms` at most. */
+async function reach(socket: string, pid: number, ms: number, push: (chunk: Uint8Array) => void, closed: () => void): Promise<Socket<undefined> | undefined> {
+  for (const until = Date.now() + ms; alive(pid); await Bun.sleep(100)) {
+    try {
+      return await Bun.connect({ unix: socket, socket: { data: (_s, chunk) => push(chunk), close: closed, error: () => {} } })
+    } catch {
+      if (Date.now() >= until) return undefined
+    }
+  }
+  return undefined
+}
+
+/**
+ * End the helper that stays between servers, when one runs (`manina serve --stop`: Manina is stopped, and this
+ * computer is no longer a keyboard and pointer).
+ */
+export async function stopResident(): Promise<void> {
+  const there = resident()
+  if (!there) return
+  const s = await reach(there.socket, there.pid, REACH_MS, () => {}, () => {})
+  s?.write(JSON.stringify({ op: "stop" }) + "\n")
+  for (let i = 0; i < 20 && alive(there.pid); i++) await Bun.sleep(100)
+  kill(there.pid)
+  forgetResident()
+}
+
+/**
+ * The helper that stays between servers (`Host.residentRadio`): the one there is when it is this build, else a new
+ * one (another build is told to stop first). One that cannot be reached is replaced by a child of this server's own,
+ * as on a Mac. Lines written meanwhile go to whichever it turns out to be. Its log lines come as `log` events.
+ */
+function residentHelper(program: string): Helper {
+  let to: { write(line: string): unknown; end(): unknown } | undefined
+  const waiting: string[] = []
+  let push!: (chunk: Uint8Array) => void, close!: () => void
+  const output = new ReadableStream<Uint8Array>({ start: (c) => ((push = (chunk) => c.enqueue(chunk)), (close = () => { try { c.close() } catch {} })) })
+  let ended!: () => void
+  const exited = new Promise<void>((done) => (ended = done))
+  const closed = () => (close(), ended())
+  const helper: Helper = {
+    write: (line) => (to ? to.write(line) : waiting.push(line), undefined),
+    end: () => to?.end(),
+    output,
+    exited,
+    kill: () => helper.pid && kill(helper.pid),
+  }
+  void (async () => {
+    const sha256 = stamp(program)?.sha256 ?? ""
+    const there = resident()
+    if (there) {
+      // Not this build's, or not answering (it serves one server at a time): ended, and one of this build started.
+      const quiet = () => {}
+      const s = await reach(there.socket, there.pid, REACH_MS, there.sha256 === sha256 ? push : quiet, there.sha256 === sha256 ? closed : quiet)
+      if (s && there.sha256 === sha256) {
+        to = s
+        helper.pid = there.pid
+      } else {
+        s?.write(JSON.stringify({ op: "stop" }) + "\n")
+        for (let i = 0; i < 20 && alive(there.pid); i++) await Bun.sleep(100)
+        kill(there.pid)
+        forgetResident()
+      }
+    }
+    if (!to) {
+      const name = `manina-radio-${randomBytes(6).toString("hex")}`
+      const socket = process.platform === "win32" ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`)
+      const pid = await launchOutside(program, ["radio", "--pipe", process.platform === "win32" ? name : socket])
+      const s = pid ? await reach(socket, pid, START_MS, push, closed) : undefined
+      if (s && pid) {
+        noteResident({ pid, socket, sha256 })
+        to = s
+        helper.pid = pid
+      } else {
+        if (pid) kill(pid)
+        const own = spawned(program)
+        to = { write: own.write, end: own.end }
+        helper.pid = own.pid
+        void own.exited.then(ended)
+        void (async () => {
+          for await (const chunk of own.output) push(chunk)
+          close()
+        })()
+      }
+    }
+    for (const line of waiting.splice(0)) to.write(line)
+  })()
+  return helper
+}
 
 /** How long a report waits for a phone that stopped listening a moment ago to listen again, in ms. */
 export const LINK_BACK_MS = 8_000
@@ -72,7 +211,7 @@ const CONTACT = /pairing|subscri|forgotten|reached the iPhone/i
  */
 export class Radio {
   private static one?: Radio
-  private child: Subprocess<"pipe", "pipe", "inherit">
+  private child: Helper
   private unfollow?: () => void
   private poll: ReturnType<typeof setInterval>
   private ticket = 0
@@ -134,11 +273,15 @@ export class Radio {
     this.poll = setInterval(() => this.send({ op: "state" }), 1000)
   }
 
-  /** Start the helper, and read what it says. */
-  private spawn(denied: string[]): Subprocess<"pipe", "pipe", "inherit"> {
+  /**
+   * Start the helper, and read what it says. Where it stays between servers (`Host.residentRadio`), the one a server
+   * before this one left is reached instead: its keyboard stayed published, and the phones listening to it go on.
+   */
+  private spawn(denied: string[]): Helper {
     this.denied = [...denied]
     this.spawnedAt = Date.now()
-    const child = (this.child = Bun.spawn([nativePath(this.o.host.helper), "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true }))
+    const program = nativePath(this.o.host.helper)
+    const child = (this.child = this.o.host.residentRadio ? residentHelper(program) : spawned(program))
     // `owner` for a helper from before there could be several phones, which knows that alone.
     this.send({ op: "init", name: this.o.name, owners: this.owners, owner: this.owners.length === 1 ? this.owners[0] : null, accepting: Boolean(this.accepting), denied })
     void this.read(child)
@@ -152,9 +295,7 @@ export class Radio {
   static async restart(owners: string[], denied: string[]): Promise<void> {
     const radio = Radio.one
     if (!radio) return
-    const old = radio.child
-    radio.send({ op: "stop" })
-    if ((await Promise.race([old.exited, Bun.sleep(2000).then(() => undefined)])) === undefined) old.kill()
+    await radio.end({ op: "stop" })
     radio.owners = [...owners]
     radio.offered = []
     radio.stages.clear()
@@ -163,17 +304,31 @@ export class Radio {
     radio.spawn(denied)
   }
 
+  /**
+   * Let the helper go: with `stop` it ends, else it ends with its input, or (one that stays between servers) waits
+   * for the next server. One that does not end within 2 s is ended.
+   */
+  private async end(stop?: { op: "stop" }): Promise<void> {
+    const child = this.child
+    if (stop) this.send(stop)
+    child.end()
+    if ((await Promise.race([child.exited.then(() => true), Bun.sleep(2000).then(() => false)])) === false) child.kill()
+    // One that stays is let go of before it ends: what has to be gone is the process.
+    for (let i = 0; stop && child.pid && alive(child.pid) && i < 20; i++) await Bun.sleep(100)
+    if (stop && child.pid && alive(child.pid)) child.kill()
+  }
+
   private send(message: object) {
     try {
-      this.child.stdin.write(JSON.stringify(message) + "\n")
-      this.child.stdin.flush()
+      this.child.write(JSON.stringify(message) + "\n")
     } catch {}
   }
 
-  private async read(child: Subprocess<"pipe", "pipe", "inherit">) {
+  private async read(child: Helper) {
     let buffer = ""
-    for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
-      buffer += chunk
+    const text = new TextDecoder()
+    for await (const chunk of child.output) {
+      buffer += text.decode(chunk, { stream: true })
       for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
         let m: any
         try {
@@ -181,7 +336,8 @@ export class Radio {
         } catch {
           continue
         }
-        if (m.event === "radio") {
+        if (m.event === "log") process.stderr.write(`${m.line}\n`)
+        else if (m.event === "radio") {
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
         } else if (m.event === "advertising") this.status.advertising = true
@@ -383,13 +539,16 @@ export class Radio {
     await this.stop()
   }
 
+  /**
+   * The helper ends; one that stays between servers (`Host.residentRadio`) is let go of instead, and stays while a
+   * phone is paired (it ends by itself when none is): the server restarts, updates or ends when idle without the
+   * keyboard and pointer going and coming back.
+   */
   async stop(): Promise<void> {
     this.stopped = true
     clearInterval(this.poll)
     this.unfollow?.()
-    this.send({ op: "stop" })
-    const gone = await Promise.race([this.child.exited, Bun.sleep(2000).then(() => undefined)])
-    if (gone === undefined) this.child.kill()
+    await this.end(this.o.host.residentRadio ? undefined : { op: "stop" })
   }
 }
 
