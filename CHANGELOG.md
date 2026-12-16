@@ -763,6 +763,11 @@
   the PC. Reproduced on our test PC with an iPhone 15 that held the link without listening to the keyboard: `pair`
   removed the pairing, the link dropped at once and the iPhone still listed the PC under My Devices. A phone that has
   lost the pairing links and drops without listening, and that pairing is still removed as before.
+- Windows: an iPhone that holds the Bluetooth link to the PC without listening to the keyboard is said so after 20 s,
+  with the one step that brings it back (Settings > Bluetooth off and on, on the iPhone), instead of "reaching the
+  iPhone" for as long as it lasts. On our test PC with an iPhone 15, the iPhone was the link's central and ignored the
+  PC's "service changed" as coming from a device it did not know, across six server restarts. Nothing on the PC drops
+  that link short of removing the pairing.
 
 - The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
   six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day

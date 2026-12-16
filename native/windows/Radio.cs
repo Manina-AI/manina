@@ -82,6 +82,14 @@ sealed class Radio
     readonly Dictionary<string, DateTime> reachAfter = new(StringComparer.OrdinalIgnoreCase);
     /// Phones whose classic Bluetooth pairing with this PC was looked for, once each while the helper runs.
     readonly HashSet<string> classicChecked = new(StringComparer.OrdinalIgnoreCase);
+    /// Since when each owner's link has been up without the phone listening; when the phone last asked anything
+    /// (read, wrote, subscribed); and the owners told about a link they hold but do not use (`Unused`).
+    readonly Dictionary<string, DateTime> upUnheard = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, DateTime> heard = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> unusedSaid = new(StringComparer.OrdinalIgnoreCase);
+    /// How long a phone may hold the link without asking anything before it is said to hold one it does not use. On
+    /// our test PC an iPhone that uses the link reads within a second of it coming up or of the helper publishing.
+    static readonly TimeSpan UnusedAfter = TimeSpan.FromSeconds(20);
     string? lastReady;
     /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
     Windows.Devices.Radios.Radio? radio;
@@ -286,6 +294,33 @@ sealed class Radio
             _ = Unpair(id, "unbonded");
         }
     }
+
+    /// An owner whose link has been up UnusedAfter, published to, without the phone asking anything on it: the iPhone
+    /// holds a link its keyboard host does not use. Reproduced on our test PC and iPhone 15: the iPhone was the link's
+    /// central, its log said the PC's "service changed" came "for an unknown device" and it ignored it, across helper
+    /// restarts, until Bluetooth was turned off and on on the iPhone. Nothing this side drops that link but removing
+    /// the pairing (the helper ending, the device disabled, a new advertisement do not), which would leave the iPhone
+    /// with a pairing Windows no longer has: the person is told the one step that works, once per link.
+    void LookForUnused()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var id in owners)
+        {
+            var up = published && devices.TryGetValue(id, out var d) && d.ConnectionStatus == BluetoothConnectionStatus.Connected
+                && Subscriptions(id).Count == 0;
+            if (!up) { upUnheard.Remove(id); unusedSaid.Remove(id); continue; }
+            if (!upUnheard.TryGetValue(id, out var since)) { upUnheard[id] = now; continue; }
+            if (heard.TryGetValue(id, out var asked) && asked >= since) { upUnheard[id] = now; continue; }
+            if (now - since < UnusedAfter || !unusedSaid.Add(id)) continue;
+            Program.Log($"{Short(id)} holds the link {(int)(now - since).TotalSeconds} s without asking anything on it");
+            Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unused, ["id"] = id });
+        }
+    }
+
+    /// What the person does when the iPhone holds the link without using it (`LookForUnused`).
+    static readonly string Unused =
+        $"the iPhone holds the Bluetooth link to {Environment.MachineName} but does not use it as a keyboard and pointer (it stays so by itself). " +
+        $"On the iPhone: Settings > Bluetooth, turn Bluetooth off, then on again; {Environment.MachineName} stays paired and connects again";
 
     /**
      * Remove Windows' own LE pairing with a phone. When the iPhone has lost its pairing and Windows still holds one,
@@ -776,6 +811,7 @@ sealed class Radio
             {
                 using var deferral = args.GetDeferral();
                 var id = args.Session.DeviceId.Id;
+                lock (gate) heard[id] = DateTime.UtcNow;
                 var request = await args.GetRequestAsync();
                 if (request == null) return;
                 // A phone not paired yet, while a window is open: this side asks it to pair now, and the answer waits
@@ -809,6 +845,7 @@ sealed class Radio
             {
                 using var deferral = args.GetDeferral();
                 var id = args.Session.DeviceId.Id;
+                lock (gate) heard[id] = DateTime.UtcNow;
                 var request = await args.GetRequestAsync();
                 if (request == null) return;
                 CryptographicBuffer.CopyToByteArray(request.Value, out byte[] v);
@@ -835,6 +872,7 @@ sealed class Radio
         {
             foreach (var id in ids)
             {
+                heard[id] = DateTime.UtcNow;
                 if (!subscribedAt.ContainsKey(id) || !seen.Contains(id)) subscribedAt[id] = DateTime.UtcNow;
                 RequestPairing(id);
             }
@@ -922,6 +960,7 @@ sealed class Radio
                     ReachPhones();
                     foreach (var id in seen.ToList()) RequestPairing(id);
                     ReportState(always: true);
+                    LookForUnused();
                 }
                 break;
             case "unpair":
