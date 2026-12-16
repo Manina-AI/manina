@@ -285,9 +285,9 @@ export class Client {
       if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
       throw error
     }
-    // `server_ms`, optional: the time the planner's server says it spent on this answer, so that a slow step can be
-    // told apart into the network and the model. Answers without it are read as before.
-    if (typeof out?.server_ms === "number" && Number.isFinite(out.server_ms) && out.server_ms >= 0) served?.(Math.round(out.server_ms))
+    // `latencyMs`: the time the planner's server says the model took on this answer, so that a slow step can be told
+    // apart into the network and the model. Answers without it are read as before.
+    if (typeof out?.latencyMs === "number" && Number.isFinite(out.latencyMs) && out.latencyMs >= 0) served?.(Math.round(out.latencyMs))
     if (ask.kind === "type") return out.text ?? ""
     if (ask.kind === "open") return out.app ?? ""
     const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")
