@@ -9,7 +9,10 @@
   `skydive send "TEXT"` says more to the session, `skydive stop` (or Ctrl-C) stops it. Experimental: Skydive's
   interface is not a published one and is open only to some accounts. It is a command of its own: `run`, `find`
   and the MCP tools use Manina's models as before. Nothing has to be installed for it: the video is encoded and
-  sent by the server itself. Tried so far against a stand-in for the service only ([skydive.md](docs/skydive.md)).
+  sent by the server itself. `skydive check` says whose sign-in a session would use, and starts nothing. On our
+  test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
+  found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
+  yet ([skydive.md](docs/skydive.md)).
 - MCP: a run that ended needs or max_steps is answered as a run, not as an error, so its picture reaches the agent.
   Claude Code drops the pictures of an error: the answer said the picture followed, none came, and the agent asked
   `screen` for it and went on tapping at x, y. On our test iPhone 13 Pro and Android phone, a Claude Code agent with

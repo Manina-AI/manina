@@ -100,8 +100,17 @@ sessions going on. The shapes are in `packages/contracts/src/skydive.ts`.
 
 ## Tried, and not
 
-- Tried on a Mac against a stand-in for the service (an answering WebRTC peer on the same computer): the session
-  opens, the video arrives there as H.264 that decodes, each frame with its time, a click sent down is tapped at
-  the right place of the phone's frame, and the session ends when told. The frame times are the same bytes an
-  earlier client in Python wrote, which Skydive drove an iPhone through.
-- Not yet tried from this code: the service itself, a real iPhone or Android phone, Windows.
+- Tried on our test Mac with an iPhone 13 Pro, against the service, on the Codex CLI's sign-in. Five tasks, all
+  done: "Open Settings" (2 actions, 17 s); "Open Calculator and compute 12+34" (11 actions, 34 s: it typed the
+  digits on the keyboard, tapped one wrong place and deleted what that put in); a search in Safari (8 actions, 32 s:
+  it searched a second time by typing the search's whole address); Settings scrolled down to Privacy & Security (3
+  actions, 19 s); and a task stopped half-way from another terminal (stopped in about 0.5 s, and `manina screen` and
+  a run had the phone at once). A tap took 1 to 1.4 s. Every session opened and every click landed on its place; a
+  command was dropped for a screen that had moved on 0 to 2 times a task, and none was made twice. One request in six
+  to open a session got no answer in 15 s through that Mac's proxy, and the next one did at once: it is now sent
+  again once.
+- Tried on a Mac against a stand-in for the service (an answering WebRTC peer on the same computer), which the
+  tests still do: the session opens, the video arrives there as H.264 that decodes, each frame with its time, a
+  click sent down is tapped at the right place of the phone's frame, and the session ends when told.
+- Not yet tried: Android, an iPhone from a Windows PC, and Manina's own `openai-codex` sign-in in place of the
+  Codex CLI's.
