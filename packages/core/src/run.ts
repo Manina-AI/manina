@@ -989,6 +989,8 @@ class Loop {
     try {
       const started = Date.now()
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
+      // The sign-in and the connection to the model made ready while the phone goes Home.
+      this.brain.actor.warm?.()
       await this.fromHome()
       const ready = await this.calibrated()
       for (let n = 1; ready; n++) {

@@ -4,6 +4,13 @@
 
 - iPhone: each aim's line in server.log says where its time went: measuring the pointer's travel, going home, the
   move, and each round of looks with its correction ("in 2067 ms: home 610, move 120, looks 450 + 520").
+- The model's calls (find, tap by text, a run's steps and plans) are faster. The server keeps one connection to
+  Manina open (a WebSocket, opened when it starts and kept while it is used), so no call waits for a new connection:
+  from our test Mac a new one took 0.7-3.4 s, once 15.7 s, before the model's 0.25 s. Where the socket is not
+  there or fails, the call goes over HTTP as before (`MANINA_MODEL_SOCKET=0` keeps it off). The screen is sent as a
+  JPEG of quality 75 (80 for a landscape screen) instead of 85, 23% smaller, and found the same element for 24 of 24
+  targets on our test screens; a landscape screen (a computer, a phone turned) is sent at up to 960 x 540 instead of
+  540 wide. On our test Mac a find took 1.57 s in the middle of 15 against 2.53 s, 3.2 s at most against 11 s.
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the

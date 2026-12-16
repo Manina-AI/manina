@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
+import { Client, configDir, keepModelSocket, logTime, readConfig, runningManinas, Session, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp, type AppOptions } from "./app.ts"
@@ -145,6 +145,11 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   rotating.unref()
   console.error(`${logTime()} manina ${VERSION} (${process.platform} ${process.arch}) serving on http://127.0.0.1:${server.port}`)
   phones.startPaired()
+  // The model's socket is kept by this server, and opened now: the first find or run does not wait for a connection.
+  keepModelSocket()
+  try {
+    new Client(Session.load()).warm()
+  } catch {}
   const scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
   const watch = setInterval(() => {
