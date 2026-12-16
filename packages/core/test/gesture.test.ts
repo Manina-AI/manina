@@ -136,3 +136,14 @@ test("the model's own LONG_PRESS with only a place is pressed there, not tapped"
   expect(did[0]).toMatch(new RegExp(`^press \\d+ \\d+ ${PRESS_MS}$`))
   expect(did.some((d) => d.startsWith("tap"))).toBe(false)
 })
+
+test("after a long press the actor is shown only the plan's lines after it", async () => {
+  const { device } = phone()
+  const shown: string[] = []
+  const script = [answer({ step_text: 'Long press "Messages"', point: { x: 100, y: 200 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), script.shift()!), locate: async () => ({ point: { x: 270, y: 585 }, on_screen: true, present_prob: 0.9 }) }
+  const planner = { id: "p", sees: true, plan: async ({ ask }: { ask: { kind: string } }) => (ask.kind === "plan" ? '1. Long press "Messages"\n2. Tap "Edit Home Screen"' : "DONE") }
+  await run({ actor, planner }, device, { goal: "Group my messaging apps", maxSteps: 4 })
+  expect(shown[0]).toContain("Long press")
+  expect(shown[1]).toBe('1. Tap "Edit Home Screen"')
+})

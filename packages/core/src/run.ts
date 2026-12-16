@@ -1704,7 +1704,13 @@ class Loop {
       this.record({ action: "press", ...step.at })
       gestured = true
     }
-    if (gestured) this.gesturedLine = { plan: shown.plan, no }
+    if (gestured) {
+      this.gesturedLine = { plan: shown.plan, no }
+      // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
+      // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
+      const rest = this.own || shown !== this.plan || at < 0 ? [] : lines.slice(at + 1)
+      if (rest.length) this.plan = Object.freeze({ plan: formatPlan(rest), written: Object.freeze(shown.written.slice(at + 1)), risks: Object.freeze(shown.risks.slice(at + 1)) })
+    }
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
