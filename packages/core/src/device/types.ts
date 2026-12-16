@@ -49,6 +49,8 @@ export interface Device {
    * found on the screen to be corrected, and was still off when correcting gave up.
    */
   readonly aim?: { readonly corrections: number; readonly notFound: number; readonly gaveUp: number; readonly nowhere: number }
+  /** iPhone, since the phone was started: the ms spent bringing the pointer to places and looking for it there (a step's `aim_ms`). */
+  readonly aimMs?: number
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
@@ -110,8 +112,8 @@ export interface Device {
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
   /**
-   * Android with a live stream: waits until the screen has stopped changing after an action, at most `most` ms.
-   * Without it the run waits `most` ms.
+   * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen has stopped changing
+   * after an action, at most `most` ms. Without it the run waits `most` ms.
    */
   settle?(most: number, signal?: AbortSignal): Promise<void>
   /** Android: the text on the screen as the phone itself lists it, for a computer that cannot read a picture. */

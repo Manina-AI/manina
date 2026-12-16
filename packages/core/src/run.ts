@@ -153,6 +153,11 @@ function median(values: number[]): number {
 
 /** What the loop does to the phone; the time it takes is the run's time on the phone. */
 const ACTIONS = new Set(["tap", "swipe", "back", "home", "type", "open"])
+/** What else the phone does for a step: timed for the step's own record (`aim_ms`, `do_ms`), not counted in `phone_ms`. */
+const TIMED = new Set([...ACTIONS, "press", "drag", "pressKey", "paste"])
+
+/** A step's times measured while it goes, and its settle after it: written into the step where each was measured. */
+type Timing = Pick<Step, "aim_ms" | "do_ms" | "settle_ms" | "check_ms" | "replan_ms" | "planner_server_ms">
 
 /** The part of a step that was going on, and what failed when nothing says more. */
 const PHASES = {
@@ -776,6 +781,11 @@ class Loop {
   private lastTap?: { x: number; y: number }
   /** The last taps in a row (none between them), each with the plan step it was for and whether it was unsure. */
   private taps: { x: number; y: number; step: string; low: boolean }[] = []
+  /**
+   * Times measured in this step, by kind. Once the step is recorded it is the step itself, so the settle after it is
+   * written into it (a slow step on our test phone was told apart into the model, the pointer and the waits).
+   */
+  private timing: Timing = {}
   /** Taps in a row each at a confidence under LOW_CONFIDENCE. */
   private lowTaps = 0
   /** Steps in a row the actor was guessing on a screen that stayed the same. */
@@ -883,20 +893,27 @@ class Loop {
       get: (target, key) => {
         const value = Reflect.get(target, key, target)
         if (typeof value !== "function") return value
-        if (!ACTIONS.has(String(key))) return value.bind(target)
+        if (!TIMED.has(String(key))) return value.bind(target)
+        const counted = ACTIONS.has(String(key))
         return async (...args: unknown[]) => {
           const started = Date.now()
-          this.kind = String(key) as ActionKind
+          if (counted) this.kind = String(key) as ActionKind
           const aim = target.aim && { ...target.aim }
+          const aimMs = target.aimMs
           try {
             return await value.apply(target, args)
           } finally {
-            this.counts.phone_ms += Date.now() - started
-            if (aim && target.aim) {
+            const took = Date.now() - started
+            if (counted) this.counts.phone_ms += took
+            if (counted && aim && target.aim) {
               this.counts.pointer_not_found += target.aim.notFound - aim.notFound
               this.counts.pointer_gave_up += target.aim.gaveUp - aim.gaveUp
               this.counts.pointer_nowhere += target.aim.nowhere - aim.nowhere
             }
+            // A phone that steers a pointer says how long that took; the rest is the action itself.
+            const aimed = aimMs !== undefined && target.aimMs !== undefined ? target.aimMs - aimMs : 0
+            this.time("aim_ms", aimed)
+            this.time("do_ms", took - aimed)
           }
         }
       },
@@ -930,6 +947,10 @@ class Loop {
   }
   private note(text: string) {
     this.emit({ type: "note", text })
+  }
+  /** Adds to a time of this step (`timing`); nothing measured is left out rather than written as 0. */
+  private time(kind: keyof Timing, ms: number) {
+    if (ms > 0) this.timing[kind] = (this.timing[kind] ?? 0) + ms
   }
   /** How the run ends: its status, the text said with it, and what ended it, as codes. */
   /** What the planner found out for a goal that asks something, said with its DONE. */
@@ -1115,10 +1136,15 @@ class Loop {
     }
   }
 
-  /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream), else SETTLE_MS. */
-  private settle(): Promise<void> {
-    if (this.o.pauses) return Bun.sleep(this.o.pauses.settle)
-    return this.device.settle ? this.device.settle(SETTLE_MS, this.o.signal) : Bun.sleep(SETTLE_MS)
+  /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream, an iPhone's picture), else SETTLE_MS. */
+  private async settle(): Promise<void> {
+    const started = Date.now()
+    try {
+      if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
+      else await (this.device.settle ? this.device.settle(SETTLE_MS, this.o.signal) : Bun.sleep(SETTLE_MS))
+    } finally {
+      this.time("settle_ms", Date.now() - started)
+    }
   }
 
   /**
@@ -1194,7 +1220,7 @@ class Loop {
       if (again && ask.history !== undefined) ask = { ...ask, history: this.told() }
       // What this phone does its own way goes with a check: the loop does not read it.
       if (ask.kind === "check" && this.device.ways) ask = { ...ask, ways: this.device.ways }
-      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal })
+      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, served: (ms) => this.time("planner_server_ms", ms) })
       if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
@@ -1211,6 +1237,7 @@ class Loop {
       return ""
     } finally {
       this.counts.plan_ms += Date.now() - started
+      if (ask.kind === "check" || ask.kind === "replan") this.time(`${ask.kind}_ms`, Date.now() - started)
     }
   }
 
@@ -1333,6 +1360,7 @@ class Loop {
 
   private async step(n: number): Promise<boolean> {
     const captureStart = Date.now()
+    this.timing = {}
     this.phase = "screen"
     this.at = n
     this.kind = "none"
@@ -1568,10 +1596,10 @@ class Loop {
       answer = { ...answer, op: way }
       step.op = way
     }
-    // A step that says to go Home ("Press Home") answered with a tap, a press or a swipe is made Home. (On our test
-    // phone, "Press Home" was answered with taps at three places in a row, and the run went round for 40 seconds
-    // before Home was pressed.)
-    if (HOME_LINE.test(line) && /^(?:TAP|PRESS|SWIPE_)/.test(answer.op)) {
+    // A step that says to go Home ("Press Home") answered with a tap, a press, a swipe or Back is made Home. (On our
+    // test phone, "Press Home" was answered with taps at three places in a row, and the run went round for 40
+    // seconds before Home was pressed; on our test 13 Pro it was answered BACK.)
+    if (HOME_LINE.test(line) && /^(?:TAP|PRESS|SWIPE_|BACK$)/.test(answer.op)) {
       answer = { ...answer, op: "HOME", point: null }
       step.op = "HOME"
     }
@@ -1652,16 +1680,22 @@ class Loop {
     // Two places tapped in turn, twice (A B A B), for one step of the plan or each tap unsure: the screen may change
     // at each tap, so nothing above sees it. A plan done in order may tap two keys in turn ("1 + 1 +"), and is left so.
     const low = there?.action === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
-    this.taps = there?.action === "tap" ? [...this.taps.slice(-3), { x: there.x, y: there.y, step: answer.step, low }] : []
+    this.taps = there?.action === "tap" ? [...this.taps.slice(-5), { x: there.x, y: there.y, step: answer.step, low }] : []
     this.lowTaps = low ? this.lowTaps + 1 : 0
-    const [a, b, c, d] = this.taps
-    const alternating = !ordered && Boolean(d) && near(a!, c!) && near(b!, d!) && !near(a!, b!) && (this.taps.every((tap) => tap.step === a!.step) || this.taps.every((tap) => tap.low))
+    const four = this.taps.slice(-4)
+    const [a, b, c, d] = four
+    const alternating = !ordered && Boolean(d) && near(a!, c!) && near(b!, d!) && !near(a!, b!) && (four.every((tap) => tap.step === a!.step) || four.every((tap) => tap.low))
+    // One place tapped at every other tap, three times, for one step, with other places between (x B y B z B): the
+    // screen goes back and forth between two states, as with A B A B. On our test phone, grouping apps into a
+    // folder: B opened the same sheet each time, the taps between it went elsewhere, 7 steps before anything saw it.
+    const six = this.taps.length === 6 ? this.taps : []
+    const returning = !ordered && six.length === 6 && [3, 5].every((i) => near(six[1]!, six[i]!)) && [0, 2, 4].every((i) => !near(six[1]!, six[i]!)) && six.every((tap) => tap.step === six[0]!.step)
     const unsure = !ordered && this.lowTaps >= LOW_TAPS
-    if (alternating || unsure) {
+    if (alternating || returning || unsure) {
       this.taps = []
       this.lowTaps = 0
     }
-    const repeating = bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : alternating ? "it is tapping two places in turn" : ""
+    const repeating = bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : alternating ? "it is tapping two places in turn" : returning ? "it keeps going back to tap one place" : ""
     // The same place tapped for the same step, PRESSED times in a row, and about to be tapped once more: a button
     // that opens and closes what it opens changes the screen each time, so nothing above sees it (on the real phone,
     // a web page's menu button, 55 times until max_steps).
@@ -1795,6 +1829,7 @@ class Loop {
       if (step.op === "CHECK") this.stillTaps = 0
       if (this.dueDone && more) this.free++
       else {
+        this.timing = Object.assign(step, this.timing)
         this.result.steps.push(step)
         if (this.shown !== step || step.by === "you") this.emit({ type: "step", step })
       }

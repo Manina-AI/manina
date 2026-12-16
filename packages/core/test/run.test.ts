@@ -1089,6 +1089,8 @@ test("two places tapped in turn, or unsure taps in a row, make the planner look 
   }
   // A B A B: the fourth is not made, the planner writes the plan again
   expect(await tries((n) => ({ point: at[n % 2], confidence: 0.9 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 3 })
+  // x B y B z B: one place at every other tap, other places between: the sixth is not made
+  expect(await tries((n) => ({ point: n % 2 ? at[1] : { x: 100 + 150 * n, y: 100 }, confidence: 0.9 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 5 })
   // three unsure taps in a row, each elsewhere: the third is not made
   expect(await tries((n) => ({ point: { x: 100 + 200 * n, y: 500 }, confidence: 0.4 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 2 })
 })
