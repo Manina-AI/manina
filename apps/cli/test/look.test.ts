@@ -18,6 +18,9 @@ let looks: ReturnType<typeof piece>[][] = []
 let acted: unknown[] = []
 /** What the stand-in server answers a POST /phones/act with: a status other than 200 makes it a refusal. */
 let actReply: { status?: number; [key: string]: unknown } = {}
+/** What POST /find answers: by default the model cannot be used (signed out), so a tap goes by the screen's text. */
+let findReply: { status?: number; [key: string]: unknown } = {}
+let found: unknown[] = []
 let iphone: Partial<IPhoneStatus> = {}
 /** What the iPhone's status becomes once a screen read is refused: the check made while holding it may change it. */
 let afterRefusal: Partial<IPhoneStatus> | undefined
@@ -44,6 +47,11 @@ beforeAll(() => {
       if (readDelay) await Bun.sleep(readDelay)
       return Response.json({ phone: "iphone", name: "test", width: 720, height: 1560, picture: "YWJj", text: url.searchParams.get("text") ? text : undefined })
     }
+    if (url.pathname === "/find") {
+      found.push(await request.json())
+      const { status = 200, ...reply } = findReply
+      return Response.json(reply, { status })
+    }
     if (url.pathname === "/phones/act") {
       acted.push(await request.json())
       const { status = 200, ...reply } = actReply
@@ -69,6 +77,8 @@ beforeEach(() => {
   looks = []
   acted = []
   actReply = {}
+  findReply = { status: 409, error: "signed out of the Manina account", code: "signed_out" }
+  found = []
   iphone = {}
   devices = undefined
   statusUnavailable = false
@@ -95,7 +105,28 @@ test("a label is the piece of text that is it, else the pieces that have it in t
   expect(lookUp(seen, "  ")).toEqual([])
 })
 
-test("tap --text is one request: the server reads, checks and taps; the CLI says what it tapped or why not", async () => {
+test("tap --text: Manina-4B-Lite finds the label and taps it; not found there, the text read on the screen is tapped", async () => {
+  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97, tapped: true }
+  const tapped = await manina("tap", "--text", "General", "--json")
+  expect(tapped.code).toBe(0)
+  expect(JSON.parse(tapped.out).data).toMatchObject({ x: 360, y: 458, tapped: true, text: "General" })
+  expect([found, acted]).toEqual([[{ what: "General", tap: true }], []])
+
+  // The model says it is not there: the server reads the screen for it and taps that.
+  findReply = { x: 0, y: 0, on_screen: false, present_prob: 0.1, tapped: false }
+  actReply = { ok: true, phone: "iphone", text: "General", x: 361, y: 459 }
+  expect((await manina("tap", "--text", "General")).out).toContain('tapped "General" at 361 459')
+  expect(acted).toEqual([{ op: "tap", text: "General" }])
+
+  // Any other refusal of the model's is the command's.
+  acted = []
+  findReply = { status: 409, error: "the iPhone is not mirroring", code: "not_mirroring" }
+  const refused = await manina("tap", "--text", "General")
+  expect([refused.code, acted]).toEqual([1, []])
+  expect(refused.err).toContain("not mirroring")
+})
+
+test("tap --text without the model is one request: the server reads, checks and taps; the CLI says what it tapped or why not", async () => {
   actReply = { ok: true, phone: "iphone", text: "设置", x: 607, y: 458 }
   const tapped = await manina("tap", "--text", "设置", "--json")
   expect(tapped.code).toBe(0)

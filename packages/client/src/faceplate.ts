@@ -159,7 +159,9 @@ export function endingText(result: RunResult, flags = true): string {
   const next = {
     done: text,
     // One full stop after what was left, also when it ends with its own ("…the server can't be found.").
-    needs: text && `${upper(leftToYou(text)).replace(/[.。]+$/, "")}. Do that part on the phone yourself, or run the task again.`,
+    // A person in the interface does it on the phone; at the command line, what to do next is said by the command
+    // (an agent goes on through the model: its own taps at places it reads off a picture miss more).
+    needs: text && `${upper(leftToYou(text)).replace(/[.。]+$/, "")}.${flags ? "" : " Do that part on the phone yourself, or run the task again."}`,
     error:
       text === "invalid_answer"
         ? `The model gave no usable answer for step ${steps + 1}, so nothing was done for it. Look at the phone; \`manina history show ${result.id.slice(0, 8)}\` shows what the run did.`

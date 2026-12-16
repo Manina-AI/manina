@@ -31,7 +31,10 @@ account, go [step by step](#step-by-step) and do not ask again.
 
 ## How to work
 
-Plan the route yourself. Start with `manina run "GOAL" --steps -` so Manina's model decides and does each step, including opening the app.
+Do the phone's steps through Manina's model (Manina-4B-Lite): `manina run "GOAL"` for a task, `manina find "WHAT" --tap`
+for one tap. Plan the route yourself and start with `manina run "GOAL" --steps -`: Manina's model decides and does
+each step, including opening the app. Both answers end with the text on the screen after them, so you rarely need
+`manina screen`, and never need to work out where to tap.
 
 1. **Plan.** Settle what the person means (which app, which name, what counts as done), then
    write the steps, one per line, from where the phone is now (`manina home` first when they start on the Home
@@ -52,29 +55,29 @@ Plan the route yourself. Start with `manina run "GOAL" --steps -` so Manina's mo
    Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
    run; carry values from one run to the next yourself. A long task is several milestone runs (open the app and
    find the item; add it; reach the checkout screen), each ended on a screen you check before the next one.
-3. **Look at the end yourself** (`manina screen --text`, and the picture when it matters). Not done: write new
-   steps from where the phone is and run again, or fix one thing step by step (below), tapping with
-   `find --tap`. If an app resumed on a subpage, check the heading and navigate from there.
+3. **Read the end in run's answer**: it ends with the text on the screen (`screen` in `--json`). Look at the
+   picture (`manina screen FILE`) only when text cannot tell (an icon, a switch's state). Not done: write new
+   steps from where the phone is and run again, or tap one thing with `manina find "WHAT" --tap`. If an app resumed on a subpage, check the heading and navigate from there.
    Do not repeat the same steps. After a typing failure, check what landed and enter only missing text.
 4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
    Manina plan it too. To stop a run you started: `manina stop` (`--run ID` when several are going on).
 
 Go step by step yourself (below) for the parts where you must read things off the screen and judge what you see,
-or be careful (anything near [When to stop](#when-to-stop)).
+or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap goes through the model.
 
 ## Step by step
 
-1. **Look.** `manina screen /tmp/phone.jpg --text` writes the picture and prints one line per piece of text,
-   `x y text`. Open the picture for a new screen, an icon without a label, a switch's state, or when two pieces
-   could be your target. OCR misreads small text: trust the picture. The picture and the places it prints are for
-   understanding the screen; still tap with `find --tap`, not with those places.
-2. **Do one thing.** To tap something, use `find --tap` first (see [Tapping](#tapping)).
+1. **Look**, when the last `run` or `find --tap` answer did not already show the screen: `manina screen
+   /tmp/phone.jpg --text` writes the picture and prints its text. Open the picture for a new screen, an icon
+   without a label, a switch's state, or when two pieces could be your target. OCR misreads small text: trust the
+   picture. The places it prints are for reading the screen, not for tapping.
+2. **Do one thing.** To tap something, use `find --tap` (see [Tapping](#tapping)): its answer ends with the
+   screen's text after the tap, so you see what it opened without another `screen`.
 
    | Command | |
    |---|---|
-   | `manina find "WHAT" --tap` | **the way to tap.** Manina-4B-Lite finds the one thing WHAT describes on the screen now and taps it |
-   | `manina tap X Y` | a tap at a place on the picture, when `find` cannot be used |
-   | `manina tap --text "Label"` | a tap on the one piece of text reading Label. It refuses, tapping nothing, if there are none or several, or it moves (even as the pointer arrives) or the pointer misses it |
+   | `manina find "WHAT" --tap` | **the way to tap.** Manina-4B-Lite finds the one thing WHAT describes on the screen now and taps it, then prints the screen's text |
+   | `manina run "GOAL" --steps -` | several steps (tap, type, scroll, go back) in one call, each done by the model |
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows) |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
@@ -82,6 +85,7 @@ or be careful (anything near [When to stop](#when-to-stop)).
    | `manina paste "text"` | iPhone from a Mac, when `type` fails on a character it cannot find: paste only the part `type` did not put in (look at the field first), or clear the field and paste all of it. The text goes on the Mac's clipboard, and after 6 s Cmd+V pastes it into the field that has the keyboard (iOS's Allow Paste is tapped for you), read back as `type` is; the Mac's clipboard is then put back. Needs the same Apple ID on both. Never tap the app's own Paste instead: what the clipboard holds is unknown |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
+   | `manina tap X Y` | fallback only: a tap at a place on the picture, when `find --tap` cannot be used (no account) |
 
 3. **Look again**, or `wait` for what should appear. Never assume it worked. A place is only good for the
    picture it came from.
@@ -100,13 +104,14 @@ Do this before you estimate coordinates from a screenshot. A place read off a pi
 another try. `find` is built for this: Manina-4B-Lite looks at the screen as it is now and finds the target, and
 no screenshot goes into your context. Say which one when there are several ("the second result", "Send next to
 the message field"). It prints where it found the target and whether it tapped. When it says the target is not
-on screen, look with `manina screen` and swipe or go back. When the tap misses, describe the target more
-exactly before you use another way.
+on screen, swipe or go back and try again (or `manina run "GOAL" --steps -` with the step "Scroll down to TARGET"). When the
+tap misses, describe the target more exactly (its label, colour, place) and try again.
 
 `find` needs a signed-in Manina account (the free credits or a balance). When it says nothing is connected
 or the account is signed out, ask the person to sign up or sign in with `manina login`, then try again; when it
-says the credit is used up, tell them. If they choose to continue without an account, or when `find` keeps
-failing on a target, use `manina tap --text "Label"` for text, or `manina screen` and `manina tap X Y`.
+says the credit is used up, tell them. Only if they choose to continue without an account, use
+`manina tap --text "Label"` for text (with an account it is found by the model too), or `manina screen` and
+`manina tap X Y`.
 
 Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
 A run's steps say where a tap went as `at`, 0 to 1000 of the screen's width and height: not pixels. To tap that

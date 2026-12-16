@@ -1,13 +1,14 @@
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Connection } from "@manina/client"
-import type { Acted, ActRequest, Screen } from "@manina/contracts"
+import type { Acted, ActRequest, Found, Screen } from "@manina/contracts"
 import { coded, codingAgent, stat, writePrivate } from "@manina/core"
+import { ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
-// No model is asked anything by these commands.
+// No model is asked anything by these commands, but `tap --text`: Manina-4B-Lite finds the label (find --tap).
 
 export const PHONE_COMMANDS = ["screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait"] as const
 
@@ -73,6 +74,8 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
     out.print({ file, ...screen }, lines.join("\n"))
+    // The places are for reading the screen: a tap at one read off a picture is often a little off.
+    if (screen.text?.length && out.aside) out.say(TAP_HINT)
     return
   }
   if (command === "wait") return wait(api, out, args)
@@ -109,17 +112,32 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
   // Typed but not read back as the text in the field: not said as ok.
   out.print(done, done.note ? `not confirmed  ${done.phone}  ${done.note}` : `ok  ${done.phone}`)
+  if (command === "tap" && out.aside) out.say(TAP_HINT)
 }
 
+/** Said after `screen --text` and `tap X Y`: what to tap with. */
+export const TAP_HINT = 'To tap: manina find "WHAT" --tap (Manina-4B-Lite finds it on the screen now; the x y here are for reading). For a task of several steps: manina run "GOAL" --steps -.'
+
+/** The model could not be used for this (signed out, out of credit, none connected or reachable): taps go by OCR. */
+const MODEL_UNUSABLE = /^(model_|signed_out|out_of_credit|plan_limit|account_)/
+
 /**
- * A tap on the one piece of text that is LABEL. The server reads the screen, waits for the label to stand still,
- * reads it once more and taps it, all while it holds the phone: one request, so no other command acts in between.
+ * A tap on the one piece of text that is LABEL: found by Manina-4B-Lite (find --tap), which aims at the label as it
+ * is on the screen now. When the model cannot be used or does not find it, the server reads the screen, waits for
+ * the label to stand still, reads it once more and taps it, all while it holds the phone: one request, so no other
+ * command acts in between.
  */
 async function tapText(api: Connection, out: Output, args: string[]): Promise<void> {
   const usage = USAGE.tap
   const a = parse(args, { text: "value", phone: "value" }, usage)
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
+  const found = await api.post<Found>("/find", { what: label, tap: true, phone: a.value("phone") }).catch((error) => {
+    if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) return undefined
+    throw error
+  })
+  stat("phone_used", { via: "phone", agent: codingAgent(), acted: found?.tapped === true })
+  if (found?.tapped) return out.print({ ...found, text: label }, `ok  tapped ${quoted(label)} at ${found.x} ${found.y} (found by Manina-4B-Lite)`)
   const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone: a.value("phone") })
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
   out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)

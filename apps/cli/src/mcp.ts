@@ -176,7 +176,7 @@ export const TOOLS: Tool[] = [
   {
     name: "tap",
     title: "Tap at x, y or on a label (fallback)",
-    description: `Fallback for find_tap: use find_tap to tap, and this only when find_tap cannot be used (no signed-in account) or has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the one piece of text on the screen now that reads it. ${RECT} The text form matches ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns \`ok PHONE\` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.`,
+    description: `Fallback for find_tap: use find_tap to tap, and this only when find_tap cannot be used (no signed-in account) or has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the piece of text on the screen now that reads it. ${RECT} With text and a signed-in account, Manina-4B-Lite finds the label, as find_tap does; otherwise, or when the model does not find it, it matches the text read on the screen ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns \`ok PHONE\` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.`,
     inputSchema: schema({ ...XY, text: { type: "string", description: "A label on the screen to tap instead of x, y, e.g. \"Wi-Fi\". Give either text or both x and y." } }),
     annotations: acting,
     argv: (input) => {
@@ -250,6 +250,7 @@ export class Kept extends Output {
   lines: string[] = []
   /** A read the server makes for its own answer, not one the agent asked for: left out of the usage stats. */
   uncounted = false
+  override aside = false
   constructor(private readonly onLine?: (text: string) => void) {
     super(true)
   }
@@ -347,7 +348,9 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const onward = status === "needs" || status === "error" || status === "max_steps" ? `\n\nTo go on through Manina's model: run again with steps from the screen below (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
     if (!ok) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
     if (file) return seen(given, out.data as Seen, file)
-    return { content: [{ type: "text", text: lines + out.text + after }] }
+    // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
+    const nudge = tool.name === "tap" && given.text === undefined ? "\n\nNext tap: find_tap with the thing in words; Manina-4B-Lite aims at it on the screen as it is then." : ""
+    return { content: [{ type: "text", text: lines + out.text + nudge + after }] }
   } finally {
     void passed?.stop()
     for (const made of [file, stepsFile]) if (made) rmSync(made, { force: true })
