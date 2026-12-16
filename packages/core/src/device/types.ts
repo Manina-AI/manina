@@ -78,9 +78,10 @@ export interface Device {
   press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void>
   /**
    * A press at (x, y), held for `hold` ms, then moved to (toX, toY) and let go there: what moves a thing that
-   * stays under the finger (a slider, a floating button) rather than the content.
+   * stays under the finger (a slider, a floating button) rather than the content. `dwell`: how long it stays at
+   * (toX, toY) before it lets go (an app icon dropped on another makes a folder only after a moment there).
    */
-  drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal): Promise<void>
+  drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell?: number): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
   /**

@@ -555,6 +555,37 @@ const keyLine = (line: string) => KEYBOARD_KEY.test(line) || PRESS_KEY.test(line
 /** A step that goes to the Home Screen: "Press Home", "Go back to the Home Screen", "回到主屏幕". */
 const HOME_LINE = /^(?:press(?:\s+the)?\s+home\b|(?:go|return)\s+(?:back\s+)?(?:to\s+)?(?:the\s+)?home(?:\s+screen)?\b)|^(?:按\s*主屏幕|(?:回|返回)到?\s*(?:主屏幕|主屏|桌面))/i
 /** A step that taps a row by its name, in quotes, four characters or more (a key's are three at most, `KEY`). */
+/**
+ * A step that is a long press or a drag: neither is a tap, and a tap made for one does something else (on our test
+ * iPhone 15, "Long press the \"Telegram\" icon" was tapped and opened Telegram, and no folder could be made).
+ * The target is found with the model's locate, and the phone's own press or drag is made there.
+ */
+const LONG_PRESS = /^(?:long[-\s]?press(?:es)?|press\s+and\s+hold|touch\s+and\s+hold|tap\s+and\s+hold|hold\s+down|长按)\s*(?:on\s+)?(.+?)[.。]?$/i
+const DRAG = /^(?:drag|move)\s+(.+?)\s+(?:onto|on\s+to|into|in\s+to|on\s+top\s+of|over|to)\s+(.+?)[.。]?$/i
+const DRAG_ZH = /^(?:把|将)?(.+?)拖(?:动)?(?:到|进|至|入)(.+?)[。]?$/
+/** How long a long press holds, a drag holds before it moves, and waits over its end before it lets go (iOS makes a folder only after a moment over an icon). */
+export const PRESS_MS = 1000
+export const DRAG_HOLD_MS = 800
+export const DRAG_DWELL_MS = 1500
+
+export type Gesture = { kind: "press"; target: string } | { kind: "drag"; from: string; to: string }
+
+/** A point found on the screen, in thousandths of it, as the run's history says places. */
+function pointOf(point: { x: number; y: number }, shot: Shot): { x: number; y: number } {
+  const n = (v: number, size: number) => Math.min(1000, Math.max(0, Math.round((v / size) * 1000)))
+  return { x: n(point.x, shot.width), y: n(point.y, shot.height) }
+}
+
+/** The long press or drag a plan line asks for, with what it is made on; none for any other line. */
+export function gestureOf(line: string): Gesture | undefined {
+  const text = line.trim().replace(/^\d+[.)、]\s*/, "")
+  const press = LONG_PRESS.exec(text)
+  if (press?.[1]) return { kind: "press", target: press[1].trim() }
+  const drag = DRAG.exec(text) ?? DRAG_ZH.exec(text)
+  if (drag?.[1] && drag[2] && !/^(?:on|back|forward|up|down|ahead)$/i.test(drag[1].trim())) return { kind: "drag", from: drag[1].trim(), to: drag[2].trim() }
+  return undefined
+}
+
 const FIND_ROW = /(?:tap|click|open|select|choose|点击?|打开|选择?|进入)\s*(?:on\s+)?(?:the\s+)?["“「'][^"“”「」']{4,}["”」']/i
 /** The op of the way a line of the plan names for a swipe. */
 const WAY: Record<string, string> = { 上: "SWIPE_UP", up: "SWIPE_UP", 下: "SWIPE_DOWN", down: "SWIPE_DOWN", 左: "SWIPE_LEFT", left: "SWIPE_LEFT", 右: "SWIPE_RIGHT", right: "SWIPE_RIGHT" }
@@ -774,6 +805,8 @@ class Loop {
   private finished?: { plan: string; acted: number }
   /** The plan's last step, tapped: the plan it was in, and the actions made before the tap. */
   private lastStep?: { plan: string; acted: number }
+  /** The plan line a long press or drag was last made for: made once, the next action for that line is the actor's. */
+  private gesturedLine?: { plan: string; no: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -1655,9 +1688,29 @@ class Loop {
     this.lastStep = decision.kind === "tap" && no >= lines.length ? { plan: shown.plan, acted: this.acted } : undefined
     const dead = this.deadEnd
     const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
+    // A line that long presses or drags: made as such, its targets found by the model's locate, whatever the actor
+    // chose for it (a tap opens the app a long press is for). Not found, the run goes on as the actor chose.
+    // Made once per line: the press opens a menu or the drag drops, and the line is chosen again for what follows it (on
+    // our test 13 Pro, "Long-press the Messages icon in the dock" was pressed 23 times over its own menu).
+    const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
+    // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
+    const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
+    let gestured = gesture ? await this.gesture(gesture, shot, step) : undefined
+    // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
+    if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") {
+      await this.device.press(...toDevice(shot, decision.x, decision.y), PRESS_MS, this.o.signal)
+      step.op = "PRESS"
+      step.at = pointOf({ x: decision.x, y: decision.y }, shot)
+      this.record({ action: "press", ...step.at })
+      gestured = true
+    }
+    if (gestured) this.gesturedLine = { plan: shown.plan, no }
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
+      else if (gestured !== undefined) more = gestured
+      // A drag with no place to drag to is no tap (a tap opens the app it was to move): the plan is looked at again.
+      else if (answer.gesture === "drag" && decision.kind === "tap") more = await this.unstick("the model asked for a drag Manina could not place", false, answer, shot, step, line)
       else if (reopening) more = await this.anotherThan(dead!, shot, step)
       else if (lastAgain) more = await this.lastStepAgain(shot, step)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
@@ -1807,6 +1860,40 @@ class Loop {
       if (this.stopped) throw error
     }
     return { decision: { kind: "handback", reason: missing }, op: "TAP" }
+  }
+
+  /**
+   * A long press or a drag (`gestureOf`), its targets found with the model's locate: true once made, undefined when
+   * a target is not on the screen (or the phone cannot make it), and the actor's own choice is made instead.
+   */
+  private async gesture(g: Gesture, shot: Shot, step: Step): Promise<boolean | undefined> {
+    const find = async (what: string) => {
+      try {
+        const got = await this.brain.actor.locate({ shot, text: `Tap ${what}`, runId: this.result.id, signal: this.o.signal })
+        return got.on_screen && got.present_prob >= 0.5 ? got.point : undefined
+      } catch (error) {
+        if (this.stopped) throw error
+        return undefined
+      }
+    }
+    const from = await find(g.kind === "press" ? g.target : g.from)
+    if (!from) return undefined
+    if (g.kind === "press") {
+      await this.device.press(...toDevice(shot, from.x, from.y), PRESS_MS, this.o.signal)
+      step.op = "PRESS"
+      step.at = pointOf(from, shot)
+      this.record({ action: "press", ...step.at })
+      return true
+    }
+    if (!this.device.drag) return undefined
+    const to = await find(g.to)
+    if (!to) return undefined
+    await this.device.drag(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), DRAG_HOLD_MS, this.o.signal, DRAG_DWELL_MS)
+    step.op = "DRAG"
+    const [a, b] = [pointOf(from, shot), pointOf(to, shot)]
+    step.at = a
+    this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
+    return true
   }
 
   /**
@@ -2173,7 +2260,7 @@ class Loop {
       this.counts.actions++
     }
     if (action.action === "tap" && this.current) this.tapped = { at: { x: action.x, y: action.y }, before: this.current, line: this.forLine, acted: this.acted }
-    const kind = ({ tap: "taps", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
+    const kind = ({ tap: "taps", press: "taps", drag: "swipes", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
     this.counts[kind]++
   }
 

@@ -34,6 +34,30 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
+ * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
+ * write one (an iPhone Home Screen folder is made by them).
+ */
+export const CAPABILITIES = "gestures"
+
+/** A planner's NEEDS answer that came as the 422 planner_needs: why the run cannot go on. */
+export class PlannerNeeds extends Error {
+  constructor(readonly why: string) {
+    super(why)
+  }
+}
+
+/** The reason in a 422 planner_needs answer ({"error": {"code": "planner_needs", "message": why}}), if it is one. */
+export function plannerNeeds(text: string): string | undefined {
+  try {
+    const error = JSON.parse(text)?.error
+    return error?.code === "planner_needs" && typeof error.message === "string" && error.message.trim() ? error.message.trim() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
 
 /**
@@ -196,11 +220,18 @@ export class Client {
         headers: {
           Authorization: "Bearer " + token,
           "User-Agent": "manina-cli/" + VERSION,
+          "X-Manina-Capabilities": CAPABILITIES,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: both,
       })
+      if (res.status === 422) {
+        // The planner said the run cannot go on (NEEDS: why), answered to a client too old for the line as a plan it
+        // could not use: it is taken as that NEEDS line.
+        const why = plannerNeeds(await res.text().catch(() => ""))
+        if (why) throw new PlannerNeeds(why)
+      }
       if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.redirected ? undefined : { retryAfter: res.headers.get("retry-after") })
       const text = await res.text()
       answeredAt = Date.now()
@@ -247,7 +278,13 @@ export class Client {
     const history = check ? [ask.history, said].filter(Boolean).join("\n") : ask.history
     if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
-    const out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
+    let out: any
+    try {
+      out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
+    } catch (error) {
+      if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
+      throw error
+    }
     if (ask.kind === "type") return out.text ?? ""
     if (ask.kind === "open") return out.app ?? ""
     const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")

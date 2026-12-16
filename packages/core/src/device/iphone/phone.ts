@@ -1897,7 +1897,7 @@ export class IPhone implements Device {
    * The pointer to (x, y), the button held down, then moved to (toX, toY) at the speed `point` is measured at
    * (no acceleration there: the distance comes out as asked), and let go.
    */
-  async drag(x: number, y: number, toX: number, toY: number, hold: number): Promise<void> {
+  async drag(x: number, y: number, toX: number, toY: number, hold: number, _signal?: AbortSignal, dwell = 150): Promise<void> {
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
     const [, across, down] = this.travel()
     await this.point(Math.round((x * 1000) / width), Math.round((y * 1000) / height))
@@ -1905,7 +1905,7 @@ export class IPhone implements Device {
       await this.input("press")
       await Bun.sleep(hold)
       await this.input(`move ${Math.round(((toX - x) * across) / width)} ${Math.round(((toY - y) * down) / height)} 10`)
-      await Bun.sleep(150)
+      await Bun.sleep(dwell)
     } finally {
       await this.input("release")
     }
