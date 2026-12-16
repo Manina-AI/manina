@@ -57,6 +57,27 @@ test("just opened, an app's first picture is taken only once its page holds stil
   expect(bright[1]).toBeGreaterThan(0)
 })
 
+// On our test 13 Pro: the Day view tapped open from the month grid was still fading in at the done check (no day header,
+// its all-day row empty), and the day's event was missed. The check is asked about the page once it holds still.
+test("a done check is asked about the page once it holds still, not one still changing over", async () => {
+  // After the tap, the page changes over (dark) and then settles (light).
+  let tapped = 0
+  const dark = png(540, 1170, () => 0)
+  const light = png(540, 1170, (x, y) => (y > 200 ? 255 : 0))
+  const { device } = phone(true)
+  device.tap = async () => void (tapped = 1)
+  device.frame = async () => (tapped === 0 ? png(540, 1170, (x, y) => (x > 270 ? 255 : 0)) : tapped++ <= 2 ? dark : light)
+  const script = [answer({ step_text: "Tap 20", point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const checked: number[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask, shot }) => (ask.kind === "check" && checked.push(shot.thumb.data.reduce((sum, v) => sum + v, 0)), ask.kind === "check" ? "DONE: Kate Bell's birthday" : '1. Tap "20"') }
+  const result = await run({ actor, planner }, device, { goal: "Tell me what is on January 20 in Calendar", maxSteps: 5 })
+  expect(result.status).toBe("done")
+  // The settled (light) page, not the dark one shown while it changed over.
+  expect(checked).toHaveLength(1)
+  expect(checked[0]).toBeGreaterThan(0)
+})
+
 // Without asking (once --yes), a target the actor says isn't on screen used to "continue" as if the person had done it, 13
 // times in a real run (MIUI, 关于手机 below the fold), until --max-steps. It replans once, then ends as "needs".
 test("no mode answers for the person", async () => {
@@ -782,10 +803,11 @@ test("a busy model's step asks again about its own screenshot, and is one step: 
   }
   const plain = await runOf([() => tapAt(270, 100), finished])
   const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
-  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 2, did: ["tap 270 100"] })
+  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 4, did: ["tap 270 100"] })
   const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
   expect(same(busier)).toEqual(same(plain))
-  expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 5 })
+  // Two of the frames are the looks that the page holds still before the done check.
+  expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 7 })
   // Each ask again is the same request, byte for byte, about the step's own screenshot.
   expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
   expect(new Set(busier.bodies.slice(3)).size).toBe(1)
