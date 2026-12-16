@@ -769,6 +769,8 @@ function account(acts: ((image: string) => Response)[], plans: (() => Response)[
   const api = Bun.serve({
     port: 0,
     async fetch(req) {
+      // A run opens its connection to the model first, with a GET of the front page.
+      if (req.method === "GET") return new Response("")
       const text = await req.text()
       const body = JSON.parse(text) as { image: string; history?: string | null }
       if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, plans.shift()?.() ?? Response.json({ plan: [body.history?.includes("Check the screen against the goal") ? "DONE" : "Tap WLAN"] }))
