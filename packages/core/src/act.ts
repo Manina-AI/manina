@@ -130,6 +130,8 @@ export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
 /** An action as the model reads it in its history: taps in 0-1000 of the image. */
 export type Action =
   | { action: "tap"; x: number; y: number }
+  | { action: "press"; x: number; y: number }
+  | { action: "drag"; x: number; y: number; toX: number; toY: number }
   | { action: "swipe"; direction: Direction }
   | { action: "back" | "home" | "wait" }
   | { action: "type"; text: string }
@@ -144,7 +146,8 @@ export function tapAction(x: number, y: number, width: number, height: number): 
 /** One line of the model's history: the JSON action and what happened to the screen. */
 export function historyLine(a: Action, changed?: boolean): string {
   const parts = [`"action": ${JSON.stringify(a.action)}`]
-  if (a.action === "tap") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
+  if (a.action === "tap" || a.action === "press" || a.action === "drag") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
+  if (a.action === "drag") parts.push(`"to_x": ${a.toX}`, `"to_y": ${a.toY}`)
   if (a.action === "swipe") parts.push(`"direction": ${JSON.stringify(a.direction)}`)
   if (a.action === "type") parts.push(`"text": ${JSON.stringify(a.text)}`)
   if (a.action === "key") parts.push(`"key": ${JSON.stringify(a.key)}`)
