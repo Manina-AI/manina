@@ -248,7 +248,8 @@ function readable(pages: Seen[][], onRead?: (n: number) => Promise<void>, exact:
     await onRead?.(reads)
     return pages.length > 1 ? pages.shift()! : pages[0] ?? []
   }
-  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone", device: phone }), readText, iphoneInput: async (line) => void inputs.push(line), resolveBrain: () => ({ actor }) })
+  // A run is made on this phone too: else it took one of this computer's real phones (adb's, an iPhone's).
+  const { app } = createApp({ token: "test", pickOne: async () => ({ phone: "iphone", device: phone }), pickDevice: async () => ({ ...device, ...phone }), readText, iphoneInput: async (line) => void inputs.push(line), resolveBrain: () => ({ actor }) })
   const request = (method: string, path: string, body?: unknown, signal?: AbortSignal) =>
     app.request(path, { method, signal, headers: { Authorization: "Bearer test", "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
   return { taps, inputs, reads: () => reads, request, tap: (text: string, signal?: AbortSignal) => request("POST", "/phones/act", { op: "tap", text }, signal) }
@@ -262,19 +263,23 @@ const piece = (text: string, x: number, y: number): Seen => ({ text, x, y, left:
 
 test("a tap on a label reads, checks and taps it while the phone is held: nothing else acts on it in between", async () => {
   const statuses: number[] = []
+  const codes: string[] = []
   const phone = readable([[piece("Open", 40, 40), piece("Cancel", 200, 40)]], async (n) => {
     if (n !== 2) return
     // another client, between the reads: it waits for the phone instead of changing the page under the tap (a
     // look changes nothing, and is answered)
     statuses.push((await phone.request("POST", "/phones/act", { op: "home" })).status)
     statuses.push((await phone.request("GET", "/phones/screen")).status)
-    statuses.push((await phone.request("POST", "/runs", { goal: "go home" })).status)
+    const run = await phone.request("POST", "/runs", { goal: "go home" })
+    statuses.push(run.status)
+    // refused because the tap holds the phone, not for want of one
+    codes.push(((await run.json()) as { code: string }).code)
     // nor does a raw keyboard command (`manina iphone input key esc`)
     statuses.push((await phone.request("POST", "/iphone/input", { line: "key esc" })).status)
   })
   const done = await phone.tap(" Open ")
   expect([done.status, await done.json()]).toEqual([200, { ok: true, phone: "iphone", text: "Open", x: 40, y: 40 }])
-  expect([statuses, phone.inputs]).toEqual([[409, 200, 409, 409], []])
+  expect([statuses, codes, phone.inputs]).toEqual([[409, 200, 409, 409], ["busy"], []])
   // two looks that agree (on an iPhone the second is the last before the pointer moves), and one of the picture
   // with the pointer there
   expect([phone.reads(), phone.taps]).toEqual([3, ["exact 40 40"]])
