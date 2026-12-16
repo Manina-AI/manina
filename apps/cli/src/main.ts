@@ -79,6 +79,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    openai-codex\`, or the Codex CLI's sign-in on this computer. Experimental (docs: skydive.md)
   skydive send "TEXT" | stop       say more to the session going on, or stop it (Ctrl-C where it runs); with several,
                                    --phone says which
+  skydive check                    whose ChatGPT sign-in a session would use, or how to sign in; starts nothing
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it: the way to tap anything
                                    (Manina's model finds it; signed in to the Manina account)
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it

@@ -14,6 +14,12 @@ export interface SkydiveStarted {
   phone: string
 }
 
+/** GET /skydive/sign-in: whose ChatGPT sign-in a session would be opened with now (409 with how to sign in when there is none). */
+export interface SkydiveSignIn {
+  /** `manina`: Manina's own (`manina login openai-codex`); `codex`: the Codex CLI's on this computer, which is only read. */
+  from: "manina" | "codex"
+}
+
 /** POST /skydive/:id/message: a text sent after the task, which Skydive takes from then on. */
 export const skydiveMessageBody = z.object({ text: z.string().trim().min(1).max(MAX_SKYDIVE_TEXT) })
 

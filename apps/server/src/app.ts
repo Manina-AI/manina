@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
-  account, AGENTS, Client, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
+  account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, IPhone, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
@@ -751,6 +751,8 @@ export function createApp(options: AppOptions) {
     }
   })
   app.get("/skydive", (c) => c.json(skydives.going()))
+  // Whose sign-in a session would use, without opening one: nothing of the sign-in itself is answered.
+  app.get("/skydive/sign-in", async (c) => c.json({ from: (await codexSignIn()).from }))
   // ?after=N: the events from the Nth on; ?wait=SECONDS (25 at most): waited for that long when there are none yet.
   app.get("/skydive/:id", async (c) => {
     const wait = Math.min(25, Math.max(0, Number(c.req.query("wait")) || 0))

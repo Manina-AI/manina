@@ -45,7 +45,9 @@ Skydive is reached with a ChatGPT account's sign-in, the same one the Codex CLI 
 Neither sign-in is printed, written to `server.log` or sent anywhere but to chatgpt.com with the request that opens
 the session.
 
-An account Skydive is not open to is refused when the session starts (HTTP 403 or 404), and the command says so.
+`manina skydive check` says which of the two a session would use, or how to sign in when there is neither, and
+starts nothing. An account Skydive is not open to is refused only when a session starts (HTTP 403 or 404), and the
+command says so then.
 
 ## What goes where
 

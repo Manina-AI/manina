@@ -2,7 +2,7 @@
 // what to do on it. Followed here until it ends.
 
 import type { Connection } from "@manina/client"
-import { MAX_SKYDIVE_TEXT, type SkydiveEnd, type SkydiveEvent, type SkydiveList, type SkydiveProgress, type SkydiveStarted } from "@manina/contracts"
+import { MAX_SKYDIVE_TEXT, type SkydiveEnd, type SkydiveEvent, type SkydiveList, type SkydiveProgress, type SkydiveSignIn, type SkydiveStarted } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { screenNow, screenParagraph } from "./tasks.ts"
@@ -10,6 +10,7 @@ import { screenNow, screenParagraph } from "./tasks.ts"
 const USAGE = `manina skydive "TASK" [--phone P] [--most N]   Skydive does the task on the phone (--most: that many actions at most)
 manina skydive send "TEXT" [--phone P]         say more to the session going on (--phone: the one on that phone)
 manina skydive stop [--phone P]                stop it
+manina skydive check                           whose ChatGPT sign-in a session would use, without starting one
     (it runs on a ChatGPT account: manina login openai-codex, or the Codex CLI's own sign-in)`
 
 /** How each ending reads, and whether the command ends with 0. */
@@ -42,6 +43,11 @@ function line(event: SkydiveEvent): string | undefined {
 export async function skydive(api: Connection, out: Output, args: string[]): Promise<number> {
   const a = parse(args, { phone: "value", most: "value" }, USAGE)
   const [first, ...more] = a.rest
+  if (first === "check" && more.length === 0) {
+    const { from } = await api.get<SkydiveSignIn>("/skydive/sign-in")
+    out.print({ from }, from === "manina" ? "Skydive would run on the ChatGPT account Manina is signed in to (manina login openai-codex)." : "Skydive would run on the ChatGPT account the Codex CLI is signed in to on this computer (its sign-in is only read; `manina login openai-codex` gives Manina one of its own).")
+    return 0
+  }
   if (first === "stop" && more.length === 0) {
     const live = await going(api, a.value("phone"))
     const { stopped } = await api.post<{ stopped: boolean }>(`/skydive/${live.id}/stop`)

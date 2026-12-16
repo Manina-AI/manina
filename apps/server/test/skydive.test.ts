@@ -92,3 +92,20 @@ test("a Skydive session does the task on the phone, holds it meanwhile, takes a 
   await Bun.sleep(20)
   expect(await api.post("/phones/act", { op: "back" })).toEqual({ ok: true, phone: "android:test" })
 })
+
+test("with no ChatGPT account signed in, a session is refused with how to sign in, and the phone is not held", async () => {
+  const codexBefore = process.env.CODEX_HOME
+  process.env.CODEX_HOME = join(process.env.MANINA_CONFIG_DIR!, "no-codex")
+  try {
+    const bare = createApp({ token: "secret", pickOne: async () => ({ phone: "android:test", device }) }).app
+    const ask = (path: string, body?: object) => bare.fetch(new Request("http://127.0.0.1" + path, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer secret", "Content-Type": "application/json" }, body: body && JSON.stringify(body) }))
+    for (const res of [await ask("/skydive/sign-in"), await ask("/skydive", { text: "Open Settings" })]) {
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ code: "model_not_connected", error: expect.stringContaining("manina login openai-codex") })
+    }
+    expect((await ask("/phones/act", { op: "back" })).status).toBe(200)
+  } finally {
+    if (codexBefore === undefined) delete process.env.CODEX_HOME
+    else process.env.CODEX_HOME = codexBefore
+  }
+})
