@@ -8,6 +8,9 @@ themselves are in [cli.md](cli.md).
   on this computer only, in `flows.json` in the config dir, with when its approval phase was last done on each
   phone, and when a person approved it, in `flow-approvals.json`. Its steps send the screen to Manina's service as a
   run does: to locate what a step taps, and to ask the planner whether the screen is the page a step names.
+- **`manina skydive`** sends the phone's screen to OpenAI (chatgpt.com) as video for as long as the session lasts,
+  with the task, on the ChatGPT account signed in. Nothing of it goes to Manina's service or into the record of
+  runs: [skydive.md](skydive.md#what-goes-where).
 - **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
   provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent

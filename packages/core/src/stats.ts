@@ -41,6 +41,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "update",
   // Android over adb (`android connect`, `push`), and what had no word before
   "android", "push", "feedback", "remote", "stop",
+  // a task given to ChatGPT's Skydive
+  "skydive",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
@@ -119,6 +121,7 @@ export const STAGES = [
   "iphone.host", "iphone.frame", "iphone.video", "iphone.ocr", "iphone.radio", "iphone.input", "iphone.open", "iphone.keyboard", "iphone.type",
   "android.adb",
   "provider.http", "provider.chat", "provider.answer", "manina.api", "manina.session",
+  "skydive",
   "cli", "server", "server.start", "other",
 ] as const
 export type Stage = (typeof STAGES)[number]

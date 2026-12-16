@@ -1986,6 +1986,71 @@ export class IPhone implements Device {
       home: (signal) => this.home(signal),
       type: (text) => this.type(text),
       paste: (text) => this.paste(text),
+      pressKey: (key) => this.pressKey(key),
+      doubleTap: (x, y) => this.doubleTap(x, y),
+      chord: (combo) => this.chord(combo),
+      stroke: (path, hold, duration, signal, carry) => this.stroke(path, hold, duration, signal, carry),
+      switcher: () => this.switcher(),
+    }
+  }
+
+  async doubleTap(x: number, y: number): Promise<void> {
+    await this.tapAt(...(await this.thousandths(x, y)))
+    await Bun.sleep(58)
+    await this.input("click")
+  }
+
+  /** Keys of the Bluetooth keyboard pressed together ("cmd+space", "esc"), as `Pointer.run` takes a `key`. */
+  async chord(combo: string): Promise<void> {
+    await this.input("key " + combo)
+  }
+
+  /** The App Switcher: Home pressed twice. */
+  async switcher(): Promise<void> {
+    await this.input(`consumer ${MENU_KEY}`)
+    await Bun.sleep(85)
+    await this.input(`consumer ${MENU_KEY}`)
+  }
+
+  /**
+   * The pointer to the first place of `path` (pixels of the frame now), the button down for `hold` ms, the pointer
+   * moved through the other places in `duration` ms, and the button let go. The start is aimed without a look at
+   * the picture unless `carry` (a thing pressed there is to come along): a swipe's content moves wherever it starts.
+   */
+  async stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false): Promise<void> {
+    const [start] = path
+    if (!start || path.length < 2) throw new InputError("a stroke goes through two places or more")
+    const { width, height } = await new Bun.Image(await this.frame()).metadata()
+    const [, across, down] = this.travel()
+    const nodes = path.map(([x, y]) => [Math.round(((x - start[0]) * across) / width), Math.round(((y - start[1]) * down) / height)] as const)
+    let length = 0
+    for (let i = 1; i < nodes.length; i++) length += Math.hypot(nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1])
+    if (length <= 8 || length >= 4 * Math.hypot(across, down)) throw new InputError("a stroke that short or that long is not made")
+    await this.point((start[0] * 1000) / width, (start[1] * 1000) / height, { correct: carry, signal })
+    signal?.throwIfAborted()
+    await this.input("press")
+    try {
+      await Bun.sleep(hold)
+      const began = performance.now()
+      let gone = 0
+      for (let i = 1; i < nodes.length; i++) {
+        const [dx, dy] = [nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1]]
+        const dist = Math.hypot(dx, dy)
+        const steps = Math.max(1, Math.ceil(dist / 26))
+        let [px, py] = [0, 0]
+        for (let j = 1; j <= steps; j++) {
+          signal?.throwIfAborted()
+          const [x, y] = [Math.round((dx * j) / steps), Math.round((dy * j) / steps)]
+          if (x !== px || y !== py) await this.input(`move ${x - px} ${y - py} 40`)
+          ;[px, py] = [x, y]
+          const wait = began + ((gone + (dist * j) / steps) * duration) / length - performance.now()
+          if (wait > 1) await Bun.sleep(wait)
+        }
+        gone += dist
+      }
+      if (carry) await Bun.sleep(90)
+    } finally {
+      await this.input("release")
     }
   }
 

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `manina skydive "TASK"`: the task is given to Skydive, the model of ChatGPT that watches a screen as live video
+  and says what to do on it, and Manina carries that out on the phone: iPhone from a Mac or a Windows PC, or
+  Android. No plan and no model of Manina's; the phone's screen goes to OpenAI as video while the session lasts. It
+  runs on a ChatGPT account: `manina login openai-codex`, else the Codex CLI's own sign-in on this computer.
+  `skydive send "TEXT"` says more to the session, `skydive stop` (or Ctrl-C) stops it. Experimental: Skydive's
+  interface is not a published one and is open only to some accounts. It is a command of its own: `run`, `find`
+  and the MCP tools use Manina's models as before. Nothing has to be installed for it: the video is encoded and
+  sent by the server itself. `skydive check` says whose sign-in a session would use, and starts nothing. On our
+  test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
+  found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
+  yet ([skydive.md](docs/skydive.md)).
 - Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
   the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
   phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
