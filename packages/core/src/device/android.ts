@@ -60,13 +60,15 @@ export function adbNoted(err: string, now = Date.now()): void {
 
 /**
  * The usage stats' code for what adb said when it failed: its server not started, another adb's in the way, the
- * phone not allowing this computer, or gone offline (or no longer there); undefined for anything else.
+ * phone not allowing this computer, gone offline, or not there at all (unplugged, or none plugged in); undefined for
+ * anything else.
  */
 export function adbSaid(said: string): FailureCode | undefined {
   if (OTHER_ADB.test(said)) return "adb_version_mismatch"
   if (NO_SERVER.test(said)) return "adb_server_failed"
   if (/unauthorized|failed to authenticate/i.test(said)) return "unauthorized"
-  if (/offline|device '[^']*' not found|no devices\/emulators found/i.test(said)) return "offline"
+  if (/offline/i.test(said)) return "offline"
+  if (/device '[^']*' not found|no devices\/emulators found/i.test(said)) return "no_phone"
   return undefined
 }
 
