@@ -170,7 +170,8 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  offline usb:2\n").run))).toBe("offline@android.adb")
   expect(await codeIn(openAndroid("", fake(one + "def456  device usb:2\n").run))).toBe("several_phones@android.adb")
   // What adb said when it failed; when it said nothing known, the code of what was asked of it.
-  expect(["error: device offline", "adb: device 'R5CT' not found", "error: device unauthorized.", "error: closed"].map(adbSaid)).toEqual(["offline", "offline", "unauthorized", undefined])
+  // A phone gone (unplugged) or none plugged in is no phone, not one that is offline.
+  expect(["error: device offline", "adb: device 'R5CT' not found", "adb: no devices/emulators found", "error: device unauthorized.", "error: closed"].map(adbSaid)).toEqual(["offline", "no_phone", "no_phone", "unauthorized", undefined])
   const plain = await openAndroid("", failing("error: closed"))
   expect(await codeIn(plain.frame())).toBe("screencap_failed@android.adb")
   expect(await codeIn(plain.tap(1, 2))).toBe("adb_failed@android.adb")
@@ -186,7 +187,7 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(codeOf(await openAndroid("", noList).catch((e: unknown) => e))).toEqual({ code: "adb_failed", stage: "android.adb", adb: "devices" })
   expect([["-s", "R5CT", "shell", "input", "tap", "1", "2"], ["shell", "[ -w /dev/uhid ] && echo yes"], ["exec-out", "screencap", "-p"], ["push", "a", "b"], ["reboot"]].map(adbCommand)).toEqual(["input", "shell", "screencap", "push", "other"])
   // Every code is a declared word: a command that failed so can be counted.
-  for (const code of ["adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
+  for (const code of ["adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline", "no_phone", "screencap_failed", "ui_dump_failed", "inject_refused", "adb_failed"] as const) {
     expect(invalid("cli_command", { command: "tap", ok: false, failure_code: code, failure_stage: "android.adb" })).toBeUndefined()
   }
 })
