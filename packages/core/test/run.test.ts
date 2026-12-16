@@ -1313,3 +1313,27 @@ test("own steps: nothing to tap before the last line, on a screen that shows the
   const result = await run({ actor, planner }, device, { goal: "Go to the Instagram Home feed", steps: lines, maxSteps: 4 })
   expect([result.status, did]).toEqual(["done", ["open Instagram"]])
 })
+
+// Keys of a calculator (each press changes the screen a little): the keys after the first are found on its screen at
+// once and tapped there without asking the actor for each; a tap that changes the screen more (a sheet comes up) ends
+// that, and the actor is asked again.
+test("iPhone: keys in a row are found ahead and tapped without the actor, until a tap changes more than a key does", async () => {
+  const { device, did } = phone(true, "iphone")
+  let taps = 0
+  device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), taps++)
+  device.frame = async () => png(540, 1170, (x, y) => ((taps >= 4 && y > 600) || (y > 100 && y < 100 + 8 * taps) ? 255 : 0))
+  const shown: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })),
+    locate: async ({ text }) => ({ point: { x: 200 + 10 * text.length, y: 900 }, on_screen: true, present_prob: 0.9 }),
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7, ×, 4, 8, =") }
+  const result = await run({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toHaveLength(6)
+  // The actor: the first key, and the first key after the tap that brought the sheet up ("=" is found ahead from there).
+  expect(shown).toEqual(["1. Tap 3", "1. Tap 8"])
+  // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.
+  expect(result.calls?.locate).toBe(6)
+})

@@ -9,6 +9,11 @@
   Store ("Open Play Store" failed every time on our test phone), Calendar, Photos, Mail, Maps, the Xiaomi app store,
   Feishu, DingTalk, Tencent Meeting, WeCom, WhatsApp, Telegram, Discord and TikTok by name, and an English name is
   also looked for under the Chinese names it stands for on a phone in Chinese.
+- Runs: the plan's next taps on one screen (the keys of a calculation) are found at once while the tap before them is
+  made, and tapped without asking the model for each: one locate for each instead of one act. Only lines that tap one
+  thing by its name, each another, none that sends, pays, deletes or posts, while each tap changes the screen only as
+  a key's press does. On our test Android phone, 37 × 48 took 21.8 s instead of 24.6 s (median of 5), each key after
+  the first 0 s of waiting for the model instead of 0.65 s.
 - iPhone: a run's aim starts where the last aim saw the pointer instead of going home first, and a tap at the same
   place again needs no move. On our test 13 Pro an aim took 1.38 s instead of 1.88 s over the same 8 tasks, and the
   8 taps of a calculation 8.6 s instead of 16.7 s.

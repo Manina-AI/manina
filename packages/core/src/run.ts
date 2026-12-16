@@ -452,6 +452,22 @@ export function keypadKey(step: string): boolean {
 /** A key named by its word: equals, plus, 等于. */
 const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|division|percent|backspace|delete|decimal(?: point)?|clear|等于?|加|减|乘|除|删除|退格|清除|小数点)$/i
 
+/** A line that taps one thing by its name and does nothing else ("Tap 7", `Tap "Wi-Fi"`, 点"确定"). */
+const TAP_LINE = /^(?:\d+[.)、]\s*)?(?:tap|click|press|select|choose|点击?|轻点|按|选择?)/i
+/** Words that make a line more than one tap, or one that cannot be taken back (sends, pays, deletes, posts). */
+const MORE_THAN_A_TAP = /\b(?:and|then|type|enter|swipe|scroll|hold|drag|send|post|publish|pay|buy|order|delete|remove)\b|并|然后|再|输入|滑|长按|拖|发送|发布|发表|支付|付款|购买|下单|删除/i
+/** Whether a plan line is only a tap of what it names, none that cannot be taken back: the kind found ahead (`lookAhead`). */
+export function plainTap(line: string): boolean {
+  const text = line.normalize("NFKC").trim()
+  return TAP_LINE.test(text) && !MORE_THAN_A_TAP.test(text) && !irreversibleTap(text) && !keyLine(text) && !HOME_LINE.test(text) && !typedText(text) && !appFromStep(text) && !gestureOf(text) && !noOpStep(text)
+}
+/**
+ * The plan lines after a tap whose targets are found at once on the screen it was tapped on, at most (the API takes
+ * 16 calls at a time on one socket): each is then tapped without the actor's call, while the screen stays as a key's
+ * press leaves it (see `lookAhead`).
+ */
+const AHEAD = 15
+
 export function noOpStep(step: string): boolean {
   const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
   return NO_OP.test(text) && !THEN.test(text)
@@ -888,6 +904,10 @@ class Loop {
   private pressed = 0
   private pressedAt?: { x: number; y: number }
   private confidence?: number
+  /** The line the step taps, in the plan it was shown, and whether the tap before it left the page as it was. */
+  private tapLine?: { shown: Tagged; at: number; stayed: boolean }
+  /** The places of the plan's next lines, found on the screen `shot` while the tap before them was made (`lookAhead`). */
+  private ahead?: { plan: Tagged; shot: Shot; next: number; found: Promise<{ x: number; y: number } | undefined>[] }
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
     // Every action on the phone is timed.
@@ -1362,6 +1382,63 @@ class Loop {
     return ordered
   }
 
+  /**
+   * About to tap for a line that only taps (`plainTap`), on a screen a tap leaves as it was (a keypad's key, or one
+   * whose last tap left the page as it was): the plan's next such lines, each another target, are found on this same
+   * screen at once, while this tap is made. Each is tapped where it was found instead of asking the actor for it
+   * (`fromAhead`), so long as the screen stays as a tap there leaves it. A line that is not only a tap, or one that
+   * sends, pays, deletes or posts, ends them.
+   */
+  private lookAhead(shot: Shot): void {
+    const from = this.tapLine
+    // A tap of the lines found ahead: the ones after it are found already.
+    if (from && this.ahead?.plan === from.shown && this.ahead.next === from.at + 1) return
+    this.ahead = undefined
+    if (!from || from.at < 0) return
+    const lines = planLines(from.shown.plan)
+    const line = lines[from.at] ?? ""
+    if (!plainTap(line) || (!keypadKey(line) && !from.stayed)) return
+    const name = (text: string) => text.replace(/^\d+[.)、]\s*/, "").trim().toLowerCase()
+    const names = new Set([name(line)])
+    const found: Promise<{ x: number; y: number } | undefined>[] = []
+    for (let i = from.at + 1; i < lines.length && found.length < AHEAD; i++) {
+      const next = lines[i]!
+      if (!plainTap(next) || from.shown.risks[i] || names.has(name(next))) break
+      names.add(name(next))
+      this.tally.lookup()
+      const located = this.brain.actor.locate({ shot, text: next, runId: this.result.id, signal: this.o.signal }).then(
+        (got) => {
+          this.tally.answered(got)
+          return got.on_screen && got.present_prob >= 0.5 ? got.point : undefined
+        },
+        () => undefined,
+      )
+      found.push(located)
+    }
+    if (found.length > 0) this.ahead = { plan: from.shown, shot, next: from.at + 1, found }
+  }
+
+  /**
+   * The answer for this step found ahead (`lookAhead`): the line due is the next one found, the tap before changed
+   * the screen as a key's press does (not another page, nor a sheet over it), and its target was found. Else none,
+   * and none for the lines after it: the actor is asked.
+   */
+  private async fromAhead(shown: Tagged, ordered: boolean, shot: Shot): Promise<ActResult | undefined> {
+    const ahead = this.ahead
+    this.ahead = undefined
+    if (!ahead || ahead.plan !== shown || !this.last || this.previous !== "tap") return undefined
+    if ((ordered ? this.due.at : this.chosen) !== ahead.next) return undefined
+    if (!this.changed || screenMoved(this.last, shot) > SAME_PAGE || screenMoved(ahead.shot, shot) > OTHER_PAGE) return undefined
+    const point = await ahead.found[0]
+    if (!point) return undefined
+    if (ahead.found.length > 1) this.ahead = { ...ahead, next: ahead.next + 1, found: ahead.found.slice(1) }
+    const line = planLines(shown.plan)[ahead.next] ?? ""
+    this.note(`found ahead, on the screen of the tap before: ${line}`)
+    const x = (point.x * shot.width) / ahead.shot.width
+    const y = (point.y * shot.height) / ahead.shot.height
+    return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
+  }
+
   private async step(n: number): Promise<boolean> {
     const captureStart = Date.now()
     this.timing = {}
@@ -1526,7 +1603,9 @@ class Loop {
     const modelStarted = Date.now()
     // Every step of a plan done in order is done: the actor has nothing to choose, and it is as if it said done.
     this.dueDone = ordered && !left
+    const found = this.dueDone || this.openDone ? undefined : await this.fromAhead(shown, ordered, shot)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    else if (found) answer = found
     else try {
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
       // recorded: that very object, whoever made it and whenever.
@@ -1771,6 +1850,7 @@ class Loop {
       const rest = this.own || shown !== this.plan || at < 0 ? [] : lines.slice(at + 1)
       if (rest.length) this.plan = Object.freeze({ plan: formatPlan(rest), written: Object.freeze(shown.written.slice(at + 1)), risks: Object.freeze(shown.risks.slice(at + 1)) })
     }
+    this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
@@ -2598,6 +2678,7 @@ class Loop {
           return false
         }
         const before = this.device.aim?.corrections ?? 0
+        this.lookAhead(shot)
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
         const moved = (this.device.aim?.corrections ?? 0) - before
         if (moved > 0) {
