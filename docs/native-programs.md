@@ -40,7 +40,7 @@ phone. Runs for as long as the server holds an iPhone. One JSON object per line 
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
 | `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
-| `{"op":"unpair","ids":[ID],"why":"pair"\|"forget"}` | Windows only (`Host.unpairs`; a Mac's helper is never sent it): remove the computer's own pairing with these devices, before reading the next line. `pair` (a window opens for a phone that does not listen) leaves one that listens; `forget` removes it all the same. Answer with `bond` for `pair`. |
+| `{"op":"unpair","ids":[ID],"why":"pair"\|"forget"}` | Windows only (`Host.unpairs`; a Mac's helper is never sent it): remove the computer's own pairing with these devices, before reading the next line. `pair` (a window opens for a phone that does not listen) leaves one that listens, and one whose link is up without having dropped unheard (the iPhone keeps that link with the pairing, so it still has it); `forget` removes it all the same. Answer with `bond` for `pair`. |
 | `{"op":"stop"}` | Stop advertising and exit. |
 
 The helper keeps the link to each owner itself: one that ends while the phone listened is made again at once (an
