@@ -15,7 +15,7 @@ themselves are in [cli.md](cli.md).
   (`failure`, a word from the usage stats' list). It is kept in `runs.jsonl` in the config dir, with where each tap
   went on the picture of the screen and what the run said while it went (`notes`). Each step says how long its parts
   took, in ms: reading the screen (`capture_ms`), the first plan or one for a message (`plan_ms`), the model choosing
-  the action (`act_ms`), and where measured, an iPhone's pointer brought to the place and looked for (`aim_ms`), the
+  the action (`act_ms`, and of it what the model's server says it spent itself, `act_server_ms`), and where measured, an iPhone's pointer brought to the place and looked for (`aim_ms`), the
   action itself (`do_ms`; all of it on a phone with no pointer), the wait after it for the screen to settle
   (`settle_ms`), the planner checking the screen or writing the plan again (`check_ms`, `replan_ms`), and of the
   planner's time what its server says it spent itself, when it says so (`planner_server_ms`). A part not measured,

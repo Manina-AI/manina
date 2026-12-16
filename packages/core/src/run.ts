@@ -1573,7 +1573,7 @@ class Loop {
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
-    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(planMs > 0 ? { plan_ms: planMs } : {}) }
+    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(answer.latencyMs > 0 ? { act_server_ms: Math.round(answer.latencyMs) } : {}), ...(planMs > 0 ? { plan_ms: planMs } : {}) }
     this.phase = "phone"
     // The text of "other" is the model's own description of that choice ("Something the plan does not cover."), no line of the plan.
     if (answer.stepText && answer.step !== "other") step.text = answer.stepText
