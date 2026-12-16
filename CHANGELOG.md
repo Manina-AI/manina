@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- iPhone: a run is faster. After an action it waits only until the mirrored picture holds still, not a fixed
+  0.7 s: about 0.4 s on a screen that stays still, at the 5 pictures a second mirrored by default, and less at more
+  pictures a second (`MANINA_AIRPLAY`). A run that taps one place at every other tap for one step of the plan, with
+  other places between (the screen going back and forth), now has its plan written again after the third, as with
+  two places in turn; on our test phone such a round went on for 7 steps. Each step in `runs.jsonl` and `--json`
+  also says where its time went: `aim_ms`, `do_ms`, `settle_ms`, `check_ms`, `replan_ms` ([data.md](docs/data.md)).
+
 - A command sent while the server is being replaced (`manina serve --restart`, an update, or another version's
   command starting its own) waits for the new server, 15 s at most, instead of failing with the connection refused.
   It had found the old server still answering, and by the time it sent its request that server had gone. On our

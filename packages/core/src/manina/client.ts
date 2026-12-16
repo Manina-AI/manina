@@ -268,7 +268,7 @@ export class Client {
    * Ask the planner: numbered steps for plan/replan/check, the text to type, or the app to open. The account's
    * planner has no question of its own for a check: it is a replan, with the check as the last of the actions.
    */
-  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal): Promise<string> {
+  async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal, served?: (ms: number) => void): Promise<string> {
     const check = ask.kind === "check"
     const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
     const why = ask.why ?? "done"
@@ -285,6 +285,9 @@ export class Client {
       if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
       throw error
     }
+    // `server_ms`, optional: the time the planner's server says it spent on this answer, so that a slow step can be
+    // told apart into the network and the model. Answers without it are read as before.
+    if (typeof out?.server_ms === "number" && Number.isFinite(out.server_ms) && out.server_ms >= 0) served?.(Math.round(out.server_ms))
     if (ask.kind === "type") return out.text ?? ""
     if (ask.kind === "open") return out.app ?? ""
     const lines = (Array.isArray(out.plan) ? out.plan : []).filter((line: unknown) => typeof line === "string")

@@ -236,3 +236,18 @@ test("a tap that must land on its place clicks nothing once cancelled, or when t
   // passing it, the click is made
   expect((await aimed([[240, 520]], true, screen([HOME]), { check: async () => {} })).sent.at(-1)).toBe("click")
 }, 10_000)
+
+test("after an action an iPhone waits until its picture holds still: less than the fixed wait on a still screen, all of it on one that changes", async () => {
+  const { IPhone } = await import("../src/device/iphone/phone.ts")
+  const settling = async (changing: boolean) => {
+    const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
+    let n = 0
+    // every look is a new picture; on a changing screen each shows another page, on a still one the same
+    Object.assign(phone, { pictureLag: 100, fps: 5, frame: async () => Uint8Array.of(n++), gray: async () => screen([], changing ? (n * 40) % 256 : 40) })
+    const start = Date.now()
+    await phone.settle(700)
+    return Date.now() - start
+  }
+  expect(await settling(false)).toBeLessThan(500)
+  expect(await settling(true)).toBeGreaterThanOrEqual(700)
+})

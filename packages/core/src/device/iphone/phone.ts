@@ -440,6 +440,10 @@ function missed(home: Uint8Array, after: Uint8Array, round: number): void {
 
 /** How long `stillPicture` waits at most for the picture to stop changing after `home`, in ms. */
 const HOME_STILL_MS = 800
+/** How long the phone takes to show what an action did, before the picture can show it (with its lag), in ms. */
+const REACT_MS = 100
+/** The share of a thumbnail that must differ for the screen to be changing (`settle`): more than the pointer's disc. */
+const SETTLING = 0.005
 
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
@@ -458,6 +462,8 @@ export class IPhone implements Device {
    * pointer-sized changed near the place, and took neither).
    */
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }
+  /** The time `point` took, all of it, in ms: what a step's record says aiming took (`aim_ms`). */
+  aimMs = 0
 
   private saved: Saved
   /** This phone's fields are the file's own (`firstIphone`): its id is "iphone", its receiver plain NAME. */
@@ -537,6 +543,8 @@ export class IPhone implements Device {
   private settleMs?: number
   /** How much later than the phone the mirrored picture shows a change, at most, in ms (the host's `pictureLag`). */
   private pictureLag = 100
+  /** Pictures a second the phone is asked to mirror at, at most (MANINA_AIRPLAY's third number). */
+  private fps = 5
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
   /** This computer's clipboard, where Universal Clipboard carries it to the phone (the host's `clipboard`: a Mac). */
@@ -567,6 +575,7 @@ export class IPhone implements Device {
     this.keyName = this.saved.key ?? (this.first ? "airplay.pem" : `airplay-${name}.pem`)
     this.video = new Video(this.helper)
     const [width = 480, height = 1040, fps = 5] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
+    this.fps = fps
     const phones = loadAll()
     this.radio = Radio.shared({
       host,
@@ -1076,6 +1085,47 @@ export class IPhone implements Device {
     return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())
   }
 
+  /**
+   * How far apart two mirrored pictures come, at most, while the screen moves, in ms: 200 at the 5 a second asked by
+   * default. A wait for the next picture is this long; a picture that stayed the same for less says nothing.
+   */
+  private frameMs(): number {
+    return 1000 / (this.fps > 0 ? this.fps : 5)
+  }
+
+  /**
+   * After an action, until the mirrored picture stops changing, `most` ms at most. A screen that stays still (a tap
+   * that only lights a button, a key typed) took the whole fixed wait before, on our test phone 0.7 s at every step.
+   * Its first change can show only after the phone reacted, the picture's lag and the next picture (`least`); after
+   * that, still means no picture changed by more than the pointer for as long as a new one would take to come with
+   * the lag (`quiet`). At 5 pictures a second that is 0.4 s for a still screen on a Mac; more pictures a second make it less.
+   */
+  async settle(most: number, signal?: AbortSignal): Promise<void> {
+    const start = Date.now()
+    const least = REACT_MS + this.pictureLag + this.frameMs()
+    const quiet = this.pictureLag + this.frameMs()
+    const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+    try {
+      let last = await this.frame()
+      let seen = await this.gray(last, true)
+      let changed = start
+      for (;;) {
+        const now = Date.now()
+        if (now - start >= most || (now - start >= least && now - changed >= quiet)) return
+        await Bun.sleep(Math.min(this.frameMs() / 4, most - (now - start)))
+        if (signal?.aborted) return
+        const next = await this.frame()
+        // The same picture again is no new one: no change, and the quiet goes on.
+        if (bytes(next).equals(bytes(last))) continue
+        const look = await this.gray(next, true)
+        if (movedShare(seen, look) > SETTLING) changed = Date.now()
+        ;[last, seen] = [next, look]
+      }
+    } catch {
+      // No picture (the mirroring ended): the next step's look at the screen says so, as it did after the fixed wait.
+    }
+  }
+
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
   private async read(): Promise<Token[]> {
     return this.textOn(await this.frame())
@@ -1169,13 +1219,18 @@ export class IPhone implements Device {
    * between two steps.
    */
   private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
-    if (options.correct === false) return this.steer(x, y, options)
-    const was = { ...this.aim }
-    const there = await this.steer(x, y, options)
-    // For server.log: where it aimed, with which travel, and what the looks at the picture came to.
-    const { travel, from } = this.travelNow()
-    logLine(aimWords([x, y], travel, from, { corrections: this.aim.corrections - was.corrections, notFound: this.aim.notFound > was.notFound, gaveUp: this.aim.gaveUp > was.gaveUp }, there?.at))
-    return there
+    const started = Date.now()
+    try {
+      if (options.correct === false) return await this.steer(x, y, options)
+      const was = { ...this.aim }
+      const there = await this.steer(x, y, options)
+      // For server.log: where it aimed, with which travel, and what the looks at the picture came to.
+      const { travel, from } = this.travelNow()
+      logLine(aimWords([x, y], travel, from, { corrections: this.aim.corrections - was.corrections, notFound: this.aim.notFound > was.notFound, gaveUp: this.aim.gaveUp > was.gaveUp }, there?.at))
+      return there
+    } finally {
+      this.aimMs = (this.aimMs ?? 0) + Date.now() - started
+    }
   }
 
   /** `point`, without its line in the log. */
@@ -1275,8 +1330,10 @@ export class IPhone implements Device {
     const last = this.pc ? 2 : 3
     let sent: [number, number] | undefined
     let was: [number, number] | undefined
+    // Waits for the next picture are as long as one takes to come (`frameMs`): 300 and 100 ms at 5 a second.
+    const frameMs = this.frameMs()
     for (let round = 0; ; round++) {
-      await Bun.sleep(300)
+      await Bun.sleep(100 + frameMs)
       signal?.throwIfAborted()
       let frame = await this.frame()
       let after = await look(frame)
@@ -1293,8 +1350,8 @@ export class IPhone implements Device {
       // A pointer seen on the place, on a picture taken longer than the lag after the move, has stopped there: no
       // other picture is waited for (about 0.3 s). One seen elsewhere is looked at again before anything is corrected.
       let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, arrived(seen)]
-      for (let asked = 0; !settled && looks < 4 && asked < 12; asked++) {
-        await Bun.sleep(100)
+      for (let asked = 0; !settled && looks < 4 && asked * (frameMs / 2) < 1200; asked++) {
+        await Bun.sleep(frameMs / 2)
         signal?.throwIfAborted()
         const nextFrame = await this.frame()
         if (bytes(nextFrame).equals(bytes(frame))) {

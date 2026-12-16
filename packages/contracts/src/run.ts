@@ -20,6 +20,20 @@ export interface Step {
   /** Writing a plan before the model chose the action (the first plan, or one for a message), when it took any time. */
   plan_ms?: number
   act_ms: number
+  /**
+   * The phone's part, where it was measured: finding and steering to the place (an iPhone's pointer moved and looked
+   * for on the picture), and the action itself (the click, the press, the drag, the swipe, the typing). A phone that
+   * taps at the coordinates themselves (Android) has no aim of its own: its whole action is `do_ms`.
+   */
+  aim_ms?: number
+  do_ms?: number
+  /** The wait after the action for the screen to stop changing, before the next step reads it. */
+  settle_ms?: number
+  /** The planner checking the screen, or writing the plan again, during this step. */
+  check_ms?: number
+  replan_ms?: number
+  /** Of the planner's time in this step, what its server says it spent itself, when it says so. */
+  planner_server_ms?: number
   /** "you" when the person did it. */
   by?: string
   value?: string

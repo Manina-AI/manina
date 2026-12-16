@@ -15,7 +15,8 @@ export interface Planner {
   readonly sees?: boolean
   /** It is sent the screen when it writes a plan too, not only when it checks: its plan is for the screen it was shown. */
   readonly plansSeeing?: boolean
-  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal }): Promise<string>
+  /** `served`: told how long the planner's server says it took over this answer, when the answer says so. */
+  plan(input: { goal: string; shot: Shot; runId: string; ask: Ask; signal?: AbortSignal; served?: (ms: number) => void }): Promise<string>
 }
 
 /** Looks at the screen: the next action for a goal, and where one named thing is. */
