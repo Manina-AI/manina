@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A command sent while the server is being replaced (`manina serve --restart`, an update, or another version's
+  command starting its own) waits for the new server, 15 s at most, instead of failing with the connection refused.
+  It had found the old server still answering, and by the time it sent its request that server had gone. On our
+  test Mac + iPhone 13 Pro, `manina screen --text` in a loop across 5 server restarts: 3 refused before (4 and 3 in
+  earlier rounds), none in two rounds after (99 and 93 calls, all answered).
 - iPhone: a command that finds the phone not connected over Bluetooth again within a minute of the last one waits
   up to 8 s for it before it fails, and the error says only the person can fix it (unlock the iPhone near the
   computer) and that trying again before that fails the same way; the phone skill says to stop and ask. Each failure

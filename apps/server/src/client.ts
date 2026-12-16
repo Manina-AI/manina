@@ -37,6 +37,12 @@ function health(info: ServerInfo): Promise<Health | undefined> {
  * going on). Always targets 127.0.0.1 even when a remote server is configured.
  */
 export async function connectLocal(way?: Way): Promise<Connection> {
+  const connection = await findLocal(way)
+  connection.reconnect = () => findLocal(way)
+  return connection
+}
+
+async function findLocal(way?: Way): Promise<Connection> {
   const now = await current()
   if (now) return new Connection(endpoint(now), statsHeaders(way))
   const info = await alone(start)
