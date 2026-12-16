@@ -63,7 +63,7 @@ export function publicAddress(ip: string): boolean {
 }
 
 /** The offer sent with the sign-in, and the answer; an error that says what the service refused. */
-async function post(offer: string, signIn: CodexSignIn): Promise<Answer> {
+async function post(offer: string, signIn: CodexSignIn, log: (line: string) => void = () => {}): Promise<Answer> {
   let response: Response
   try {
     response = await fetch(URL, {
@@ -78,6 +78,12 @@ async function post(offer: string, signIn: CodexSignIn): Promise<Answer> {
   }
   if (response.status !== 200 && response.status !== 201) {
     const status = response.status
+    // What kind of answer it was, for server.log: never its body, which is the service's to word.
+    const challenged = response.headers.get("cf-mitigated") === "challenge"
+    log(`refused: HTTP ${status}, ${(response.headers.get("content-type") ?? "no content type").split(";")[0]}${challenged ? ", a browser check" : ""}`)
+    void response.body?.cancel().catch(() => {})
+    // chatgpt.com's front door asked for a browser (a check no program passes): not the account's doing.
+    if (challenged) throw coded(new Halt(`chatgpt.com asked this computer for a browser check before Skydive was reached (HTTP ${status}): its network (a VPN, a data centre's address) is taken for a robot's. Try from another network.`), "model_refused", "skydive", { status })
     const again = signIn.from === "manina" ? "`manina login openai-codex`" : "the Codex CLI (`codex login`), or `manina login openai-codex`"
     if (status === 401) throw coded(new Halt(`Skydive refused the ChatGPT sign-in (HTTP 401): sign in again with ${again}.`), "model_auth", "skydive", { status })
     if (status === 429) throw coded(new Halt("Skydive is at its limit for this ChatGPT account now (HTTP 429): try again later."), "model_rate_limited", "skydive", { status })
@@ -97,7 +103,7 @@ export interface SessionOptions {
   /** How the session goes, a line at a time, for server.log: states, kinds of message, counts. Never what was said or shown. */
   log?: (line: string) => void
   /** Tests give their own in place of the service, which may then be on this computer (`local`). */
-  post?: (offer: string, signIn: CodexSignIn) => Promise<Answer>
+  post?: (offer: string, signIn: CodexSignIn, log?: (line: string) => void) => Promise<Answer>
   local?: boolean
 }
 
@@ -234,7 +240,7 @@ export class Session implements Media {
     if (offer.sdp.includes("a=candidate:")) throw new Halt("Local media check failed.")
     await this.pc.setLocalDescription(offer)
     this.log(`offer sent, with the ${this.options.signIn.from === "manina" ? "sign-in of Manina's" : "Codex CLI's sign-in"}`)
-    const answer = await (this.options.post ?? post)(offer.sdp, this.options.signIn)
+    const answer = await (this.options.post ?? post)(offer.sdp, this.options.signIn, this.log)
     this.expected = answer.id
     this.log(`answered, ${answer.sdp.split("a=candidate:").length - 1} addresses`)
     for (const line of answer.sdp.split(/\r?\n/)) {
