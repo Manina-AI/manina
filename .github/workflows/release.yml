@@ -111,9 +111,10 @@ jobs:
           echo "$targets"
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
-  # The ci workflow runs the same on every pull request.
+  # A pull request runs the same in the ci workflow's `check` (the required check), so it is skipped here then. Named
+  # apart from it: a skipped "Typecheck and tests" on a pull request read as the tests not having run.
   check:
-    name: Typecheck and tests
+    name: Typecheck and tests (tag and manual runs)
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
