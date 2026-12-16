@@ -568,6 +568,18 @@ test("a first plan that only opens the app just opened is checked against the sc
   expect(asked).toEqual(["plan", "check reopen"])
 })
 
+// On our test Android phone, an app not on the phone was opened, planned again and opened again for six steps.
+test("an app the phone says it does not have ends the run at once, with nothing planned again", async () => {
+  const { device } = phone(true)
+  device.open = async (app) => { throw coded(new Error(`${app} is not on the phone`), "app_not_found", "android.adb") }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "OPEN", step: "step 1", step_text: "Open Play Store" }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. Open Play Store") }
+  const result = await run({ actor, planner }, device, { goal: "Open Play Store", maxSteps: 10 })
+  expect([result.status, result.steps.length, asked]).toEqual(["needs", 1, []])
+  expect(result.text).toContain("Play Store is not on the phone")
+})
+
 // On the real phone a Maps search was "done" at the first look, on the results the run before had left.
 test("a goal that begins by opening an app starts from the Home Screen, unless the person wrote the steps", async () => {
   const first: string[][] = []

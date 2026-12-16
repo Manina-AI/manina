@@ -20,6 +20,10 @@
   test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
   found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
   yet ([skydive.md](docs/skydive.md)).
+- Android and the iOS Simulator: opening an app the phone does not have ends the run at once with "<app> is not on
+  the phone", where the phone can tell (Android: none of the app's packages or names is there; the Simulator: no
+  installed app by that name). On our test Android phone, "Open Play Store" with no Play Store said the raw adb
+  command and went round six steps first. An iPhone already ends such a run when its search shows no app by the name.
 - Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
   the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
   phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
