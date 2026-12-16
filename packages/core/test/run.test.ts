@@ -555,6 +555,19 @@ test("a goal that begins by opening an app: the actor opens it, and the planner 
   expect(did.slice(0, 2)).toEqual(["home", "open Calendar"])
 })
 
+// With 相册 just opened on an Android phone, the planner wrote "1. 打开 Photos" without looking at the screen;
+// Photos was not found on the phone and the run ended as needs. The screen is checked instead, and the run is done.
+test("a first plan that only opens the app just opened is checked against the screen, not opened again", async () => {
+  const { device, did } = phone(true)
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ op: "OPEN", step: "step 1", step_text: plan.replace(/^1\. /, "") }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : "1. 打开 Photos") }
+  const result = await run({ actor, planner }, device, { goal: "打开相册", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["home", "open 相册"])
+  expect(asked).toEqual(["plan", "check reopen"])
+})
+
 // On the real phone a Maps search was "done" at the first look, on the results the run before had left.
 test("a goal that begins by opening an app starts from the Home Screen, unless the person wrote the steps", async () => {
   const first: string[][] = []

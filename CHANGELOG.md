@@ -13,6 +13,20 @@
   test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
   found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
   yet ([skydive.md](docs/skydive.md)).
+- Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
+  the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
+  phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
+  checked against the screen instead, and an app is the same app by any of its names. Android also knows the Play
+  Store ("Open Play Store" failed every time on our test phone), Calendar, Photos, Mail, Maps, the Xiaomi app store,
+  Feishu, DingTalk, Tencent Meeting, WeCom, WhatsApp, Telegram, Discord and TikTok by name, and an English name is
+  also looked for under the Chinese names it stands for on a phone in Chinese.
+- iPhone: a run's aim starts where the last aim saw the pointer instead of going home first, and a tap at the same
+  place again needs no move. On our test 13 Pro an aim took 1.38 s instead of 1.88 s over the same 8 tasks, and the
+  8 taps of a calculation 8.6 s instead of 16.7 s.
+- iPhone: opening an app is faster. It waits for the screen instead of fixed times: Spotlight is taken as up once
+  it shows, the results are read as they come (the app's place read the same twice), and the Home key's "nothing
+  changed" is decided after 0.6 s instead of 1.2 s. On our test 13 Pro an open took 5.1 s instead of 8.4 s over the
+  same 8 tasks.
 - MCP: a run that ended needs or max_steps is answered as a run, not as an error, so its picture reaches the agent.
   Claude Code drops the pictures of an error: the answer said the picture followed, none came, and the agent asked
   `screen` for it and went on tapping at x, y. On our test iPhone 13 Pro and Android phone, a Claude Code agent with

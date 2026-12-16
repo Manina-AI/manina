@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, namedApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
+import { appFromStep, appPackages, namedApp, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -39,6 +39,13 @@ test("steps name apps and text", () => {
   expect(textFromStep(`输入"你好"`)).toBe("你好")
   expect(textFromStep("Type hello world")).toBe("hello world")
   expect(textFromStep("点输入框")).toBe("")
+})
+
+// The planner writes the iPhone's English name ("打开 Photos" for 打开相册), and
+// on our test Android phone "Open Play Store" was opened by no package and by no name the phone shows.
+test("Android apps by the names the planner writes", () => {
+  expect([appPackages("Photos")[0], appPackages("Calendar")[0], appPackages("Play Store")[0]]).toEqual(["com.miui.gallery", "com.android.calendar", "com.android.vending"])
+  expect([sameApp("相册", "Photos"), sameApp("设置", "Settings"), sameApp("Settings", "Calendar")]).toEqual([true, true, false])
 })
 
 test("the text a step of the person's own types: only a step that is just that", () => {
