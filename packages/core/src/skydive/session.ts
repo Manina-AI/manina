@@ -94,6 +94,8 @@ export interface SessionOptions {
   /** The phone's screen now, a JPEG or PNG. */
   source: () => Promise<Uint8Array>
   signIn: CodexSignIn
+  /** How the session goes, a line at a time, for server.log: states, kinds of message, counts. Never what was said or shown. */
+  log?: (line: string) => void
   /** Tests give their own in place of the service, which may then be on this computer (`local`). */
   post?: (offer: string, signIn: CodexSignIn) => Promise<Answer>
   local?: boolean
@@ -117,8 +119,12 @@ export class Session implements Media {
   private batches: number[] = []
   private keyWanted = false
   private pumping?: Promise<void>
+  /** The kinds of message that came down, each said once in the log. */
+  private kinds = new Set<string>()
+  private log: (line: string) => void
 
   constructor(private options: SessionOptions) {
+    this.log = options.log ?? (() => {})
     const feedback = [useNACK(), usePLI(), useREMB()]
     const h264 = (payloadType: number, profile: string) => new RTCRtpCodecParameters({ mimeType: "video/H264", clockRate: 90_000, payloadType, rtcpFeedback: feedback, parameters: `level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${profile}` })
     this.pc = new RTCPeerConnection({
@@ -129,13 +135,18 @@ export class Session implements Media {
       headerExtensions: { audio: [useSdesMid()], video: [useSdesMid(), useAbsSendTime()] },
     })
     this.pc.connectionStateChange.subscribe((state) => {
+      this.log(`connection ${state}`)
       if (state === "failed" || state === "closed" || state === "disconnected") this.fail("Connection ended.")
     })
+    this.pc.iceConnectionStateChange.subscribe((state) => this.log(`ice ${state}`))
     this.pc.onDataChannel.subscribe((channel) => this.watch(channel))
     // What Skydive says aloud comes on the audio line: it is taken and dropped.
     this.pc.addTransceiver("audio", { direction: "sendrecv" })
     const video = this.pc.addTransceiver(this.track, { direction: "sendonly" })
-    video.sender.onKeyFrameRequest.subscribe(() => void (this.keyWanted = true))
+    video.sender.onKeyFrameRequest.subscribe(() => {
+      if (!this.keyWanted) this.log("a key frame was asked for")
+      this.keyWanted = true
+    })
     this.watch(this.pc.createDataChannel("oai-events"))
   }
 
@@ -151,11 +162,17 @@ export class Session implements Media {
   }
 
   private watch(channel: RTCDataChannel) {
+    channel.stateChanged.subscribe((state) => this.log(`channel ${channel.label} ${state}`))
     channel.onMessage.subscribe((raw) => {
       if (this.over) return
       try {
         const o = JSON.parse(String(raw)) as Record<string, any>
         const tag = o.type
+        if (typeof tag === "string" && !this.kinds.has(tag) && this.kinds.size < 40) {
+          this.kinds.add(tag)
+          // An error's code says what the service refused; nothing else of a message is logged.
+          this.log(`message ${tag.slice(0, 60)}${tag === "error" && typeof o.error?.code === "string" ? ` (${o.error.code.slice(0, 60)})` : ""}`)
+        }
         if (tag === "session.created") {
           if (!this.expected || o.session?.id !== this.expected) return this.fail("Session mismatch.")
           this.channel = channel
@@ -216,8 +233,10 @@ export class Session implements Media {
     // The offer goes out as it is made, before any address of this computer is in it.
     if (offer.sdp.includes("a=candidate:")) throw new Halt("Local media check failed.")
     await this.pc.setLocalDescription(offer)
+    this.log(`offer sent, with the ${this.options.signIn.from === "manina" ? "sign-in of Manina's" : "Codex CLI's sign-in"}`)
     const answer = await (this.options.post ?? post)(offer.sdp, this.options.signIn)
     this.expected = answer.id
+    this.log(`answered, ${answer.sdp.split("a=candidate:").length - 1} addresses`)
     for (const line of answer.sdp.split(/\r?\n/)) {
       if (line.startsWith("a=candidate:") && !this.options.local && !publicAddress(line.split(" ")[4] ?? "")) throw new Halt("Remote media check failed.")
     }
@@ -260,8 +279,10 @@ export class Session implements Media {
         if (this.frames.length > FPS * 4) this.frames.shift()
         if (!this.sent) {
           this.sent = true
+          this.log(`video ${encoder.width} x ${encoder.height} of a ${width} x ${height} screen, first frame ${payloads.reduce((n, payload) => n + payload.length, 0)} bytes`)
           this.woke()
         }
+        if (count > 0 && count % (FPS * 30) === 0) this.log(`${count} frames sent`)
       } catch (error) {
         // The phone's own words when it said why (mirroring ended, the stream stopped): they say what to do.
         return this.fail(codeOf(error) && error instanceof Error ? error.message : "The phone's screen was lost, or it turned.")

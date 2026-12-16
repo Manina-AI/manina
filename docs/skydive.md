@@ -52,7 +52,8 @@ An account Skydive is not open to is refused when the session starts (HTTP 403 o
 - The phone's screen goes to OpenAI (chatgpt.com) as video, 12 pictures a second, for as long as the session
   lasts, with the task and what `skydive send` says. Whatever is on the screen in that time is in it.
 - Nothing of a session goes to Manina's service, and none is kept in the history of runs. `server.log` gets one
-  line per action (what it was and where, a typed text included).
+  line per action (what it was and where, a typed text included), and how the connection went: its states, the
+  kinds of message that came, the video's size. Never a sign-in, a picture or what Skydive said.
 - The session is opened by one HTTPS request to chatgpt.com, which carries the sign-in. The video and the commands
   then go over WebRTC (UDP), straight to the address that request was answered with, which must be a public one. A
   proxy set in the environment carries the first request only: where chatgpt.com is reached through a proxy alone,

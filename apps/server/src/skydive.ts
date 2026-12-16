@@ -27,8 +27,8 @@ export interface LiveSkydive {
 }
 
 export interface SkydiveDeps {
-  /** The session's connection to Skydive (tests give their own). */
-  media?: (device: DirectDevice) => Promise<SkydiveMedia>
+  /** The session's connection to Skydive (tests give their own); `log`: where it says how it goes. */
+  media?: (device: DirectDevice, log: (line: string) => void) => Promise<SkydiveMedia>
 }
 
 export class Skydives {
@@ -44,9 +44,10 @@ export class Skydives {
     const { device } = given
     // Loaded now, not with the server: WebRTC is some megabytes that every other command would start with.
     const { skydive, SkydiveSession } = await import("@manina/core/skydive")
-    const media = await (this.deps.media ?? (async (device) => new SkydiveSession({ source: () => device.frame(), signIn: await codexSignIn() })))(device)
+    const id = crypto.randomUUID()
+    const media = await (this.deps.media ?? (async (device, log) => new SkydiveSession({ source: () => device.frame(), signIn: await codexSignIn(), log })))(device, (line) => logLine(`skydive ${id.slice(0, 8)}: ${line}`))
     for (const [id, old] of this.live) if (old.end && Date.now() - old.started > KEPT_MS) this.live.delete(id)
-    const live: LiveSkydive = { id: crypto.randomUUID(), phone: given.phone, text: given.text, started: Date.now(), events: [], messages: [], stop: new AbortController(), waiting: [], over: Promise.resolve() }
+    const live: LiveSkydive = { id, phone: given.phone, text: given.text, started: Date.now(), events: [], messages: [], stop: new AbortController(), waiting: [], over: Promise.resolve() }
     const notify = (event: SkydiveEvent) => {
       live.events.push(event)
       if (event.type === "end") live.end = event
