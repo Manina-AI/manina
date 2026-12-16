@@ -1568,6 +1568,13 @@ class Loop {
       answer = { ...answer, op: way }
       step.op = way
     }
+    // A step that says to go Home ("Press Home") answered with a tap, a press or a swipe is made Home. (On our test
+    // phone, "Press Home" was answered with taps at three places in a row, and the run went round for 40 seconds
+    // before Home was pressed.)
+    if (HOME_LINE.test(line) && /^(?:TAP|PRESS|SWIPE_)/.test(answer.op)) {
+      answer = { ...answer, op: "HOME", point: null }
+      step.op = "HOME"
+    }
     const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && (!way || answer.op === way) && this.plannedAt === this.acted && !this.tried.swipe
     if (told) this.tried.swipe = true
     // A step that scrolls to the end of a list ("Scroll down to the end of the list"): each of its swipes is made,
