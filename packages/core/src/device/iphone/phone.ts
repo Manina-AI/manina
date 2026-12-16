@@ -539,6 +539,8 @@ export class IPhone implements Device {
   private language?: "en" | "zh"
   /** Measurements of the pointer's travel made by themselves while this server runs (`measureIfDue`). */
   private measureTries = 0
+  /** Where the time of the aim being made goes, for its line in server.log (`timeWords`). */
+  private aimTimes?: AimTimes
   /** First aims in a row that landed FAR_UNITS or more off; `drifted` once FAR_IN_A_ROW did. */
   private farAims = 0
   private drifted = false
@@ -1187,6 +1189,15 @@ export class IPhone implements Device {
    * there before and nothing moved it since.
    */
   private async bringHome(): Promise<void> {
+    const started = Date.now()
+    try {
+      await this.goHome()
+    } finally {
+      if (this.aimTimes) this.aimTimes.home += Date.now() - started
+    }
+  }
+
+  private async goHome(): Promise<void> {
     if (!this.homedAt || this.homedAt.moves !== this.moves) await this.input("home")
     await Bun.sleep(Math.max(0, this.homeRest() - (Date.now() - (this.homedAt?.time ?? 0))))
     // Sent just now, here or by `back` (whose `home` goes while the page slides, and the next tap came at once): the
@@ -1241,10 +1252,11 @@ export class IPhone implements Device {
     try {
       if (options.correct === false) return await this.steer(x, y, options)
       const was = { ...this.aim }
-      const there = await this.steer(x, y, options)
-      // For server.log: where it aimed, with which travel, and what the looks at the picture came to.
+      const times = (this.aimTimes = { home: 0, measure: 0, rounds: [] })
+      const there = await this.steer(x, y, options).finally(() => (this.aimTimes = undefined))
+      // For server.log: where it aimed, with which travel, what the looks at the picture came to, and where the time went.
       const { travel, from } = this.travelNow()
-      logLine(aimWords([x, y], travel, from, { corrections: this.aim.corrections - was.corrections, notFound: this.aim.notFound > was.notFound, gaveUp: this.aim.gaveUp > was.gaveUp }, there?.at))
+      logLine(`${aimWords([x, y], travel, from, { corrections: this.aim.corrections - was.corrections, notFound: this.aim.notFound > was.notFound, gaveUp: this.aim.gaveUp > was.gaveUp }, there?.at)}; ${timeWords(times, started, Date.now())}`)
       return there
     } finally {
       this.aimMs = (this.aimMs ?? 0) + Date.now() - started
@@ -1265,7 +1277,9 @@ export class IPhone implements Device {
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
     // Not measured, the aim is made with the default travel and corrected on the picture, as it always was.
+    const measuring = Date.now()
     if (!this.inCheck && !this.calibrating) await this.measureIfDue()
+    if (this.aimTimes) this.aimTimes.measure = Date.now() - measuring
     const [x0, width, height] = this.travel()
     const look = async (frame: Uint8Array) => {
       const gray = await this.gray(frame)
@@ -1351,6 +1365,7 @@ export class IPhone implements Device {
     // Waits for the next picture are as long as one takes to come (`frameMs`): 300 and 100 ms at 5 a second.
     const frameMs = this.frameMs()
     for (let round = 0; ; round++) {
+      this.aimTimes?.rounds.push(Date.now())
       await Bun.sleep(100 + frameMs)
       signal?.throwIfAborted()
       let frame = await this.frame()
@@ -3473,6 +3488,26 @@ export function backButton(tokens: Token[], picture?: Gray): [number, number] | 
  * One aim of the pointer, as server.log says it: the place in thousandths of the screen, the travel in use and where
  * it comes from, and what the looks at the picture came to (the corrections made, and where the pointer was seen).
  */
+/** Where an aim's time went: measuring the travel, bringing the pointer home, and when each round of looks began. */
+export interface AimTimes {
+  home: number
+  measure: number
+  rounds: number[]
+}
+
+/**
+ * An aim's time in words, in ms: all of it, measuring (when it was), going home, the move until the first look, and
+ * each round of looks with the correction after it ("in 2067 ms: home 610, move 120, looks 450 + 520").
+ */
+export function timeWords(t: AimTimes, start: number, end: number): string {
+  const parts = [t.measure >= 50 ? `measure ${t.measure}` : "", t.home ? `home ${t.home}` : ""]
+  if (t.rounds.length) {
+    parts.push(`move ${Math.max(0, t.rounds[0]! - start - t.measure - t.home)}`)
+    parts.push(`looks ${t.rounds.map((at, i) => (t.rounds[i + 1] ?? end) - at).join(" + ")}`)
+  }
+  return `in ${end - start} ms${parts.some(Boolean) ? ": " + parts.filter(Boolean).join(", ") : ""}`
+}
+
 export function aimWords(place: readonly [number, number], travel: readonly number[], from: string, looks: { corrections: number; notFound: boolean; gaveUp: boolean }, at?: readonly [number, number]): string {
   const fixed = looks.corrections ? `${looks.corrections} correction${looks.corrections === 1 ? "" : "s"}` : "no correction"
   const end = at ? `on it at ${at[0]},${at[1]}` : looks.notFound ? "pointer not seen" : looks.gaveUp ? "still off after the last correction" : "not seen there"

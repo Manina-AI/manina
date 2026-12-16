@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- iPhone: each aim's line in server.log says where its time went: measuring the pointer's travel, going home, the
+  move, and each round of looks with its correction ("in 2067 ms: home 610, move 120, looks 450 + 520").
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the
