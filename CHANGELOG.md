@@ -767,7 +767,8 @@
   with the one step that brings it back (Settings > Bluetooth off and on, on the iPhone), instead of "reaching the
   iPhone" for as long as it lasts. On our test PC with an iPhone 15, the iPhone was the link's central and ignored the
   PC's "service changed" as coming from a device it did not know, across six server restarts. Nothing on the PC drops
-  that link short of removing the pairing.
+  that link short of removing the pairing. The usage stats say it of a pairing that ended paired but not connected
+  (`link`: a link held unused, an old pairing of the PC's, or neither).
 
 - The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
   six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day

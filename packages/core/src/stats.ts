@@ -444,12 +444,14 @@ export const EVENTS = {
    * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
    * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
    * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
-   * Bluetooth not usable: what the helper said of it (RADIO_STATES).
+   * Bluetooth not usable: what the helper said of it (RADIO_STATES). Paired, not connected: whether the iPhone held a
+   * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
+   * neither was said ("other").
    */
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
-    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]),
   },
   /**
    * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.
