@@ -194,3 +194,25 @@ test("a click decided on a screen that has moved on since is not made: Skydive i
   stop.abort()
   expect((await running).reason).toBe("stopped")
 })
+
+test("a voice session goes on after Skydive says it is done, and leaves out what a phone cannot do", async () => {
+  const { device, did } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  const stop = new AbortController()
+  const running = control({ device, media, text: "", live: true, notify: (event) => events.push(event), signal: stop.signal })
+  await Bun.sleep(20)
+  expect(media.texts[0]).toEndWith("Wait for my spoken instructions before taking any action.")
+  media.command("click", { button: "left", x: 100, y: 200 })
+  await Bun.sleep(60)
+  media.command("finish")
+  await Bun.sleep(30)
+  // On the next frame, a place off the screen is no reason to hang up on the person.
+  await media.look()
+  media.command("move", { x: { absolute: 999 }, y: { absolute: 10 } })
+  await Bun.sleep(60)
+  expect(did).toEqual(["tap 100 200"])
+  expect(events.map((e) => e.type).filter((type) => ["done", "listening", "notice", "end"].includes(type))).toEqual(["done", "listening", "notice"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})

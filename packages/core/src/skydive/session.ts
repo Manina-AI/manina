@@ -9,6 +9,7 @@ import { VERSION } from "../version.ts"
 import { Halt, type Command } from "./actions.ts"
 import type { CodexSignIn } from "./auth.ts"
 import { Encoder, FPS, packets, timingSei, videoSize } from "./codec.ts"
+import { OPUS, VoiceLink } from "./voice.ts"
 
 const URL = "https://chatgpt.com/realtime/sd"
 /** What the session is asked to be: commands as for a Mac's pointer and keyboard, each naming the frame it was made on. */
@@ -17,6 +18,12 @@ const CONFIG = {
   computer: { platform: "macos", timing: { sleep_mode: "relative", client_monotonic: true, client_action_freshness: true } },
   frame_telemetry: true,
 }
+
+/**
+ * How long a voice session goes on with no sound from a page's microphone: 10 s after one that was there (a page
+ * loaded again is back well within that), a minute when none ever came.
+ */
+const PATIENCE = { gone: 10_000, none: 60_000 }
 
 /** What comes down: a command with the time (NTP ms) of the frame it was made on, or word that a text was taken. */
 export type SessionEvent =
@@ -45,6 +52,11 @@ export interface Media {
   /** The next thing that came down; undefined when none did within `ms`. */
   next(ms: number): Promise<SessionEvent | undefined>
   text(text: string): void
+  /**
+   * A voice session: a browser's offer for its microphone and speaker, answered. From then on Skydive hears what the
+   * microphone does and the browser plays what Skydive says. Absent when the session takes no voice.
+   */
+  hear?(offer: string): Promise<string>
   fail(why: string): void
   close(): Promise<void>
 }
@@ -112,6 +124,10 @@ export interface SessionOptions {
   signIn: CodexSignIn
   /** How the session goes, a line at a time, for server.log: states, kinds of message, counts. Never what was said or shown. */
   log?: (line: string) => void
+  /** Skydive listens and speaks: `hear` connects a microphone and a speaker. */
+  voice?: boolean
+  /** How long a voice session goes on with no sound from a page, in ms: once one was there and went, and when none ever came (tests give their own). */
+  patience?: { gone: number; none: number }
   /** Tests give their own in place of the service, which may then be on this computer (`local`). */
   post?: (offer: string, signIn: CodexSignIn, log?: (line: string) => void) => Promise<Answer>
   local?: boolean
@@ -138,6 +154,12 @@ export class Session implements Media {
   /** The kinds of message that came down, each said once in the log. */
   private kinds = new Set<string>()
   private log: (line: string) => void
+  /** A voice session: the person's voice on its way to Skydive, and the browser it comes from. */
+  private mic?: MediaStreamTrack
+  private link?: VoiceLink
+  hear?: (offer: string) => Promise<string>
+  /** When the page's microphone was last heard (ms of this program's clock): a page that is there sends sound all the time, silence too. */
+  private heardAt?: number
 
   constructor(private options: SessionOptions) {
     this.log = options.log ?? (() => {})
@@ -147,7 +169,7 @@ export class Session implements Media {
       iceServers: [],
       iceUseDefaultStunServer: false,
       bundlePolicy: "max-bundle",
-      codecs: { audio: [new RTCRtpCodecParameters({ mimeType: "audio/opus", clockRate: 48_000, channels: 2, payloadType: 111 })], video: [h264(96, "42e01f"), h264(98, "42001f")] },
+      codecs: { audio: [OPUS()], video: [h264(96, "42e01f"), h264(98, "42001f")] },
       headerExtensions: { audio: [useSdesMid()], video: [useSdesMid(), useAbsSendTime()] },
     })
     this.pc.connectionStateChange.subscribe((state) => {
@@ -156,8 +178,28 @@ export class Session implements Media {
     })
     this.pc.iceConnectionStateChange.subscribe((state) => this.log(`ice ${state}`))
     this.pc.onDataChannel.subscribe((channel) => this.watch(channel))
-    // What Skydive says aloud comes on the audio line: it is taken and dropped.
-    this.pc.addTransceiver("audio", { direction: "sendrecv" })
+    // What Skydive says aloud comes on the audio line: passed on to the browser of a voice session, else dropped.
+    if (options.voice) {
+      this.mic = new MediaStreamTrack({ kind: "audio" })
+      this.pc.addTransceiver(this.mic, { direction: "sendrecv" })
+      this.pc.onTrack.subscribe((track) => {
+        if (track.kind === "audio") track.onReceiveRtp.subscribe((rtp) => this.link?.play(rtp))
+      })
+      this.hear = async (offer) => {
+        const link: VoiceLink = new VoiceLink(
+          (rtp) => {
+            if (this.link !== link) return
+            this.heardAt = performance.now()
+            if (this.isReady && !this.over) this.mic!.writeRtp(rtp)
+          },
+          (up) => this.link === link && this.log(up ? "the page's microphone and speaker are connected" : "the page's connection ended"),
+        )
+        const before = this.link
+        this.link = link
+        await before?.close()
+        return link.answer(offer)
+      }
+    } else this.pc.addTransceiver("audio", { direction: "sendrecv" })
     const video = this.pc.addTransceiver(this.track, { direction: "sendonly" })
     video.sender.onKeyFrameRequest.subscribe(() => {
       if (!this.keyWanted) this.log("a key frame was asked for")
@@ -278,9 +320,19 @@ export class Session implements Media {
     let encoder: Encoder | undefined
     let sequence = Math.floor(Math.random() * 0x10000)
     let tick = performance.now()
+    const began = tick
     for (let count = 0; !this.over; count++) {
       await Bun.sleep(Math.max(0, tick - performance.now()))
       tick = Math.max(performance.now(), tick) + 1000 / FPS
+      // A voice session nobody speaks to ends: else the screen would go on being sent, and the phone kept, for good.
+      // The page is told from its sound, which stops with it at once; its connection is seen to end only much later.
+      if (this.mic) {
+        const patience = this.options.patience ?? PATIENCE
+        const quiet = performance.now() - (this.heardAt ?? began)
+        if (quiet > (this.heardAt === undefined ? patience.none : patience.gone)) {
+          return this.fail(this.heardAt === undefined ? "No page connected a microphone, so the voice session ended." : "The page with the microphone was closed, so the voice session ended.")
+        }
+      }
       try {
         const picture = await this.options.source()
         if (this.over) return
@@ -320,6 +372,8 @@ export class Session implements Media {
     this.over = true
     this.woke()
     await this.pumping?.catch(() => {})
+    await this.link?.close()
+    this.mic?.stop()
     this.track.stop()
     await this.pc.close().catch(() => {})
     this.frames.length = 0

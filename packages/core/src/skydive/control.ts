@@ -32,6 +32,11 @@ export interface ControlOptions {
   messages?: () => string | undefined
   /** How many actions at most: the session ends as `idle` after that many. */
   most?: number
+  /**
+   * A voice session: it goes on from one thing said to the next, and ends when it is stopped or Skydive hangs up.
+   * What it cannot do it leaves out and says so, where a task's session stops.
+   */
+  live?: boolean
 }
 
 /** Runs one task to its end, which it tells and gives back. The session is the caller's to close. */
@@ -151,13 +156,20 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
     await media.open()
     safe()
     notify({ type: "ready" })
-    media.text(deviceContext(device) + options.text.trim())
+    media.text(deviceContext(device) + (options.text.trim() || "Wait for my spoken instructions before taking any action."))
     since = performance.now()
+    const live = options.live === true
+    /** A voice session after something it leaves out, or once a task is done: what was under way is forgotten. */
+    const fresh = () => {
+      dec = new Decoder()
+      refreshAt = undefined
+      refreshes = 0
+    }
     for (;;) {
       safe()
       if (options.most !== undefined && actions >= options.most) return end("idle")
       // Skydive says when it is done, but not always: it is also done when it has stopped acting.
-      if (performance.now() - since > (refreshes ? 8000 : actions ? 5000 : 18_000)) return end(actions ? "idle" : "nothing")
+      if (!live && performance.now() - since > (refreshes ? 8000 : actions ? 5000 : 18_000)) return end(actions ? "idle" : "nothing")
       const more = options.messages?.()
       if (more) {
         // A new text starts over: what was under way belonged to the old one.
@@ -184,11 +196,22 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       }
       const c: Command = event.command
       const kind = c.type
+      if (live && kind === "computer.finish") {
+        fresh()
+        boundary = SECONDS()
+        notify({ type: "listening" })
+        continue
+      }
       if (kind === "computer.stop" || kind === "computer.hangup" || kind === "computer.finish") return end("finished")
       let ntp = event.ntp
       // These name no frame of their own: they go with the newest one.
       if (ntp === undefined && media.frames.length && ["computer.wait", "computer.sleep", "computer.release", "computer.inspect", "computer.clear"].includes(String(kind))) {
         ntp = Math.round((media.frames.at(-1)!.at + NTP_EPOCH) * 1000)
+      }
+      if (ntp === undefined && live) {
+        fresh()
+        notify({ type: "notice", text: "A command named no frame and was left out. Still listening." })
+        continue
       }
       valid(ntp !== undefined, "Skydive named no frame for a command.")
       const ts = ntp / 1000 - NTP_EPOCH
@@ -212,7 +235,15 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         refreshTarget(ts)
         continue
       }
-      let action = dec.decode(c, ntp, size, original)
+      let action: Action | undefined
+      try {
+        action = dec.decode(c, ntp, size, original)
+      } catch (error) {
+        if (!live || !(error instanceof Halt)) throw error
+        fresh()
+        notify({ type: "notice", text: `${error.message} Still listening.` })
+        continue
+      }
       if (dec.moved) {
         refreshAt = undefined
         notify({ type: "move", x: Math.round((dec.moved[0] * original[0]) / size[0]), y: Math.round((dec.moved[1] * original[1]) / size[1]) })
@@ -224,7 +255,10 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         since = performance.now()
         continue
       }
-      if (action.op === "end") return end("finished")
+      if (action.op === "end") {
+        if (!live || kind !== "computer.finish") return end("finished")
+        continue
+      }
       if (action.op === "overlay") continue
       if (action.op === "system") {
         if (action.name === "confirm" || action.name === "cancel_confirmation") throw new Halt("Skydive asks for a confirmation: look at the phone.")

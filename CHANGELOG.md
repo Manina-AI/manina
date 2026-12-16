@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
+  goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
+  server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
+  browser cancels the echo as in any call. A voice session nobody speaks to ends by itself: 10 s after its page's
+  sound stopped, or after a minute when no page ever connected. `GET /skydive/ID/frame` is the frame Skydive last
+  saw, for the page to show ([skydive.md](docs/skydive.md#voice)). Tried against a stand-in for the service and for
+  the page only.
 - `manina skydive "TASK"`: the task is given to Skydive, the model of ChatGPT that watches a screen as live video
   and says what to do on it, and Manina carries that out on the phone: iPhone from a Mac or a Windows PC, or
   Android. No plan and no model of Manina's; the phone's screen goes to OpenAI as video while the session lasts. It
