@@ -119,6 +119,22 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
   expect(Date.now() - at).toBeLessThan(1000)
 })
 
+test("Bluetooth gone: the first command fails at once, one asked again soon after waits for it", async () => {
+  let s = status({ keyboard: false })
+  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => 0))
+  phones.linkBackMs = 600
+  let at = Date.now()
+  expect(await failure(phones.pick("iphone"))).toBe("bluetooth_not_connected")
+  expect(Date.now() - at).toBeLessThan(300)
+  // A caller that tries again at once waits for the link before the same failure.
+  at = Date.now()
+  expect(await failure(phones.pick("iphone"))).toBe("bluetooth_not_connected")
+  expect(Date.now() - at).toBeGreaterThanOrEqual(550)
+  // The person unlocks the phone meanwhile: the waiting command goes on.
+  setTimeout(() => (s = status()), 200)
+  expect(await failure(phones.pick("iphone"))).toBe("none")
+})
+
 test("a pairing that times out on a PC whose Bluetooth cannot act as a keyboard is not counted as Bluetooth off", () => {
   const ended = (bluetooth: string) => {
     sent = []

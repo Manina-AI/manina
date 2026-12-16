@@ -108,6 +108,12 @@ export interface ToldFacts {
  * sleep and the helper links it again at once: a drop shorter than this is the same connection going on.
  */
 export const GONE_MS = 45_000
+/**
+ * A command that finds an iPhone's Bluetooth not connected again within this long of the last one that did waits
+ * LINK_BACK_MS for it before it fails, in ms: a script or an agent that tries again at once is slowed to one failure
+ * per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once.
+ */
+export const ASKED_AGAIN_MS = 60_000
 /** No input sent for this long before a link dropped: the phone was idle (it may have slept or locked), in ms. */
 const IDLE_MS = 60_000
 
@@ -682,14 +688,27 @@ export class Phones {
   /** How long a command waits for a link that just dropped: LINK_BACK_MS, shorter in tests. */
   linkBackMs = LINK_BACK_MS
 
+  /** When a command last found each iPhone, by name, not connected over Bluetooth. */
+  private notConnected = new Map<string, number>()
+
+  /** Bluetooth not connected, asked again soon after the last command that found so: waited for (ASKED_AGAIN_MS). */
+  private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
+    const last = this.notConnected.get(name)
+    if (status.keyboard || !status.paired || status.bluetooth !== "powered on" || last === undefined || Date.now() - last >= ASKED_AGAIN_MS) return status
+    for (const until = Date.now() + this.linkBackMs; !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    return status
+  }
+
   private async ready(name?: string): Promise<IPhone> {
     const named = this.named(name)
     const phone = this.hold(named)
-    const status = await this.linksBack(named, phone)
+    const status = await this.askedAgain(named, phone, await this.linksBack(named, phone))
+    if (status.keyboard) this.notConnected.delete(named)
+    else this.notConnected.set(named, Date.now())
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
     if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\``)
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
-    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}): unlock it near ${THIS_COMPUTER}, or see \`manina iphone status\``)
+    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). This needs the person: they unlock the iPhone near ${THIS_COMPUTER} and it links again by itself. Trying again before that fails the same way: ask them, then check with \`manina iphone status\``)
     if (!status.mirroring) throw new NotReadyError("not_mirroring", `the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > ${status.receiver}`)
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
