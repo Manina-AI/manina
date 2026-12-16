@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveAudioBody, skydiveBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, IPhone, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
@@ -743,7 +743,7 @@ export function createApp(options: AppOptions) {
     const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
     const held = await runs.hold(device, "skydive")
     try {
-      const live = await skydives.start({ phone, device, text: body.text, most: body.most, held })
+      const live = await skydives.start({ phone, device, text: body.text ?? "", voice: body.voice, most: body.most, held })
       return c.json({ id: live.id, phone })
     } catch (error) {
       held[Symbol.dispose]()
@@ -770,6 +770,21 @@ export function createApp(options: AppOptions) {
     return c.json(await skydives.progress(liveSkydive(c), Number(c.req.query("after")) || 0, wait * 1000, c.req.raw.signal))
   })
   app.post("/skydive/:id/message", async (c) => c.json({ taken: skydives.message(liveSkydive(c), skydiveMessageBody.parse(await jsonBody(c)).text) }))
+  // The frame last sent to Skydive (a JPEG or a PNG, as the phone gives it): what it is looking at, for a page to
+  // show beside the task without asking the phone again. 404 before the first frame and after the end.
+  app.get("/skydive/:id/frame", (c) => {
+    const picture = liveSkydive(c).frame()
+    if (!picture) return c.json({ error: "no frame: the session has not sent one yet, or has ended" }, 404)
+    return new Response(picture, { headers: { "Content-Type": picture[0] === 0x89 ? "image/png" : "image/jpeg" } })
+  })
+  // A voice session's microphone and speaker: the page's WebRTC offer, answered. The sound goes between the browser
+  // and this server, which passes it on to Skydive and back.
+  app.post("/skydive/:id/audio", async (c) => {
+    const live = liveSkydive(c)
+    const { sdp } = skydiveAudioBody.parse(await jsonBody(c))
+    if (!live.hear || live.end) return c.json({ error: live.end ? "this Skydive session has ended" : "this Skydive session takes no voice: start one with voice" }, 409)
+    return c.json({ sdp: await live.hear(sdp) })
+  })
   app.post("/skydive/:id/stop", (c) => c.json({ stopped: skydives.stop(liveSkydive(c)) }))
 
   app.post("/runs", async (c) => {
