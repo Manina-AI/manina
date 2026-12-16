@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- iPhone: a command that finds the phone not connected over Bluetooth again within a minute of the last one waits
+  up to 8 s for it before it fails, and the error says only the person can fix it (unlock the iPhone near the
+  computer) and that trying again before that fails the same way; the phone skill says to stop and ask. Each failure
+  came back in about 0.1 s, so a script or an agent that tried again at once failed hundreds of times a minute. On
+  our test Mac, `manina screen --text` in a loop against a paired iPhone that is not connected: 405 failures in a
+  minute before, 9 after.
 - The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
   six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day
   opened from the month grid was still fading in at the check, its all-day row empty, and a day with an event was
