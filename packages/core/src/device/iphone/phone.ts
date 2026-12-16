@@ -1179,7 +1179,7 @@ export class IPhone implements Device {
   private moves = 0
   /** When the pointer last got home (`input`): it is there while `moves` is still the count. */
   private homedAt?: { moves: number; time: number }
-  /** Where the last tap saw the pointer, in thousandths, when it clicked there. */
+  /** Where the last aim saw the pointer, in thousandths. */
   private lastAt?: { at: [number, number]; moves: number; time: number }
   /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
   private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
@@ -1232,7 +1232,7 @@ export class IPhone implements Device {
   async homeFrame(signal?: AbortSignal): Promise<Uint8Array> {
     if (!this.inCheck && !this.calibrating) await this.measureIfDue()
     signal?.throwIfAborted()
-    const last = this.lastAt && this.lastAt.moves === this.moves && Date.now() - this.lastAt.time < 60_000 ? this.lastAt.at : undefined
+    const last = this.lastSeen()
     if (!last) await this.bringHome()
     const frame = await this.frame()
     this.atHome = { frame, moves: this.moves, from: last }
@@ -1254,6 +1254,7 @@ export class IPhone implements Device {
       const was = { ...this.aim }
       const times = (this.aimTimes = { home: 0, measure: 0, rounds: [] })
       const there = await this.steer(x, y, options).finally(() => (this.aimTimes = undefined))
+      if (there) this.lastAt = { at: there.at, moves: this.moves, time: Date.now() }
       // For server.log: where it aimed, with which travel, what the looks at the picture came to, and where the time went.
       const { travel, from } = this.travelNow()
       logLine(`${aimWords([x, y], travel, from, { corrections: this.aim.corrections - was.corrections, notFound: this.aim.notFound > was.notFound, gaveUp: this.aim.gaveUp > was.gaveUp }, there?.at)}; ${timeWords(times, started, Date.now())}`)
@@ -1261,6 +1262,11 @@ export class IPhone implements Device {
     } finally {
       this.aimMs = (this.aimMs ?? 0) + Date.now() - started
     }
+  }
+
+  /** Where the last aim saw the pointer, when nothing moved it since (a minute at most). */
+  private lastSeen(): [number, number] | undefined {
+    return this.lastAt && this.lastAt.moves === this.moves && Date.now() - this.lastAt.time < 60_000 ? this.lastAt.at : undefined
   }
 
   /** `point`, without its line in the log. */
@@ -1299,8 +1305,12 @@ export class IPhone implements Device {
     // Made ready just before (`homeFrame`), with nothing sent since: that picture is where aiming starts, at home or
     // where the last tap left the pointer. Already on the place from there: that picture shows it on it. Left so
     // close that the pointer there would be taken for the one sought (`clearOf`), it goes home first.
-    const ready = this.atHome && this.atHome.moves === this.moves ? this.atHome : undefined
+    let ready = this.atHome && this.atHome.moves === this.moves ? this.atHome : undefined
     this.atHome = undefined
+    // A run's taps come with no picture made ready: where the last aim saw the pointer, with nothing moved since, is
+    // where this one starts too, instead of home (on our test 13 Pro, home took 1.1 s of a 2.7 s aim).
+    const lastSeen = this.lastSeen()
+    if (!ready && correct && lastSeen) ready = { frame: await this.frame(), moves: this.moves, from: lastSeen }
     const readyGray = correct && ready ? await look(ready.frame) : undefined
     if (readyGray && ready?.from && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
     const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
@@ -1333,7 +1343,7 @@ export class IPhone implements Device {
     const find = (after: Gray): { seen?: [number, number]; anywhere?: [number, number]; elsewhere?: boolean } => {
       const seen = pointerAt(before, after, x, y, from)
       if (seen) return { seen }
-      const anywhere = pointerAnywhere(before, after).at
+      const anywhere = pointerAnywhere(before, after, from).at
       if (anywhere && withinReach(after, anywhere, x, y)) return { seen: anywhere }
       if (!anywhere) return !from && litAround(before, after, x, y) ? { seen: [x, y] } : {}
       return changedNear(before, after, x, y, anywhere) >= disc ? { elsewhere: true } : { anywhere }
@@ -1410,7 +1420,7 @@ export class IPhone implements Device {
       if (round === 0 && settled) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).
-        const first = seen ?? anywhere ?? pointerAnywhere(before, after).at
+        const first = seen ?? anywhere ?? pointerAnywhere(before, after, from).at
         const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= FAR_UNITS
         this.farAims = far ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
