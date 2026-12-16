@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Runs: a plan line that says to go to the Home Screen ("Press Home") is made Home when the actor answers it with a
+  tap, a press or a swipe. On our test phone it was answered with taps at three places in a row, and the run went
+  round for 40 seconds before Home was pressed.
 - A command sent while the server is being replaced (`manina serve --restart`, an update, or another version's
   command starting its own) waits for the new server, 15 s at most, instead of failing with the connection refused.
   It had found the old server still answering, and by the time it sent its request that server had gone. On our
