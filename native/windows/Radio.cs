@@ -273,6 +273,17 @@ sealed class Radio
             if (!pairing.IsPaired) return;
             if (why != "forget")
                 lock (gate) if (Subscriptions(id).Contains(2)) return;
+            // A window opened for a phone whose link is up and has not dropped without listening: the iPhone itself
+            // keeps that link, encrypted with this pairing, so it still has it. Removed, the link drops and the iPhone
+            // keeps a pairing Windows no longer has (reproduced on our test PC and phone): it can neither come back
+            // nor pair again until it forgets this PC. An iPhone that lost the pairing links and drops (`lost`).
+            if (why == "pair" && await Device(id) is { ConnectionStatus: BluetoothConnectionStatus.Connected })
+                lock (gate)
+                    if (lost.GetValueOrDefault(id) == 0)
+                    {
+                        Program.Log($"Windows' pairing of {Short(id)} kept: the iPhone holds the link with it");
+                        return;
+                    }
             var result = await pairing.UnpairAsync();
             var removed = result.Status is DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired;
             Program.Log($"Windows' old pairing of {Short(id)} ({why}): {(removed ? "removed" : $"not removed, {result.Status}")}");
