@@ -28,8 +28,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
     2. Plan the route yourself. Your first action should be \`manina run "GOAL" --steps - --json\`, with one step
        per line on stdin. Manina's model finds and opens apps too. Start with e.g. \`Open Notes\`, even when
        the icon is out of sight. Focus a field before a separate \`type "TEXT"\` line. Put the end state in GOAL.
-    3. Check \`manina screen --text\`. Apps can resume on a subpage. If stuck, write new steps from that screen
-       or fix one thing with \`manina find "the blue Continue button" --tap\`. Check for partial input before retrying.
+    3. Read the end in run's answer: it ends with the screen's text. Apps can resume on a subpage. If stuck, write
+       new steps from that screen, or tap one thing with \`manina find "the blue Continue button" --tap\` (its answer
+       ends with the screen's text too). Check for partial input before retrying.
     Only if the person explicitly chooses to continue without the account or runs out of credit, use
     \`manina screen\` and \`manina tap X Y\` yourself. \`manina skill install\` installs the full guide.
 
@@ -79,7 +80,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    sees it, and none decides what the next ones do:
   tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels); tap X Y only
                                    when find cannot be used
-  tap --text "LABEL"               a tap on the one piece of text on the screen now that reads LABEL
+  tap --text "LABEL"               a tap on the piece of text on the screen now that reads LABEL: found by Manina's model
+                                   when signed in, else by the text read on this computer
   drag X Y TO_X TO_Y [--hold MS]   on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
                                    floating button, where swipe moves the content
   swipe up|down|left|right         move the content that way
