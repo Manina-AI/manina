@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.21 · 2026-12-17
 
 - A new step after a change of plan no longer inherits the previous step's repeat count just because
   both steps have the same number.
@@ -26,7 +26,6 @@
 - When tapping a search field opens it, the model sees the query to type next so it can go on without tapping the field again.
 - Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
 - In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
-
 - Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
   goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
   server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
@@ -90,6 +89,21 @@
   its plan written again after the third, as with two places in turn; on our test phone such a round went on for 7
   steps. Each step in `runs.jsonl` and `--json` also says where its time went: `aim_ms`, `do_ms`, `settle_ms`,
   `check_ms`, `replan_ms` ([data.md](docs/data.md)).
+- Agents can read the screen text after `run`, `find --tap` and `type`. Over MCP, a run ending in `needs` or
+  `max_steps` also returns the picture. When signed in, `tap --text` uses the model to find the label. Text
+  recognition is used when signed out. The phone skill, Hermes copy and command help describe the changes.
+- A plan can long press an icon or drag it onto another icon. The model locates the targets, Manina makes the
+  gesture once and the actor sees the steps that follow.
+- On iPhone a drag follows the item being moved and waits three seconds over its destination. If nothing moved,
+  Manina releases where it pressed.
+- A run follows the swipe direction in the plan and presses Home when the step calls for Home.
+- When the planner says it cannot continue, the run ends with `needs` and gives the reason. When a tap at the
+  bottom edge changes nothing, Manina scrolls to uncover the target once per plan step.
+- For navigation alone, a confident model answer can finish the run. Changes and questions still get a planner
+  check. Tapping empty space to close a menu no longer counts as a final action. After opening an app, Manina
+  waits for the page to settle before reading it.
+- Android reports refused input in `tap` and `manina doctor`, including on Android 6 and with a screen stream.
+  When adb finds no phone the error code is `no_phone`.
 - Runs: a plan line that says to go to the Home Screen ("Press Home") is made Home when the actor answers it with a
   tap, a press, a swipe or Back. On our test phone it was answered with taps at three places in a row, and the run
   went round for 40 seconds before Home was pressed; on our test 13 Pro it was answered with Back.
