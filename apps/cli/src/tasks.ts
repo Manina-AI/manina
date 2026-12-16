@@ -399,7 +399,7 @@ export async function screenNow(api: Connection, phone?: string): Promise<string
 }
 
 /** The screen's text as a paragraph after an answer; nothing when it was not read. */
-export const screenParagraph = (screen: string[] | undefined) => (screen?.length ? `\n\nThe screen now, top to bottom: ${screen.join(" · ")}` : "")
+export const screenParagraph = (screen: string[] | undefined) => (screen?.length ? `\n\nThe screen now (read just now: no \`manina screen\` is needed), top to bottom: ${screen.join(" · ")}` : "")
 
 export async function history(api: Connection, out: Output, args: string[]): Promise<void> {
   const { runs } = await api.get<History>("/history")

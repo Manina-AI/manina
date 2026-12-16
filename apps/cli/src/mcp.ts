@@ -342,10 +342,10 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
     // After the model acted, the screen's text comes with the answer: no screen call is needed to check it.
-    const after = seenOnTheWay + (tool.name === "run" || (tool.name === "find_tap" && ok) ? await screenText(given, command) : "")
+    const after = (tool.name === "run" || (tool.name === "find_tap" && ok) ? await screenText(given, command) : "") + seenOnTheWay
     const status = tool.name === "run" ? (out.data as { status?: string } | undefined)?.status : undefined
     // A run that ended short is gone on through the model too, not with taps at x, y.
-    const onward = status === "needs" || status === "error" || status === "max_steps" ? `\n\nTo go on through Manina's model: run again with steps from the screen below (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
+    const onward = status === "needs" || status === "error" || status === "max_steps" ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
     if (!ok) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
     if (file) return seen(given, out.data as Seen, file)
     // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
@@ -480,7 +480,7 @@ function watch(given: Input, command: Command, started: () => boolean): { stop: 
 async function screenText(given: Input, command: Command): Promise<string> {
   if (get(given, "what", "string") !== undefined) await Bun.sleep(800) // the tapped control's page to come
   const pieces = await readText(given, command)
-  return pieces?.length ? `\n\nThe screen now, top to bottom: ${pieces.join(" · ")}` : ""
+  return pieces?.length ? `\n\nThe screen now (read just now: no screen call is needed), top to bottom: ${pieces.join(" · ")}` : ""
 }
 
 type Seen = { width: number; height: number; phone: string; name?: string; text?: { text: string; x: number; y: number }[] }
