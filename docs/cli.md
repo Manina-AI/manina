@@ -207,13 +207,13 @@ Without the Manina account (or for a part where it must read the screen and judg
 and decides each step itself:
 
 ```sh
-manina find "the search field at the top" --tap   # signed in: Manina-4B-Lite finds it on the screen now and taps it
+manina find "the search field at the top" --tap   # signed in: Manina-4B-Lite finds it on the screen now and taps it, then prints the screen's text
 manina screen /tmp/phone.jpg --text               # a picture of the screen, and the text on it with where each piece is
 manina tap 211 405                                # without the account: a place on that picture
 ```
 
-The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type`, `paste` and `wait "TEXT"`. `find` is
-billed on the Manina account and sends the screen to Manina's model; with `screen` and `tap X Y` no model of
+The rest are `tap --text "LABEL"`, `press`, `drag`, `swipe`, `back`, `home`, `type`, `paste` and `wait "TEXT"`. `find`
+(and `tap --text` when signed in) is billed on the Manina account and sends the screen to Manina's model; with `screen` and `tap X Y` no model of
 Manina's is involved, and what the agent sees of your screen goes to the agent's own model, like anything else it
 reads. Nothing is written to the history either way. You can use these commands yourself, or from a script.
 
@@ -226,14 +226,14 @@ manina run "Open Settings and go to Wi-Fi"
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
 the current screen, and the phone does it. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
-long and the run's id, and when it was not done, what to do next; `--json` prints the whole result for the agent to read
+long and the run's id, when it was not done, what to do next, and the text on the screen at the end; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
 its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). It is the way the skill and
 `manina --help` give a coding agent first: the agent asks you to sign in when you are not (`manina login`; a new account
 gets free credits) and waits for sign-in or your choice to continue without the account. Signed in, it plans
 the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
-run and a bigger task split into several runs; Manina's model decides and does each step; the agent looks at the
-screen when a run ends, and writes new steps or fixes one thing with `find --tap` when it is not done.
+run and a bigger task split into several runs; Manina's model decides and does each step; the agent reads the
+screen's text at the end of the run's answer, and writes new steps or fixes one thing with `find --tap` when it is not done.
 
 On an iPhone, when your goal or your own steps start with Open Settings and a tap on Bluetooth, Wi-Fi, Battery or General,
 Manina can back out of About or General if Settings reopened there. It checks the page title before going back.
@@ -516,7 +516,8 @@ When using the phone:
 
 - There is no command for an agent to open an app: it goes Home and taps the app's icon (a tap on its label does
   nothing), or hands the task to `manina run`.
-- `tap --text` and `wait` match what the computer's text recognition reads (the Mac's, or Windows OCR), which can
+- Signed in, `tap --text` is found by Manina-4B-Lite, as `find --tap` is. Without the account, or when the model
+  does not find it, `tap --text` and `wait` match what the computer's text recognition reads (the Mac's, or Windows OCR), which can
   misread small or stylised text; they need the computer's helper. On Windows, Chinese text needs the Chinese
   (Simplified) language added in Windows' settings. `tap --text` taps nothing when the label is missing, there
   twice, still moving, gone in the last look before the tap, or, on iPhone, when the screen turns or the pointer
@@ -616,10 +617,10 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out. A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
-| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired |
+| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
-| `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it |
-| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the one piece of text that reads LABEL: the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked, nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
+| `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it, then prints the text on the screen after the tap and the file of its picture (`screen`, `picture` in `--json`) |
+| `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `push FILE [--phone P]` | a file from this computer onto the phone (a photo, PDF or document a task needs there). Android: `adb push` into `/sdcard/Download`, then the media scanner is asked to index it, so the gallery and file apps see it. iPhone, from a Mac or a Windows PC: this computer serves the file once on the local network at an address no one can guess, opens it in the phone's default browser over the keyboard (a small Manina page names the file) and taps through its download; it is done when the phone has fetched every byte and the browser has saved it, in Files (Safari: Downloads; Chrome: On My iPhone → Chrome). The phone and the computer must be on the same Wi-Fi; on Windows the firewall must allow manina on private networks. Not on an iOS Simulator: drag the file onto its window |
 | `doctor [--phone iphone[:NAME]\|iphone:any\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), adb missing, unable to start its server (another program holding its port) or stopped again and again by another adb of a different version, an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step, said to you (`on the iPhone: Control Centre → Screen Mirroring → Manina`); a phone a task is driving shows as `busy`, with the task and that `manina stop` ends it, and is not a failure; `iphone:any` checks every iPhone. Exit 1 when the phone cannot be used or no Manina account is signed in |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents add NAME --flow FILE`<br>`intents run NAME [--phase P] [--set KEY=VALUE ...]`<br>`intents rm NAME` | saved intents; a flow is [an intent as steps](#intents-as-steps) |

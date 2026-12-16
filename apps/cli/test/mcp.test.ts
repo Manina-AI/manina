@@ -63,7 +63,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
     expect(shot.content[1]).toEqual({ type: "image", data: "/9j/4A==", mimeType: "image/jpeg" })
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`manina-mcp-${proc.pid}-`))).toEqual([])
 
-    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toBe("ok  iphone")
+    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toStartWith("ok  iphone\n\nNext tap: find_tap")
     expect(action).toEqual({ op: "tap", x: 5, y: 7, phone: "iphone" })
     await tool("type", { text: "--json" })
     expect(action).toEqual({ op: "type", text: "--json" })

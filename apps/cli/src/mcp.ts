@@ -86,7 +86,7 @@ export const TOOLS: Tool[] = [
   {
     name: "run",
     title: "Run a whole task on the phone",
-    description: "The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route (\"Open Settings\", \"Tap General\", \"Tap About\"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Its answer also has the text it saw on the way: to read or count a list, add the step \"Scroll down to the end of the list\", or the run may stop at what the first screen shows. Write one action per line: \"Tap 1\", \"Tap 2\", not \"Tap 1, 2, then =\". Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end, so no screen call is needed to check it. See runs while it goes.",
+    description: "The way to do a task on the phone: Manina's own phone model reads the screen, decides and does each step, opening the app included, and the call waits for it to end (its progress lines come as progress notifications when the client asks for them). Give steps, one action per line, when you know the route (\"Open Settings\", \"Tap General\", \"Tap About\"); give only the goal for a route you cannot know, and Manina plans it. One app or outcome per run: a long task is several runs, each ended on a screen you check with screen. For one tap on a screen you are looking at, use find_tap. Needs a signed-in Manina account (`manina login`), billed per step. It never answers for the person: a question, or what mode does not allow, ends the run as needs. Its answer also has the text it saw on the way: to read or count a list, add the step \"Scroll down to the end of the list\", or the run may stop at what the first screen shows. Write one action per line: \"Tap 1\", \"Tap 2\", not \"Tap 1, 2, then =\". Returns the steps done, how it ended (done, needs: left to you or the person, error, stopped by stop, or max_steps) and the text on the screen at the end (with its picture when it ended short), so no screen call is needed to check it. See runs while it goes.",
     inputSchema: schema({
       goal: { type: "string", description: "The task in plain words with its end state, e.g. \"Turn on Wi-Fi and see it connected\" (at most 1000 characters)." },
       steps: { type: "string", description: "Your own steps, one action per line (e.g. \"Open Settings\", \"tap Wi-Fi\", type \"hello\"), done instead of Manina's plan. Omit to let Manina plan." },
@@ -121,7 +121,7 @@ export const TOOLS: Tool[] = [
   {
     name: "type",
     title: "Type text into the focused field",
-    description: "Type text into the field that has the keyboard. Tap the field first (find_tap) and see the keyboard with screen: with no field focused the text goes nowhere. On iPhone each newline presses Return, which can submit a form or send a message. Returns `ok PHONE`, or `not confirmed PHONE` with what the field reads when the text was typed but not read back in it; then look with screen and correct only what is missing or wrong, as some of it is already in the field.",
+    description: "Type text into the field that has the keyboard. Tap the field first (find_tap; its answer shows whether the keyboard came): with no field focused the text goes nowhere. On iPhone each newline presses Return, which can submit a form or send a message. Returns `ok PHONE`, or `not confirmed PHONE` with what the field reads when the text was typed but not read back in it, then the text on the screen after typing; correct only what is missing or wrong, as some of it is already in the field.",
     inputSchema: schema({ text: { type: "string", description: "The text to type, as is. Each newline presses Return." } }, ["text"]),
     annotations: acting,
     argv: (input) => ["type", ...phone(input), "--", get(input, "text", "string", true)!],
@@ -176,7 +176,7 @@ export const TOOLS: Tool[] = [
   {
     name: "tap",
     title: "Tap at x, y or on a label (fallback)",
-    description: `Fallback for find_tap: use find_tap to tap, and this only when find_tap cannot be used (no signed-in account) or has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the one piece of text on the screen now that reads it. ${RECT} The text form matches ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns \`ok PHONE\` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.`,
+    description: `Fallback for find_tap: use find_tap to tap, and this only when find_tap cannot be used (no signed-in account) or has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the piece of text on the screen now that reads it. ${RECT} With text and a signed-in account, Manina-4B-Lite finds the label, as find_tap does; otherwise, or when the model does not find it, it matches the text read on the screen ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns \`ok PHONE\` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.`,
     inputSchema: schema({ ...XY, text: { type: "string", description: "A label on the screen to tap instead of x, y, e.g. \"Wi-Fi\". Give either text or both x and y." } }),
     annotations: acting,
     argv: (input) => {
@@ -250,6 +250,7 @@ export class Kept extends Output {
   lines: string[] = []
   /** A read the server makes for its own answer, not one the agent asked for: left out of the usage stats. */
   uncounted = false
+  override aside = false
   constructor(private readonly onLine?: (text: string) => void) {
     super(true)
   }
@@ -340,14 +341,23 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const seenOnTheWay = passed ? await passed.stop() : ""
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
-    // After the model acted, the screen's text comes with the answer: no screen call is needed to check it.
-    const after = seenOnTheWay + (tool.name === "run" || (tool.name === "find_tap" && ok) ? await screenText(given, command) : "")
     const status = tool.name === "run" ? (out.data as { status?: string } | undefined)?.status : undefined
+    const short = status === "needs" || status === "error" || status === "max_steps"
+    // After the model acted or text was typed, the screen's text comes with the answer: no screen call is needed.
+    const now = tool.name === "run" || ((tool.name === "find_tap" || tool.name === "type") && ok) ? await screenText(given, command, short) : { text: "" }
+    const after = now.text + seenOnTheWay
+    const image: Content[] = now.image ? [now.image] : []
     // A run that ended short is gone on through the model too, not with taps at x, y.
-    const onward = status === "needs" || status === "error" || status === "max_steps" ? `\n\nTo go on through Manina's model: run again with steps from the screen below (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
-    if (!ok) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
+    const onward = short ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
+    if (!ok) {
+      const result = failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
+      result.content.push(...image)
+      return result
+    }
     if (file) return seen(given, out.data as Seen, file)
-    return { content: [{ type: "text", text: lines + out.text + after }] }
+    // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
+    const nudge = tool.name === "tap" && given.text === undefined ? "\n\nNext tap: find_tap with the thing in words; Manina-4B-Lite aims at it on the screen as it is then." : ""
+    return { content: [{ type: "text", text: lines + out.text + nudge + after }, ...image] }
   } finally {
     void passed?.stop()
     for (const made of [file, stepsFile]) if (made) rmSync(made, { force: true })
@@ -434,13 +444,14 @@ function alike(a: string[] | undefined, b: string[]): boolean {
 }
 
 /** The text on the screen now and the screen's size in pixels; undefined when it cannot be read. */
-async function readSeen(given: Input, command: Command): Promise<{ text: string[]; width: number; height: number } | undefined> {
+async function readSeen(given: Input, command: Command, keep = false): Promise<{ text: string[]; width: number; height: number; image?: Content } | undefined> {
   const file = join(tmpdir(), `manina-mcp-${process.pid}-${++shots}.jpg`)
   const out = quiet()
   try {
     const code = await command(["screen", file, "--text", ...phone(given)], out)
     const screen = out.data as Seen | undefined
-    return code === 0 && screen ? { text: (screen.text ?? []).map((piece) => piece.text), width: screen.width, height: screen.height } : undefined
+    if (code !== 0 || !screen) return undefined
+    return { text: (screen.text ?? []).map((piece) => piece.text), width: screen.width, height: screen.height, ...(keep ? { image: picture(file) } : {}) }
   } catch {
     return undefined
   } finally {
@@ -473,11 +484,22 @@ function watch(given: Input, command: Command, started: () => boolean): { stop: 
   }
 }
 
-/** The text on the screen now, as a paragraph to add to an answer; nothing when it cannot be read. */
-async function screenText(given: Input, command: Command): Promise<string> {
+/**
+ * The text on the screen now, as a paragraph to add to an answer (nothing when it cannot be read); with `keep`, its
+ * picture too, for a run that ended short: the agent judges that screen, and would ask screen for it otherwise.
+ */
+async function screenText(given: Input, command: Command, keep = false): Promise<{ text: string; image?: Content }> {
   if (get(given, "what", "string") !== undefined) await Bun.sleep(800) // the tapped control's page to come
-  const pieces = await readText(given, command)
-  return pieces?.length ? `\n\nThe screen now, top to bottom: ${pieces.join(" · ")}` : ""
+  if (given.text !== undefined && get(given, "what", "string") === undefined) await Bun.sleep(500) // typed text to show
+  const seen = await readSeen(given, command, keep)
+  const text = seen?.text.length ? `\n\nThe screen now (read just now: no screen call is needed${seen.image ? "; its picture follows" : ""}), top to bottom: ${seen.text.join(" · ")}` : ""
+  return { text, image: seen?.image }
+}
+
+/** A picture file as an MCP image. */
+function picture(file: string): Content {
+  const bytes = readFileSync(file)
+  return { type: "image", data: bytes.toString("base64"), mimeType: bytes[0] === 0x89 ? "image/png" : "image/jpeg" }
 }
 
 type Seen = { width: number; height: number; phone: string; name?: string; text?: { text: string; x: number; y: number }[] }
@@ -488,17 +510,14 @@ type Seen = { width: number; height: number; phone: string; name?: string; text?
  */
 function seen(given: Input, screen: Seen, file: string): ToolResult {
   const pieces = screen.text ?? []
-  const picture = given.picture === true || !pieces.length
-  const places = picture || given.text === true
+  const shown = given.picture === true || !pieces.length
+  const places = shown || given.text === true
   const lines = [`${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
   if (places) for (const piece of pieces) lines.push(`${String(piece.x).padStart(5)} ${String(piece.y).padStart(5)}  ${piece.text}`)
   else if (pieces.length) lines.push(`Text on the screen, top to bottom: ${pieces.map((piece) => piece.text).join(" · ")}`)
   lines.push(pieces.length ? "Next: find_tap \"what to tap, in words\" for one tap, run for a task of several steps." : "No text could be read: the picture follows.")
   const content: Content[] = [{ type: "text", text: lines.join("\n") }]
-  if (picture) {
-    const bytes = readFileSync(file)
-    content.push({ type: "image", data: bytes.toString("base64"), mimeType: bytes[0] === 0x89 ? "image/png" : "image/jpeg" })
-  }
+  if (shown) content.push(picture(file))
   return { content }
 }
 

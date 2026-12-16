@@ -31,6 +31,12 @@ function hinted(): { update?: unknown } {
 
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {
+  /**
+   * Whether `run` and `find --tap` end their answer with the screen's text and say what to do next through the
+   * model. The MCP server says both itself, in its tools' words, and reads the screen once after all of find_tap's taps.
+   */
+  aside = true
+
   constructor(readonly json: boolean) {}
 
   /** The command's result: `data` as JSON with --json, else the text. */

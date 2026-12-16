@@ -42,9 +42,11 @@ test("an error whose reason is only a code says in words what happened and where
 
 test("what a run left to the person is followed by one full stop, also when it ends with its own", () => {
   const ended = { id: "acb86c4d-0000", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "needs", seconds: 31, steps: [] } as const
-  const said = (text: string) => endingText({ ...ended, steps: [], text }).split("\n")[1]
+  const said = (text: string, flags = false) => endingText({ ...ended, steps: [], text }, flags).split("\n")[1]
   expect(said("The page could not be opened: Safari can't open the page because the server can't be found.")).toBe(
     "The page could not be opened: Safari can't open the page because the server can't be found. Do that part on the phone yourself, or run the task again.",
   )
   expect(said("Manina isn't sure about this step")).toBe("Manina isn't sure about this step. Do that part on the phone yourself, or run the task again.")
+  // At the command line, the command says what to do next (apps/cli/src/tasks.ts).
+  expect(said("Manina isn't sure about this step", true)).toBe("Manina isn't sure about this step.")
 })
