@@ -8,6 +8,11 @@
   came back in about 0.1 s, so a script or an agent that tried again at once failed hundreds of times a minute. On
   our test Mac, `manina screen --text` in a loop against a paired iPhone that is not connected: 405 failures in a
   minute before, 9 after.
+- iPhone: a command sent right after the server started (`manina serve --restart`, an update, or a command that
+  started it) waits for the phone's Bluetooth link, which comes back by itself within seconds, instead of failing at
+  once with `bluetooth_not_connected`. A script or an agent that tried again at once got the same failure until the
+  phone was back. On our test Mac + iPhone 13 Pro, `manina screen --text` in a loop across 5 server restarts: 29
+  `bluetooth_not_connected` before, none after.
 - The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
   six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day
   opened from the month grid was still fading in at the check, its all-day row empty, and a day with an event was

@@ -114,6 +114,12 @@ export const GONE_MS = 45_000
  * per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once.
  */
 export const ASKED_AGAIN_MS = 60_000
+/**
+ * How long after an iPhone is first held (the server started, or a command started it) its Bluetooth link is waited
+ * for before it has come up once, in ms. The phone links by itself within seconds of the helper starting (1.5–2 s on
+ * our test 13 Pro): a command sent meanwhile waits for it instead of failing with bluetooth_not_connected.
+ */
+export const FIRST_LINK_MS = 30_000
 /** No input sent for this long before a link dropped: the phone was idle (it may have slept or locked), in ms. */
 const IDLE_MS = 60_000
 
@@ -136,12 +142,15 @@ export class IPhoneWatch {
   private facts: ToldFacts = {}
   private timer?: ReturnType<typeof setInterval>
   private stopped = false
+  private startedAt: number
 
   /**
    * `lastInput`: when input was last sent to the phone, to tell whether it was idle when a link dropped. `windowSaw`: what
    * the pairing window saw (an AirPlay sender, a Bluetooth central), said when the pairing ends.
    */
-  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen = () => ({ contacted: false, bluetoothSeen: false })) {}
+  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen = () => ({ contacted: false, bluetoothSeen: false })) {
+    this.startedAt = now()
+  }
 
   /** What `manina iphone pair` found on its computer, said when this pairing ends. */
   told(facts: ToldFacts): void {
@@ -190,10 +199,11 @@ export class IPhoneWatch {
 
   /**
    * Whether a link that is down now may be back in a moment: it was up when last looked at, or dropped less than
-   * GONE_MS ago. A command then waits for it (LINK_BACK_MS) before it fails.
+   * GONE_MS ago; or it is Bluetooth, not up yet since the phone was held FIRST_LINK_MS ago (the phone links by
+   * itself once the helper starts). A command then waits for it (LINK_BACK_MS) before it fails.
    */
   mayComeBack(link: Link): boolean {
-    return this.up[link] !== undefined
+    return this.up[link] !== undefined || (link === "bluetooth" && !this.seen.bluetooth && this.now() - this.startedAt < FIRST_LINK_MS)
   }
 
   private endPairing(result: "succeeded" | "timed_out" | "forgotten", lacking: Missing) {
@@ -679,7 +689,9 @@ export class Phones {
   private async linksBack(name: string, phone: IPhone): Promise<IPhoneStatus> {
     let status = phone.status()
     const watch = this.held.get(name)?.watch
-    const waiting = (s: IPhoneStatus) => s.paired && s.bluetooth === "powered on" &&
+    // Right after the helper starts, the radio is still "starting" for a moment: the phone links once it is on.
+    const radio = (s: IPhoneStatus) => s.bluetooth === "powered on" || (s.bluetooth === "starting" && Boolean(watch?.mayComeBack("bluetooth")))
+    const waiting = (s: IPhoneStatus) => s.paired && radio(s) &&
       ((!s.keyboard && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
     for (const until = Date.now() + this.linkBackMs; waiting(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status

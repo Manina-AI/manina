@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { codeOf, IPhone, iphoneId, setStatsSink, type IPhoneStatus } from "@manina/core"
-import { GONE_MS, IPhoneWatch, Phones } from "../src/phones.ts"
+import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, Phones } from "../src/phones.ts"
 
 let sent: [string, Record<string, unknown>][] = []
 const before = process.env.MANINA_CONFIG_DIR
@@ -110,8 +110,10 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
   s = status({ keyboard: false })
   expect(await failure(phones.pick("iphone"))).toBe("bluetooth_not_connected")
 
-  // Down longer than GONE_MS: nothing is waited for.
-  const gone = new IPhoneWatch(() => s, () => 0)
+  // Down longer than GONE_MS (or never up since the phone was held FIRST_LINK_MS ago): nothing is waited for.
+  let clock = 0
+  const gone = new IPhoneWatch(() => s, () => clock)
+  clock = FIRST_LINK_MS
   const never = oneStandIn(() => status({ keyboard: false }), gone)
   never.linkBackMs = 5000
   const at = Date.now()
@@ -121,7 +123,10 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
 
 test("Bluetooth gone: the first command fails at once, one asked again soon after waits for it", async () => {
   let s = status({ keyboard: false })
-  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => 0))
+  // Long after the phone was held: its first link is not waited for.
+  let clock = 0
+  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => clock))
+  clock = FIRST_LINK_MS
   phones.linkBackMs = 600
   let at = Date.now()
   expect(await failure(phones.pick("iphone"))).toBe("bluetooth_not_connected")
@@ -133,6 +138,17 @@ test("Bluetooth gone: the first command fails at once, one asked again soon afte
   // The person unlocks the phone meanwhile: the waiting command goes on.
   setTimeout(() => (s = status()), 200)
   expect(await failure(phones.pick("iphone"))).toBe("none")
+})
+
+test("a command right after the server started waits for the phone's first Bluetooth link instead of failing", async () => {
+  // The helper is starting and the phone links by itself a moment later (1.5–2 s on our test 13 Pro).
+  let s = status({ bluetooth: "starting", keyboard: false })
+  const watch = new IPhoneWatch(() => s, () => Date.now())
+  const phones = oneStandIn(() => s, watch)
+  phones.linkBackMs = 2000
+  setTimeout(() => (s = status({ keyboard: false })), 100)
+  setTimeout(() => (s = status()), 300)
+  expect((await phones.one("iphone")).phone).toBe("iphone")
 })
 
 test("a pairing that times out on a PC whose Bluetooth cannot act as a keyboard is not counted as Bluetooth off", () => {
