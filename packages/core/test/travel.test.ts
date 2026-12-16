@@ -260,6 +260,17 @@ test("for the usage stats, a task that starts unmeasured says so, and a measurem
   }
 }, 20_000)
 
+test("over a PC, a tap whose pointer could not be measured is not made with the default travel; over a Mac it is", async () => {
+  for (const pc of [true, false]) {
+    writeFileSync(file(), JSON.stringify(MAIN))
+    const tapped = phone(X, "moving")
+    Object.assign(tapped.fake, { pc })
+    expect(await tapped.fake.verify()).toBe(true)
+    const error = await aim(tapped.fake).then(() => undefined, (e: unknown) => e)
+    expect(codeOf(error)?.code === "calibration_failed").toBe(pc)
+  }
+}, 20_000)
+
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, state } = phone(X)

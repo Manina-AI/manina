@@ -1569,6 +1569,15 @@ export class IPhone implements Device {
    * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on with the travel it had.
    */
   private async measureIfDue(): Promise<void> {
+    await this.measureNow()
+    // On a PC, a measurement that failed with no travel of this phone's stops the command: aimed with the default
+    // travel there, taps land off and a run goes on blind. On a Mac the picture corrects the aim, and it goes on.
+    if (this.pc && this.measureFailed && this.measureNote && this.travelNow().from === "default") {
+      throw coded(new InputError(`this iPhone's pointer could not be measured, so nothing was tapped: ${this.measureNote}`), "calibration_failed", "iphone.input")
+    }
+  }
+
+  private async measureNow(): Promise<void> {
     if (this.typing || !this.measurable() || Date.now() < this.measureAgainAt) return
     const { from } = this.travelNow()
     this.measureTries ??= 0

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- iPhone over a Windows PC: once measuring the pointer has failed and the phone has only the default travel, a
+  tap or a move is not made with it, and a run is not gone on with blind: it stops with `calibration_failed` and says
+  how to measure it (`manina iphone pointer NAME measure`). Taps aimed that way there landed off. A Mac goes on as
+  before, its picture correcting the aim.
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the
