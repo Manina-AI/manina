@@ -93,6 +93,16 @@ test("a Skydive session does the task on the phone, holds it meanwhile, takes a 
   expect(await api.post("/phones/act", { op: "back" })).toEqual({ ok: true, phone: "android:test" })
 })
 
+test("a remote token allowed one phone reaches no session on another", async () => {
+  const remote = createApp({ token: "secret", pickOne: async () => ({ phone: "android:test", device }), skydive: { media: async () => scripted() }, remote: () => ({ token: "far", hosts: [], phones: ["iphone:work"] }) }).app
+  const ask = (token: string, path: string, body?: object) => remote.fetch(new Request("http://127.0.0.1" + path, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body && JSON.stringify(body) }))
+  const { id } = (await (await ask("secret", "/skydive", { text: "Open Settings" })).json()) as SkydiveStarted
+  expect(((await (await ask("far", "/skydive")).json()) as { sessions: unknown[] }).sessions).toEqual([])
+  expect((await ask("far", `/skydive/${id}`)).status).toBe(403)
+  expect((await ask("far", `/skydive/${id}/stop`, {})).status).toBe(403)
+  expect(await (await ask("secret", `/skydive/${id}/stop`, {})).json()).toEqual({ stopped: true })
+})
+
 test("with no ChatGPT account signed in, a session is refused with how to sign in, and the phone is not held", async () => {
   const codexBefore = process.env.CODEX_HOME
   process.env.CODEX_HOME = join(process.env.MANINA_CONFIG_DIR!, "no-codex")

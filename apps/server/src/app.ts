@@ -750,16 +750,27 @@ export function createApp(options: AppOptions) {
       throw error
     }
   })
-  app.get("/skydive", (c) => c.json(skydives.going()))
+  /** Whether the caller may reach a session on `phone`: a remote token with a list of phones reaches those only. */
+  const maySee = (c: Context, phone: string) => {
+    const allowed = c.get("allowedPhones") as string[] | undefined
+    return !c.get("isRemote") || !allowed?.length || matchesAllowedPhone(phone, allowed)
+  }
+  /** The session a request names in its path, for a caller that may reach its phone (else 403). */
+  const liveSkydive = (c: Context) => {
+    const live = skydives.get(c.req.param("id")!)
+    if (!maySee(c, live.phone)) throw new ForbiddenPhoneError(`phone "${live.phone}" is not allowed for this remote token`)
+    return live
+  }
+  app.get("/skydive", (c) => c.json({ sessions: skydives.going().sessions.filter((session) => maySee(c, session.phone)) }))
   // Whose sign-in a session would use, without opening one: nothing of the sign-in itself is answered.
   app.get("/skydive/sign-in", async (c) => c.json({ from: (await codexSignIn()).from }))
   // ?after=N: the events from the Nth on; ?wait=SECONDS (25 at most): waited for that long when there are none yet.
   app.get("/skydive/:id", async (c) => {
     const wait = Math.min(25, Math.max(0, Number(c.req.query("wait")) || 0))
-    return c.json(await skydives.progress(skydives.get(c.req.param("id")), Number(c.req.query("after")) || 0, wait * 1000, c.req.raw.signal))
+    return c.json(await skydives.progress(liveSkydive(c), Number(c.req.query("after")) || 0, wait * 1000, c.req.raw.signal))
   })
-  app.post("/skydive/:id/message", async (c) => c.json({ taken: skydives.message(skydives.get(c.req.param("id")), skydiveMessageBody.parse(await jsonBody(c)).text) }))
-  app.post("/skydive/:id/stop", (c) => c.json({ stopped: skydives.stop(skydives.get(c.req.param("id"))) }))
+  app.post("/skydive/:id/message", async (c) => c.json({ taken: skydives.message(liveSkydive(c), skydiveMessageBody.parse(await jsonBody(c)).text) }))
+  app.post("/skydive/:id/stop", (c) => c.json({ stopped: skydives.stop(liveSkydive(c)) }))
 
   app.post("/runs", async (c) => {
     const parsed = runBody.parse(await jsonBody(c))
