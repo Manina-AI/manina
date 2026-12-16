@@ -1561,6 +1561,13 @@ class Loop {
     // run was handed back without one swipe made.)
     // Only the way the line says, when it says one: the planner words a swipe the way the finger goes ("向上滑").
     const way = WAY[(/向?([上下左右])滑|swipe\s+(up|down|left|right)\b/i.exec(line)?.slice(1).find(Boolean) ?? "").toLowerCase()]
+    // A swipe the other way than the line says is made the line's way. (On our test 13 Pro, "Swipe right on the Home
+    // Screen" was answered SWIPE_LEFT at every other step, and the run went back and forth between the last two pages
+    // until it was handed back.)
+    if (way && answer.op.startsWith("SWIPE_") && answer.op !== way && SWIPE.test(line)) {
+      answer = { ...answer, op: way }
+      step.op = way
+    }
     const told = answer.op.startsWith("SWIPE_") && SWIPE.test(line) && (!way || answer.op === way) && this.plannedAt === this.acted && !this.tried.swipe
     if (told) this.tried.swipe = true
     // A step that scrolls to the end of a list ("Scroll down to the end of the list"): each of its swipes is made,
