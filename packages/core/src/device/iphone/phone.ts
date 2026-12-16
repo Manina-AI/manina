@@ -574,7 +574,9 @@ export class IPhone implements Device {
     this.receiver = this.saved.receiver ?? (this.first ? NAME : `${NAME} ${name}`)
     this.keyName = this.saved.key ?? (this.first ? "airplay.pem" : `airplay-${name}.pem`)
     this.video = new Video(this.helper)
-    const [width = 480, height = 1040, fps = 5] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
+    // 30 pictures a second on a Mac: on our test 13 Pro, a tap by text took 1.86 s against 2.11 s at 5, none missed
+    // and the receiver's CPU no higher. A Windows PC stays at 5 until it is measured there.
+    const [width = 480, height = 1040, fps = host.pc ? 5 : 30] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
     this.fps = fps
     const phones = loadAll()
     this.radio = Radio.shared({

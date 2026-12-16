@@ -3,8 +3,8 @@
 ## Unreleased
 
 - iPhone: a run is faster. After an action it waits only until the mirrored picture holds still, not a fixed
-  0.7 s: about 0.4 s on a screen that stays still, at the 5 pictures a second mirrored by default, and less at more
-  pictures a second (`MANINA_AIRPLAY`). A run that taps one place at every other tap for one step of the plan, with
+  0.7 s. A Mac now mirrors the phone at 30 pictures a second, not 5 (a Windows PC stays at 5; `MANINA_AIRPLAY`
+  sets it): on our test 13 Pro a tap by text took 1.86 s against 2.11 s, none missed, the receiver's CPU no higher. A run that taps one place at every other tap for one step of the plan, with
   other places between (the screen going back and forth), now has its plan written again after the third, as with
   two places in turn; on our test phone such a round went on for 7 steps. Each step in `runs.jsonl` and `--json`
   also says where its time went: `aim_ms`, `do_ms`, `settle_ms`, `check_ms`, `replan_ms` ([data.md](docs/data.md)).

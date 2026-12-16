@@ -245,7 +245,7 @@ runs on two phones go at once and two on one phone do not.
   is what is recommended (`RECOMMENDED_IPHONES`), not a limit: pairing a fifth or more goes on, and the pairing says
   once that it is past the number recommended (`advice` in the answer to `POST /iphone/pair`). Nothing else in the code
   counts phones: each has a receiver of its own (ports are chosen by the system), a decoder of its own (480×1040 at
-  5 frames a second each), and a Bluetooth link to the one helper, which keeps a set of phones with no number in it.
+  30 frames a second each on a Mac, 5 on a Windows PC), and a Bluetooth link to the one helper, which keeps a set of phones with no number in it.
   Four is a guess at what a Mac's Bluetooth controller holds beside its own keyboard, mouse and headphones, and at
   the decoding one computer does with ease; past it, links that drop or pictures that come late are what to expect,
   from the hardware, not from Manina.
