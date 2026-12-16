@@ -268,6 +268,10 @@ export class Screen {
  * Let an iPhone pair and follow it to mirroring. A phone that was turned away is let in again first. System
  * Settings opens where something is to be turned on or allowed on this Mac.
  */
+/** The helper's words as an iPhone begins to pair: the Mac's own prompt to connect it comes next. */
+const PAIRING_NOW = /requesting Bluetooth pairing|accepting Bluetooth pairing/
+const CONNECT_NOW = "The Mac is about to ask to connect this iPhone: click Connect on its prompt as soon as it shows, before the iPhone gives up and says the pairing took too long."
+
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
   const tty0 = Boolean(process.stderr.isTTY)
   // Another Manina on this computer holds the Bluetooth name: said first, and on a terminal waited out (the server
@@ -320,6 +324,10 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   for (;;) {
     if (status.receiver !== listedFirst) note(`${here(mac) === "this PC" ? "This PC" : "This Mac"} is now listed as ${st.name(status.receiver)} under Screen Mirroring: choose that.`)
     note(noteOf(status))
+    // The iPhone has begun to pair: the Mac shows its own prompt within seconds, and the iPhone gives up ("pairing
+    // took too long") if Connect is not clicked on it soon. Said as it begins, with a bell on a terminal, unless
+    // Manina clicks it (Accessibility).
+    if (!status.paired && !mac?.windows && mac?.accessibility !== true && PAIRING_NOW.test(status.stage) && note(CONNECT_NOW) && tty && !out.json) process.stderr.write("\x07")
     // Windows: the server makes the receiver's firewall rule as the window opens, asking for an administrator.
     const wall = firewallNote(mac)
     if (wall === FIREWALL_MADE ? notes.includes(FIREWALL_ASKING) : wall) note(wall)

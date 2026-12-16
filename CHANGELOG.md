@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
+  and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
+  clicked late made the iPhone give up ("pairing took too long").
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the

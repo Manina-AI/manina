@@ -77,7 +77,9 @@ the second.
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
-   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt. Only the standalone
+   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt: `manina iphone pair`
+   says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
+   when it is not clicked soon ("pairing took too long"). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
