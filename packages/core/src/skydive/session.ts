@@ -68,18 +68,24 @@ export function publicAddress(ip: string): boolean {
 
 /** The offer sent with the sign-in, and the answer; an error that says what the service refused. */
 async function post(offer: string, signIn: CodexSignIn, log: (line: string) => void = () => {}): Promise<Answer> {
-  let response: Response
-  try {
-    response = await fetch(URL, {
-      method: "POST",
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-      headers: { Authorization: "Bearer " + signIn.token, "ChatGPT-Account-ID": signIn.account, Accept: "application/json", "Content-Type": "application/json", "User-Agent": `manina/${VERSION}` },
-      body: JSON.stringify({ session: CONFIG, transport: { type: "webrtc", sdp: offer } }),
-    })
-  } catch {
-    throw coded(new Halt("Skydive could not be reached (chatgpt.com): check the network."), "model_unreachable", "skydive")
+  let response: Response | undefined
+  // Asked again once when no answer came: on our test Mac, one request in a row of five got none in 15 s, and the
+  // next was answered in a second. A request that did arrive leaves a session there that nobody joins, which ends.
+  for (const wait of [8000, 15_000]) {
+    try {
+      response = await fetch(URL, {
+        method: "POST",
+        redirect: "manual",
+        signal: AbortSignal.timeout(wait),
+        headers: { Authorization: "Bearer " + signIn.token, "ChatGPT-Account-ID": signIn.account, Accept: "application/json", "Content-Type": "application/json", "User-Agent": `manina/${VERSION}` },
+        body: JSON.stringify({ session: CONFIG, transport: { type: "webrtc", sdp: offer } }),
+      })
+      break
+    } catch (error) {
+      log(`no answer from chatgpt.com in ${wait / 1000} s (${error instanceof Error ? error.name : "error"})`)
+    }
   }
+  if (!response) throw coded(new Halt("Skydive could not be reached (chatgpt.com): check the network."), "model_unreachable", "skydive")
   if (response.status !== 200 && response.status !== 201) {
     const status = response.status
     // What kind of answer it was, for server.log: never its body, which is the service's to word.

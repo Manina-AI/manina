@@ -43,6 +43,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
   let cooldown = 0
   let boundary = 0
   let discardedUntil = 0
+  /** When a text was last sent after the task: what was decided before it is left out without a word to Skydive. */
+  let followupAt = 0
   /** When Skydive was last heard to make progress (monotonic ms), and when a dropped command asked for another look. */
   let since = performance.now()
   let refreshAt: number | undefined
@@ -120,7 +122,7 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
 
   /** A command on an outdated frame: it and what it was part of are dropped, and another look is asked for, twice at most. */
   const refreshTarget = (ts: number) => {
-    if (ts <= discardedUntil) return
+    if (ts < followupAt || ts <= discardedUntil) return
     if (dec.last && dec.last[1] / 1000 - NTP_EPOCH > ts) return
     discardedUntil = ts
     dec = new Decoder()
@@ -159,7 +161,7 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       const more = options.messages?.()
       if (more) {
         // A new text starts over: what was under way belonged to the old one.
-        boundary = SECONDS()
+        boundary = followupAt = SECONDS()
         dec = new Decoder()
         refreshAt = undefined
         refreshes = 0
