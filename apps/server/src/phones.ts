@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -95,6 +95,11 @@ export function radioState(said: string): RadioState {
   if (/cannot act as a keyboard/.test(said)) return "no_peripheral_role"
   if (/could not (?:publish|advertise)|advertising stopped/.test(said)) return "not_advertised"
   return "other"
+}
+
+/** Why a paired iPhone was not connected, as the radio said it: a link it held unused, an old pairing of this computer's. */
+export function linkState(stage: string): "unused" | "old_bond" | "other" {
+  return isUnusedLink(stage) ? "unused" : isOldBond(stage) ? "old_bond" : "other"
 }
 
 /** What `manina iphone pair` found on its computer while the phone did not mirror (POST /iphone/pair/hold). */
@@ -213,6 +218,7 @@ export class IPhoneWatch {
       lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
       : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
+      : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
       : {}
     stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why })
     this.pairing = undefined

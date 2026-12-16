@@ -271,7 +271,7 @@ sealed class Radio
     /// central, its log said the PC's "service changed" came "for an unknown device" and it ignored it, across helper
     /// restarts, until Bluetooth was turned off and on on the iPhone. Nothing this side drops that link but removing
     /// the pairing (the helper ending, the device disabled, a new advertisement do not), which would leave the iPhone
-    /// with a pairing Windows no longer has: the person is told the one step that works, once per link.
+    /// with a pairing Windows no longer has: the server is told (`unused`), once per link, and tells the person the one step that works.
     void LookForUnused()
     {
         var now = DateTime.UtcNow;
@@ -284,14 +284,9 @@ sealed class Radio
             if (heard.TryGetValue(id, out var asked) && asked >= since) { upUnheard[id] = now; continue; }
             if (now - since < UnusedAfter || !unusedSaid.Add(id)) continue;
             Program.Log($"{Short(id)} holds the link {(int)(now - since).TotalSeconds} s without asking anything on it");
-            Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unused, ["id"] = id });
+            Program.Emit(new JsonObject { ["event"] = "unused", ["id"] = id });
         }
     }
-
-    /// What the person does when the iPhone holds the link without using it (`LookForUnused`).
-    static readonly string Unused =
-        $"the iPhone holds the Bluetooth link to {Environment.MachineName} but does not use it as a keyboard and pointer (it stays so by itself). " +
-        $"On the iPhone: Settings > Bluetooth, turn Bluetooth off, then on again; {Environment.MachineName} stays paired and connects again";
 
     /**
      * Remove Windows' own LE pairing with a phone. When the iPhone has lost its pairing and Windows still holds one,
