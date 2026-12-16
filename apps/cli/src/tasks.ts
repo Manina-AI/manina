@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, type Intent, type Mode, type RunResult } from "@manina/core"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Intent, type Mode, type RunResult } from "@manina/core"
 import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
@@ -315,12 +317,12 @@ export const GO_ON = 'Go on through Manina\'s model: `manina run` again with ste
 export type Followed = RunResult & { chosen?: string }
 
 /** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
-export function report(out: Output, result: Followed, screen?: string[]): number {
+export function report(out: Output, result: Followed, screen?: Seen): number {
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
   const onward = out.aside && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + GO_ON : ""
   const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + onward + screenParagraph(screen)
-  if (screen?.length) result = { ...result, screen } as Followed
+  if (screen) result = { ...result, ...screen } as Followed
   if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1
   // With --json the outer status agrees with the exit code; the run's own ending stays in data.status, and what
   // ended it, as the server counted it, in code.
@@ -380,26 +382,32 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const screen = after ? await screenNow(api, a.value("phone")) : undefined
   // Not found: found again through the model, by other words, not tapped at a place read off a picture.
   const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, a.value("phone")))}` : ""
-  out.print(screen ? { ...data, screen } : data, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}`)
+  out.print({ ...data, ...screen }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}`)
 }
 
 /** What `find --tap` says when the thing is not on the screen. */
 export const NOT_FOUND = 'Not tapped. Describe it again as it shows on the screen below (its text as read there, its kind and place: "the Timer tab at the top"), swipe or go back when it is further on, or `manina run "GOAL" --steps -` with the step. A tap at x y read off a picture misses more often.'
 
 /** The pieces of text on the phone's screen now, top to bottom; undefined when it cannot be read. */
-export async function screenNow(api: Connection, phone?: string): Promise<string[] | undefined> {
+export async function screenNow(api: Connection, phone?: string): Promise<Seen | undefined> {
   const query = new URLSearchParams({ text: "1" })
   if (phone) query.set("phone", phone)
   try {
-    const { text } = await api.get<Screen>("/phones/screen?" + query)
-    return text?.length ? text.map((piece) => piece.text) : undefined
+    const { text, picture } = await api.get<Screen>("/phones/screen?" + query)
+    // The picture beside it, where `manina screen` writes it: to look at an icon or a switch without another call.
+    const file = join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
+    writePrivate(file, Buffer.from(picture, "base64"))
+    return { screen: (text ?? []).map((piece) => piece.text), picture: file }
   } catch {
     return undefined
   }
 }
 
+/** The screen after a command: its text, and its picture in a file. */
+export type Seen = { screen: string[]; picture: string }
+
 /** The screen's text as a paragraph after an answer; nothing when it was not read. */
-export const screenParagraph = (screen: string[] | undefined) => (screen?.length ? `\n\nThe screen now (read just now: no \`manina screen\` is needed), top to bottom: ${screen.join(" · ")}` : "")
+export const screenParagraph = (seen: Seen | undefined) => (seen ? `\n\nThe screen now (read just now: no \`manina screen\` is needed; its picture: ${seen.picture}), top to bottom: ${seen.screen.join(" · ")}` : "")
 
 export async function history(api: Connection, out: Output, args: string[]): Promise<void> {
   const { runs } = await api.get<History>("/history")

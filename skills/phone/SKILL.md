@@ -30,8 +30,8 @@ account, go [step by step](#step-by-step) and do not ask again.
 
 Do the phone's steps through Manina's model (Manina-4B-Lite): `manina run "GOAL"` for a task, `manina find "WHAT" --tap`
 for one tap. Plan the route yourself and start with `manina run "GOAL" --steps -`: Manina's model decides and does
-each step, including opening the app. Both answers end with the text on the screen after them, so you rarely need
-`manina screen`, and never need to work out where to tap.
+each step, including opening the app. Both answers (and `type`'s) end with the text on the screen after them and
+the file of its picture, so you need no `manina screen` after them, and never need to work out where to tap.
 
 1. **Plan.** Settle what the person means (which app, which name, what counts as done), then
    write the steps, one per line, from where the phone is now (`manina home` first when they start on the Home
@@ -52,8 +52,8 @@ each step, including opening the app. Both answers end with the text on the scre
    Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
    run; carry values from one run to the next yourself. A long task is several milestone runs (open the app and
    find the item; add it; reach the checkout screen), each ended on a screen you check before the next one.
-3. **Read the end in run's answer**: it ends with the text on the screen (`screen` in `--json`). Look at the
-   picture (`manina screen FILE`) only when text cannot tell (an icon, a switch's state). Not done: write new
+3. **Read the end in run's answer**: it ends with the text on the screen (`screen` in `--json`) and the file of
+   its picture (`picture`). Open that file only when text cannot tell (an icon, a switch's state). Not done: write new
    steps from where the phone is and run again, or tap one thing with `manina find "WHAT" --tap`. If an app resumed on a subpage, check the heading and navigate from there.
    Do not repeat the same steps. After a typing failure, check what landed and enter only missing text.
 4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
@@ -64,7 +64,7 @@ or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap
 
 ## Step by step
 
-1. **Look**, when the last `run` or `find --tap` answer did not already show the screen: `manina screen
+1. **Look**, only when the last `run`, `find --tap` or `type` answer did not already show the screen: `manina screen
    /tmp/phone.jpg --text` writes the picture and prints its text. Open the picture for a new screen, an icon
    without a label, a switch's state, or when two pieces could be your target. OCR misreads small text: trust the
    picture. The places it prints are for reading the screen, not for tapping.

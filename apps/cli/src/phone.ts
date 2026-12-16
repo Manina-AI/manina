@@ -5,6 +5,7 @@ import type { Acted, ActRequest, Found, Screen } from "@manina/contracts"
 import { coded, codingAgent, stat, writePrivate } from "@manina/core"
 import { ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
+import { screenNow, screenParagraph } from "./tasks.ts"
 import type { Output } from "./output.ts"
 
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
@@ -111,7 +112,9 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   const done = await api.post<Acted>("/phones/act", body)
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
   // Typed but not read back as the text in the field: not said as ok.
-  out.print(done, done.note ? `not confirmed  ${done.phone}  ${done.note}` : `ok  ${done.phone}`)
+  // After typing, the screen's text comes with the answer: what landed in the field, without another look.
+  const after = (command === "type" || command === "paste") && out.aside ? (await Bun.sleep(500), await screenNow(api, chosen)) : undefined
+  out.print({ ...done, ...after }, (done.note ? `not confirmed  ${done.phone}  ${done.note}` : `ok  ${done.phone}`) + screenParagraph(after))
   if (command === "tap" && out.aside) out.say(TAP_HINT)
 }
 
