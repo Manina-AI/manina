@@ -1,0 +1,108 @@
+// The Skydive sessions going on: each holds its phone from its start to its end, keeps what it told so that a
+// client can read it from any point, and is kept a while after it ended so that its end can still be read.
+
+import type { SkydiveEnd, SkydiveEvent, SkydiveList, SkydiveProgress } from "@manina/contracts"
+import { codexSignIn, logLine, skydive, SkydiveSession, type DirectDevice, type SkydiveMedia } from "@manina/core"
+
+/** How long a session that ended can still be read, in ms. */
+const KEPT_MS = 30 * 60_000
+
+/** No session has this id (404). */
+export class NoSkydiveError extends Error {}
+
+export interface LiveSkydive {
+  id: string
+  phone: string
+  text: string
+  started: number
+  events: SkydiveEvent[]
+  end?: SkydiveEnd
+  /** Texts sent after the task that the session has not taken yet. */
+  messages: string[]
+  stop: AbortController
+  /** Called when an event came. */
+  waiting: (() => void)[]
+  /** Settled when the session is over and its phone let go. */
+  over: Promise<void>
+}
+
+export interface SkydiveDeps {
+  /** The session's connection to Skydive (tests give their own). */
+  media?: (device: DirectDevice) => Promise<SkydiveMedia>
+}
+
+export class Skydives {
+  private live = new Map<string, LiveSkydive>()
+
+  constructor(private deps: SkydiveDeps = {}) {}
+
+  /**
+   * Starts a session on a phone that is held for it: `held` is let go when it ends. Refused before anything is
+   * opened when no ChatGPT account is signed in.
+   */
+  async start(given: { phone: string; device: DirectDevice; text: string; most?: number; held: Disposable }): Promise<LiveSkydive> {
+    const { device } = given
+    const media = await (this.deps.media ?? (async (device) => new SkydiveSession({ source: () => device.frame(), signIn: await codexSignIn() })))(device)
+    for (const [id, old] of this.live) if (old.end && Date.now() - old.started > KEPT_MS) this.live.delete(id)
+    const live: LiveSkydive = { id: crypto.randomUUID(), phone: given.phone, text: given.text, started: Date.now(), events: [], messages: [], stop: new AbortController(), waiting: [], over: Promise.resolve() }
+    const notify = (event: SkydiveEvent) => {
+      live.events.push(event)
+      if (event.type === "end") live.end = event
+      if (event.type !== "move") logLine(`skydive ${live.id.slice(0, 8)}: ${event.type === "acting" ? `${event.step} ${event.label}` : event.type === "done" ? `${event.step} done in ${event.ms} ms${event.effect ? "" : ", no change seen"}` : event.type === "end" ? `ended ${event.reason} after ${event.actions}${event.error ? `: ${event.error}` : ""}` : event.type === "notice" ? event.text : event.type}`)
+      for (const done of live.waiting.splice(0)) done()
+    }
+    logLine(`skydive ${live.id.slice(0, 8)}: on ${given.phone}: ${JSON.stringify(given.text)}`)
+    live.over = skydive({ device, media, text: given.text, notify, signal: live.stop.signal, messages: () => live.messages.shift(), most: given.most })
+      .catch((error) => notify({ type: "end", reason: "failed", actions: 0, error: error instanceof Error ? error.message : String(error) }))
+      .then(() => media.close().catch(() => {}))
+      .finally(() => given.held[Symbol.dispose]())
+    this.live.set(live.id, live)
+    return live
+  }
+
+  /** The session an id names, which may be the first letters of it. */
+  get(id: string): LiveSkydive {
+    const found = this.live.get(id) ?? (id.length >= 4 ? [...this.live.values()].filter((live) => live.id.startsWith(id)) : [])
+    const one = Array.isArray(found) ? (found.length === 1 ? found[0] : undefined) : found
+    if (!one) throw new NoSkydiveError("no such Skydive session")
+    return one
+  }
+
+  going(): SkydiveList {
+    return { sessions: [...this.live.values()].filter((live) => !live.end).map(({ id, phone, text, started }) => ({ id, phone, text, started })) }
+  }
+
+  /** The events from the `after`th on: when there are none yet and it has not ended, waited for, `wait` ms at most. */
+  async progress(live: LiveSkydive, after: number, wait: number, signal?: AbortSignal): Promise<SkydiveProgress> {
+    const from = Number.isInteger(after) && after > 0 ? after : 0
+    if (live.events.length <= from && !live.end && wait > 0) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, wait)
+        const wake = () => (clearTimeout(timer), done())
+        live.waiting.push(wake)
+        signal?.addEventListener("abort", wake, { once: true })
+      })
+    }
+    return { id: live.id, phone: live.phone, text: live.text, started: live.started, events: live.events.slice(from), next: live.events.length, ...(live.end ? { end: live.end } : {}) }
+  }
+
+  /** A text for the session to take next; false when it has ended. */
+  message(live: LiveSkydive, text: string): boolean {
+    if (live.end) return false
+    live.messages.push(text)
+    return true
+  }
+
+  /** Stops a session; false when it had ended already. Its end is told once the phone is let go. */
+  stop(live: LiveSkydive): boolean {
+    if (live.end) return false
+    live.stop.abort()
+    return true
+  }
+
+  /** Every session stopped, and waited for: the server is ending. */
+  async close(): Promise<void> {
+    for (const live of this.live.values()) live.stop.abort()
+    await Promise.all([...this.live.values()].map((live) => live.over))
+  }
+}

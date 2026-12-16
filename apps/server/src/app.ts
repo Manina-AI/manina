@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, IPhone, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
@@ -13,6 +13,7 @@ import { iphoneOf, Phones } from "./phones.ts"
 import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, calibrated, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
+import { NoSkydiveError, Skydives, type SkydiveDeps } from "./skydive.ts"
 import { webFile } from "./web.ts"
 import { labelWords, offScreen } from "./found.ts"
 
@@ -51,6 +52,8 @@ export interface AppOptions extends Partial<RunDeps> {
    * allowlist, and short-lived onboarding link). Read dynamically on each request by default so `manina remote`
    * changes take effect without restarting.
    */
+  /** What a Skydive session is opened with (tests give their own). */
+  skydive?: SkydiveDeps
   /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
   update?: () => UpdateHint | undefined
   remote?: () => Pick<RemoteHostConfig, "token" | "hosts"> & Partial<Pick<RemoteHostConfig, "url" | "phones" | "onboard">> | undefined
@@ -266,7 +269,7 @@ export function createApp(options: AppOptions) {
     // What failed and where, as words a client can count in its usage stats.
     const { code, stage, adb } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
-    const status = error instanceof NoRunError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof NoEffectError || error instanceof TooLongError ? 422 : 500
+    const status = error instanceof NoRunError || error instanceof NoSkydiveError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof NoEffectError || error instanceof TooLongError ? 422 : 500
     return c.json({ error: error.message, code, stage, ...(adb ? { adb } : {}) }, status)
   })
 
@@ -732,6 +735,30 @@ export function createApp(options: AppOptions) {
     return c.json({ ok: true, phone })
   })
 
+  // Skydive, ChatGPT's model that watches the screen as video and says what to do on it, drives the phone: the
+  // task goes to it as it is, with no plan and no model of Manina's. The phone is held as by a run until it ends.
+  const skydives = new Skydives(options.skydive)
+  app.post("/skydive", async (c) => {
+    const body = skydiveBody.parse(await jsonBody(c))
+    const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
+    const held = await runs.hold(device, "run")
+    try {
+      const live = await skydives.start({ phone, device, text: body.text, most: body.most, held })
+      return c.json({ id: live.id, phone })
+    } catch (error) {
+      held[Symbol.dispose]()
+      throw error
+    }
+  })
+  app.get("/skydive", (c) => c.json(skydives.going()))
+  // ?after=N: the events from the Nth on; ?wait=SECONDS (25 at most): waited for that long when there are none yet.
+  app.get("/skydive/:id", async (c) => {
+    const wait = Math.min(25, Math.max(0, Number(c.req.query("wait")) || 0))
+    return c.json(await skydives.progress(skydives.get(c.req.param("id")), Number(c.req.query("after")) || 0, wait * 1000, c.req.raw.signal))
+  })
+  app.post("/skydive/:id/message", async (c) => c.json({ taken: skydives.message(skydives.get(c.req.param("id")), skydiveMessageBody.parse(await jsonBody(c)).text) }))
+  app.post("/skydive/:id/stop", (c) => c.json({ stopped: skydives.stop(skydives.get(c.req.param("id"))) }))
+
   app.post("/runs", async (c) => {
     const parsed = runBody.parse(await jsonBody(c))
     const phone = resolvePhoneFor(c, parsed.phone)
@@ -868,5 +895,5 @@ export function createApp(options: AppOptions) {
     })
   })
 
-  return { app, runs, phones }
+  return { app, runs, phones, skydives }
 }

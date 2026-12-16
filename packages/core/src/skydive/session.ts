@@ -1,0 +1,284 @@
+// One Skydive session over WebRTC: the phone's screen goes up as video, text goes up and commands come down on a
+// data channel. Skydive is ChatGPT's model that watches a screen and says what to do on it with a pointer and a
+// keyboard; it is reached with a ChatGPT sign-in (auth.ts), and its interface is not a published one. Nothing here
+// drives a phone: the caller gives the pictures and takes the commands.
+
+import { MediaStreamTrack, RTCPeerConnection, RTCRtpCodecParameters, RtpHeader, RtpPacket, useAbsSendTime, useNACK, usePLI, useREMB, useSdesMid, type RTCDataChannel } from "werift"
+import { coded, codeOf } from "../stats.ts"
+import { VERSION } from "../version.ts"
+import { Halt, type Command } from "./actions.ts"
+import type { CodexSignIn } from "./auth.ts"
+import { Encoder, FPS, packets, timingSei, videoSize } from "./codec.ts"
+
+const URL = "https://chatgpt.com/realtime/sd"
+/** What the session is asked to be: commands as for a Mac's pointer and keyboard, each naming the frame it was made on. */
+const CONFIG = {
+  type: "skydive",
+  computer: { platform: "macos", timing: { sleep_mode: "relative", client_monotonic: true, client_action_freshness: true } },
+  frame_telemetry: true,
+}
+
+/** What comes down: a command with the time (NTP ms) of the frame it was made on, or word that a text was taken. */
+export type SessionEvent = { type: "cmd"; command: Command; ntp?: number } | { type: "accepted" }
+
+/** A frame that was sent: when it was taken (Unix seconds), and the picture. */
+export interface Sent {
+  at: number
+  picture: Uint8Array
+}
+
+/** What a session is to its controller: tests give one of their own. */
+export interface Media {
+  /** The video's size, and the phone's frame's, once a frame was sent. */
+  size?: readonly [number, number]
+  original?: readonly [number, number]
+  /** The frames of the last four seconds, oldest first. */
+  readonly frames: Sent[]
+  /** Why it ended, once it has. */
+  readonly over: boolean
+  error?: string
+  open(): Promise<void>
+  /** The next thing that came down; undefined when none did within `ms`. */
+  next(ms: number): Promise<SessionEvent | undefined>
+  text(text: string): void
+  fail(why: string): void
+  close(): Promise<void>
+}
+
+/** The answer to the offer: the session's id, and its side of the connection. */
+type Answer = { id: string; sdp: string }
+
+/** Whether an address is one of the public internet's: the media goes nowhere else. */
+export function publicAddress(ip: string): boolean {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip)
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if (v4.slice(1).some((part) => Number(part) > 255)) return false
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)))
+  }
+  if (!/^[0-9a-f:]+$/i.test(ip) || !ip.includes(":")) return false
+  const head = parseInt(ip.split(":")[0] || "0", 16)
+  // Global unicast is 2000::/3; 2001:db8::/32 is for documentation.
+  return head >= 0x2000 && head <= 0x3fff && !/^2001:0?db8:/i.test(ip)
+}
+
+/** The offer sent with the sign-in, and the answer; an error that says what the service refused. */
+async function post(offer: string, signIn: CodexSignIn): Promise<Answer> {
+  let response: Response
+  try {
+    response = await fetch(URL, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+      headers: { Authorization: "Bearer " + signIn.token, "ChatGPT-Account-ID": signIn.account, Accept: "application/json", "Content-Type": "application/json", "User-Agent": `manina/${VERSION}` },
+      body: JSON.stringify({ session: CONFIG, transport: { type: "webrtc", sdp: offer } }),
+    })
+  } catch {
+    throw coded(new Halt("Skydive could not be reached (chatgpt.com): check the network."), "model_unreachable", "skydive")
+  }
+  if (response.status !== 200 && response.status !== 201) {
+    const status = response.status
+    const again = signIn.from === "manina" ? "`manina login openai-codex`" : "the Codex CLI (`codex login`), or `manina login openai-codex`"
+    if (status === 401) throw coded(new Halt(`Skydive refused the ChatGPT sign-in (HTTP 401): sign in again with ${again}.`), "model_auth", "skydive", { status })
+    if (status === 429) throw coded(new Halt("Skydive is at its limit for this ChatGPT account now (HTTP 429): try again later."), "model_rate_limited", "skydive", { status })
+    if (status === 403 || status === 404) throw coded(new Halt(`Skydive is not open to this ChatGPT account, or not where this computer is (HTTP ${status}).`), "model_refused", "skydive", { status })
+    throw coded(new Halt(`Skydive answered HTTP ${status}.`), status >= 500 ? "model_unavailable" : "model_error", "skydive", { status })
+  }
+  const body = (await response.json().catch(() => undefined)) as { session?: { id?: unknown }; transport?: { sdp?: unknown } } | undefined
+  const [id, sdp] = [body?.session?.id, body?.transport?.sdp]
+  if (typeof id !== "string" || typeof sdp !== "string") throw coded(new Halt("Skydive's answer could not be read."), "model_output_unreadable", "skydive")
+  return { id, sdp }
+}
+
+export interface SessionOptions {
+  /** The phone's screen now, a JPEG or PNG. */
+  source: () => Promise<Uint8Array>
+  signIn: CodexSignIn
+  /** Tests give their own in place of the service, which may then be on this computer (`local`). */
+  post?: (offer: string, signIn: CodexSignIn) => Promise<Answer>
+  local?: boolean
+}
+
+export class Session implements Media {
+  size?: readonly [number, number]
+  original?: readonly [number, number]
+  readonly frames: Sent[] = []
+  over = false
+  error?: string
+  private pc: RTCPeerConnection
+  private track = new MediaStreamTrack({ kind: "video" })
+  private channel?: RTCDataChannel
+  private expected?: string
+  private isReady = false
+  private sent = false
+  /** Called when the session is ready, a first frame was sent, something came down, or it ended. */
+  private wake: (() => void)[] = []
+  private queue: SessionEvent[] = []
+  private batches: number[] = []
+  private keyWanted = false
+  private pumping?: Promise<void>
+
+  constructor(private options: SessionOptions) {
+    const feedback = [useNACK(), usePLI(), useREMB()]
+    const h264 = (payloadType: number, profile: string) => new RTCRtpCodecParameters({ mimeType: "video/H264", clockRate: 90_000, payloadType, rtcpFeedback: feedback, parameters: `level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${profile}` })
+    this.pc = new RTCPeerConnection({
+      iceServers: [],
+      iceUseDefaultStunServer: false,
+      bundlePolicy: "max-bundle",
+      codecs: { audio: [new RTCRtpCodecParameters({ mimeType: "audio/opus", clockRate: 48_000, channels: 2, payloadType: 111 })], video: [h264(96, "42e01f"), h264(98, "42001f")] },
+      headerExtensions: { audio: [useSdesMid()], video: [useSdesMid(), useAbsSendTime()] },
+    })
+    this.pc.connectionStateChange.subscribe((state) => {
+      if (state === "failed" || state === "closed" || state === "disconnected") this.fail("Connection ended.")
+    })
+    this.pc.onDataChannel.subscribe((channel) => this.watch(channel))
+    // What Skydive says aloud comes on the audio line: it is taken and dropped.
+    this.pc.addTransceiver("audio", { direction: "sendrecv" })
+    const video = this.pc.addTransceiver(this.track, { direction: "sendonly" })
+    video.sender.onKeyFrameRequest.subscribe(() => void (this.keyWanted = true))
+    this.watch(this.pc.createDataChannel("oai-events"))
+  }
+
+  private woke() {
+    for (const done of this.wake.splice(0)) done()
+  }
+
+  fail(why: string): void {
+    if (this.over) return
+    this.error = why
+    this.over = true
+    this.woke()
+  }
+
+  private watch(channel: RTCDataChannel) {
+    channel.onMessage.subscribe((raw) => {
+      if (this.over) return
+      try {
+        const o = JSON.parse(String(raw)) as Record<string, any>
+        const tag = o.type
+        if (tag === "session.created") {
+          if (!this.expected || o.session?.id !== this.expected) return this.fail("Session mismatch.")
+          this.channel = channel
+          this.isReady = true
+          return this.woke()
+        }
+        if (tag === "error" || tag === "session.closed") return this.fail(o.error?.code === "internal_error" ? "Skydive failed on its side (internal_error)." : "Skydive ended the session.")
+        if (!this.isReady || channel !== this.channel) return
+        if (tag === "computer.commands") {
+          const batch = o.batch_seq
+          if (Number.isInteger(batch)) {
+            if (this.batches.includes(batch)) return
+            this.batches.push(batch)
+            if (this.batches.length > 512) this.batches.shift()
+          }
+          for (const update of o.updates ?? []) {
+            if (update?.op === "ready" && update.command && typeof update.command === "object") this.put({ type: "cmd", command: update.command, ntp: Number.isInteger(update.input_video_capture_ntp_ms) ? update.input_video_capture_ntp_ms : undefined })
+          }
+        } else if (tag === "input.accepted") this.put({ type: "accepted" })
+        else if (typeof tag === "string" && (tag.includes("safety") || tag.includes("guardian"))) this.fail("Skydive stopped for a safety check: look at the phone.")
+      } catch {
+        this.fail("Skydive sent something that could not be read: stopped.")
+      }
+    })
+  }
+
+  private put(event: SessionEvent) {
+    if (this.queue.length >= 96) throw new Error("too many")
+    this.queue.push(event)
+    this.woke()
+  }
+
+  /** Until `test` holds; a Halt when the session ended first, or `ms` went by. */
+  private async until(test: () => boolean, ms: number): Promise<void> {
+    const deadline = Date.now() + ms
+    while (!test() && !this.over && Date.now() < deadline) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, Math.max(0, deadline - Date.now()))
+        this.wake.push(() => (clearTimeout(timer), done()))
+      })
+    }
+    if (this.over) throw new Halt(this.error ?? "Session closed.")
+    if (!test()) throw new Halt("Skydive did not answer in time.")
+  }
+
+  async next(ms: number): Promise<SessionEvent | undefined> {
+    if (!this.queue.length && !this.over) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, ms)
+        this.wake.push(() => (clearTimeout(timer), done()))
+      })
+    }
+    return this.queue.shift()
+  }
+
+  async open(): Promise<void> {
+    const offer = await this.pc.createOffer()
+    // The offer goes out as it is made, before any address of this computer is in it.
+    if (offer.sdp.includes("a=candidate:")) throw new Halt("Local media check failed.")
+    await this.pc.setLocalDescription(offer)
+    const answer = await (this.options.post ?? post)(offer.sdp, this.options.signIn)
+    this.expected = answer.id
+    for (const line of answer.sdp.split(/\r?\n/)) {
+      if (line.startsWith("a=candidate:") && !this.options.local && !publicAddress(line.split(" ")[4] ?? "")) throw new Halt("Remote media check failed.")
+    }
+    await this.pc.setRemoteDescription({ type: "answer", sdp: answer.sdp })
+    this.pumping = this.pump()
+    await this.until(() => this.isReady, 11_000)
+    await this.until(() => this.sent, 4000)
+  }
+
+  /** The screen, FPS times a second, from when the session is ready until it is over. */
+  private async pump(): Promise<void> {
+    try {
+      await this.until(() => this.isReady, 60_000)
+    } catch {
+      return
+    }
+    let encoder: Encoder | undefined
+    let sequence = Math.floor(Math.random() * 0x10000)
+    let tick = performance.now()
+    for (let count = 0; !this.over; count++) {
+      await Bun.sleep(Math.max(0, tick - performance.now()))
+      tick = Math.max(performance.now(), tick) + 1000 / FPS
+      try {
+        const picture = await this.options.source()
+        if (this.over) return
+        const { width, height } = await new Bun.Image(picture).metadata()
+        if (this.original && (this.original[0] !== width || this.original[1] !== height)) throw new Error("turned")
+        this.original = [width, height]
+        encoder ??= await Encoder.open(...videoSize(width, height))
+        this.size = [encoder.width, encoder.height]
+        const [at, monotonic] = [Date.now(), performance.now()]
+        const payloads = packets(await encoder.encode(picture, this.keyWanted), timingSei(at, monotonic))
+        this.keyWanted = false
+        for (const [i, payload] of payloads.entries()) {
+          sequence = (sequence + 1) & 0xffff
+          const header = new RtpHeader({ payloadType: 96, sequenceNumber: sequence, timestamp: (count * (90_000 / FPS)) >>> 0, marker: i === payloads.length - 1 })
+          this.track.writeRtp(new RtpPacket(header, Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength)))
+        }
+        this.frames.push({ at: at / 1000, picture })
+        if (this.frames.length > FPS * 4) this.frames.shift()
+        if (!this.sent) {
+          this.sent = true
+          this.woke()
+        }
+      } catch (error) {
+        // The phone's own words when it said why (mirroring ended, the stream stopped): they say what to do.
+        return this.fail(codeOf(error) && error instanceof Error ? error.message : "The phone's screen was lost, or it turned.")
+      }
+    }
+  }
+
+  text(text: string): void {
+    this.channel?.send(JSON.stringify({ type: "input.text.append", event_id: "evt_" + crypto.randomUUID().replaceAll("-", ""), source: "typed", text }))
+  }
+
+  async close(): Promise<void> {
+    this.over = true
+    this.woke()
+    await this.pumping?.catch(() => {})
+    this.track.stop()
+    await this.pc.close().catch(() => {})
+    this.frames.length = 0
+  }
+}

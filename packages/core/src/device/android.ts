@@ -432,6 +432,24 @@ class Android implements Device {
   home(signal?: AbortSignal) {
     return this.key(HOME, 3, "KEYCODE_HOME", signal)
   }
+  async doubleTap(x: number, y: number, signal?: AbortSignal) {
+    await this.tap(x, y, signal)
+    await Bun.sleep(60)
+    await this.tap(x, y, signal)
+  }
+
+  /** A finger from the first place of `path` to its last in `duration` ms, after `hold` ms there: the places between are not gone through. */
+  async stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false) {
+    const [from, to] = [path[0], path.at(-1)]
+    if (!from || !to || path.length < 2) throw new UnsupportedError()
+    if (await this.gesture(moveSteps(from[0], from[1], to[0], to[1], duration, hold, Math.random, !carry), signal)) return
+    await this.input(["swipe", ...[...from, ...to].map(String), String(hold + duration)], signal)
+  }
+
+  async switcher(signal?: AbortSignal) {
+    await this.input(["keyevent", "KEYCODE_APP_SWITCH"], signal)
+  }
+
   async pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
     await this.input(["keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
   }

@@ -1,0 +1,102 @@
+# Skydive
+
+`manina skydive "TASK"` gives a task to Skydive, the model of ChatGPT that watches a screen as live video and says
+what to do on it with a pointer and a keyboard. Manina sends it the phone's screen and carries out what it says on
+the phone. No plan is written and no model of Manina's is asked: it is another way to have the phone used, beside
+[`manina run`](cli.md#the-agent-hands-over-the-whole-task).
+
+**Experimental.** Skydive's interface is not a published one: it can change or close without notice, and it is
+open only to some ChatGPT accounts. It is a command of its own: nothing else in Manina uses it, and `manina run`,
+`find` and the MCP tools go on with Manina's own models whether a ChatGPT account is signed in or not.
+
+## Using it
+
+```sh
+manina login openai-codex            # once: a ChatGPT account (or leave it to the Codex CLI's sign-in, below)
+manina skydive "Open Settings and turn on Low Power Mode"
+manina skydive "Open Calculator" --phone iphone:work --most 20
+manina skydive send "Now go back to the Home Screen"   # say more to the session going on
+manina skydive stop                                     # or Ctrl-C where it runs
+```
+
+- It prints each action as it is made (`3. Tap (412, 980)`, then whether the screen showed a change and how long
+  the phone took), and ends with how the session ended, the text on the screen and the file of its picture, as a
+  run does. `--json` prints one answer at the end: `reason`, `actions`, `seconds`, `events`, `screen`, `picture`.
+- How it ends (`reason`): `finished` (Skydive said the task is done), `idle` (it stopped acting after it had acted:
+  it does not always say when it is done, so the screen is what tells), `nothing` (it never acted in 18 s), `stopped`,
+  `failed` (with the error). The command exits 0 for `finished` and `idle`, 1 otherwise.
+- `--most N` ends the session after N actions. The task is 600 characters at most.
+- The phone is the session's until it ends: a run or a direct command on it meanwhile is refused as busy.
+- Nothing is asked before an action. Skydive acts at once on what it sees; there is no `--mode`, and the checks a
+  run makes [before something that cannot be undone](cli.md#what-it-asks-before-doing) are not made. Do not give it
+  a task whose mistakes cost something.
+
+## The sign-in
+
+Skydive is reached with a ChatGPT account's sign-in, the same one the Codex CLI uses:
+
+1. Manina's own, when there is one: `manina login openai-codex` ([cli.md](cli.md#advanced-models-of-your-own)).
+   It is renewed by itself.
+2. Else the Codex CLI's on this computer (`~/.codex/auth.json`, or `$CODEX_HOME/auth.json`), when it was signed in
+   with ChatGPT. It is only read, never renewed or written: when it has run out, run `codex` once.
+
+Neither sign-in is printed, written to `server.log` or sent anywhere but to chatgpt.com with the request that opens
+the session.
+
+An account Skydive is not open to is refused when the session starts (HTTP 403 or 404), and the command says so.
+
+## What goes where
+
+- The phone's screen goes to OpenAI (chatgpt.com) as video, 12 pictures a second, for as long as the session
+  lasts, with the task and what `skydive send` says. Whatever is on the screen in that time is in it.
+- Nothing of a session goes to Manina's service, and none is kept in the history of runs. `server.log` gets one
+  line per action (what it was and where, a typed text included).
+- The session is opened by one HTTPS request to chatgpt.com, which carries the sign-in. The video and the commands
+  then go over WebRTC (UDP), straight to the address that request was answered with, which must be a public one. A
+  proxy set in the environment carries the first request only: where chatgpt.com is reached through a proxy alone,
+  the video does not get out.
+
+## How it works
+
+Skydive is told the phone is a computer: it moves a pointer, clicks, drags, presses keys. Each command names the
+frame of the video it was decided on (every frame carries its time). A command is carried out only when the screen
+is still as it was on that frame where it matters: nothing changed to speak of; or, for keys, the page is the same;
+or, for a place, what is around the place looks the same. Otherwise it is dropped, and once a newer frame has gone
+up Skydive is told to look again. So nothing lands on a page that has moved on, and nothing is done twice.
+
+What a command comes to on the phone:
+
+| Skydive says | iPhone | Android |
+|---|---|---|
+| click, double click | the pointer brought to the place and clicked ([cli.md](cli.md#how-the-iphone-is-driven)) | a tap |
+| right click, long press, a press held still | a long press | a long press |
+| press, move, release | the button held along the path | a finger along the path's ends |
+| scroll, swipe | a swipe, from where the pointer was put | a swipe |
+| type | typed as `manina type` types it (Chinese through Pinyin) | as `manina type` |
+| Enter, Backspace; Esc, Tab, arrows, shortcuts (Cmd+C) | the Bluetooth keyboard's keys | Enter and Backspace only |
+| Cmd+Space | Spotlight; when the screen shows no change, Home and a pull down on the Home Screen | Home |
+| Cmd+H, Cmd+[, Cmd+Tab | Home, Back, the App Switcher | Home, Back, Recents |
+| a swipe up from the bottom bar | Home | as swiped |
+| a drawing, a window of the computer's | left out | left out |
+
+An iPhone's pointer takes a second or two to reach a place, where Skydive expects a computer's to be there at once.
+It is told so with the task, and a command it sent meanwhile on the old screen is dropped as above.
+
+The video is H.264 (Constrained Baseline, 1 Mbit/s), of the screen's own size up to 1280 x 720 and else scaled to
+as many pixels as 480 x 1040. It is encoded in the server itself by [minih264](https://github.com/lieff/minih264)
+(CC0), built as WebAssembly: `packages/core/src/skydive/codec/build.sh` builds `h264.wasm` from `h264.c` (zig), and
+the file is kept in the repository. WebRTC is [werift](https://github.com/shinyoshiaki/werift-webrtc), in
+TypeScript. Nothing has to be installed for either, on any system Manina runs on.
+
+For a client other than the CLI: `POST /skydive` (`text`, `phone`, `most`) starts a session and answers its `id`;
+`GET /skydive/ID?after=N&wait=SECONDS` gives the events from the Nth on (waiting when there are none yet) and `end`
+once it has ended; `POST /skydive/ID/message` (`text`) and `POST /skydive/ID/stop`; `GET /skydive` lists the
+sessions going on. The shapes are in `packages/contracts/src/skydive.ts`.
+
+## Tried, and not
+
+- Tried on a Mac against a stand-in for the service (an answering WebRTC peer on the same computer): the session
+  opens, the video arrives there as H.264 that decodes, each frame with its time, a click sent down is tapped at
+  the right place of the phone's frame, and the session ends when told. The frame times are the same bytes an
+  earlier client in Python wrote, which Skydive drove an iPhone through.
+- Not yet tried from this code: the service itself, a real iPhone or Android phone, Windows.

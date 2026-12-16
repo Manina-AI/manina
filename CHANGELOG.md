@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `manina skydive "TASK"`: the task is given to Skydive, the model of ChatGPT that watches a screen as live video
+  and says what to do on it, and Manina carries that out on the phone: iPhone from a Mac or a Windows PC, or
+  Android. No plan and no model of Manina's; the phone's screen goes to OpenAI as video while the session lasts. It
+  runs on a ChatGPT account: `manina login openai-codex`, else the Codex CLI's own sign-in on this computer.
+  `skydive send "TEXT"` says more to the session, `skydive stop` (or Ctrl-C) stops it. Experimental: Skydive's
+  interface is not a published one and is open only to some accounts. It is a command of its own: `run`, `find`
+  and the MCP tools use Manina's models as before. Nothing has to be installed for it: the video is encoded and
+  sent by the server itself. Tried so far against a stand-in for the service only ([skydive.md](docs/skydive.md)).
 - MCP: a run that ended needs or max_steps is answered as a run, not as an error, so its picture reaches the agent.
   Claude Code drops the pictures of an error: the answer said the picture followed, none came, and the agent asked
   `screen` for it and went on tapping at x, y. On our test iPhone 13 Pro and Android phone, a Claude Code agent with
