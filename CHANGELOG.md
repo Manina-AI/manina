@@ -25,6 +25,13 @@
   once with `bluetooth_not_connected`. A script or an agent that tried again at once got the same failure until the
   phone was back. On our test Mac + iPhone 13 Pro, `manina screen --text` in a loop across 5 server restarts: 29
   `bluetooth_not_connected` before, none after.
+- Windows: `manina iphone pair` no longer removes Windows' pairing with an iPhone whose Bluetooth link is up. The
+  iPhone itself keeps that link, encrypted with the pairing, so it still has it; removed, the link dropped and the
+  iPhone was left with a pairing Windows no longer had, so it could neither come back nor pair again until it forgot
+  the PC. Reproduced on our test PC with an iPhone 15 that held the link without listening to the keyboard: `pair`
+  removed the pairing, the link dropped at once and the iPhone still listed the PC under My Devices. A phone that has
+  lost the pairing links and drops without listening, and that pairing is still removed as before.
+
 - The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
   six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day
   opened from the month grid was still fading in at the check, its all-day row empty, and a day with an event was
