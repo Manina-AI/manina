@@ -54,6 +54,15 @@ function namesIphone(path: string, body?: unknown): boolean {
   }
 }
 
+/** How long a request whose server refused the connection (it is being replaced) waits for the new one, in ms. */
+export const REPLACED_WAIT_MS = 15_000
+
+/** Whether fetch failed because nothing listened: the request never reached a server, so sending it again is safe. */
+function refused(error: unknown): boolean {
+  const code = (error as { code?: unknown } | undefined)?.code
+  return code === "ECONNREFUSED" || code === "ConnectionRefused"
+}
+
 /**
  * A connection to a server; `headers` go with every request, and `note` with every refusal. `onePhone`: the server
  * drives one iPhone only (an older one, kept while its task goes on): a request naming an iPhone is refused here,
@@ -62,12 +71,31 @@ function namesIphone(path: string, body?: unknown): boolean {
 export class Connection {
   constructor(private endpoint: Endpoint, private headers: Record<string, string> = {}, private note?: string, private onePhone = false) {}
 
+  /**
+   * The server on this computer found again (or started), when the one this connection had refused it: it was being
+   * replaced (`manina serve --restart`, an update, another version's command), and a request sent meanwhile waits for
+   * the new one, REPLACED_WAIT_MS at most, instead of failing. Set where the server is found (apps/server's `connect`).
+   */
+  reconnect?: () => Promise<Connection>
+
   private async fetch(path: string, init: RequestInit = {}) {
     if (this.onePhone && namesIphone(path, init.body)) throw new ServerError(ONE_PHONE_SERVER, 409, "server_outdated")
-    const res = await fetch(this.endpoint.url + path, {
+    const send = () => fetch(this.endpoint.url + path, {
       ...init,
       headers: { ...this.headers, Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
     })
+    let res: Response
+    for (const until = Date.now() + REPLACED_WAIT_MS; ; ) {
+      try {
+        res = await send()
+        break
+      } catch (error) {
+        if (!this.reconnect || !refused(error) || Date.now() >= until) throw error
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        const next = await this.reconnect().catch(() => undefined)
+        if (next) Object.assign(this, { endpoint: next.endpoint, note: next.note, onePhone: next.onePhone })
+      }
+    }
     // A refusal of the token says all there is to say: what may follow it is not waited for.
     if (res.status === 401) {
       void res.body?.cancel().catch(() => {})
