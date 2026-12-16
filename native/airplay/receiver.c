@@ -454,7 +454,8 @@ int main(int argc, char **argv) {
     if (WSAStartup(MAKEWORD(2, 2), &wsa)) return 1;
     if (outside) {
         media = fopen("NUL", "wb");  // nothing goes anywhere until the server connects (`take_over` says it all again)
-        if (!media) return 1;
+        // WMI gives a console program a console of its own, whose input never ends: none is read.
+        if (!media || !freopen("NUL", "r", stdin)) return 1;
     } else {
         _setmode(_fileno(stdout), _O_BINARY);
         media = _fdopen(_dup(_fileno(stdout)), "wb");

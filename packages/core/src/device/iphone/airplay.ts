@@ -104,6 +104,8 @@ export class AirPlay {
       }
       attempt().catch(() => {
         if (!o.adopt && pid && alive(pid)) process.kill(pid)
+        // Stopped meanwhile: none is started.
+        if (this.stopping) return done()
         o.adopt?.fallback()
         this.spawn(o)
         void this.child!.exited.then(() => done())
@@ -125,6 +127,8 @@ export class AirPlay {
     void this.read(this.child)
   }
 
+  /** Stopped: a receiver not reached by then is not started as a child instead. */
+  private stopping = false
   /** Started outside this server (`outside`), not taken over from a server before it. */
   private launched = false
 
@@ -198,6 +202,7 @@ export class AirPlay {
    * takes over the mirroring going on (`adopt`). Nobody comes in that time, and it ends by itself.
    */
   async stop(keep?: { seconds: number; socket: string }): Promise<void> {
+    this.stopping = true
     if (keep) this.command(`keep ${keep.seconds} ${keep.socket}`)
     if (this.socket) {
       this.socket.end()
