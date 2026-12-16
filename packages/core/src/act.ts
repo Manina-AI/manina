@@ -2,6 +2,11 @@
 // site/src/lib/locate/act.ts; keep the two in step.
 
 const OPS = new Set(["TAP", "TYPE", "KEY", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "HOME", "BACK", "WAIT", "DONE", "OPEN"])
+/**
+ * Ops a model may give for a plan step that long presses or drags (on our test 13 Pro, "DRAG" for 'Drag "Discord"
+ * onto "Messages"'): read as a tap at its point, marked `gesture`, and the run makes the gesture itself.
+ */
+const GESTURE_OPS: Record<string, "press" | "drag"> = { DRAG: "drag", DRAG_AND_DROP: "drag", LONG_PRESS: "press", LONGPRESS: "press", PRESS: "press", PRESS_AND_HOLD: "press", HOLD: "press" }
 
 export interface Point {
   x: number
@@ -32,6 +37,8 @@ export interface ActResult {
   fromPlan?: boolean
   /** The step is the one the adapter took to be due, not one the model named itself (see typesafeActor). */
   stepFromPlan?: boolean
+  /** The model's op was a long press or a drag (GESTURE_OPS): `op` is TAP, and a plain tap must not be made for it. */
+  gesture?: "press" | "drag"
 }
 
 export class InvalidAnswerError extends Error {
@@ -53,6 +60,8 @@ export function readAct(body: string | object): ActResult {
     throw new InvalidAnswerError("not JSON")
   }
   const step = typeof r?.step === "string" ? r.step : ""
+  const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
+  if (gesture) r = { ...r, op: "TAP" }
   if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
   if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
   if (!step && r.op !== "DONE") throw new InvalidAnswerError(`no step for ${r.op}`)
@@ -73,6 +82,7 @@ export function readAct(body: string | object): ActResult {
     balanceMicroUsd: r.balanceMicroUsd ?? null,
     freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
     ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
+    ...(gesture ? { gesture } : {}),
   }
 }
 

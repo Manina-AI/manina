@@ -570,13 +570,13 @@ export const DRAG_DWELL_MS = 1500
 
 export type Gesture = { kind: "press"; target: string } | { kind: "drag"; from: string; to: string }
 
-/** The long press or drag a plan line asks for, with what it is made on; none for any other line. */
 /** A point found on the screen, in thousandths of it, as the run's history says places. */
 function pointOf(point: { x: number; y: number }, shot: Shot): { x: number; y: number } {
   const n = (v: number, size: number) => Math.min(1000, Math.max(0, Math.round((v / size) * 1000)))
   return { x: n(point.x, shot.width), y: n(point.y, shot.height) }
 }
 
+/** The long press or drag a plan line asks for, with what it is made on; none for any other line. */
 export function gestureOf(line: string): Gesture | undefined {
   const text = line.trim().replace(/^\d+[.)、]\s*/, "")
   const press = LONG_PRESS.exec(text)
@@ -805,6 +805,8 @@ class Loop {
   private finished?: { plan: string; acted: number }
   /** The plan's last step, tapped: the plan it was in, and the actions made before the tap. */
   private lastStep?: { plan: string; acted: number }
+  /** The plan line a long press or drag was last made for: made once, the next action for that line is the actor's. */
+  private gesturedLine?: { plan: string; no: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -1688,12 +1690,27 @@ class Loop {
     const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
     // A line that long presses or drags: made as such, its targets found by the model's locate, whatever the actor
     // chose for it (a tap opens the app a long press is for). Not found, the run goes on as the actor chose.
-    const gesture = decision.kind !== "done" ? gestureOf(line) : undefined
-    const gestured = gesture ? await this.gesture(gesture, shot, step) : undefined
+    // Made once per line: the press opens a menu or the drag drops, and the line is chosen again for what follows it (on
+    // our test 13 Pro, "Long-press the Messages icon in the dock" was pressed 23 times over its own menu).
+    const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
+    // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
+    const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
+    let gestured = gesture ? await this.gesture(gesture, shot, step) : undefined
+    // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
+    if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") {
+      await this.device.press(...toDevice(shot, decision.x, decision.y), PRESS_MS, this.o.signal)
+      step.op = "PRESS"
+      step.at = pointOf({ x: decision.x, y: decision.y }, shot)
+      this.record({ action: "press", ...step.at })
+      gestured = true
+    }
+    if (gestured) this.gesturedLine = { plan: shown.plan, no }
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
+      // A drag with no place to drag to is no tap (a tap opens the app it was to move): the plan is looked at again.
+      else if (answer.gesture === "drag" && decision.kind === "tap") more = await this.unstick("the model asked for a drag Manina could not place", false, answer, shot, step, line)
       else if (reopening) more = await this.anotherThan(dead!, shot, step)
       else if (lastAgain) more = await this.lastStepAgain(shot, step)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
