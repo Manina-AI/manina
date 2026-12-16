@@ -87,6 +87,8 @@ const MENU_KEY = 0x40
 const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "type", "consumer"])
 /** How long a way is given to change the screen before it is taken to have done nothing, in ms. */
 const CHANGE_MS = 1200
+/** The same for the Home key, whose animation starts as soon as it is pressed (`home`), in ms. */
+const HOME_CHANGE_MS = 600
 /** The share of the screen a way must change to have done something (`changedShare`). */
 const CHANGED = 0.03
 
@@ -2100,8 +2102,8 @@ export class IPhone implements Device {
    * once it stands still; and the last picture looked at. An edge swipe given up slides the page partly over and
    * back: back reported done then, from a picture on the way, and the page stayed (one Windows swipe in ten).
    */
-  private async changes(before: Gray, signal?: AbortSignal): Promise<{ changed: boolean; frame: Uint8Array }> {
-    const end = Date.now() + CHANGE_MS
+  private async changes(before: Gray, signal?: AbortSignal, within = CHANGE_MS): Promise<{ changed: boolean; frame: Uint8Array }> {
+    const end = Date.now() + within
     let moving: Gray | undefined
     // The same picture again is no new one (Windows' come up to 250 ms late): a page caught halfway, as an edge swipe
     // given up slides back, looked still on two of them. It is taken for still once no new one came for longer than
@@ -2142,7 +2144,9 @@ export class IPhone implements Device {
         await this.input("move 0 120 10") // into the bottom edge, where the bar takes the press
         await this.input("flick 0 -1000 40")
       }
-      const seen = await this.changes(before, signal)
+      // The Home key's animation starts at once: no change in 0.6 s (and the picture's lag) is none, not 1.2 s,
+      // and on the Home Screen already, before every app is opened, the key changes nothing.
+      const seen = await this.changes(before, signal, way === "key" ? HOME_CHANGE_MS + this.pictureLag : CHANGE_MS)
       if (seen.changed) {
         if (way !== known) this.remember({ home: way })
         return
@@ -2262,7 +2266,8 @@ export class IPhone implements Device {
       await this.home(signal).catch((error) => {
         if (!(error instanceof NoEffectError)) throw error
       })
-      await Bun.sleep(1200)
+      // Until the Home Screen stands still, not a fixed 1.2 s.
+      await this.stillPicture()
       const shown = await this.frame()
       // A keyboard up and no Home Screen read. It is Spotlight left from before (iOS 26 comes back to it, the name
       // still in its field, after an app opened from it): Escape closes it. Or it is still in the app: where a
@@ -2286,15 +2291,16 @@ export class IPhone implements Device {
       named = true
       const before = await this.gray(shown, true)
       await this.input("key cmd+space")
-      await Bun.sleep(1200)
-      const after = await this.frame()
-      if (differs(before, await this.gray(after, true))) break
+      // Spotlight is taken as up as soon as the screen changed and stands still (on our test 13 Pro it came in
+      // 0.3-0.5 s), not after a fixed 1.2 s; nothing changed in 1.2 s, the Search button is tried.
+      const seen = await this.changes(before, signal)
+      if (seen.changed) break
+      const after = seen.frame
       // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
       const button = searchButton(await this.textOn(after, signal))
       if (!button) continue
       await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
-      await Bun.sleep(1200)
-      if (differs(before, await this.gray(await this.frame(), true))) break
+      if ((await this.changes(before, signal)).changed) break
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
     // the web. What is in the field goes first (nothing happens in an empty one).
@@ -2309,17 +2315,29 @@ export class IPhone implements Device {
     await this.input("key cmd+a")
     await this.input("key backspace")
     await this.input("type " + keysFor(app))
-    await Bun.sleep(1800)
-    if (!this.locate) return void (await this.input("key enter"))
+    if (!this.locate) {
+      await Bun.sleep(1800)
+      return void (await this.input("key enter"))
+    }
     // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
     // Return would open the first result whatever it is (on the real phone, with 抖音 not installed, a web search
     // in Safari, and the task went on in the web page).
     // The app's own place in the results, read off them: its page in Settings is there too, with the same name and
     // icon and a small gear on it (on the real phone, after that page had been looked at, "open TikTok" opened it
     // six times running).
-    const results = await this.textOn(await this.frame(), signal)
+    // The results read as soon as they come, up to the 1.8 s they were once given at a fixed wait: the app's place
+    // is taken once two reads in a row find it at the same place (results that come in later move the first ones).
     const place = (tokens: Token[]) => appPlace(tokens, app) ?? (label !== app ? appPlace(tokens, label) : undefined)
-    const listed = place(results)
+    const typed = Date.now()
+    let results: Token[] = []
+    let listed: [number, number] | undefined
+    for (let was: [number, number] | undefined; ; was = listed) {
+      results = await this.textOn(await this.frame(), signal)
+      listed = place(results)
+      if (listed && was && Math.abs(listed[0] - was[0]) < 0.01 && Math.abs(listed[1] - was[1]) < 0.01) break
+      if (Date.now() - typed >= 1800) break
+      await Bun.sleep(150)
+    }
     if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]))
     const called = label !== app ? `"${app}" (or "${label}")` : `"${app}"`
     const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of ${called} in the search results` : `the app icon of ${called} in the search results (not the one with a small gear on it, under "Settings")`
