@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- iPhone pairing: only the newest pairing counts. A pairing made now on the iPhone is taken in place of an old
+  pairing of this computer's that only listens, and even when the device was another phone's before that phone was
+  forgotten; it was ignored or refused, and the wrong phone could be taken. An old pairing that only listens takes
+  no part, and the note says how to pair that iPhone afresh. The Bluetooth helpers say which pairing was made now.
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the

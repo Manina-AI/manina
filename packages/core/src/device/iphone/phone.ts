@@ -602,7 +602,7 @@ export class IPhone implements Device {
     }).view({
       owner: () => this.target(),
       has: (id) => id === this.saved.owner || id === this.saved.pending,
-      paired: (id) => this.offered(id),
+      paired: (id, fresh) => this.offered(id, fresh),
     })
     this.pointer = new Pointer((report, data) => ((this.lastInput = Date.now()), this.radio.report(report, data)))
     this.airOptions = {
@@ -675,17 +675,25 @@ export class IPhone implements Device {
 
   /**
    * A device paired while this phone's window was open: it is this phone's (`verify` turns it away if it is not the
-   * one that mirrors), but never in place of the device this phone has while that one listens or was found to be
-   * this phone in this mirroring session, and never one that was another name's before that name was forgotten.
+   * one that mirrors). Only the newest pairing counts: one made now on the iPhone (`fresh`) is taken whatever this
+   * computer remembers of the device, and in place of a device this phone has that only listens, unless that one was
+   * found to be this phone in this mirroring session. A device bonded before that only began to listen is never taken
+   * in place of the one this phone has while that one listens, nor when it was another name's before that name was
+   * forgotten: an old pairing takes no part, and the iPhone is told how to pair afresh.
    */
-  private offered(id: string) {
-    const was = readFile().former[id]
+  private offered(id: string, fresh = false) {
+    const stored = readFile()
+    const was = stored.former[id]
     if (was && was !== this.saved.name) {
-      this.checkNote = `Bluetooth device ${deviceShown(id)} was the iPhone "${was}", which was forgotten: it is not taken as "${this.saved.name}". To pair it again, \`manina iphone pair ${was}\``
-      return
+      if (!fresh) {
+        this.checkNote = `Bluetooth device ${deviceShown(id)} was the iPhone "${was}", which was forgotten: an old pairing is not taken as "${this.saved.name}". To pair that iPhone as "${this.saved.name}", on it go to Settings → Bluetooth, tap ⓘ beside this computer, Forget This Device, then tap this computer's name again`
+        return
+      }
+      delete stored.former[id]
+      writeFile(stored)
     }
     const owner = this.saved.owner
-    if (owner && (this.radio.status.ready || this.checked === `${owner}|${this.session}`)) return
+    if (owner && owner !== id && (this.checked === `${owner}|${this.session}` || (!fresh && this.radio.status.ready))) return
     // Its own device stays saved until this one is seen to be the phone that mirrors (`check`).
     this.save({ pending: id })
     this.openFor(MIRROR_AFTER_PAIR_MS)
