@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- iPhone: a run's aim starts where the last aim saw the pointer instead of going home first, and a tap at the same
+  place again needs no move. On our test 13 Pro an aim took 1.38 s instead of 1.88 s over the same 8 tasks, and the
+  8 taps of a calculation 8.6 s instead of 16.7 s.
 - MCP: a run that ended needs or max_steps is answered as a run, not as an error, so its picture reaches the agent.
   Claude Code drops the pictures of an error: the answer said the picture followed, none came, and the agent asked
   `screen` for it and went on tapping at x, y. On our test iPhone 13 Pro and Android phone, a Claude Code agent with
