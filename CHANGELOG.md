@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
+  six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day
+  opened from the month grid was still fading in at the check, its all-day row empty, and a day with an event was
+  answered as having none.
 - A goal that begins by opening an app ("Open Calculator and …") asks the planner once to start, not twice. Its first
   plan was written on the Home Screen, where it could only say to open the app, and the planner was asked again as
   soon as the app was open. Now Manina's model opens the app first and the planner writes the plan from the app's own

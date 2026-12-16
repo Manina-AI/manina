@@ -576,7 +576,11 @@ const BOUNCES = 3
 /** Shares of the screen that differ: from this much it is another page; up to this much, the same page. */
 const OTHER_PAGE = 0.1
 const SAME_PAGE = 0.02
-/** After an app is opened, how often its picture is looked at again, and how many looks in a row must show the same page. */
+/**
+ * After an app is opened, and before the planner checks the screen against the goal: how often the picture is looked
+ * at again, and how many looks in a row must show the same page. At most OPENED_LOOKS x OPENED_LOOK_MS = 3 s; a page
+ * that already holds still costs OPENED_STILL looks, 1 s.
+ */
 const OPENED_LOOK_MS = 500
 const OPENED_LOOKS = 6
 const OPENED_STILL = 2
@@ -1060,10 +1064,10 @@ class Loop {
   }
 
   /**
-   * After an app was opened: pictures until OPENED_STILL looks in a row show the same page, OPENED_LOOKS at most (3 s
-   * on a phone), and the last one. A page that stays the same costs one more second.
+   * After an app was opened, and before a check: pictures until OPENED_STILL looks in a row show the same page,
+   * OPENED_LOOKS at most (3 s on a phone), and the last one. A page that stays the same costs one more second.
    */
-  private async stillAfterOpen(shot: Shot): Promise<Shot> {
+  private async stillShot(shot: Shot): Promise<Shot> {
     const started = Date.now()
     try {
       for (let looks = 0, still = 0; looks < OPENED_LOOKS && still < OPENED_STILL; looks++) {
@@ -1312,7 +1316,7 @@ class Loop {
     // Just opened, an app can show first the picture iOS kept of it from before and redraw a moment later: on our test
     // phone, Calendar showed the week it was left on, a plan was written for it ("Tap 20 in the week row"), and then
     // it went to today's week, where nothing in that plan was.
-    if (this.action?.action === "open") shot = await this.stillAfterOpen(shot)
+    if (this.action?.action === "open") shot = await this.stillShot(shot)
     // The screen read alone: the first plan, and a message taken up, are planning (plan_ms).
     const captureMs = Date.now() - captureStart
     this.current = shot
@@ -2005,6 +2009,10 @@ class Loop {
     }
     this.counts.done_checks++
     this.note(note)
+    // The planner judges the goal on a page that holds still: on our test phone, the Day view opened from the month
+    // grid was still fading in (no day header yet, its all-day row empty), and a day with an event was found to have none.
+    shot = await this.stillShot(shot)
+    this.current = shot
     let next = await this.planner(shot, { kind: "check", why, plan: this.plan.plan, history: historyText(this.history) })
     // Sent while it was checked: the goal it was checked against is not the goal any more.
     const late = this.o.messages?.() ?? []
