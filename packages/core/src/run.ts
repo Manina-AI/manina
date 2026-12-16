@@ -1465,6 +1465,12 @@ class Loop {
       // No planner: the goal as it was given is the plan. What was sent since goes to the actor with the goal,
       // and stays out of the plan, which the account's History shows.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
+      // A first plan that only opens an app ("Open Calculator" for "Work out 37 × 48 in the Calculator app"): written
+      // on the Home Screen, it can say no more. Once the app is open the planner writes the rest from its screen, as
+      // for a goal that opens the app (`opensFirst`), not after the actor was asked and said the plan was done, and a
+      // check (on our test Android phone that was 1.3-1.4 s of the actor's and a step of its own).
+      const only = first ? planLines(first.plan) : []
+      if (this.auto && this.brain.planner?.plansSeeing && only.length === 1 && /^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(only[0]!)) this.opensFirst = appFromStep(only[0]!) || namedApp(only[0]!)
       // Said either way: it is what the actor is given, and whoever follows the run sees that planning is over.
       this.emit({ type: "plan", plan: this.plan.plan, ...(first ? {} : { why: "no plan was written: the goal is the plan" }) })
       // A message sent while the first plan was written: the plan is written again with it before anything is done.
