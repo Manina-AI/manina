@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
+  where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
+  measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
+  not get there: it does not start unmeasured.
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the
