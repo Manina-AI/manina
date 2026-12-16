@@ -19,7 +19,11 @@ const CONFIG = {
 }
 
 /** What comes down: a command with the time (NTP ms) of the frame it was made on, or word that a text was taken. */
-export type SessionEvent = { type: "cmd"; command: Command; ntp?: number } | { type: "accepted" }
+export type SessionEvent =
+  | { type: "cmd"; command: Command; ntp?: number }
+  | { type: "accepted" }
+  /** More came down than was taken (the phone was busy with an action): what waited was dropped, all of it. */
+  | { type: "lost" }
 
 /** A frame that was sent: when it was taken (Unix seconds), and the picture. */
 export interface Sent {
@@ -206,7 +210,13 @@ export class Session implements Media {
   }
 
   private put(event: SessionEvent) {
-    if (this.queue.length >= 96) throw new Error("too many")
+    // Skydive goes on sending while the phone is busy with one action. What piled up was decided on screens long
+    // past: it is dropped whole, and said, so that no half of a gesture is taken for one.
+    if (this.queue.length >= 96) {
+      this.queue.length = 0
+      this.queue.push({ type: "lost" })
+      this.log("more commands waited than are kept: dropped")
+    }
     this.queue.push(event)
     this.woke()
   }

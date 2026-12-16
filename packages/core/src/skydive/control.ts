@@ -175,6 +175,11 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         notify({ type: "accepted" })
         continue
       }
+      if (event.type === "lost") {
+        // Whatever was under way is gone with what was dropped: every frame up to now is outdated.
+        refreshTarget(SECONDS())
+        continue
+      }
       const c: Command = event.command
       const kind = c.type
       if (kind === "computer.stop" || kind === "computer.hangup" || kind === "computer.finish") return end("finished")
