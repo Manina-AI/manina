@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `manina iphone pair` run by an agent (no terminal, or `--json`) stops after 10 s when this computer's Bluetooth
+  is off or not allowed for Manina, and says what the person has to do, instead of waiting out the three-minute window
+  that only the person can make work, which an agent would then run again.
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the
