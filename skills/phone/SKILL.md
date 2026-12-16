@@ -134,8 +134,9 @@ Stop and ask the person, saying what is on the screen, before you:
   do. Never type a passcode or password, even one you have seen.
 
 Also stop when the same action has not changed the screen twice (say what you see instead of a third try), when
-another run or command is using the phone, or when the screen shows private content unrelated to the task (leave
-it out of your reply).
+another run or command is using the phone, when a command says the iPhone is not connected over Bluetooth or not
+mirroring (only the person can fix that: ask them, and do not try again until they say it is done), or when the
+screen shows private content unrelated to the task (leave it out of your reply).
 
 When done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen (skip `home` if already there) unless
 the person wants it left where it is. When the person says something went wrong while you drove the phone or in a
