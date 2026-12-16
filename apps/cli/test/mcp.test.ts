@@ -157,3 +157,23 @@ test("find_tap with scroll swipes down and asks the model again until it finds t
   expect(called.filter((name) => name !== "screen")).toEqual(["find", "swipe", "find", "swipe", "find"])
   expect((result.content[0] as { text: string }).text).toContain("on screen true · scrolled down 2 times")
 })
+
+test("a run that ended needs is no error, so its answer can carry the screen's picture; an error stays one", async () => {
+  const runEnding = (status: string) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    if (argv[0] === "screen") {
+      writeFileSync(argv[1]!, Buffer.from([0xff, 0xd8, 0xff]))
+      out.print({ width: 1, height: 1, phone: "iphone", text: [{ text: "Timers", x: 0, y: 0 }] }, "")
+      return 0
+    }
+    out.print({ status }, `${status} · 3 steps`)
+    return 1
+  }
+  const needs = await callTool("run", { goal: "Set a timer" }, runEnding("needs"))
+  expect(needs.isError).toBeUndefined()
+  expect((needs.content[0] as { text: string }).text).toContain("its picture follows")
+  expect(needs.content[1]).toMatchObject({ type: "image", mimeType: "image/jpeg" })
+  const error = await callTool("run", { goal: "Set a timer" }, runEnding("error"))
+  expect(error.isError).toBe(true)
+  expect(error.content).toHaveLength(1)
+  expect((error.content[0] as { text: string }).text).not.toContain("picture")
+})

@@ -343,17 +343,17 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const ok = code === 0 && out.error === undefined
     const status = tool.name === "run" ? (out.data as { status?: string } | undefined)?.status : undefined
     const short = status === "needs" || status === "error" || status === "max_steps"
+    // A run that ended needs or max_steps ran as it should: its answer is no error. Clients drop the pictures of an
+    // error (Claude Code does), so only such an answer can carry the screen's picture.
+    const ended = status === "needs" || status === "max_steps"
     // After the model acted or text was typed, the screen's text comes with the answer: no screen call is needed.
-    const now = tool.name === "run" || ((tool.name === "find_tap" || tool.name === "type") && ok) ? await screenText(given, command, short) : { text: "" }
+    const now = tool.name === "run" || ((tool.name === "find_tap" || tool.name === "type") && ok) ? await screenText(given, command, ended) : { text: "" }
     const after = now.text + seenOnTheWay
     const image: Content[] = now.image ? [now.image] : []
     // A run that ended short is gone on through the model too, not with taps at x, y.
     const onward = short ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
-    if (!ok) {
-      const result = failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
-      result.content.push(...image)
-      return result
-    }
+    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
+    if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
     // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
     const nudge = tool.name === "tap" && given.text === undefined ? "\n\nNext tap: find_tap with the thing in words; Manina-4B-Lite aims at it on the screen as it is then." : ""

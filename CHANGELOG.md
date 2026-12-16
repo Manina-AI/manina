@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- MCP: a run that ended needs or max_steps is answered as a run, not as an error, so its picture reaches the agent.
+  Claude Code drops the pictures of an error: the answer said the picture followed, none came, and the agent asked
+  `screen` for it and went on tapping at x, y. On our test iPhone 13 Pro and Android phone, a Claude Code agent with
+  only the Manina MCP server did this after most runs that ended needs.
 - iPhone: each aim's line in server.log says where its time went: measuring the pointer's travel, going home, the
   move, and each round of looks with its correction ("in 2067 ms: home 610, move 120, looks 450 + 520").
 - The model's calls (find, tap by text, a run's steps and plans) are faster. The server keeps one connection to
