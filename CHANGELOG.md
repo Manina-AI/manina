@@ -9,6 +9,13 @@
   starts again), where it was only "Skydive ended the session". Found on our test Android phone against the service,
   and checked there: 12 taps of 13 seen to have done something (the one left did nothing indeed), and Esc closed a
   menu.
+- Skydive, for a page that shows a session: the way of a drag or a swipe (`path`) and the marks Skydive draws for
+  the person (`drawing`) come as events, on the phone's frame; with `confirm`, each action waits until the person
+  confirms it (`POST /skydive/ID/confirm`). Each action's line in `server.log` says whether the frame it was decided
+  on showed the action before it. A voice session's page loaded again is heard by Skydive as the same voice going on,
+  where its sound came numbered anew; `server.log` says how much sound went each way. A click Skydive makes after
+  it watched the iPhone's pointer reach the place is made, where the session ended with "No recent target" once the
+  move was 3.2 s old (found on our test iPhone 13 Pro).
 - Skydive on iPhone: when Skydive moves the pointer and has not clicked yet, the iPhone's pointer goes there
   meanwhile, so the click is made at once instead of after the pointer's second or so of travel, the pointer seen
   there or not. Cmd+Space goes Home first, where iOS 26 opens Spotlight, where it took 5.4 s each time on our test
@@ -71,13 +78,14 @@
 - When tapping a search field opens it, the model sees the query to type next so it can go on without tapping the field again.
 - Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
 - In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
-- Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
-  goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
+- Skydive by voice, for a page to use: a session started with `voice` on the server's API listens, and goes on from
+  one thing said to the next until it is stopped. Skydive answers in words drawn on the screen (`drawing` events
+  with a label), not aloud: asked to speak, it said it cannot in this session. The page connects its microphone and speaker to the
   server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
   browser cancels the echo as in any call. A voice session nobody speaks to ends by itself: 10 s after its page's
   sound stopped, or after a minute when no page ever connected. `GET /skydive/ID/frame` is the frame Skydive last
-  saw, for the page to show ([skydive.md](docs/skydive.md#voice)). Tried against a stand-in for the service and for
-  the page only.
+  saw, for the page to show ([skydive.md](docs/skydive.md#voice)). Tried on our test iPhone 13 Pro against the service,
+  with a recorded voice in Chrome: "Open Settings", then "Open Calculator", both done.
 - `manina skydive "TASK"`: the task is given to Skydive, the model of ChatGPT that watches a screen as live video
   and says what to do on it, and Manina carries that out on the phone: iPhone from a Mac or a Windows PC, or
   Android. No plan and no model of Manina's; the phone's screen goes to OpenAI as video while the session lasts. It

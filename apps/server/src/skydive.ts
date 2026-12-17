@@ -24,6 +24,8 @@ export interface LiveSkydive {
   frame: () => Uint8Array | undefined
   /** Texts sent after the task that the session has not taken yet. */
   messages: string[]
+  /** The code of the question the person last said yes to, in a session that asks before each action. */
+  confirmed?: string
   stop: AbortController
   /** Called when an event came. */
   waiting: (() => void)[]
@@ -45,7 +47,7 @@ export class Skydives {
    * Starts a session on a phone that is held for it: `held` is let go when it ends. Refused before anything is
    * opened when no ChatGPT account is signed in.
    */
-  async start(given: { phone: string; device: DirectDevice; text: string; voice?: boolean; most?: number; held: Disposable }): Promise<LiveSkydive> {
+  async start(given: { phone: string; device: DirectDevice; text: string; voice?: boolean; most?: number; confirm?: boolean; held: Disposable }): Promise<LiveSkydive> {
     const { device } = given
     const voice = given.voice === true
     // Loaded now, not with the server: WebRTC is some megabytes that every other command would start with.
@@ -57,11 +59,11 @@ export class Skydives {
     const notify = (event: SkydiveEvent) => {
       live.events.push(event)
       if (event.type === "end") live.end = event
-      if (event.type !== "move") logLine(`skydive ${live.id.slice(0, 8)}: ${event.type === "acting" ? `${event.step} ${event.label}` : event.type === "done" ? `${event.step} done in ${event.ms} ms${event.effect ? "" : ", no change seen"}` : event.type === "end" ? `ended ${event.reason} after ${event.actions}${event.error ? `: ${event.error}` : ""}` : event.type === "notice" ? event.text : event.type}`)
+      if (event.type !== "move" && event.type !== "drawing" && event.type !== "path") logLine(`skydive ${live.id.slice(0, 8)}: ${event.type === "acting" ? `${event.step} ${event.label}${event.seen === undefined ? "" : `, on a frame ${Math.abs(event.seen)} s ${event.seen < 0 ? "before" : "after"} the last action was over`}` : event.type === "done" ? `${event.step} done in ${event.ms} ms${event.effect ? "" : ", no change seen"}` : event.type === "end" ? `ended ${event.reason} after ${event.actions}${event.error ? `: ${event.error}` : ""}` : event.type === "notice" ? event.text : event.type}`)
       for (const done of live.waiting.splice(0)) done()
     }
     logLine(`skydive ${live.id.slice(0, 8)}: on ${given.phone}${voice ? ", by voice" : ""}: ${JSON.stringify(given.text)}`)
-    live.over = skydive({ device, media, text: given.text, notify, signal: live.stop.signal, messages: () => live.messages.shift(), most: given.most, live: voice })
+    live.over = skydive({ device, media, text: given.text, notify, signal: live.stop.signal, messages: () => live.messages.shift(), most: given.most, live: voice, confirm: given.confirm, confirmed: () => live.confirmed })
       .catch((error) => notify({ type: "end", reason: "failed", actions: 0, error: error instanceof Error ? error.message : String(error) }))
       .then(() => media.close().catch(() => {}))
       .finally(() => given.held[Symbol.dispose]())
@@ -99,6 +101,13 @@ export class Skydives {
   message(live: LiveSkydive, text: string): boolean {
     if (live.end) return false
     live.messages.push(text)
+    return true
+  }
+
+  /** The action a `confirm` event asked about, by its code, made; false when the session has ended. */
+  confirm(live: LiveSkydive, code: string): boolean {
+    if (live.end) return false
+    live.confirmed = code
     return true
   }
 

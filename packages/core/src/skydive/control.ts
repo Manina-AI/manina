@@ -39,6 +39,9 @@ export interface ControlOptions {
   messages?: () => string | undefined
   /** How many actions at most: the session ends as `idle` after that many. */
   most?: number
+  /** Each action waits, 14 s at most, until `confirmed` gives the code its `confirm` event had: the person confirmed it. */
+  confirm?: boolean
+  confirmed?: () => string | undefined
   /**
    * A voice session: it goes on from one thing said to the next, and ends when it is stopped or Skydive hangs up.
    * What it cannot do it leaves out and says so, where a task's session stops.
@@ -71,6 +74,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
    * takes it there meanwhile, so a click that follows is made at once.
    */
   let hover: { at: number; x: number; y: number } | undefined
+  /** The place (as the decoder keeps it) the phone's pointer was taken to by the last hover: it is there still. */
+  let hovered: unknown
 
   const safe = () => {
     if (signal.aborted) throw new Stopped()
@@ -87,14 +92,14 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
   }
 
   /** Carries out one action decided on `frame`; a Stale when the screen moved on first. */
-  const perform = async (action: Action, frame: Uint8Array): Promise<boolean> => {
+  const perform = async (action: Action, frame: Uint8Array, seen?: number): Promise<boolean> => {
     safe()
     const { width: w, height: h } = await new Bun.Image(frame).metadata()
     const before = await source()
     if (!(await matches(frame, before, action))) throw new Stale()
     safe()
     const step = actions + 1
-    notify({ type: "acting", step, label: label(action) })
+    notify({ type: "acting", step, label: label(action), ...(seen === undefined ? {} : { seen: Math.round(seen * 10) / 10 }) })
     const started = Date.now()
     let came = true
     /** What the action's effect is told against: the screen before it, or the Home Screen it starts from. */
@@ -209,14 +214,18 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       }
       const event = await media.next(hover ? 65 : 100)
       if (!event) {
-        if (hover && device.hover && !dec.drag && performance.now() - hover.at >= 60) {
+        if (hover && device.hover && !options.confirm && !dec.drag && performance.now() - hover.at >= 60) {
           // Nothing came after the move: the pointer goes there now, and is there when the click comes.
           const { x, y } = hover
           hover = undefined
-          await device.hover(x, y, signal).catch((error) => {
-            if (signal.aborted) throw new Stopped()
-            if (!(error instanceof InputError || error instanceof UnsupportedError)) throw error
-          })
+          const place = dec.last
+          await device.hover(x, y, signal).then(
+            () => void (hovered = place),
+            (error) => {
+              if (signal.aborted) throw new Stopped()
+              if (!(error instanceof InputError || error instanceof UnsupportedError)) throw error
+            },
+          )
         }
         checkProgress()
         continue
@@ -272,8 +281,17 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         refreshTarget(ts)
         continue
       }
+      const aimless = ["computer.drag", "computer.click", "computer.double_click", "computer.tap", "computer.double_tap", "computer.long_press"].includes(String(kind)) && !("x" in c)
+      // Skydive watched the pointer get there (a second or two on an iPhone) before it clicked: the pointer is there,
+      // however long ago the move was decided.
+      if (aimless && dec.last && dec.last === hovered) dec.last = [dec.last[0], ntp]
+      // A click whose move was decided too long before (3.2 s) has no sure place: another look, not the end.
+      if (aimless && dec.last && Math.abs(ntp - dec.last[1]) > 3200) {
+        refreshTarget(ts)
+        continue
+      }
       // A click or a move by so much, after the move before it was dropped, has no place of its own.
-      const orphan = ["computer.drag", "computer.click", "computer.double_click"].includes(String(kind)) && !dec.last && !("x" in c)
+      const orphan = aimless && ["computer.drag", "computer.click", "computer.double_click"].includes(String(kind)) && !dec.last
       const relative = kind === "computer.move" && !dec.cursor && [c.x, c.y].some((axis) => axis && typeof axis === "object" && "relative" in axis)
       if ((orphan || relative) && (boundary || discardedUntil)) {
         refreshTarget(ts)
@@ -306,15 +324,38 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         if (!live || kind !== "computer.finish") return end("finished")
         continue
       }
-      if (action.op === "overlay") continue
+      if (action.op === "overlay") {
+        if (action.drawing) notify({ type: "drawing", drawing: action.drawing })
+        continue
+      }
       if (action.op === "system") {
         if (action.name === "confirm" || action.name === "cancel_confirmation") throw new Halt("Skydive asks for a confirmation: look at the phone.")
         if (action.name !== "inspect") notify({ type: "notice", text: "Skydive asked for something only a computer has." })
         continue
       }
+      // Where the finger will go, shown before it is asked about.
+      if (action.op === "drag" || action.op === "swipe") notify({ type: "path", points: action.path })
+      if (options.confirm) {
+        // Nothing is done until the person says so: what Skydive sends meanwhile waits. Each question has its own
+        // code, so a yes given to one action is never taken for another one at the same step.
+        const code = crypto.randomUUID().slice(0, 12)
+        notify({ type: "confirm", step: actions + 1, label: label(action), code })
+        const until = performance.now() + 14_000
+        while (options.confirmed?.() !== code && performance.now() < until) {
+          safe()
+          await Bun.sleep(80)
+        }
+        since = performance.now()
+        if (options.confirmed?.() !== code) {
+          if (!live) throw new Halt(`${label(action)} was not confirmed within 14 s: the session stopped.`)
+          fresh()
+          notify({ type: "notice", text: `${label(action)} was not confirmed, and was left out. Still listening.` })
+          continue
+        }
+      }
       let effect: boolean
       try {
-        effect = await perform(action, sent.picture)
+        effect = await perform(action, sent.picture, actions ? ts - cooldown : undefined)
       } catch (error) {
         if (!(error instanceof Stale)) throw error
         refreshTarget(ts)
