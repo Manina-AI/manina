@@ -1356,3 +1356,23 @@ test("when the first plan only opens an app, plan the next action from its scree
   expect(asked).toEqual(["plan", "plan", "check"])
   expect(shown).toEqual(["1. Open Calculator", "1. Tap 3", "1. Tap 3"])
 })
+
+test("after the search field opens, the run moves on to typing the query", async () => {
+  const { device, did } = phone(true)
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => {
+      if (did.includes("type brightness")) return answer({ op: "DONE", step: "done" })
+      if (plan.startsWith("1. Type")) return answer({ op: "TYPE", step_text: 'Type "brightness"' })
+      return answer({ step_text: "Tap the search field", point: { x: 200, y: 120 }, present_prob: 0.99 })
+    },
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "type" ? "brightness" : ask.kind === "check" ? "DONE" : '1. Tap the search field\n2. Type "brightness"',
+  }
+  const result = await run({ actor, planner }, device, { goal: "Search for brightness", maxSteps: 4 })
+  expect(did).toEqual(["tap 200 120", "type brightness"])
+  expect(result.status).toBe("done")
+})
