@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After starting a timer, a run checks the countdown before repeating the last step on another play button.
+
 - When tapping Search at the bottom of the screen leaves the page unchanged, a run no longer scrolls up
   to uncover it. A keyboard key or a Search tab stays in place when the page scrolls.
 
