@@ -52,11 +52,23 @@ export async function matches(seen: Uint8Array, now: Uint8Array, action: Action)
   return count > 0 && changed < count * 0.12
 }
 
-/** Looks at the screen until it shows a change from `before`, 0.78 s at most: the last picture, and whether it did. */
-export async function observe(source: () => Promise<Uint8Array>, before: Uint8Array): Promise<{ after: Uint8Array; effect: boolean }> {
-  for (const deadline = performance.now() + 780; ; await Bun.sleep(55)) {
+/** Looks at the screen until it shows a change from `before`, `most` ms at most (one look for 0): the last picture, and whether it did. */
+export async function observe(source: () => Promise<Uint8Array>, before: Uint8Array, most = 780): Promise<{ after: Uint8Array; effect: boolean }> {
+  for (const deadline = performance.now() + most; ; await Bun.sleep(55)) {
     const after = await source()
     if ((await difference(before, after)) > 0.003) return { after, effect: true }
     if (performance.now() >= deadline) return { after, effect: false }
   }
+}
+
+/** Looks at the screen until it stands still (two looks 0.1 s apart alike), `most` ms at most: the last picture. */
+export async function still(source: () => Promise<Uint8Array>, most: number): Promise<Uint8Array> {
+  let last = await source()
+  for (const deadline = performance.now() + most; performance.now() < deadline; ) {
+    await Bun.sleep(100)
+    const now = await source()
+    if ((await difference(last, now)) <= 0.003) return now
+    last = now
+  }
+  return last
 }

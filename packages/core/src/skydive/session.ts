@@ -25,6 +25,15 @@ const CONFIG = {
  */
 const PATIENCE = { gone: 10_000, none: 60_000 }
 
+/** Why Skydive ended the session, from the code it gave: the code itself is said, so the person can look it up. */
+function ended(code: unknown): string {
+  if (typeof code !== "string" || !code) return "Skydive ended the session."
+  const named = code.slice(0, 60)
+  if (named === "limit_exceeded") return "Skydive ended the session at one of its limits (limit_exceeded): start it again, or give the task in smaller parts."
+  if (named === "internal_error") return "Skydive failed on its side (internal_error)."
+  return `Skydive ended the session (${named}).`
+}
+
 /** What comes down: a command with the time (NTP ms) of the frame it was made on, or word that a text was taken. */
 export type SessionEvent =
   | { type: "cmd"; command: Command; ntp?: number }
@@ -237,7 +246,7 @@ export class Session implements Media {
           this.isReady = true
           return this.woke()
         }
-        if (tag === "error" || tag === "session.closed") return this.fail(o.error?.code === "internal_error" ? "Skydive failed on its side (internal_error)." : "Skydive ended the session.")
+        if (tag === "error" || tag === "session.closed") return this.fail(ended(o.error?.code))
         if (!this.isReady || channel !== this.channel) return
         if (tag === "computer.commands") {
           const batch = o.batch_seq

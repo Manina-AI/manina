@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
+  once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;
+  and a new page that comes only after the tap still keeps what Skydive decided on the old one from being done on it.
+  When Skydive ends a session itself, the code it gave is said (`limit_exceeded`, one of its limits: a new session
+  starts again), where it was only "Skydive ended the session". Found on our test Android phone against the service,
+  and checked there: 12 taps of 13 seen to have done something (the one left did nothing indeed), and Esc closed a
+  menu.
+- Skydive on iPhone: when Skydive moves the pointer and has not clicked yet, the iPhone's pointer goes there
+  meanwhile, so the click is made at once instead of after the pointer's second or so of travel, the pointer seen
+  there or not. Cmd+Space goes Home first, where iOS 26 opens Spotlight, where it took 5.4 s each time on our test
+  iPhone 13 Pro; and a key that changes little (Calculator's) is looked at until the mirroring shows it, where it was
+  said to have done nothing. Tried there: Calculator by its keys, a task changed half-way, and Maps, done.
 - `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
   text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
   mode. [Setup](README.md#skydive).
