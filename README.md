@@ -206,15 +206,17 @@ Then start a new Claude Code or Codex session and ask, “Open Settings on my iP
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
 
 <details>
-<summary>Or add it as a Claude Code plugin</summary>
+<summary>Or add it as a Claude Code plugin (the skill and the MCP server in one)</summary>
 
-Type this in Claude Code, not your shell, after installing Manina above. The plugin updates with this repository.
+Type these in Claude Code, not your shell, after installing Manina above. The plugin brings the `phone` skill and the
+`manina mcp` server, and updates with this repository.
 
 ```text
-/plugin install manina --marketplace Manina-AI/manina
+/plugin marketplace add Manina-AI/manina
+/plugin install manina@manina-ai
 ```
 
-On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai` ([more](docs/claude-plugin.md)).
+On Claude Code 2.1.275 or later, one line does both: `/plugin install manina --marketplace Manina-AI/manina` ([more](docs/claude-plugin.md)).
 
 </details>
 
@@ -229,8 +231,8 @@ claude mcp add manina -- manina mcp      # Claude Code
 codex mcp add manina -- manina mcp       # Codex
 ```
 
-Cursor and other clients: `{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`. Pair the phone and
-sign in from a terminal first. More, with every tool: [docs/mcp.md](docs/mcp.md).
+Cursor: [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D), or in `.cursor/mcp.json`; other clients take the same JSON:
+`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`. Pair the phone and sign in from a terminal first. More, with every tool: [docs/mcp.md](docs/mcp.md).
 
 </details>
 

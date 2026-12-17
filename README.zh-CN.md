@@ -184,15 +184,16 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
 
 <details>
-<summary>或者装成 Claude Code 插件</summary>
+<summary>或者装成 Claude Code 插件（skill 和 MCP server 一起装）</summary>
 
-先装好上面的 Manina，再在 Claude Code 里输入这条（不是终端）。插件会跟着本仓库自动更新。
+先装好上面的 Manina，再在 Claude Code 里输入这两条（不是终端）。插件带 `phone` skill 和 `manina mcp` 这个 MCP server，会跟着本仓库自动更新。
 
 ```text
-/plugin install manina --marketplace Manina-AI/manina
+/plugin marketplace add Manina-AI/manina
+/plugin install manina@manina-ai
 ```
 
-旧版 Claude Code：先 `/plugin marketplace add Manina-AI/manina`，再 `/plugin install manina@manina-ai`（[详见](docs/claude-plugin.md)，英文）。
+Claude Code 2.1.275 及以上一条就够：`/plugin install manina --marketplace Manina-AI/manina`（[详见](docs/claude-plugin.md)，英文）。
 
 </details>
 
@@ -206,7 +207,7 @@ claude mcp add manina -- manina mcp      # Claude Code
 codex mcp add manina -- manina mcp       # Codex
 ```
 
-Cursor 等其他客户端：`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`。先在终端里配对手机、登录。全部工具见 [docs/mcp.md](docs/mcp.md)（英文）。
+Cursor：[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D)，或写进 `.cursor/mcp.json`；其他客户端用同样的 JSON：`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`。先在终端里配对手机、登录。全部工具见 [docs/mcp.md](docs/mcp.md)（英文）。
 
 </details>
 
