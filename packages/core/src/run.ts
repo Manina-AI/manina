@@ -2669,6 +2669,15 @@ class Loop {
       step.op = "CHECK"
       return this.checkRepeat(shot, step, "reopen", `${this.lastOpen} was opened just now and is asked for again`)
     }
+    // The person's own steps are never written again, so the same app was opened again and again over the page it
+    // was on (on our test 13 Pro, "Open Photos" 40 times over the photo it had opened, until the step limit). The
+    // screen is checked against the goal once; asked for again after that, the run is handed back.
+    if (reopened && d.kind === "open" && !this.auto) {
+      step.op = "CHECK"
+      if (this.toldOpen) return this.handBack("reopening", step, { code: "stuck", stage: "run.decide" })
+      this.toldOpen = true
+      return this.checkRepeat(shot, step, "reopen", `${this.lastOpen} was opened just now and is asked for again`)
+    }
     // Leaving one app for another: what the goal needs from this one is on the screen now and nowhere later. The
     // plan was written before any of it was seen (on the real phone, tomorrow's weather to be written in a note: the
     // note got the words "Tokyo weather tomorrow"). Once a run, the planner writes what is left with it.

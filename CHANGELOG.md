@@ -4,6 +4,8 @@
 
 - Run: a step that says where something should be ("Scroll down a little so General is clear of the Search bar")
   is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing.
+- Run with your own steps: an app asked for again right after it was opened is checked against the goal once, and
+  asked for again after that, the run hands back. It used to open the app again until the step limit.
 
 ## 0.2.23 · 2026-12-18
 

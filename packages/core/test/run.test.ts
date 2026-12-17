@@ -569,6 +569,19 @@ test("a first plan that only opens the app just opened is checked against the sc
   expect(asked).toEqual(["plan", "check reopen"])
 })
 
+// On our test 13 Pro, the person's steps "Open Photos, Tap the most recent photo": Photos was opened 40 times over
+// the photo it showed, until the step limit.
+test("with the person's own steps, an app asked for again just after it was opened is checked once, then handed back", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => answer({ op: "OPEN", step: "step 1", step_text: "Open Photos", value: "Photos" }) }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), "1. Tap the most recent photo") }
+  const result = await run({ actor, planner }, device, { goal: "Open the latest photo in Photos", steps: "Open Photos\nTap the most recent photo", maxSteps: 40 })
+  expect(result.status).toBe("needs")
+  expect(did.filter((d) => d === "open Photos")).toHaveLength(1)
+  expect(asked).toContain("check reopen")
+})
+
 test("a check that keeps asking for the app in front cannot send the phone back through the launcher", async () => {
   const { device, did } = phone(true, "iphone")
   const actor: Actor = { id: "a", locate: nowhere, act: async () => answer({ op: "OPEN", step_text: "Open Calendar" }) }
