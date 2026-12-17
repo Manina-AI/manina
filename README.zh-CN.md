@@ -183,6 +183,8 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
 
+在 ADE / Agent 工作台里用（Claude Code 桌面版、Codex app、Cursor、Cline、Roo Code、Orca、Conductor），包括多个 Agent 在并行 worktree 里时怎么分手机：见 [在 ADE 里使用 Manina](docs/ade.md)（英文）。
+
 <details>
 <summary>或者装成 Claude Code 插件（skill 和 MCP server 一起装）</summary>
 
