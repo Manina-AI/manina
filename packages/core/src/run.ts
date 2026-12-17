@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { FINGER, InvalidAnswerError, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction } from "./act.ts"
+import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction } from "./act.ts"
 import { appFromGoal, appFromStep, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -1615,7 +1615,8 @@ class Loop {
     } else if (!this.plan.plan) {
       this.opensFirst = ""
       const byModel = await this.planByModel(shot)
-      let first = byModel ?? (await this.planner(shot, { kind: "plan" }))
+      // The beta model with no plan (MANINA_ACT_MODEL=beta-goal): no first plan is written, the goal is the plan.
+      let first = byModel ?? (actModel() === "beta-goal" ? undefined : await this.planner(shot, { kind: "plan" }))
       // The run starts from the Home Screen to open the goal's app (fromHome), and the plan has no line that opens it
       // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
       // and the like meant for the 2nd video never made): the line is put first.
@@ -1650,7 +1651,7 @@ class Loop {
       this.opensFirst = ""
       this.lookedIn = true
       const byModel = await this.planByModel(shot)
-      const first = byModel ?? (await this.planner(shot, { kind: "plan" }))
+      const first = byModel ?? (actModel() === "beta-goal" ? undefined : await this.planner(shot, { kind: "plan" }))
       // No plan (the planner is out or failed): the goal as it was given is the plan, as with no planner.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
       this.emit({ type: "plan", plan: this.plan.plan, why: first ? (byModel ? "written by Manina's model from the app's screen" : "written from the app's screen") : "no plan was written: the goal is the plan" })
@@ -1771,6 +1772,7 @@ class Loop {
     // The text of "other" is the model's own description of that choice ("Something the plan does not cover."), no line of the plan.
     if (answer.stepText && answer.step !== "other") step.text = answer.stepText
     if (answer.confidence != null) step.confidence = answer.confidence
+    if (answer.think) step.think = answer.think
     // The step as the plan the actor was shown words it: the actor may leave its text out, or word it otherwise.
     // A number past the plan's end is its last step.
     const lines = planLines(shown.plan)

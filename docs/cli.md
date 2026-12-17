@@ -519,6 +519,10 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure
   step to guess again. A send or a delete the goal itself asks for is found and tapped under the rules above; anything
   else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.
+- A test switch for Manina's beta model: `MANINA_ACT_MODEL=beta` asks it in place of the actor (the plan as
+  before), `MANINA_ACT_MODEL=beta-goal` with no plan at all (no first plan is written; the model plans for itself).
+  Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client
+  cannot make hands back as an unsure step. Unset, nothing changes.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and

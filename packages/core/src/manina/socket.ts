@@ -38,6 +38,7 @@ export class SocketLost extends Error {
 const TYPES: Record<string, string> = {
   "/api/playground/locate": "locate",
   "/api/playground/act": "act",
+  "/api/playground/act/beta": "act_beta",
   "/api/playground/plan": "plan",
   "/api/playground/diagnose": "diagnose",
 }
