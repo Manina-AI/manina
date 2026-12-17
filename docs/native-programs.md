@@ -225,6 +225,11 @@ config dir (pid, socket, and the receiver program's path and SHA-256 when it sta
 receiver over only when its own receiver program is the same build (so also after an update that did not change it),
 and ends it otherwise (`packages/core/src/device/iphone/keep.ts`).
 
+With `MANINA_RECEIVER_LOG=FILE` in its environment (a server passes its own on), the receiver appends UxPlay's
+messages, debug level included, to FILE, with a line when mirroring starts and stops and one for each of a session's
+first 40 access units and each keyframe (its size, whether it has an SPS or a keyframe slice, and what is kept):
+how to see why a session ended. Without it, UxPlay's messages go nowhere.
+
 The owner is an IPv4 address and is checked for IPv4 senders only. A sender whose source address is link-local
 IPv6 is admitted whatever the owner is (`manina_peer_allowed`): that is how a phone on a cable to the computer
 mirrors, but the check looks at neither the owner nor the interface, so any device on the same link that connects

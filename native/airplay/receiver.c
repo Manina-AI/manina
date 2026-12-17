@@ -41,6 +41,8 @@ static pthread_mutex_t kept = PTHREAD_MUTEX_INITIALIZER;
 static int mirror_on;
 static char sender_id[65], sender_model[51];
 static gop_t gop;
+/* MANINA_RECEIVER_LOG=FILE: UxPlay's messages and the kept video's state go there, to find why a session ended. */
+static FILE *trace;
 /* After `keep SECONDS PATH`: the server may go, and this receiver waits SECONDS for the next one on PATH. */
 static int keep_seconds;
 static char keep_path[104];
@@ -219,6 +221,12 @@ static void video(void *ctx, raop_ntp_t *ntp, video_decode_struct *d) {
     // Kept and sent under one lock: a server taking over gets each unit once, from the copy or from here.
     pthread_mutex_lock(&kept);
     gop_keep(&gop, d->data, d->data_len);
+    if (trace) {
+        static unsigned units;
+        if (units++ < 40 || gop_has(d->data, d->data_len, 5))
+            fprintf(trace, "video %u: %d bytes, sps %d idr %d, kept %zu whole %d params %zu\n", units, d->data_len,
+                    gop_has(d->data, d->data_len, 7), gop_has(d->data, d->data_len, 5), gop.len, gop.whole, gop.params_len), fflush(trace);
+    }
     event('V', d->data, d->data_len, 0);
     pthread_mutex_unlock(&kept);
 }
@@ -227,6 +235,7 @@ static void running(void *ctx, bool on) {
     pthread_mutex_lock(&kept);
     mirror_on = on;
     gop_clear(&gop);
+    if (trace) fprintf(trace, "mirroring %s\n", on ? "on" : "off"), fflush(trace);
     event(on ? 'B' : 'E', NULL, 0, 0);
     pthread_mutex_unlock(&kept);
 }
@@ -250,7 +259,9 @@ static void client(void *ctx, char *id, char *model, char *name, bool *admit) {
     if (model) snprintf(sender_model, sizeof sender_model, "%.50s", model), event('M', model, strnlen(model, 50), 0);
     pthread_mutex_unlock(&kept);
 }
-static void quiet(void *ctx, int level, const char *msg) {}
+static void quiet(void *ctx, int level, const char *msg) {
+    if (trace) fprintf(trace, "uxplay %d: %s\n", level, msg), fflush(trace);
+}
 
 static void command(raop_t *r, const char *line) {
     char ip[INET_ADDRSTRLEN];
@@ -436,6 +447,8 @@ int main(int argc, char **argv) {
     if (!dns || err) return 1;
     raop_t *r = raop_init(&cb);
     if (!r) return 1;
+    const char *log = getenv("MANINA_RECEIVER_LOG");
+    if (log && *log && (trace = fopen(log, "a"))) raop_set_log_level(r, 7);  // LOGGER_DEBUG
     raop_set_log_callback(r, quiet, NULL);
     if (raop_init2(r, 0, argv[2], argv[3])) return 1;
     raop_set_dnssd(r, dns);
