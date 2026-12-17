@@ -32,6 +32,9 @@
   text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
   mode. [Setup](README.md#skydive).
 
+- iPhone: after a tap on an icon that hides the pointer, the next tap can skip the trip back to the corner
+  when the mirrored picture confirms the new aim.
+
 - `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
   and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
   clicked late made the iPhone give up ("pairing took too long").

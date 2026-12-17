@@ -72,14 +72,18 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
     settleMs: 0,
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
     radio: { status: { ready: true, phone: "A", radio: "powered on", advertising: true, stage: "" }, owners: () => {}, deny: () => {} },
-    input: async (line: string) => {
-      sent.push(line)
-      const [command, dx, dy] = line.split(" ")
-      if (command === "home") units = [0, 0]
-      else if (command === "move") units = [units[0] + Number(dx), units[1] + Number(dy)]
-      // At an edge the pointer stops: units sent past it are lost, as on the phone.
-      const [x, y] = at()
-      units = [real[0] + (x * real[1]) / 1000, (y * real[2]) / 1000]
+    moves: 0,
+    busy: Promise.resolve(),
+    pointer: {
+      run: async (command: string, args: string) => {
+        sent.push((command + " " + args).trim())
+        const [dx, dy] = args.split(" ")
+        if (command === "home") units = [0, 0]
+        else if (command === "move") units = [units[0] + Number(dx), units[1] + Number(dy)]
+        // At an edge the pointer stops: units sent past it are lost, as on the phone.
+        const [x, y] = at()
+        units = [real[0] + (x * real[1]) / 1000, (y * real[2]) / 1000]
+      },
     },
     frame: async () => new Uint8Array(),
     gray: async () => picture(),
@@ -89,7 +93,7 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
       if (state.screen === "moving") state.screen = "still"
     },
   })
-  return { fake, sent, state }
+  return { fake, sent, state, at }
 }
 
 const close = (travel: number[], to: Travel, within: number) => travel.every((n, i) => Math.abs(n - to[i]!) <= within)
@@ -172,6 +176,39 @@ test("the first aim far off three taps in a row measures the travel again at the
 
 /** A tap's aim: corrected on the picture, the way `tap` and `tap --text` aim. */
 const aim = (fake: IPhone) => (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point(500, 500)
+
+test.each([false, true])("after a hidden pointer, confirm the next aim or go home (approximate travel %s)", async (approximate) => {
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X, approximate }))
+  const { fake, sent, state, at } = phone(X, "sheet")
+  Object.assign(fake, { thousandths: async (x: number, y: number) => [x, y] })
+  await fake.tap(200, 200)
+  state.screen = "still"
+  sent.length = 0
+  await fake.tap(700, 600)
+  expect(Math.abs(at()[0] - 700)).toBeLessThan(5)
+  expect(Math.abs(at()[1] - 600)).toBeLessThan(5)
+  expect(sent).not.toContain("home")
+  expect(sent.filter((line) => line === "click")).toHaveLength(1)
+  state.screen = "sheet"
+  await fake.tap(300, 300)
+  sent.length = 0
+  await fake.tap(700, 600)
+  expect(sent[0]).toStartWith("move ")
+  expect(sent).toContain("home")
+  expect(sent.filter((line) => line === "click")).toHaveLength(1)
+  // Clicking where an unseen pointer was aimed would take the estimate itself for confirmation.
+  sent.length = 0
+  await fake.tap(700, 600)
+  expect(sent[0]).toBe("home")
+  await fake.input("move 10 20 10")
+  sent.length = 0
+  await fake.tap(300, 300)
+  expect(sent[0]).toBe("home")
+  await Bun.sleep(10_001)
+  sent.length = 0
+  await fake.tap(700, 600)
+  expect(sent[0]).toBe("home")
+})
 
 test("a tap on a phone whose travel is the default measures it first on the screen as it is, and taps when that works", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
