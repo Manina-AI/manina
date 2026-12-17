@@ -6,6 +6,11 @@
   and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
   clicked late made the iPhone give up ("pairing took too long").
 
+- iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
+  where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
+  measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
+  not get there: it does not start unmeasured.
+
 ## 0.2.21 · 2026-12-17
 
 - A new step after a change of plan no longer inherits the previous step's repeat count just because

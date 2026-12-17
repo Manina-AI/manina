@@ -1937,8 +1937,24 @@ export class IPhone implements Device {
     await this.input("click")
   }
 
+  /**
+   * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. Clicked where the
+   * aim ends, the pointer seen or not (over an icon it may not show); but once measuring was tried and failed, with
+   * the default travel still, another iPhone's travel lands the pointer far off where the picture cannot correct it:
+   * clicked only once a look shows the pointer on the place, on a Mac and a PC alike. A task does not get here (it
+   * does not start unmeasured, `calibrate`); a `tap` command does.
+   */
   async tap(x: number, y: number): Promise<void> {
-    await this.tapAt(...(await this.thousandths(x, y)))
+    const at = await this.thousandths(x, y)
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
+    if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at)
+    if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
+    await this.input("click")
+  }
+
+  /** Why a tap with the default travel clicked nothing, and the command that measures it. */
+  private get unmeasuredTap(): string {
+    return `nothing was tapped: the pointer was not seen on the place, and the pointer travel of iphone:${this.saved.name} is not measured (another iPhone's could put the tap far off). On the iPhone, go to the Home Screen and run \`${this.measureCommand}\`, then tap again`
   }
 
   /**
