@@ -12,6 +12,14 @@ import { VERSION } from "../version.ts"
  */
 
 /** The answer of one call, as HTTP gives it: its status, its body as text, its Retry-After. */
+/**
+ * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
+ * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
+ * write one (an iPhone Home Screen folder is made by them); "act-v2", the model's Action Space V2 ops (act.ts V2_OPS) as
+ * they are, which a client that does not say it gets turned into the ops before them.
+ */
+export const CAPABILITIES = process.env.MANINA_ACT_V2 === "0" ? "gestures" : "gestures, act-v2"
+
 export interface SocketAnswer {
   status: number
   text: string
@@ -91,7 +99,7 @@ export class ModelSocket {
     const url = this.api.replace(/^http/, "ws") + "/api/playground/ws"
     let ws: WebSocket
     try {
-      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION } } as never)
+      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": CAPABILITIES } } as never)
     } catch {
       this.opening = false
       this.failedAt = Date.now()

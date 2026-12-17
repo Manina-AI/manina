@@ -22,7 +22,10 @@ export interface Planner {
 /** Looks at the screen: the next action for a goal, and where one named thing is. */
 export interface Actor {
   readonly id: string
-  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal }): Promise<ActResult>
+  /** It writes the plan from the screen with its first action, when asked (`wantPlan`). */
+  readonly plans?: boolean
+  /** `wantPlan`: the model writes the numbered plan too, with no plan given (ActResult.plan), when it can. */
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; wantPlan?: boolean }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
   /** Get ready for a call that comes next (sign-in and connection), while the screen is read: nothing waits on it. */
   warm?(): void

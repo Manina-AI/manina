@@ -158,13 +158,25 @@ const byRun = (body: { run_id?: string }) => {
   return { id: id(n), op: "DONE", op_prob: 0.9, step: "done", balanceMicroUsd: n * 10, freeCreditMicroUsd: n }
 }
 
-test("two hosted runs at once each keep their own ids and readings", async () => {
-  // Before a run ends as done its planner checks the screen against the goal: here it says done.
-  reply = { plan: (body: { history?: string | null }) => ({ plan: [body.history?.includes("Check the screen against the goal") ? "DONE" : "Tap OK"] }), act: byRun }
-  const [a, b] = await Promise.all(["run-a", "run-b"].map((runId) => {
-    const brain = maninaBrain(client())
-    return run({ actor: brain, planner: brain }, phone(), { id: runId, goal: "g" })
+test("two hosted runs at once each keep their own ids and readings", () =>
+  // The planner writes the plan here: the fake model writes none when asked.
+  withoutModelPlans(async () => {
+    // Before a run ends as done its planner checks the screen against the goal: here it says done.
+    reply = { plan: (body: { history?: string | null }) => ({ plan: [body.history?.includes("Check the screen against the goal") ? "DONE" : "Tap OK"] }), act: byRun }
+    const [a, b] = await Promise.all(["run-a", "run-b"].map((runId) => {
+      const brain = maninaBrain(client())
+      return run({ actor: brain, planner: brain }, phone(), { id: runId, goal: "g" })
+    }))
+    expect(a!.calls).toEqual({ ...none, act: 1, plan: 1, check: 1, act_ids: [id(0xa)], balance_micro_usd: { first: 100, last: 100 }, free_credit_micro_usd: { first: 10, last: 10 } })
+    expect(b!.calls).toEqual({ ...none, act: 1, plan: 1, check: 1, act_ids: [id(0xb)], balance_micro_usd: { first: 110, last: 110 }, free_credit_micro_usd: { first: 11, last: 11 } })
   }))
-  expect(a!.calls).toEqual({ ...none, act: 1, plan: 1, check: 1, act_ids: [id(0xa)], balance_micro_usd: { first: 100, last: 100 }, free_credit_micro_usd: { first: 10, last: 10 } })
-  expect(b!.calls).toEqual({ ...none, act: 1, plan: 1, check: 1, act_ids: [id(0xb)], balance_micro_usd: { first: 110, last: 110 }, free_credit_micro_usd: { first: 11, last: 11 } })
-})
+
+/** `f` with every plan left to the planner (MANINA_ACT_PLAN=0), put back after it. */
+async function withoutModelPlans(f: () => Promise<void>) {
+  process.env.MANINA_ACT_PLAN = "0"
+  try {
+    await f()
+  } finally {
+    delete process.env.MANINA_ACT_PLAN
+  }
+}

@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { InvalidAnswerError, decide, trustedDone, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
+import { FINGER, InvalidAnswerError, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction } from "./act.ts"
 import { appFromGoal, appFromStep, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -116,6 +116,10 @@ export interface RunStats {
   /** The person said the goal is done when no check of the planner could. */
   done_by_person: boolean
   unsure: number
+  /** Action Space V2 ops (a drag to the model's own end, a local scroll, a key combination...) made as the model gave them; those sent to the planner because the phone has no way to make them; and stops before a payment, send, delete or sign-in left to the person. */
+  v2_native: number
+  v2_planner: number
+  confirms: number
   /** Actions after which the screen was the same; and of them, taps. */
   unchanged: number
   taps_unchanged: number
@@ -598,6 +602,31 @@ const DRAG_ZH = /^(?:把|将)?(.+?)拖(?:动)?(?:到|进|至|入)(.+?)[。]?$/
 export const PRESS_MS = 1000
 export const DRAG_HOLD_MS = 1000
 export const DRAG_DWELL_MS = 3000
+/** The longest a press or a drag the model asks for is held: past it, a press is no longer a press. */
+const MAX_HOLD_MS = 3000
+/** How sure the model must be that a place is on the screen to act there (act.ts decide's bar). */
+const PRESENT = 0.5
+/** A local scroll (SCROLL): the press before it moves, and one notch, as a part of the screen (a row of a time wheel). */
+const SCROLL_HOLD_MS = 40
+const NOTCH = 0.04
+/** A scroll moves slowly, so that it stops where it is let go instead of flinging on. */
+const scrollMs = (amount: number) => 200 + 70 * amount
+
+/**
+ * Where a finger goes to scroll the content at (x, y) by `amount` notches, moving `finger`, on a w x h screen: from
+ * there, as far as the notches go and the screen lets it (kept 5% inside its edges).
+ */
+export function scrollPath(x: number, y: number, finger: Direction, amount: number, w: number, h: number): [number, number][] {
+  const vertical = finger === "up" || finger === "down"
+  const size = vertical ? h : w
+  const sign = finger === "up" || finger === "left" ? -1 : 1
+  const from = vertical ? y : x
+  const to = Math.min(size * 0.95, Math.max(size * 0.05, from + sign * amount * NOTCH * size))
+  return vertical ? [[x, y], [x, Math.round(to)]] : [[x, y], [Math.round(to), y]]
+}
+
+/** The kind of action a decision is, as the usage stats count them (stats.ts ACTION_KINDS). */
+const STAT_KIND: Partial<Record<Decision["kind"], ActionKind>> = { key: "type", hotkey: "type", scroll: "swipe", pinch: "swipe", double: "tap", secondary: "tap", hover: "tap", confirm: "handback" }
 
 export type Gesture = { kind: "press"; target: string } | { kind: "drag"; from: string; to: string }
 
@@ -849,7 +878,7 @@ class Loop {
   private counts: RunStats = {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
-    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, unchanged: 0, taps_unchanged: 0,
+    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, v2_native: 0, v2_planner: 0, confirms: 0, unchanged: 0, taps_unchanged: 0,
     taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, pointer_nowhere: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0,
   }
   /** How long each step took. */
@@ -1222,6 +1251,35 @@ class Loop {
 
   /** What the planner said when it found that the run cannot go on (its `NEEDS:` answer). */
   private plannerNeeds?: string
+  /** The plan Manina's own model wrote (planByModel), and its answer for the plan's first action, not yet used. */
+  private modelAnswer?: { plan: string; answer: ActResult }
+  /** Manina's own model wrote the run's first plan: it writes the plan again when the app opens, too. */
+  private modelPlanned = false
+
+  /**
+   * A plan written by Manina's own model from this screen, with the first action of it (act with want_plan): one
+   * call where the planner and then the model were two. Only where both are the Manina account's and the goal is
+   * short (simpleGoal); undefined when it gives none, and the planner is asked as before.
+   */
+  private async planByModel(shot: Shot): Promise<Tagged | undefined> {
+    if (!this.auto || !this.brain.actor.plans || this.brain.planner?.id !== "manina" || !simpleGoal(this.o.goal)) return undefined
+    this.tally.count("act")
+    try {
+      const answer = await this.brain.actor.act({ goal: this.goal, shot, plan: "", history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal, wantPlan: true })
+      this.tally.answered(answer)
+      const lines = planLines(answer.plan ?? "")
+      if (lines.length === 0 || isDonePlan(answer.plan!) || needsReason(answer.plan!)) return undefined
+      const plan = keysApart(untagged(formatPlan(lines)))
+      this.modelAnswer = { plan: plan.plan, answer }
+      this.plannedAt = this.acted
+      this.modelPlanned = true
+      return plan
+    } catch (error) {
+      this.tally.answered(error)
+      if (this.stopped) throw error
+      return undefined
+    }
+  }
   /** A plan from the planner, with its lines as written and its tags; undefined when none came. It replaces nothing. */
   private async planner(shot: Shot, ask: Ask & { kind: "plan" | "replan" | "check" }): Promise<Tagged | undefined> {
     // Any plan asked for meanwhile (an unsure open replanned) is the plan: none is written again for the app.
@@ -1544,7 +1602,8 @@ class Loop {
       this.emit({ type: "plan", plan: this.plan.plan, why: "the app is opened first, then the plan is written from its screen" })
     } else if (!this.plan.plan) {
       this.opensFirst = ""
-      let first = await this.planner(shot, { kind: "plan" })
+      const byModel = await this.planByModel(shot)
+      let first = byModel ?? (await this.planner(shot, { kind: "plan" }))
       // The run starts from the Home Screen to open the goal's app (fromHome), and the plan has no line that opens it
       // (on the real phone, "swipe to the 2nd video" was made on the Home Screen, the app opened for the next line,
       // and the like meant for the 2nd video never made): the line is put first.
@@ -1558,7 +1617,7 @@ class Loop {
       // and stays out of the plan, which the account's History shows.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
       // Said either way: it is what the actor is given, and whoever follows the run sees that planning is over.
-      this.emit({ type: "plan", plan: this.plan.plan, ...(first ? {} : { why: "no plan was written: the goal is the plan" }) })
+      this.emit({ type: "plan", plan: this.plan.plan, ...(first ? (byModel ? { why: "written by Manina's model" } : {}) : { why: "no plan was written: the goal is the plan" }) })
       // A message sent while the first plan was written: the plan is written again with it before anything is done.
       const late = this.o.messages?.() ?? []
       if (late.length > 0) await this.take(late, shot)
@@ -1578,10 +1637,11 @@ class Loop {
     if (this.opensFirst && this.acted > 0) {
       this.opensFirst = ""
       this.lookedIn = true
-      const first = await this.planner(shot, { kind: "plan" })
+      const byModel = await this.planByModel(shot)
+      const first = byModel ?? (await this.planner(shot, { kind: "plan" }))
       // No plan (the planner is out or failed): the goal as it was given is the plan, as with no planner.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
-      this.emit({ type: "plan", plan: this.plan.plan, why: first ? "written from the app's screen" : "no plan was written: the goal is the plan" })
+      this.emit({ type: "plan", plan: this.plan.plan, why: first ? (byModel ? "written by Manina's model from the app's screen" : "written from the app's screen") : "no plan was written: the goal is the plan" })
       // A plan that only opens the app just opened (the planner answered "Open Settings" with Settings in front, or
       // "打开 Photos" for the 相册 just opened): opening it again changes nothing, and on Android
       // the other name was not found and the run ended as needs. The screen is checked against the goal instead.
@@ -1612,7 +1672,8 @@ class Loop {
       this.lookedIn = true
       this.note("the app is open: checking what it holds from before")
       const rest = formatPlan(planLines(shown.plan).slice(after))
-      const next = await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) })
+      // A first plan of Manina's model is written again by it from the app's screen; the planner only when it gives none.
+      const next = (this.modelPlanned ? await this.planByModel(shot) : undefined) ?? (await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) }))
       if (next && !isDonePlan(next.plan) && next.plan !== rest) {
         this.plan = next
         this.emit({ type: "plan", plan: next.plan, why: "written again from the app's screen" })
@@ -1626,8 +1687,12 @@ class Loop {
     const modelStarted = Date.now()
     // Every step of a plan done in order is done: the actor has nothing to choose, and it is as if it said done.
     this.dueDone = ordered && !left
-    const found = this.dueDone || this.openDone ? undefined : await this.fromAhead(shown, ordered, shot)
+    // The model's answer given with the plan it wrote, for the very plan shown: no second ask of it.
+    const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
+    this.modelAnswer = undefined
+    const found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    else if (given) answer = given
     else if (found) answer = found
     else try {
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
@@ -1817,7 +1882,7 @@ class Loop {
     this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
     this.pressedAt = there?.action === "tap" ? there : undefined
     const pressing = this.pressed > PRESSED
-    this.kind = decision.kind === "key" ? "type" : decision.kind // counted with typing
+    this.kind = STAT_KIND[decision.kind] ?? (decision.kind as ActionKind) // keys counted with typing
     this.confidence = answer.confidence ?? undefined
     // A new plan can replace a swipe with a tap at the same step number.
     this.streak = answer.step && answer.step === this.planStep && line === this.forLine ? this.streak + 1 : 1
@@ -1860,7 +1925,10 @@ class Loop {
     const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
-    let gestured = gesture ? await this.gesture(gesture, shot, step) : undefined
+    // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
+    // of either end (each locate is another call and another second before the drag).
+    const direct = !gestureDone && decision.kind === "tap" && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
+    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step) : gesture ? await this.gesture(gesture, shot, step) : undefined
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") {
       await this.device.press(...toDevice(shot, decision.x, decision.y), PRESS_MS, this.o.signal)
@@ -2032,6 +2100,83 @@ class Loop {
       if (this.stopped) throw error
     }
     return { decision: { kind: "handback", reason: missing }, op: "TAP" }
+  }
+
+  /** The model's drag from where it is (`from`) to `to`, both in the shot's pixels, held `ms` before it moves (at least DRAG_HOLD_MS). */
+  private async dragTo(from: { x: number; y: number }, to: { x: number; y: number }, ms: number | undefined, shot: Shot, step: Step): Promise<boolean> {
+    const hold = Math.min(MAX_HOLD_MS, Math.max(DRAG_HOLD_MS, ms ?? 0))
+    await this.device.drag!(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), hold, this.o.signal, DRAG_DWELL_MS)
+    step.op = "DRAG"
+    const [a, b] = [pointOf(from, shot), pointOf(to, shot)]
+    step.at = a
+    this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
+    this.counts.v2_native++
+    return true
+  }
+
+  /**
+   * An Action Space V2 op (act.ts V2Decision) made on the phone. One the phone has no way to make (a pinch, a hover, a
+   * double tap on a phone with no doubleTap) goes to the planner, which writes the step another way.
+   */
+  private async v2(d: Exclude<V2Decision, { kind: "confirm" }>, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
+    const signal = this.o.signal
+    const device = this.device
+    const cannot = () => {
+      this.counts.v2_planner++
+      return this.unstick(`Manina's model asked for ${answer.op}, which this phone cannot make`, false, answer, shot, step, line)
+    }
+    if ("x" in d) step.at = pointOf({ x: d.x, y: d.y }, shot)
+    try {
+      if (d.kind === "hotkey") {
+        if (!device.chord) return cannot()
+        await device.chord(d.combo, signal)
+        this.record({ action: "key", key: d.combo })
+      } else if (d.kind === "double") {
+        if (!device.doubleTap) return cannot()
+        await device.doubleTap(...toDevice(shot, d.x, d.y), signal)
+        this.record(tapAction(d.x, d.y, shot.width, shot.height))
+      } else if (d.kind === "secondary") {
+        // A right click on a phone is what its long press is: the menu of the thing under it.
+        await device.press(...toDevice(shot, d.x, d.y), PRESS_MS, signal)
+        this.record({ action: "press", ...step.at! })
+      } else if (d.kind === "scroll") {
+        const finger = FINGER[d.direction]
+        if (device.stroke) {
+          const [x, y] = toDevice(shot, d.x, d.y)
+          await device.stroke(scrollPath(x, y, finger, d.amount, shot.frameWidth, shot.frameHeight), SCROLL_HOLD_MS, scrollMs(d.amount), signal, true)
+        } else await device.swipe(finger, shot.frameWidth, shot.frameHeight, signal)
+        this.record({ action: "swipe", direction: finger })
+      } else return cannot()
+    } catch (error) {
+      if (error instanceof UnsupportedError) return cannot()
+      throw error
+    }
+    this.counts.v2_native++
+    return true
+  }
+
+  /**
+   * The model stopped before a step that pays, sends, deletes or signs in (ASK_CONFIRM). A send or a delete that the goal
+   * itself asks for is the step's target, found by the model, tapped as any such tap is (finalQuestion asks first in
+   * "ask" mode; irreversibleTap taps it once). Anything else, and every payment or sign-in, is left to the person with
+   * the model's reason: never confirmed for them, and no other plan is tried for it.
+   */
+  private async confirm(d: Extract<V2Decision, { kind: "confirm" }>, shot: Shot, step: Step, line: string, text: string): Promise<Decision | false | true> {
+    const what = d.reason || text || line
+    const target = line || text
+    const asked = d.confirmKind !== "payment" && d.confirmKind !== "auth" && Boolean(target) && goalAsks(this.o.goal, `${target} ${d.confirmKind ?? ""}`)
+    if (asked) {
+      const found = await this.doLine(target, shot)
+      if (found.decision.kind === "tap") {
+        this.note(`the goal asks for this ${d.confirmKind ?? "step"}: ${what}`)
+        step.op = "TAP"
+        return found.decision
+      }
+    }
+    this.counts.confirms++
+    this.retried = true // no other plan: it is the person's to confirm
+    const kind = { payment: "pays", send: "sends", delete: "deletes", auth: "signs in" }[d.confirmKind ?? "send"]
+    return this.handBack(`Manina stopped before a step that ${kind}: ${what}`, step, { code: "final_step", stage: "run.decide" })
   }
 
   /**
@@ -2488,6 +2633,11 @@ class Loop {
     }
     const text = answer.stepText ?? ""
     const signal = this.o.signal
+    if (d.kind === "confirm") {
+      const next = await this.confirm(d, shot, step, line, text)
+      if (typeof next === "boolean") return next
+      d = next
+    }
     // A step "打开X" naming an app we know always goes through Open (Spotlight on iPhone, the launcher on
     // Android), whatever op the actor picked: tapping for it on the Home Screen loops. Not twice in a row for
     // the same app.
@@ -2580,7 +2730,7 @@ class Loop {
     // yes did nothing on the phone and the actor chose Home again (on the real phone, 21 times in one run).
     if (d.kind === "handback" && d.reason === "unsure") {
       const guess = decide(answer, 0)
-      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back" || (guess.kind === "handback" && guess.reason === "home")) {
+      if (guess.kind === "tap" || guess.kind === "swipe" || guess.kind === "back" || (guess.kind === "handback" && guess.reason === "home") || (isV2(guess) && guess.kind !== "confirm")) {
         // A tap for a step the person wrote, with nobody to ask: the model is asked once more, to find the step's
         // target on this screen; where it finds it where the tap was going, the tap is made. (On our test phone,
         // "Tap Alarms" in Clock, already on Alarms, at 0.69: the run ended there, and the agent paged 84 alarms itself.)
@@ -2612,6 +2762,7 @@ class Loop {
       } catch {}
     }
     if (d.kind === "handback") return this.handBack(d.reason, step)
+    if (isV2(d) && d.kind !== "confirm") return this.v2(d, answer, shot, step, line)
 
     // A tap on the keyboard's own search, go or return key is that key pressed, on a phone tapped with a pointer: the
     // pointer on it missed, or was not taken (on the real iPhone, the App Store's search: "tap Search on the keyboard"
@@ -2623,7 +2774,7 @@ class Loop {
     if (d.kind === "key") {
       // A key of the keyboard the step names: delete, or else Return (a new line; in a search or comment field, its
       // own key: search, send, go).
-      const key = /删除|退格|backspace|delete|⌫/i.test(`${line} ${text}`) ? "backspace" : "enter"
+      const key = plainKey(answer.combo ?? "") ?? (/删除|退格|backspace|delete|⌫/i.test(`${line} ${text}`) ? "backspace" : "enter")
       if (!this.device.pressKey) return this.handBack(`press the ${key} key (${text || line})`, step)
       await this.device.pressKey(key, signal)
       this.record({ action: "key", key })
@@ -2635,6 +2786,8 @@ class Loop {
       // it again failed whenever the planner gave no answer (on our test iPhone, "Open TikTok" as a step of one's own,
       // 3 of 3 runs handed back).
       let value = kind === "open" ? app || namedApp(text) : ""
+      // The text or the app the model gave with its TYPE or OPEN, for a step it chose itself: no planner call for it.
+      if (!value && !answer.fromPlan) value = (kind === "type" ? answer.text : answer.app) ?? ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value

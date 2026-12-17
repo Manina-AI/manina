@@ -43,6 +43,13 @@
   installed, its server not started, another adb version in the way, the computer not allowed, the phone offline)
   instead of as no phone; and an iPhone tap that clicked without seeing its pointer says whether the phone's pointer
   travel failed to measure or was never measured. Still only words and numbers from the fixed lists.
+- Runs take the model's newer gestures and keys as it gives them: a drag goes straight to the end the model points at
+  with no further look, a scroll moves only the wheel or sheet it points at, double taps and key combinations such as
+  Cmd+Space are made directly, and a pinch or a hover goes to the planner. Where the model stops before a payment,
+  a send, a delete or a sign-in, the run hands that step to you with its reason, unless the goal asked for that
+  send or delete.
+- For a short goal, the model writes the plan together with its first action, and gives the text to type and the app
+  to open itself: fewer planner calls per run.
 - `find --tap` and MCP `find_tap` read the screen as soon as it settles on phones with a live picture, saving
   part of the 800 ms wait after a tap.
 - MCP: with several phones connected, a tool call that names no `phone` no longer goes to the Android phone. It goes
