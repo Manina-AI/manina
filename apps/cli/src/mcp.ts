@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { MODES } from "@manina/contracts"
+import { MODES, type DeviceList } from "@manina/contracts"
 import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
@@ -11,7 +11,8 @@ import { runFailure } from "./tasks.ts"
 import { updateHint } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
-// call is the same command line `main` runs (the same phone chosen, the same checks and the same errors), with its
+// call is the same command line `main` runs (the same checks and the same errors; with several phones and none named,
+// the phone the session used last, see choosePhone), with its
 // answer kept instead of printed: stdout is the protocol's, and nothing else may be written there.
 
 /** The protocol versions this server speaks, newest first: a client's own is answered with itself. */
@@ -46,7 +47,7 @@ export interface Tool {
   argv: (input: Input) => string[]
 }
 
-const PHONE = { type: "string", description: "Which phone to use, as devices lists it: iphone, iphone:NAME, android, android:SERIAL or simulator:UDID. Omit when one phone is connected; with several, the call fails until you name one." }
+const PHONE = { type: "string", description: "Which phone to use, as devices lists it: iphone, iphone:NAME, android, android:SERIAL or simulator:UDID. Needed when several phones are connected: then a call without it goes to the phone this session used last, or fails with several_phones and the list to choose from. Omit when one phone is connected." }
 const XY = {
   x: { type: "integer", minimum: 0, description: "Pixels from the left edge of the last screen picture." },
   y: { type: "integer", minimum: 0, description: "Pixels from the top edge of the last screen picture." },
@@ -291,7 +292,7 @@ export function counted(command: Command): Command {
 }
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string }
-export type ToolResult = { content: Content[]; isError?: boolean }
+export type ToolResult = { content: Content[]; isError?: boolean; structuredContent?: Record<string, unknown> }
 
 let shots = 0
 
@@ -299,8 +300,8 @@ let shots = 0
  * One tool call: the tool's command line, run, and what it answered as the tool's result; with `hint`'s line (a
  * newer release, once a day) as a text of its own after the answer, when it has one.
  */
-export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void, hint?: () => string | undefined): Promise<ToolResult> {
-  const result = await answerTool(name, input, command, onLine)
+export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void, hint?: () => string | undefined, session: Session = {}): Promise<ToolResult> {
+  const result = await answerTool(name, input, command, onLine, session)
   let line: string | undefined
   try {
     line = hint?.()
@@ -309,14 +310,19 @@ export async function callTool(name: unknown, input: unknown, command: Command, 
   return result
 }
 
-async function answerTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void): Promise<ToolResult> {
+async function answerTool(name: unknown, input: unknown, command: Command, onLine: ((text: string) => void) | undefined, session: Session): Promise<ToolResult> {
   const tool = TOOLS.find((t) => t.name === name)
   if (!tool) throw Object.assign(new Error(`unknown tool ${JSON.stringify(name)}`), { rpc: -32602 })
   const failed = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true })
-  const given = (input ?? {}) as Input
+  let given = (input ?? {}) as Input
   if (typeof given !== "object" || Array.isArray(given)) return failed("the arguments must be an object")
   const unknown = Object.keys(given).filter((key) => !Object.hasOwn(tool.inputSchema.properties, key))
   if (unknown.length) return failed(`${tool.name} does not take ${unknown.join(", ")}`)
+  if (Object.hasOwn(tool.inputSchema.properties, "phone")) {
+    const chosen = await choosePhone(given, command, session)
+    if (typeof chosen !== "string" && chosen !== undefined) return chosen
+    if (chosen !== undefined) given = { ...given, phone: chosen }
+  }
   let argv: string[]
   try {
     argv = tool.argv(given)
@@ -342,18 +348,19 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
     const status = tool.name === "run" ? (out.data as { status?: string } | undefined)?.status : undefined
+    if (ok || status !== undefined) remember(given, session)
     const short = status === "needs" || status === "error" || status === "max_steps"
+    // A run that ended needs or max_steps ran as it should: its answer is no error. Clients drop the pictures of an
+    // error (Claude Code does), so only such an answer can carry the screen's picture.
+    const ended = status === "needs" || status === "max_steps"
     // After the model acted or text was typed, the screen's text comes with the answer: no screen call is needed.
-    const now = tool.name === "run" || ((tool.name === "find_tap" || tool.name === "type") && ok) ? await screenText(given, command, short) : { text: "" }
+    const now = tool.name === "run" || ((tool.name === "find_tap" || tool.name === "type") && ok) ? await screenText(given, command, ended) : { text: "" }
     const after = now.text + seenOnTheWay
     const image: Content[] = now.image ? [now.image] : []
     // A run that ended short is gone on through the model too, not with taps at x, y.
     const onward = short ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
-    if (!ok) {
-      const result = failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
-      result.content.push(...image)
-      return result
-    }
+    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
+    if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
     // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
     const nudge = tool.name === "tap" && given.text === undefined ? "\n\nNext tap: find_tap with the thing in words; Manina-4B-Lite aims at it on the screen as it is then." : ""
@@ -362,6 +369,43 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     void passed?.stop()
     for (const made of [file, stepsFile]) if (made) rmSync(made, { force: true })
   }
+}
+
+/** One MCP session (one `manina mcp` process): the phone its calls went to. */
+export type Session = { phone?: string }
+
+/** A phone as --phone takes it, the way the server tells them apart when it refuses several. */
+const phoneOf = (d: DeviceList["devices"][number]) => d.phone ?? (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`)
+
+/**
+ * The phone a call that names none goes to: the one this session used last (see `remember`);
+ * else, with several connected, none is guessed (an Android phone is not taken for a goal meant for the iPhone): the
+ * call fails with several_phones and the list. With one phone, or when the list cannot be had (an older server), the
+ * call goes on as before, without a phone.
+ */
+async function choosePhone(given: Input, command: Command, session: Session): Promise<string | ToolResult | undefined> {
+  if (given.phone !== undefined && given.phone !== null) return undefined
+  if (session.phone) return session.phone
+  const out = new Kept()
+  out.uncounted = true
+  if ((await command(["devices"], out).catch(() => 1)) !== 0 || out.error !== undefined) return undefined
+  const list = (out.data as DeviceList | undefined)?.devices
+  if (!Array.isArray(list)) return undefined
+  const phones = list.filter((d) => d.platform !== "android" || d.state === "device")
+  if (phones.length === 1) session.phone = phoneOf(phones[0]!)
+  if (phones.length < 2) return undefined
+  const listed = phones.map((d) => ({ phone: phoneOf(d), platform: d.platform, ...(d.name ? { name: d.name } : {}) }))
+  const text = [
+    `several_phones: ${phones.length} phones are connected and this call names none. Call it again with phone, one of:`,
+    ...listed.map((p) => `${p.phone}  ${p.platform}${p.name ? `  ${p.name}` : ""}`),
+    "Calls without phone then go to the phone named last.",
+  ].join("\n")
+  return { content: [{ type: "text", text }], isError: true, structuredContent: { code: "several_phones", phones: listed } }
+}
+
+/** A phone a call named and that worked is the session's, for the calls after it (iphone:any is not one phone). */
+function remember(given: Input, session: Session): void {
+  if (typeof given.phone === "string" && !/^iphone:(any|all)$/i.test(given.phone)) session.phone = given.phone
 }
 
 /**
@@ -375,8 +419,13 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
   let code = 0
   for (const [i, what] of targets.entries()) {
     const argv = ["find", "--tap", ...phone(given), "--", what]
-    const before = await readSeen(given, command)
-    out = new Kept()
+    const before = keypadKey(what) ? undefined : await readSeen(given, command)
+    const output = () => {
+      const kept = new Kept()
+      kept.waitAfterTap = i === targets.length - 1
+      return kept
+    }
+    out = output()
     code = await command(argv, out)
     let scrolled = 0
     // With scroll: what is not on the screen is looked for further down, by the model again.
@@ -387,21 +436,21 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
         out.text += " · the page did not move: the end of it"
         break
       }
-      out = new Kept()
+      out = output()
       code = await command(argv, out)
     }
     // Tapped at the bottom edge and nothing changed: the thing is under a bar that floats over the page (on our test
     // phone, General in iOS Settings under its Search bar). The page is scrolled up once and the model finds it again.
     // Not for a key of a keypad (=, 7): a calculator does not scroll.
     const at = out.data as { y?: number; on_screen?: boolean } | undefined
-    if (!scrolled && !keypadKey(what) && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
+    if (!scrolled && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
       await Bun.sleep(1000)
       if (alike((await readSeen(given, command))?.text, before.text)) {
         // A quarter of the screen: a whole swipe takes it up under the title bar, where the model finds it less well.
         const [x, from, to] = [String(Math.round(before.width / 2)), String(Math.round(before.height * 0.6)), String(Math.round(before.height * 0.35))]
         await command(["drag", x, from, x, to, ...phone(given)], quiet())
         await Bun.sleep(2000) // the page glides on after the drag: found while it moves, the place is not where it stops
-        out = new Kept()
+        out = output()
         code = await command(argv, out)
         out.text += " · the tap at the bottom edge changed nothing: scrolled up a little and tapped it again"
       }
@@ -489,7 +538,6 @@ function watch(given: Input, command: Command, started: () => boolean): { stop: 
  * picture too, for a run that ended short: the agent judges that screen, and would ask screen for it otherwise.
  */
 async function screenText(given: Input, command: Command, keep = false): Promise<{ text: string; image?: Content }> {
-  if (get(given, "what", "string") !== undefined) await Bun.sleep(800) // the tapped control's page to come
   if (given.text !== undefined && get(given, "what", "string") === undefined) await Bun.sleep(500) // typed text to show
   const seen = await readSeen(given, command, keep)
   const text = seen?.text.length ? `\n\nThe screen now (read just now: no screen call is needed${seen.image ? "; its picture follows" : ""}), top to bottom: ${seen.text.join(" · ")}` : ""
@@ -529,6 +577,7 @@ type Message = { jsonrpc?: string; id?: string | number | null; method?: string;
  */
 export async function serveMcp(lines: AsyncIterable<string>, send: (message: object) => void, command: Command, hint?: () => string | undefined): Promise<void> {
   const going = new Set<Promise<void>>()
+  const session: Session = {}
   const answer = (id: Message["id"], result: object) => send({ jsonrpc: "2.0", id, result })
   const refuse = (id: Message["id"], code: number, message: string) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } })
   const handle = async (message: Message) => {
@@ -549,7 +598,7 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
         const token = (params._meta as { progressToken?: unknown } | undefined)?.progressToken
         let progress = 0
         const onLine = token === undefined ? undefined : (text: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++progress, message: text } })
-        answer(id, await callTool(params.name, params.arguments, command, onLine, hint))
+        answer(id, await callTool(params.name, params.arguments, command, onLine, hint, session))
       } else refuse(id, -32601, `no method ${JSON.stringify(method)}`)
     } catch (error) {
       const rpc = (error as { rpc?: number }).rpc
