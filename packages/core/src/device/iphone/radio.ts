@@ -53,6 +53,13 @@ export const OLD_BOND_REMOVED = `${THIS_COMPUTER} still held an old Bluetooth pa
 /** Said when this computer holds a pairing the iPhone no longer has and could not remove it. */
 export const oldBondKept = (status: string) =>
   `${THIS_COMPUTER} still holds an old Bluetooth pairing with the iPhone that the iPhone no longer has, and could not remove it (${status}): a pairing tapped on the iPhone fails at once until it is gone. On ${THIS_COMPUTER}: Settings → Bluetooth & devices → Devices, remove the iPhone; then run \`manina iphone pair\``
+/**
+ * Said when the iPhone holds the Bluetooth link to this computer but asks nothing on it (helper's `unused`): its
+ * keyboard host does not use that link, and stays so until Bluetooth is turned off and on on the iPhone.
+ */
+export const UNUSED_LINK = `the iPhone holds the Bluetooth link to ${THIS_COMPUTER} but does not use it as a keyboard and pointer, and stays so by itself. On the iPhone: Settings → Bluetooth, turn Bluetooth off, then on again (${THIS_COMPUTER} stays paired and connects again)`
+/** Whether a stage says the iPhone holds a link it does not use. */
+export const isUnusedLink = (stage: string) => stage === UNUSED_LINK
 /** Whether a stage says this computer held a pairing the iPhone no longer has. */
 export const isOldBond = (stage: string) => stage.includes("old Bluetooth pairing with the iPhone")
 
@@ -214,6 +221,7 @@ export class Radio {
           this.stages.set(m.id, stage)
           this.bond = stage
         }
+        else if (m.event === "unused" && typeof m.id === "string") this.stages.set(m.id, UNUSED_LINK)
         else if (m.event === "paired") {
           this.contactAt = Date.now()
           this.bond = undefined
