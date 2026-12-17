@@ -171,6 +171,29 @@ manina run "Open Settings and go to Wi-Fi"
 
 `manina web` shows the same in a browser, with the phone's screen beside the task.
 
+## Skydive
+
+Use **your own ChatGPT account** to control an iPhone by text or voice. Skydive is experimental and requires a
+ChatGPT plan with access to it. Manina includes the video and audio support. You don't need Python or uv.
+Only the Skydive command uses this connection. The defaults for `run`, `find`, `find --tap` and MCP stay the same.
+
+1. Run `manina iphone pair` once and follow the [iPhone setup](#iphone). Turn on AssistiveTouch and choose the
+   Manina receiver in Control Center → Screen Mirroring. Check the connection with `manina devices`.
+2. Run `codex login` and sign in with ChatGPT if you haven't already. Run `manina skydive check` to see which
+   sign-in Manina will use. An existing `manina login openai-codex` sign-in takes precedence over Codex.
+3. Run `manina skydive`. On the local page at `127.0.0.1`, select your iPhone if prompted. Type **Open Settings**
+   and press Enter. Watch the actions beside the screen. You can also run `manina skydive "Open Settings" --phone iphone`.
+4. For voice, click **Voice**, allow microphone access and wait for **Listening**. Speak a request. Use **Mute**
+   to pause the microphone or **Stop** to end the session.
+
+**During a session, OpenAI receives the live screen, instructions and, in voice mode, microphone audio.**
+Skydive acts without asking for confirmation. Keep sensitive information off the screen and supervise it.
+
+If the screen is missing, reconnect Bluetooth and reselect the receiver on the same Wi-Fi. Run `manina doctor` for
+help. For an expired Codex sign-in, run `codex login` again. A successful check cannot guarantee access. HTTP 403
+or 404 at startup can mean Skydive is unavailable for your account or region. If audio fails, check microphone
+permissions and whether the network allows WebRTC over UDP. [More about Skydive](docs/skydive.md).
+
 ## Use it from a coding agent
 
 ```sh

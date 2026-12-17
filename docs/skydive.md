@@ -9,6 +9,15 @@ the phone. No plan is written and no model of Manina's is asked: it is another w
 open only to some ChatGPT accounts. It is a command of its own: nothing else in Manina uses it, and `manina run`,
 `find` and the MCP tools go on with Manina's own models whether a ChatGPT account is signed in or not.
 
+## The iPhone page
+
+Run `manina skydive` without a task to open the iPhone page on this computer. With `--no-open` the command gives
+the path to a private file to open in a browser. Keep the file private as it lets the browser use Manina.
+Select the iPhone if there is more than one. The preview stays on this computer until you send a task or start
+Voice. Enter sends a task or adds an instruction to the current session. Shift+Enter inserts a line break.
+Voice needs microphone permission. Wait for Listening, speak, and use Mute to pause the microphone. Stop or Esc ends
+either kind of session. Check the screen before starting another task.
+
 ## Using it
 
 ```sh
