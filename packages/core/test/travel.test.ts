@@ -260,6 +260,19 @@ test("for the usage stats, a task that starts unmeasured says so, and a measurem
   }
 }, 20_000)
 
+test("a tap with the default travel still (measuring failed) clicks nothing where the pointer is not seen, and gives the command to measure it", async () => {
+  for (const pc of [false, true]) {
+    writeFileSync(file(), JSON.stringify(MAIN))
+    const { fake, sent } = phone(X, "sheet")
+    Object.assign(fake, { pc, thousandths: async (x: number, y: number) => [x, y] })
+    expect(await fake.verify()).toBe(true)
+    const error = await fake.tap(500, 500).catch((e: unknown) => e)
+    expect(codeOf(error)?.code).toBe("pointer_unseen")
+    expect((error as Error).message).toContain("manina iphone pointer main measure")
+    expect(sent).not.toContain("click")
+  }
+}, 30_000)
+
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, state } = phone(X)
