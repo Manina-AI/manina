@@ -1,9 +1,13 @@
 // The model's Action Space V2 ops (sent to a client that says "act-v2"): each made as the model gave it, where the
 // phone can make it, and given to the planner where it cannot.
 
-import { expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { decide, DRAG_DWELL_MS, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
+
+// The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
+beforeAll(() => void (process.env.MANINA_ACT_PLAN = "1"))
+afterAll(() => void delete process.env.MANINA_ACT_PLAN)
 
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
 
@@ -171,4 +175,14 @@ test("an app opened from the model's first plan is not opened again when the mod
   await run({ actor, planner }, device, { goal, mode: "auto", maxSteps: 6 })
   expect(did.filter((what) => what.startsWith("open"))).toEqual(["open Calculator"])
   expect(asked).toContain("check")
+})
+
+test("a short goal is planned by the planner unless MANINA_ACT_PLAN=1 asks Manina's model for it", () => {
+  process.env.MANINA_ACT_PLAN = ""
+  try {
+    expect(simpleGoal("Turn on dark mode.")).toBe(false)
+  } finally {
+    process.env.MANINA_ACT_PLAN = "1"
+  }
+  expect(simpleGoal("Turn on dark mode.")).toBe(true)
 })

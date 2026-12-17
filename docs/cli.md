@@ -229,9 +229,9 @@ manina run "Open Settings and go to Wi-Fi"
 ```
 
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
-the current screen, and the phone does it. For a goal of one line of 100 characters at most, the actor writes the
-plan itself together with its first action, and the planner is asked only when it gives none (`MANINA_ACT_PLAN=0`
-leaves every plan to the planner). Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
+the current screen, and the phone does it. With `MANINA_ACT_PLAN=1`, for a goal of one line of 100 characters at
+most, the actor writes the plan itself together with its first action, and the planner is asked only when it gives
+none. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
 long and the run's id, when it was not done, what to do next, and the text on the screen at the end; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of

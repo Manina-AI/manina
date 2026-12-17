@@ -150,11 +150,12 @@ function v2Fields(r: any): Partial<ActResult> {
 
 /**
  * A goal Manina's own model writes the plan for, with its first action (act with want_plan), before any planner is
- * asked: one line of 100 characters at most. MANINA_ACT_PLAN=0 leaves every plan to the planner.
+ * asked: one line of 100 characters at most. Only with MANINA_ACT_PLAN=1: on our test iPhone, the live model's plans took
+ * longer and finished fewer goals than the planner's (0.2.22's check), so the planner writes every plan by default.
  */
 export function simpleGoal(goal: string): boolean {
   const g = goal.trim()
-  return process.env.MANINA_ACT_PLAN !== "0" && g.length > 0 && g.length <= 100 && !g.includes("\n") && !ONLY_OPENS.test(g)
+  return process.env.MANINA_ACT_PLAN === "1" && g.length > 0 && g.length <= 100 && !g.includes("\n") && !ONLY_OPENS.test(g)
 }
 /** A goal that only opens an app ("Open Clock"): one step, which the model does not plan (it plans 2-6 steps). */
 const ONLY_OPENS = /^(?:open|launch|start|打开|启动)\s*[^\s,，.。]+(?:\s+app)?[.。!！]?$/i
