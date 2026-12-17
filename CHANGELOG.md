@@ -5,6 +5,8 @@
 - `find --tap` and MCP `find_tap` read the screen as soon as it settles on phones with a live picture, saving
   part of the 800 ms wait after a tap.
 - Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
+- In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
+
 - Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
   goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
   server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
