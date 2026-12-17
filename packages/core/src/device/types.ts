@@ -111,6 +111,8 @@ export interface Device {
   open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
+  /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */
+  hover?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /** Two taps at (x, y), one right after the other: what zooms a picture or picks a word. */
   doubleTap?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**

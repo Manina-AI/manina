@@ -17,7 +17,7 @@ export function deviceContext(device: Pick<DirectDevice, "source">): string {
   }
   return (
     "You are controlling an Android phone through its touch screen. A click is a tap. Use Home to return to the Home Screen and Back to go back. " +
-    "To open an app that is not visible, go Home and swipe up for the list of apps. There is no Spotlight and no keyboard shortcut. " +
+    "To open an app that is not visible, go Home and swipe up for the list of apps. There is no Spotlight and no keyboard shortcut: Esc is Back. " +
     "Do not repeat an action while the screen is changing. "
   )
 }
@@ -63,9 +63,13 @@ export async function act(device: DirectDevice, action: Action, size: readonly [
       return device.chord("cmd+space", signal)
     case "key":
       if ((action.key === "enter" || action.key === "backspace") && device.pressKey) return device.pressKey(action.key, signal)
+      // Esc closes what is open: on a phone with no keyboard, Back does.
+      if (action.key === "esc" && !device.chord) return device.back(signal)
       if (!device.chord) throw new UnsupportedError()
       return device.chord(action.key, signal)
     case "combo":
+      // One key alone (Esc sent as a hotkey, or as "close") is that key, as it is on a phone with no keyboard.
+      if (action.keys.length === 1) return act(device, { op: "key", key: action.keys[0]! }, size, signal)
       if (!device.chord) throw new UnsupportedError()
       return device.chord(action.keys.join("+"), signal)
     case "type":
