@@ -1,9 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.2.22 · 2026-12-17
 
+- iPhone: a command that finds the iPhone not connected over Bluetooth again and again waits longer each time (8, 16,
+  then 32 s), and the error says the computer keeps reaching for the phone and when to retry. The server's answer
+  carries `retry_after` and a `Retry-After` header. An agent looping `screen --text` got about 7 failures a minute.
+- The Claude Code plugin carries the MCP server with the phone skill (`/plugin marketplace add Manina-AI/manina`),
+  and the READMEs have an Add to Cursor link. [docs/ade.md](docs/ade.md) shows how to use Manina in Claude Code,
+  Codex, Cursor, Cline, Roo Code, Orca and Conductor.
+- Android: on a phone where the live picture does not start, a drag is a slow `input swipe`, where it failed as not
+  supported (a timer's wheel on our Android 6 test phone).
+- Runs take the model's newer actions (gestures and keys) and make them on the phone directly, where they cost extra
+  lookups or a planner call. A server that does not send them answers as before; `MANINA_ACT_V2=0` asks for the
+  older set only.
 - `manina run`: the planner writes every plan again, as in 0.2.21. A plan written by Manina's own model with its
-  first action (0.2.22's #477) is off by default until the model plans better; `MANINA_ACT_PLAN=1` turns it on. The
+  first action (#477) is off by default until the model plans better; `MANINA_ACT_PLAN=1` turns it on. The
   model's own gestures and keys are still taken. On our test iPhone, with the model's plans, 6 of 10 goals ended done
   against 7 of 10 and several took longer ("Turn on dark mode" went round for 82 steps).
 
