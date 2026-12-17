@@ -1380,3 +1380,23 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
   // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.
   expect(result.calls?.locate).toBe(6)
 })
+
+test("after the search field opens, the run moves on to typing the query", async () => {
+  const { device, did } = phone(true)
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => {
+      if (did.includes("type brightness")) return answer({ op: "DONE", step: "done" })
+      if (plan.startsWith("1. Type")) return answer({ op: "TYPE", step_text: 'Type "brightness"' })
+      return answer({ step_text: "Tap the search field", point: { x: 200, y: 120 }, present_prob: 0.99 })
+    },
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "type" ? "brightness" : ask.kind === "check" ? "DONE" : '1. Tap the search field\n2. Type "brightness"',
+  }
+  const result = await run({ actor, planner }, device, { goal: "Search for brightness", maxSteps: 4 })
+  expect(did).toEqual(["tap 200 120", "type brightness"])
+  expect(result.status).toBe("done")
+})
