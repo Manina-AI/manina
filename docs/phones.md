@@ -365,6 +365,10 @@ runs on two phones go at once and two on one phone do not.
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
   or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
   table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
+- **Aiming the next tap.** A recent position seen on the mirrored picture is reused until the pointer moves.
+  On a phone with measured travel, an icon can hide the pointer. For up to ten seconds in the same mirroring
+  session, the next tap can start a relative move from where the last tap aimed. The new target must be clear
+  of that position. If the picture does not confirm the new aim, the pointer goes home and aims as usual.
 - **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
   synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
   of a run says the model of phone, not its name.

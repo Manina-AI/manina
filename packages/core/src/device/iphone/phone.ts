@@ -1191,8 +1191,10 @@ export class IPhone implements Device {
   private homedAt?: { moves: number; time: number }
   /** Where the last aim saw the pointer, in thousandths. */
   private lastAt?: { at: [number, number]; moves: number; time: number }
+  /** An icon can hide the pointer. Its target is a starting estimate for one more tap, never a confirmed position. */
+  private unseenTap?: { at: [number, number]; moves: number; session: number; time: number }
   /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
-  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
+  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number]; estimate?: Gray }
 
   /**
    * The pointer home, and long enough there for a picture to show it there (`homeRest`): no command when it got
@@ -1321,8 +1323,8 @@ export class IPhone implements Device {
     // where this one starts too, instead of home (on our test 13 Pro, home took 1.1 s of a 2.7 s aim).
     const lastSeen = this.lastSeen()
     if (!ready && correct && lastSeen) ready = { frame: await this.frame(), moves: this.moves, from: lastSeen }
-    const readyGray = correct && ready ? await look(ready.frame) : undefined
-    if (readyGray && ready?.from && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
+    const readyGray = correct && ready ? (ready.estimate ?? (await look(ready.frame))) : undefined
+    if (readyGray && ready?.from && !ready.estimate && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
     const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
     if (!homed) await this.bringHome()
@@ -1941,8 +1943,24 @@ export class IPhone implements Device {
 
   /** Tap at a place given in thousandths of the screen. */
   private async tapAt(x: number, y: number): Promise<void> {
-    await this.point(x, y)
+    const last = this.unseenTap
+    this.unseenTap = undefined
+    const measured = !this.calibrating && !this.drifted && this.calibration() === "auto"
+    if (measured && last && last.moves === this.moves && last.session === this.session && Date.now() - last.time < 10_000) {
+      // A relative move can save the trip home after opening an app. Only try it when the old
+      // position is clear of the new one: even a repeat tap must never click on an estimate.
+      const frame = await this.frame()
+      const gray = await this.gray(frame)
+      if (clearOf(gray, last.at, x, y)) {
+        this.atHome = { frame, estimate: gray, moves: last.moves, from: last.at }
+        if (await this.point(x, y, { confirm: true })) return this.input("click")
+      }
+    }
+    const there = await this.point(x, y)
     await this.input("click")
+    if (!there && measured && !this.drifted) {
+      this.unseenTap = { at: [x, y], moves: this.moves, session: this.session, time: Date.now() }
+    }
   }
 
   /**
