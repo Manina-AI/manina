@@ -8,6 +8,9 @@ themselves are in [cli.md](cli.md).
   on this computer only, in `flows.json` in the config dir, with when its approval phase was last done on each
   phone, and when a person approved it, in `flow-approvals.json`. Its steps send the screen to Manina's service as a
   run does: to locate what a step taps, and to ask the planner whether the screen is the page a step names.
+- **`manina skydive`** sends the phone's screen to OpenAI (chatgpt.com) as video for as long as the session lasts,
+  with the task, on the ChatGPT account signed in. Nothing of it goes to Manina's service or into the record of
+  runs: [skydive.md](skydive.md#what-goes-where).
 - **Without a Manina account** intents and the record of runs are kept on this computer only; what goes to a
   provider of your own is said under [Advanced](cli.md#advanced-models-of-your-own).
 - **A run's record** is its goal, its plan and each step, with the text a step typed and the messages you sent
@@ -15,7 +18,7 @@ themselves are in [cli.md](cli.md).
   (`failure`, a word from the usage stats' list). It is kept in `runs.jsonl` in the config dir, with where each tap
   went on the picture of the screen and what the run said while it went (`notes`). Each step says how long its parts
   took, in ms: reading the screen (`capture_ms`), the first plan or one for a message (`plan_ms`), the model choosing
-  the action (`act_ms`), and where measured, an iPhone's pointer brought to the place and looked for (`aim_ms`), the
+  the action (`act_ms`, and of it what the model's server says it spent itself, `act_server_ms`), and where measured, an iPhone's pointer brought to the place and looked for (`aim_ms`), the
   action itself (`do_ms`; all of it on a phone with no pointer), the wait after it for the screen to settle
   (`settle_ms`), the planner checking the screen or writing the plan again (`check_ms`, `replan_ms`), and of the
   planner's time what its server says it spent itself, when it says so (`planner_server_ms`). A part not measured,
@@ -41,7 +44,8 @@ themselves are in [cli.md](cli.md).
   Manina's version and the terminal. No picture of the screen, no run and no log goes. Each turn is billed like a
   plan, the free credit first.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
-  something on an iPhone's screen (`locate`), and to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
+  something on the screen (`locate`: an iPhone's lookups, and the plan's next taps found ahead on one screen), and
+  to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
   For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order
   (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
   (`balance_micro_usd`, `free_credit_micro_usd`), in whole millionths of a dollar from 0 to 2^53 − 1; anything else is

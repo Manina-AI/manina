@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { grayFromPng } from "../src/pixels.ts"
 import { sameText, type Token } from "../src/device/view.ts"
-import { makeShot, playing, screenChanged, toDevice } from "../src/shot.ts"
+import { makeShot, playing, screenChanged, toDevice, uploadSize } from "../src/shot.ts"
 import { png } from "./png.ts"
 
 test("a PNG is read back as its gray levels", () => {
@@ -17,6 +17,12 @@ test("a frame becomes a 540-wide upload, and taps map back to device pixels", as
   expect(Buffer.from(shot.base64, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
   expect(shot.thumb.data.length).toBe(90 * 195)
   expect(Math.abs(shot.thumb.data[9000]! - 200)).toBeLessThan(3)
+})
+
+test("a landscape screen is sent at most 960 x 540, not 540 wide", () => {
+  expect(uploadSize(1920, 1080)).toEqual([960, 540])
+  expect(uploadSize(2880, 1800)).toEqual([864, 540])
+  expect(uploadSize(800, 400)).toEqual([800, 400])
 })
 
 test("a changed screen is told from an unchanged one, and the status bar is not counted", async () => {

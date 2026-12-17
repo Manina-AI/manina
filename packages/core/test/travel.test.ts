@@ -165,7 +165,7 @@ test("the first aim far off three taps in a row measures the travel again at the
   expect(await fake.verify()).toBe(true)
   expect(sent).toEqual([])
   const tap = (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point.bind(fake)
-  for (let i = 0; i < 3; i++) await tap(500, 700)
+  for (const [x, y] of [[500, 700], [300, 500], [700, 500]]) await tap(x!, y!)
   expect(await moves(fake)).toBe(true)
   expect(close(raw().measured, [-50, 420, 905], 3)).toBe(true)
 }, 10_000)

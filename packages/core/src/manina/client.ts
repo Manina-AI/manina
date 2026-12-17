@@ -4,6 +4,7 @@ import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
+import { ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
@@ -193,12 +194,16 @@ export class Client {
    * The ID token refreshed when due, and a connection to the API opened, while the caller reads the screen. After a
    * few idle minutes the first `find` waited for each in turn after the picture (on our test Android phone, 4.6 s
    * where the next took 1.2 s; a new connection to the API took 0.9 s of it, a kept one 0.2 s). The connection is
-   * opened by a small request of the API's front page, which bills nothing: `fetch.preconnect` refuses port 443.
+   * opened by a small request of the API's front page, which bills nothing: `fetch.preconnect` refuses port 443. In
+   * the server, the model's socket is opened instead (socket.ts).
    */
   warm(): void {
     this.warming = this.session.token().catch(() => undefined)
-    // Answered within the last WARM_MS: the connection is still kept, and a request now would only hold it while the
-    // call that comes next opens another.
+    const socket = modelSocket(this.session.env.api)
+    if (socket) {
+      void this.warming.then((token) => typeof token === "string" && socket.open(token))
+      return
+    }
     if (Date.now() - answeredAt < WARM_MS) return
     answeredAt = Date.now()
     void fetch(this.session.env.api + "/", { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "manina-cli/" + VERSION } })
@@ -215,24 +220,12 @@ export class Client {
       this.warming = undefined
       await warming
       const token = await this.session.token(both)
-      const res = await fetch(this.session.env.api + path, {
-        method,
-        headers: {
-          Authorization: "Bearer " + token,
-          "User-Agent": "manina-cli/" + VERSION,
-          "X-Manina-Capabilities": CAPABILITIES,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: both,
-      })
+      const res = await this.send(method, path, body, token, both)
       if (res.status === 422) {
-        // The planner said the run cannot go on (NEEDS: why), answered to a client too old for the line as a plan it
-        // could not use: it is taken as that NEEDS line.
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)
       }
-      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.redirected ? undefined : { retryAfter: res.headers.get("retry-after") })
+      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined)
       const text = await res.text()
       answeredAt = Date.now()
       return text
@@ -240,6 +233,36 @@ export class Client {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true, undefined, `${path}, waited ${Math.round(timeoutMs / 1000)} s`)
       throw error
     }
+  }
+
+  /**
+   * One request over the model's socket when it is open (socket.ts), else over HTTP, which also opens the socket for
+   * the calls after it. A call the socket could not send goes over HTTP; one the socket lost on the way fails as a
+   * reset HTTP connection does (ECONNRESET), since the model may have answered (and billed) it already.
+   */
+  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const socket = method === "POST" && ModelSocket.carries(path) ? modelSocket(this.session.env.api) : undefined
+    if (socket?.ready) {
+      try {
+        const answer = await socket.call(path, body, token, CAPABILITIES, signal)
+        return { status: answer.status, text: async () => answer.text, retryAfter: answer.retryAfter, direct: true }
+      } catch (error) {
+        if (!(error instanceof SocketLost) || error.sent) throw error
+      }
+    }
+    socket?.open(token)
+    const res = await fetch(this.session.env.api + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + token,
+        "User-Agent": "manina-cli/" + VERSION,
+        "X-Manina-Capabilities": CAPABILITIES,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    })
+    return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
   }
 
   /** The part of GET /api/account that is shown. */

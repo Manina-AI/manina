@@ -5,7 +5,7 @@ Cursor and others) the commands the [skill](agents.md) teaches. Its main path is
 for a task, `find_tap` to tap one thing described in words, and `screen` to read where the phone is, as text. It
 also has the direct commands: type, swipe, go back or home, wait for text, tap at x, y as a fallback, put a file on
 the phone and list the phones. Each tool call runs the command of the same name (`apps/cli/src/mcp.ts` calls `main` in
-`apps/cli/src/main.ts`), so it picks the same phone, takes the same checks and fails with the same message. The skill and the MCP server are two ways to the
+`apps/cli/src/main.ts`), so it takes the same checks and fails with the same message. The skill and the MCP server are two ways to the
 same commands: use the one your agent takes; both together work but say the same twice.
 
 ## Before you add it
@@ -82,8 +82,12 @@ They are listed in this order, the model first.
 | `stop` | `manina stop [--run ID]` | `run`: the start of a run's id |
 
 Every tool but `devices`, `runs` and `stop` also takes `phone`: `iphone`, `iphone:NAME`, `android`,
-`android:SERIAL` or `simulator:UDID`, needed only when several phones are connected. An argument a tool does not
-take, or of the wrong type, is refused before anything reaches the phone.
+`android:SERIAL` or `simulator:UDID`, needed when several phones are connected. A call without it goes to the phone
+this session used last (named in an earlier call that worked, or the only one connected then); with several phones
+and none used yet, it is refused before anything reaches a phone: the text starts with `several_phones:` and lists
+each phone (as `phone` takes it, its platform and name), and `structuredContent` is
+`{"code":"several_phones","phones":[{"phone","platform","name"}]}`. One phone: nothing changes. An argument a tool
+does not take, or of the wrong type, is refused before anything reaches the phone.
 
 A result is the text the command prints; a refusal is an error result with the command's message, and nothing was
 done on the phone. `run` waits for the run to end and gives its plan and steps, then how it ended. Nobody can

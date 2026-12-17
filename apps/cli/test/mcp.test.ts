@@ -15,6 +15,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
     const url = new URL(request.url)
     if (url.pathname === "/health") return Response.json({ version: VERSION, iphones: true })
     if (!phones) return Response.json({ error: "no phone available: see `manina devices` and connect a phone", code: "no_phone" }, { status: 409 })
+    if (url.pathname === "/devices") return Response.json({ devices: [{ id: "iphone", phone: "iphone:main", platform: "iphone", state: "device" }], problems: [] })
     if (url.pathname === "/phones/screen") return Response.json({ phone: "iphone", width: 100, height: 200, picture: "/9j/4A==", text: [{ text: "Settings", x: 10, y: 20 }] })
     action = await request.json()
     return Response.json({ ok: true, phone: "iphone" })
@@ -65,10 +66,11 @@ test("manina mcp lists its tools and runs each call as the command it is", async
 
     expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toStartWith("ok  iphone\n\nNext tap: find_tap")
     expect(action).toEqual({ op: "tap", x: 5, y: 7, phone: "iphone" })
+    // A call that names no phone goes to the one this session used last.
     await tool("type", { text: "--json" })
-    expect(action).toEqual({ op: "type", text: "--json" })
+    expect(action).toEqual({ op: "type", text: "--json", phone: "iphone" })
     await tool("swipe", { direction: "left" })
-    expect(action).toEqual({ op: "swipe", direction: "left" })
+    expect(action).toEqual({ op: "swipe", direction: "left", phone: "iphone" })
 
     // Arguments the tool does not take are refused before anything reaches the phone.
     action = undefined
@@ -154,6 +156,51 @@ test("find_tap with scroll swipes down and asks the model again until it finds t
     if (argv[0] === "find") out.print({ on_screen: page === 2 }, `on screen ${page === 2}`)
     return 0
   })
-  expect(called.filter((name) => name !== "screen")).toEqual(["find", "swipe", "find", "swipe", "find"])
+  expect(called.filter((name) => name !== "screen" && name !== "devices")).toEqual(["find", "swipe", "find", "swipe", "find"])
   expect((result.content[0] as { text: string }).text).toContain("on screen true · scrolled down 2 times")
+})
+
+test("a run that ended needs is no error, so its answer can carry the screen's picture; an error stays one", async () => {
+  const runEnding = (status: string) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    if (argv[0] === "screen") {
+      writeFileSync(argv[1]!, Buffer.from([0xff, 0xd8, 0xff]))
+      out.print({ width: 1, height: 1, phone: "iphone", text: [{ text: "Timers", x: 0, y: 0 }] }, "")
+      return 0
+    }
+    out.print({ status }, `${status} · 3 steps`)
+    return 1
+  }
+  const needs = await callTool("run", { goal: "Set a timer" }, runEnding("needs"))
+  expect(needs.isError).toBeUndefined()
+  expect((needs.content[0] as { text: string }).text).toContain("its picture follows")
+  expect(needs.content[1]).toMatchObject({ type: "image", mimeType: "image/jpeg" })
+  const error = await callTool("run", { goal: "Set a timer" }, runEnding("error"))
+  expect(error.isError).toBe(true)
+  expect(error.content).toHaveLength(1)
+  expect((error.content[0] as { text: string }).text).not.toContain("picture")
+})
+
+test("with several phones, a call that names none is refused with the list, then goes to the phone the session used last", async () => {
+  const two = { devices: [{ id: "iphone", phone: "iphone:main", platform: "iphone", name: "iPhone", state: "device" }, { id: "abc123", platform: "android", name: "Pixel", state: "device" }], problems: [] }
+  const ran: string[][] = []
+  const command = (list: object) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    if (argv[0] === "devices") return out.print(list, ""), 0
+    if (argv[0] !== "screen") ran.push(argv)
+    out.print({ status: "done", width: 1, height: 1, phone: "x", text: [] }, "done")
+    return 0
+  }
+  const session = {}
+  const refused = await callTool("run", { goal: "Open Settings on the iPhone" }, command(two), undefined, undefined, session)
+  expect(refused).toMatchObject({ isError: true, structuredContent: { code: "several_phones", phones: [{ phone: "iphone:main", platform: "iphone" }, { phone: "android:abc123", platform: "android" }] } })
+  expect((refused.content[0] as { text: string }).text).toStartWith("several_phones:")
+  expect(ran).toEqual([])
+
+  await callTool("find_tap", { what: "General", phone: "iphone:main" }, command(two), undefined, undefined, session)
+  await callTool("run", { goal: "Open Settings" }, command(two), undefined, undefined, session)
+  expect(ran.map((argv) => argv.find((arg) => arg.startsWith("--phone")))).toEqual(["--phone=iphone:main", "--phone=iphone:main"])
+
+  // One phone: the call names none, as before.
+  ran.length = 0
+  await callTool("run", { goal: "Open Settings" }, command({ devices: [two.devices[1]], problems: [] }), undefined, undefined, {})
+  expect(ran[0]!.some((arg) => arg.startsWith("--phone"))).toBe(false)
 })
