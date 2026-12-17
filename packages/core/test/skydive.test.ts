@@ -334,3 +334,35 @@ test("a click that comes while the iPhone's pointer is on its way is made once i
   stop.abort()
   expect((await running).reason).toBe("stopped")
 })
+
+test("an icon tapped twice on one frame is tapped once when the first opens an app that shows only later", async () => {
+  const did: string[] = []
+  const pages = { home: png(240, 520, () => 0), app: png(240, 520, () => 255) }
+  let shown = pages.home
+  // The app's window comes 0.45 s after the tap: later than a tap's effect is looked for.
+  const device: DirectDevice = {
+    name: "test phone",
+    id: "test",
+    source: "android",
+    frame: async () => shown,
+    tap: async (x, y) => {
+      did.push(`tap ${x} ${y}`)
+      setTimeout(() => (shown = pages.app), 450)
+    },
+    press: async () => {},
+    swipe: async () => {},
+    back: async () => {},
+    home: async () => {},
+    type: async () => {},
+  }
+  const media = new FakeMedia(() => device.frame())
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open the browser", notify: () => {}, signal: stop.signal })
+  await Bun.sleep(20)
+  media.command("click", { button: "left", x: 100, y: 400 })
+  media.command("click", { button: "left", x: 100, y: 400 })
+  await Bun.sleep(1200)
+  expect(did).toEqual(["tap 100 400"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})

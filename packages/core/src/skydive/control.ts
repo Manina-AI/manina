@@ -21,6 +21,11 @@ const NAVIGATION = new Set(["home", "apps", "back", "spotlight"])
  * Android phone's stream, an iPhone's mirroring). A change that shows sooner ends the look at once.
  */
 const SHOWS = 350
+/**
+ * How long after an input is over a tap decided before then waits (s), so that what the input brought (an app
+ * opening, a page coming) shows before the tap is judged against the screen: else it lands on the new page.
+ */
+const LANDS = 0.6
 const SECONDS = () => Date.now() / 1000
 /** How much of the screen changes for a new page, from 0 to 1. */
 const NEW_PAGE = 0.16
@@ -364,6 +369,19 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
           if (!live) throw new Halt(`${label(action)} was not confirmed within 14 s: the session stopped.`)
           fresh()
           notify({ type: "notice", text: `${label(action)} was not confirmed, and was left out. Still listening.` })
+          continue
+        }
+      }
+      if ((action.op === "tap" || action.op === "double" || action.op === "hold") && ts < cooldown) {
+        // Decided before the last action was over: on our test Android phone, the same icon tapped twice, the
+        // second time into the app the first had opened. The screen it lands on is waited for, then looked at.
+        const wait = cooldown + LANDS - SECONDS()
+        if (wait > 0) await Bun.sleep(wait * 1000)
+        safe()
+        if (pending && ts < pending.at && (await difference(pending.before, await source())) > NEW_PAGE) {
+          boundary = Math.max(boundary, pending.at)
+          pending = undefined
+          refreshTarget(ts)
           continue
         }
       }

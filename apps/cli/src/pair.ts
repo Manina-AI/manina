@@ -389,7 +389,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     }
   }
   const noBluetooth = bluetoothBlocked({ status, mac, retry })
-  failedAs(turnedAway(status) ? "pointer_unseen" : noBluetooth ? noBluetooth.code : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other")
+  const code = turnedAway(status) ? "pointer_unseen" : noBluetooth ? noBluetooth.code : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other"
+  failedAs(code)
   const plain = styleFor(false)
   const said = turnedAway(status)
     ? `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`
@@ -405,6 +406,15 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
           // A phone this computer knows (its device checked, its address kept) is let in after the window too.
           ? `The pairing window closed before mirroring. iphone:${status.name} is already known to ${here(mac)}, so there is no need to pair again: ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone, ")}`
         : `The pairing window closed before mirroring, and the iPhone is not let in until it opens again: run \`${retry}\`, then ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone: ")}`
+  return pairFailed(out, status, code, said)
+}
+
+/**
+ * How a pairing that ended without the phone mirroring answers: the words that say what to do, as an error with
+ * its code under --json (an agent reads `status`), else the ✕ line.
+ */
+export function pairFailed(out: Output, status: IPhoneStatus, code: string, said: string): number {
+  if (out.json) return out.fail(Object.assign(new Error(said), { code }), status)
   out.print(status, "✕ " + said)
   return 1
 }

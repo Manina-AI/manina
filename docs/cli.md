@@ -67,7 +67,8 @@ computer there announced "Manina" first), with the names beside it not to choose
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
 config directory) runs on this computer, and says what to stop; `manina doctor` says the same. Run by an agent (no
 terminal, or `--json`), it stops after 10 seconds with this computer's Bluetooth off or not allowed for Manina (for an iPhone paired
-before and not connected too), and says what the person has to do, instead of waiting for the window to close. When no iPhone has
+before and not connected too), and says what the person has to do (with `--json`, as an error with its code), instead of waiting for
+the window to close. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair (while `manina iphone pair` keeps
 waiting, the window stays open up to ten minutes, and closes within 15 seconds once the command stops), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
@@ -456,6 +457,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   else the planner). If a different goal
   gets a plan that only opens an app, the planner writes the rest as soon as the app opens. Your own steps (`--steps`)
   start where the phone is.
+- With automatic planning, if the next action would open the same app again or press Home for a third
+  time in a row, Manina checks the current screen against the goal first. It follows the remaining plan
+  or hands back when no check is left. This leaves your own steps (`--steps`) alone.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (on an iPhone,
   `back` as above), else it plans again from the screen, else it asks you (with nobody to ask it ends as

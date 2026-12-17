@@ -85,7 +85,9 @@ up Skydive is told to look again. So nothing lands on a page that has moved on, 
 After an action, the screen is looked at until it shows a change: up to 0.78 s after Home, Back and the like, and up
 to 0.35 s after the input is over for the rest, since the phone's picture shows it a moment later (an Android phone's
 stream, an iPhone's mirroring). When a new page came of it, what Skydive decided before the input was over is
-outdated; a new page that only shows later makes it so as well, once a command decided before then comes.
+outdated; a new page that only shows later makes it so as well, once a command decided before then comes. A tap
+decided before the last input was over waits until 0.6 s after it, so that an app or a page it opened shows before
+the tap is judged against the screen.
 
 What a command comes to on the phone:
 

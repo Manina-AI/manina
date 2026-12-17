@@ -808,6 +808,7 @@ class Loop {
   /** `acted` when it was opened, and whether the planner was told that it is open. */
   private openedAt = 0
   private toldOpen = false
+  private consecutiveHomes = 0
   /** The last action's kind, after this step's history took it. */
   private previous = ""
   /** What the person sent while it ran, in the order it was taken up. */
@@ -1952,6 +1953,11 @@ class Loop {
       else if (gestured !== undefined) more = gestured
       // A drag with no place to drag to is no tap (a tap opens the app it was to move): the plan is looked at again.
       else if (answer.gesture === "drag" && decision.kind === "tap") more = await this.unstick("the model asked for a drag Manina could not place", false, answer, shot, step, line)
+      // One Home may only dismiss a sheet. After two, let the planner see where they led before another.
+      else if (this.auto && this.consecutiveHomes >= 2 && decision.kind === "handback" && decision.reason === "home") {
+        step.op = "CHECK"
+        more = await this.checkRepeat(shot, step, "round", "Manina pressed Home twice and asks for Home again")
+      }
       else if (reopening) more = await this.anotherThan(dead!, shot, step)
       else if (lastAgain) more = await this.lastStepAgain(shot, step)
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
@@ -2480,6 +2486,7 @@ class Loop {
     this.guessing = 0
     this.tried = { back: false, replan: false, swipe: false }
     this.checkedAt = -1
+    this.consecutiveHomes = 0
     this.finished = undefined
     this.seen = [shot]
     this.bounces = 0
@@ -2572,6 +2579,7 @@ class Loop {
   /** What was done on the phone, for the history; `byPerson`: the person did it when asked, and it was counted as theirs. */
   private record(action: Action, byPerson = false) {
     this.action = action
+    this.consecutiveHomes = action.action === "home" ? this.consecutiveHomes + 1 : 0
     this.retried = false
     if (byPerson) return
     if (action.action !== "wait") {
@@ -2792,6 +2800,12 @@ class Loop {
       if (!value && !answer.fromPlan && process.env.MANINA_ACT_PLAN !== "0") value = (kind === "type" ? answer.text : answer.app) ?? ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
+      // The first reopen check can itself return "Open" again. Compare the resolved names here too:
+      // an actor with no step text gets the name from the planner only above. No phone action has intervened.
+      if (kind === "open" && this.auto && this.lastOpen && this.acted === this.openedAt && sameApp(value, this.lastOpen)) {
+        step.op = "CHECK"
+        return this.checkRepeat(shot, step, "reopen", `${value} is already open and the plan asks for it again`)
+      }
       step.value = value
       // A text typed once already in this run, and the screen shows it: it is in the field, and is not typed again
       // (on our test PC, a read-back that missed 玥 said "not confirmed", and the text went in twice).

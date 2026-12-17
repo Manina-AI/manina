@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Skydive on Android: an icon Skydive tapped twice on the same picture is tapped once when the first tap opens an app:
+  the second waits until the app can show (0.6 s after the first) and is left out once it does, where it landed in
+  the app. Skydive is told that a drag down from the top edge opens the notifications, which it did once to scroll.
+
+- `manina run` checks the screen before opening the same app twice in a row or pressing Home a third
+  time under automatic planning. On our test phone a full-screen picture led to repeated launches.
+
 - Skydive on iPhone: a click Skydive sends while the pointer is still on its way to where it moved it is made once
   the pointer gets there. It was looked at only after the pointer's second or two of travel, taken as outdated, and
   left out: on our test iPhone 13 Pro, a task changed half-way to "open Calculator" stopped in Spotlight with the
@@ -12,6 +19,9 @@
 - `manina iphone pair` run by an agent also stops after 10 s, with the setting to turn on, when the iPhone was
   paired before and is not connected while this computer's Bluetooth is off or not allowed for Manina. It waited out
   the whole window (up to ten minutes) with nothing said.
+- `manina iphone pair --json` that ends without the phone mirroring answers `"status":"error"` with a code
+  (`bluetooth_permission`, `bluetooth_off`, `not_paired`, ...) and the words that say what to do, as the text does.
+  It answered `"status":"ok"` with nothing to read, so an agent took it as paired.
 - Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
   once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;
   and a new page that comes only after the tap still keeps what Skydive decided on the old one from being done on it.
@@ -34,6 +44,9 @@
 - `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
   text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
   mode. [Setup](README.md#skydive).
+
+- iPhone: after a tap on an icon that hides the pointer, the next tap can skip the trip back to the corner
+  when the mirrored picture confirms the new aim.
 
 - `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
   and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
