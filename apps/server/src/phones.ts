@@ -63,9 +63,9 @@ export class SeveralError extends Error {
   }
 }
 
-/** The phone cannot be used yet, and why, as a kind. */
+/** The phone cannot be used yet, and why, as a kind; `retryAfter`: seconds before asking again is worth it. */
 export class NotReadyError extends Error {
-  constructor(why: FailureCode, message: string) {
+  constructor(why: FailureCode, message: string, readonly retryAfter?: number) {
     super(message)
     coded(this, why, "phones.ready")
   }
@@ -137,10 +137,13 @@ export interface ToldFacts {
 export const GONE_MS = 45_000
 /**
  * A command that finds an iPhone's Bluetooth not connected again within this long of the last one that did waits
- * LINK_BACK_MS for it before it fails, in ms: a script or an agent that tries again at once is slowed to one failure
- * per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once.
+ * for it before it fails, in ms: LINK_BACK_MS the first time, twice as long each time after, up to
+ * ASKED_AGAIN_MAX_TIMES × LINK_BACK_MS (8, 16, 32 s). A script or an agent that tries again at once is slowed to
+ * one failure per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once, and
+ * each failure says how long the next call waits.
  */
 export const ASKED_AGAIN_MS = 60_000
+const ASKED_AGAIN_MAX_TIMES = 4
 /**
  * How long after an iPhone is first held (the server started, or a command started it) its Bluetooth link is waited
  * for before it has come up once, in ms. The phone links by itself within seconds of the helper starting (1.5–2 s on
@@ -740,14 +743,25 @@ export class Phones {
   /** How long a command waits for a link that just dropped: LINK_BACK_MS, shorter in tests. */
   linkBackMs = LINK_BACK_MS
 
-  /** When a command last found each iPhone, by name, not connected over Bluetooth. */
-  private notConnected = new Map<string, number>()
+  /** When a command last found each iPhone, by name, not connected over Bluetooth, and how many did so in a row. */
+  private notConnected = new Map<string, { at: number; times: number }>()
+
+  /** How long a command waits for Bluetooth after `times` commands in a row found it not connected, in ms. */
+  private backoff(times: number): number {
+    return this.linkBackMs * Math.min(ASKED_AGAIN_MAX_TIMES, 2 ** (times - 1))
+  }
+
+  /** The last failures in a row, when the last was within ASKED_AGAIN_MS. */
+  private lastNotConnected(name: string): { at: number; times: number } | undefined {
+    const last = this.notConnected.get(name)
+    return last && Date.now() - last.at < ASKED_AGAIN_MS ? last : undefined
+  }
 
   /** Bluetooth not connected, asked again soon after the last command that found so: waited for (ASKED_AGAIN_MS). */
   private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
-    const last = this.notConnected.get(name)
-    if (status.keyboard || !status.paired || status.bluetooth !== "powered on" || last === undefined || Date.now() - last >= ASKED_AGAIN_MS) return status
-    for (const until = Date.now() + this.linkBackMs; !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    const last = this.lastNotConnected(name)
+    if (status.keyboard || !status.paired || status.bluetooth !== "powered on" || !last) return status
+    for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
 
@@ -755,12 +769,16 @@ export class Phones {
     const named = this.named(name)
     const phone = this.hold(named)
     const status = await this.askedAgain(named, phone, await this.linksBack(named, phone))
+    const times = (this.lastNotConnected(named)?.times ?? 0) + 1
     if (status.keyboard) this.notConnected.delete(named)
-    else this.notConnected.set(named, Date.now())
+    else this.notConnected.set(named, { at: Date.now(), times })
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
     if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair))
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
-    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). This needs the person: they unlock the iPhone near ${THIS_COMPUTER} and it links again by itself. Trying again before that fails the same way: ask them, then check with \`manina iphone status\``)
+    if (!status.keyboard) {
+      const wait = Math.round(this.backoff(times) / 1000)
+      throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
+    }
     if (!status.mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.

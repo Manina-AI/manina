@@ -46,7 +46,17 @@ Hermes Agent, as a plugin with the MCP server and the [skill](agents.md) togethe
 hermes plugins install Manina-AI/manina/integrations/hermes --enable
 ```
 
-Cursor, in `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project), and any client that takes the same JSON:
+Claude Code, as a plugin with the [skill](agents.md) and this server together ([claude-plugin.md](claude-plugin.md)):
+`/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai`.
+
+Cursor, with one click on this link: it opens Cursor, which prompts to install the server below (Cursor's
+documentation says so; checked here only as far as Cursor opening on the link):
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D)
+
+The link is Cursor's install link (`cursor://anysphere.cursor-deeplink/mcp/install?name=manina&config=…`, read in
+Cursor's documentation on 2026-12-17), where `config` is `{"command":"manina","args":["mcp"]}` in base64. Or by
+hand, in `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project), and any client that takes the same JSON:
 
 ```json
 {
