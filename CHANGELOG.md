@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- First steps say what comes next: with no phone yet and adb not installed, a task says to run `manina android
+  setup` for an Android phone, instead of only to plug one in with USB debugging on; no iPhone paired says what
+  `manina iphone pair` will ask on the iPhone (Settings > Bluetooth, then Screen Mirroring, about a minute); not
+  mirroring says where on the iPhone to choose the receiver, on the same Wi-Fi, and that `manina doctor` says why
+  when it is not listed.
 - `find --tap` and MCP `find_tap` read the screen as soon as it settles on phones with a live picture, saving
   part of the 800 ms wait after a tap.
 - MCP: with several phones connected, a tool call that names no `phone` no longer goes to the Android phone. It goes

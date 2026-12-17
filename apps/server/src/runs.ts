@@ -6,7 +6,7 @@ import {
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
 import { stepWords } from "./logfile.ts"
-import { isAny, NotReadyError } from "./phones.ts"
+import { isAny, NotReadyError, notPaired } from "./phones.ts"
 
 /** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
 export interface Origin {
@@ -194,7 +194,7 @@ export class Runs {
         why.push(`${phone}: ${(error as Error).message}`)
       }
     }
-    if (!offered.length) throw new NotReadyError("not_paired", "no iPhone has paired with this computer: run `manina iphone pair`")
+    if (!offered.length) throw new NotReadyError("not_paired", notPaired())
     throw coded(new Error(`no iPhone is free for iphone:any: ${why.join("; ")}. Wait for one (\`manina runs\`), or name one with --phone`), busy ? "busy" : "no_phone", "run.start")
   }
 
