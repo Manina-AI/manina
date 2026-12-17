@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { InvalidAnswerError, decide, trustedDone, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision } from "./act.ts"
-import { appFromGoal, appFromStep, namedApp, textFromStep, typedText } from "./apps.ts"
+import { appFromGoal, appFromStep, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -452,6 +452,22 @@ export function keypadKey(step: string): boolean {
 /** A key named by its word: equals, plus, 等于. */
 const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|division|percent|backspace|delete|decimal(?: point)?|clear|等于?|加|减|乘|除|删除|退格|清除|小数点)$/i
 
+/** A line that taps one thing by its name and does nothing else ("Tap 7", `Tap "Wi-Fi"`, 点"确定"). */
+const TAP_LINE = /^(?:\d+[.)、]\s*)?(?:tap|click|press|select|choose|点击?|轻点|按|选择?)/i
+/** Words that make a line more than one tap, or one that cannot be taken back (sends, pays, deletes, posts). */
+const MORE_THAN_A_TAP = /\b(?:and|then|type|enter|swipe|scroll|hold|drag|send|post|publish|pay|buy|order|delete|remove)\b|并|然后|再|输入|滑|长按|拖|发送|发布|发表|支付|付款|购买|下单|删除/i
+/** Whether a plan line is only a tap of what it names, none that cannot be taken back: the kind found ahead (`lookAhead`). */
+export function plainTap(line: string): boolean {
+  const text = line.normalize("NFKC").trim()
+  return TAP_LINE.test(text) && !MORE_THAN_A_TAP.test(text) && !irreversibleTap(text) && !keyLine(text) && !HOME_LINE.test(text) && !typedText(text) && !appFromStep(text) && !gestureOf(text) && !noOpStep(text)
+}
+/**
+ * The plan lines after a tap whose targets are found at once on the screen it was tapped on, at most (the API takes
+ * 16 calls at a time on one socket): each is then tapped without the actor's call, while the screen stays as a key's
+ * press leaves it (see `lookAhead`).
+ */
+const AHEAD = 15
+
 export function noOpStep(step: string): boolean {
   const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
   return NO_OP.test(text) && !THEN.test(text)
@@ -550,6 +566,16 @@ export function keysApart(plan: Tagged): Tagged {
     risks: Object.freeze(at.map((i) => plan.risks[i])),
   })
 }
+
+/** Keep each remaining line together with its original wording and risk tag. */
+function afterLine(shown: Tagged, start: number): Tagged {
+  return Object.freeze({
+    plan: formatPlan(planLines(shown.plan).slice(start)),
+    written: Object.freeze(shown.written.slice(start)),
+    risks: Object.freeze(shown.risks.slice(start)),
+  })
+}
+
 /** A step that taps the keyboard's key that searches, goes or makes a new line (not one that sends, which is asked about first, nor one that hides the keyboard). */
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
@@ -658,7 +684,7 @@ type Failure = { code: FailureCode; stage: Stage; errorClass?: ErrorClass; statu
  * type. The run ends there (on the real phone, with 抖音 not installed, the next plan opened TikTok, liked a video
  * there and the run ended done; with an emoji in the text, the same step was written again).
  */
-const NO_WAY = /shows no app named|keyboard cannot type/
+const NO_WAY = /shows no app named|is not on the phone|keyboard cannot type/
 const couldNot = (error: unknown): Failure => describeFailure(error, { code: "phone_couldnt", stage: "run.decide" })
 
 /** What ended a run that ends with nothing more to say. */
@@ -848,13 +874,15 @@ class Loop {
    * A plan with the same key twice (the keys of a sum on a calculator, four of them "+"; see KEY): its steps
    * are done in order, one at a time. The actor is shown only the step that is due, `at` (0 the first), and its
    * history from when that step became due; the step after it is due once something was done for this one
-   * (`acted`) and the screen changed. The actor cannot tell such steps apart to choose among them: on the real
+   * (`acted`) and the screen changed, except for a clear key. The actor cannot tell such steps apart: on the real
    * phone, shown twelve keys, it tapped "2", "+", "3", then "5" with no "+", went back to the "3" and the "2", and
    * tapped those two in turn until max_steps; shown the plan from the step it had reached, it left every "+" out.
    */
   private due: { plan?: Tagged; at: number; acted: boolean } = { at: 0, acted: false }
   /** This step found every step of such a plan done, with no word of the actor's. */
   private dueDone = false
+  /** The check made when the first plan only opened the app just opened found the goal done: the run ends done. */
+  private openDone = false
   /** Checks asked because the executor said done (MAX_DONE_CHECKS). */
   private doneChecks = 0
   /** The planner was asked once what the app holds from before (see step). */
@@ -886,6 +914,10 @@ class Loop {
   private pressed = 0
   private pressedAt?: { x: number; y: number }
   private confidence?: number
+  /** The line the step taps, in the plan it was shown, and whether the tap before it left the page as it was. */
+  private tapLine?: { shown: Tagged; at: number; stayed: boolean }
+  /** The places of the plan's next lines, found on the screen `shot` while the tap before them was made (`lookAhead`). */
+  private ahead?: { plan: Tagged; shot: Shot; next: number; found: Promise<{ x: number; y: number } | undefined>[] }
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
     // Every action on the phone is timed.
@@ -989,6 +1021,8 @@ class Loop {
     try {
       const started = Date.now()
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
+      // The sign-in and the connection to the model made ready while the phone goes Home.
+      this.brain.actor.warm?.()
       await this.fromHome()
       const ready = await this.calibrated()
       for (let n = 1; ready; n++) {
@@ -1322,7 +1356,7 @@ class Loop {
 
   /**
    * Whether `shown` is a plan done in order (see `due`), and the step of it that is due now: the first of a plan not
-   * seen before; the one after, when something was done for the step that was due and the screen changed.
+   * seen before; the one after, when the action changed the screen or cleared an empty display.
    */
   private dueIn(shown: Tagged): boolean {
     const all = planLines(shown.plan)
@@ -1345,17 +1379,77 @@ class Loop {
     // Or every line after the one that opens the app is a key, none twice ("12 × 34": left to the actor, it tapped
     // "×" before the "2" on the real phone, each time, and the sum was done twice over).
     const keys = all.filter((line) => !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(line))
-    const ordered = all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || (keys.length >= 3 && keys.every((line) => KEY.test(line)))
+    const keypad = keys.length >= 3 && keys.every((line) => KEY.test(line))
+    const ordered = all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || keypad
+    // An empty calculator stays empty when cleared. Waiting for a change here taps AC until the run gives up.
+    const cleared = keypad && this.previous === "tap" && /^(?:tap|press|click|hit|点击?|按)\s*["“「']?(?:AC|C)["”」']?$/i.test(all[this.due.at] ?? "")
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
       this.backward = 0
-    } else if (ordered && this.due.acted && this.changed) {
+    } else if (ordered && this.due.acted && (this.changed || cleared)) {
       this.due.at++
       this.actorFrom = this.history.length
     }
     this.due.acted = false
     return ordered
+  }
+
+  /**
+   * About to tap for a line that only taps (`plainTap`), on a screen a tap leaves as it was (a keypad's key, or one
+   * whose last tap left the page as it was): the plan's next such lines, each another target, are found on this same
+   * screen at once, while this tap is made. Each is tapped where it was found instead of asking the actor for it
+   * (`fromAhead`), so long as the screen stays as a tap there leaves it. A line that is not only a tap, or one that
+   * sends, pays, deletes or posts, ends them.
+   */
+  private lookAhead(shot: Shot): void {
+    const from = this.tapLine
+    // A tap of the lines found ahead: the ones after it are found already.
+    if (from && this.ahead?.plan === from.shown && this.ahead.next === from.at + 1) return
+    this.ahead = undefined
+    if (!from || from.at < 0) return
+    const lines = planLines(from.shown.plan)
+    const line = lines[from.at] ?? ""
+    if (!plainTap(line) || (!keypadKey(line) && !from.stayed)) return
+    const name = (text: string) => text.replace(/^\d+[.)、]\s*/, "").trim().toLowerCase()
+    const names = new Set([name(line)])
+    const found: Promise<{ x: number; y: number } | undefined>[] = []
+    for (let i = from.at + 1; i < lines.length && found.length < AHEAD; i++) {
+      const next = lines[i]!
+      if (!plainTap(next) || from.shown.risks[i] || names.has(name(next))) break
+      names.add(name(next))
+      this.tally.lookup()
+      const located = this.brain.actor.locate({ shot, text: next, runId: this.result.id, signal: this.o.signal }).then(
+        (got) => {
+          this.tally.answered(got)
+          return got.on_screen && got.present_prob >= 0.5 ? got.point : undefined
+        },
+        () => undefined,
+      )
+      found.push(located)
+    }
+    if (found.length > 0) this.ahead = { plan: from.shown, shot, next: from.at + 1, found }
+  }
+
+  /**
+   * The answer for this step found ahead (`lookAhead`): the line due is the next one found, the tap before changed
+   * the screen as a key's press does (not another page, nor a sheet over it), and its target was found. Else none,
+   * and none for the lines after it: the actor is asked.
+   */
+  private async fromAhead(shown: Tagged, ordered: boolean, shot: Shot): Promise<ActResult | undefined> {
+    const ahead = this.ahead
+    this.ahead = undefined
+    if (!ahead || ahead.plan !== shown || !this.last || this.previous !== "tap") return undefined
+    if ((ordered ? this.due.at : this.chosen) !== ahead.next) return undefined
+    if (!this.changed || screenMoved(this.last, shot) > SAME_PAGE || screenMoved(ahead.shot, shot) > OTHER_PAGE) return undefined
+    const point = await ahead.found[0]
+    if (!point) return undefined
+    if (ahead.found.length > 1) this.ahead = { ...ahead, next: ahead.next + 1, found: ahead.found.slice(1) }
+    const line = planLines(shown.plan)[ahead.next] ?? ""
+    this.note(`found ahead, on the screen of the tap before: ${line}`)
+    const x = (point.x * shot.width) / ahead.shot.width
+    const y = (point.y * shot.height) / ahead.shot.height
+    return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
   }
 
   private async step(n: number): Promise<boolean> {
@@ -1433,7 +1527,9 @@ class Loop {
       // Once for a step of the plan: a scroll that moves the page also lets the next tap count as new, so a button at the
       // bottom that does nothing visible (Safari's reload on an error page) was scrolled for at every other step, and the
       // run went round reload and scroll until it was handed back (on our test phone, 43 steps).
-      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !keypadKey(this.forLine) && !this.coveredFor.has(this.forLine))
+      // Search can be a tab or the keyboard button. Neither moves when the page scrolls.
+      const fixed = keypadKey(this.forLine) || keyLine(this.forLine) || /^(?:tap |click |点击?\s*)["“「']?(?:search|搜索)["”」']?[.。]?$/i.test(this.forLine)
+      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !fixed && !this.coveredFor.has(this.forLine))
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1486,6 +1582,22 @@ class Loop {
       // No plan (the planner is out or failed): the goal as it was given is the plan, as with no planner.
       this.plan = first ?? untagged(formatPlan([this.o.goal]))
       this.emit({ type: "plan", plan: this.plan.plan, why: first ? "written from the app's screen" : "no plan was written: the goal is the plan" })
+      // A plan that only opens the app just opened (the planner answered "Open Settings" with Settings in front, or
+      // "打开 Photos" for the 相册 just opened): opening it again changes nothing, and on Android
+      // the other name was not found and the run ended as needs. The screen is checked against the goal instead.
+      const lines = first ? planLines(first.plan) : []
+      if (this.lastOpen && lines.length > 0 && lines.every((each) => sameApp(appFromStep(each) || namedApp(each), this.lastOpen))) {
+        const checked = await this.check(shot, "reopen", `the plan only opens ${this.lastOpen}, which is open: checking the screen against the goal`)
+        this.openDone = checked === "done"
+      }
+    }
+    // Once a tap opens search, show the actor the query to type next. With the field still in the plan it
+    // can keep tapping the field even after the keyboard appears. Leave the choice of action to the actor.
+    if (!this.own && this.previous === "tap" && this.changed && this.due.plan === this.plan &&
+        /^(?:tap|click|点击?|轻点).*(?:search.*(?:field|bar|box)|搜索框|搜索栏)/i.test(this.forLine)) {
+      const lines = planLines(this.plan.plan)
+      const next = lines.indexOf(this.forLine) + 1
+      if (next > 0 && next === lines.lastIndexOf(this.forLine) + 1 && typedText(lines[next] ?? "")) this.plan = afterLine(this.plan, next)
     }
     let shown = this.plan
     let ordered = this.dueIn(shown)
@@ -1514,7 +1626,9 @@ class Loop {
     const modelStarted = Date.now()
     // Every step of a plan done in order is done: the actor has nothing to choose, and it is as if it said done.
     this.dueDone = ordered && !left
-    if (this.dueDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    const found = this.dueDone || this.openDone ? undefined : await this.fromAhead(shown, ordered, shot)
+    if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    else if (found) answer = found
     else try {
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
       // recorded: that very object, whoever made it and whenever.
@@ -1571,7 +1685,7 @@ class Loop {
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
-    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(planMs > 0 ? { plan_ms: planMs } : {}) }
+    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(answer.latencyMs > 0 ? { act_server_ms: Math.round(answer.latencyMs) } : {}), ...(planMs > 0 ? { plan_ms: planMs } : {}) }
     this.phase = "phone"
     // The text of "other" is the model's own description of that choice ("Something the plan does not cover."), no line of the plan.
     if (answer.stepText && answer.step !== "other") step.text = answer.stepText
@@ -1705,7 +1819,8 @@ class Loop {
     const pressing = this.pressed > PRESSED
     this.kind = decision.kind === "key" ? "type" : decision.kind // counted with typing
     this.confidence = answer.confidence ?? undefined
-    this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
+    // A new plan can replace a swipe with a tap at the same step number.
+    this.streak = answer.step && answer.step === this.planStep && line === this.forLine ? this.streak + 1 : 1
     this.attempts = this.streak
     this.planStep = answer.step
     // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
@@ -1732,7 +1847,9 @@ class Loop {
     // The last of the person's own steps, a tap that changed the screen, chosen again for the page it opened: the step
     // is done, and a button of the same name on the next page is another step (on our test iPhone, a plan of the one line "Tap
     // Next" tapped Next in a video editor, then Next on the caption page, which opened the sheet to publish).
-    const lastAgain = this.own && !ordered && decision.kind === "tap" && no >= lines.length && this.lastStep?.plan === shown.plan && this.lastStep.acted + 1 === this.acted && this.changed
+    // Starting a timer leaves another play button below the countdown. Check before starting a second timer.
+    const startsTimer = /\btimers?\b|倒计时|计时器/i.test(this.goal) && /\b(?:start|play)\b|开始|启动|播放/i.test(line)
+    const lastAgain = (this.own || startsTimer) && !ordered && decision.kind === "tap" && no >= lines.length && this.lastStep?.plan === shown.plan && this.lastStep.acted + 1 === this.acted && this.changed
     this.lastStep = decision.kind === "tap" && no >= lines.length ? { plan: shown.plan, acted: this.acted } : undefined
     const dead = this.deadEnd
     const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
@@ -1756,9 +1873,9 @@ class Loop {
       this.gesturedLine = { plan: shown.plan, no }
       // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
       // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
-      const rest = this.own || shown !== this.plan || at < 0 ? [] : lines.slice(at + 1)
-      if (rest.length) this.plan = Object.freeze({ plan: formatPlan(rest), written: Object.freeze(shown.written.slice(at + 1)), risks: Object.freeze(shown.risks.slice(at + 1)) })
+      if (!this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
     }
+    this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
@@ -2077,7 +2194,7 @@ class Loop {
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
   /**
-   * The last of the person's own steps, tapped, chosen again on the page it opened: the screen is checked against the
+   * The last step, tapped and chosen again on the page it opened: the screen is checked against the
    * goal. Found not done, it is looked at once more, after a moment, and checked again: the page the tap opened may
    * still have been coming up (on our test iPhone 15, Instagram's Home tab: the check said no to the Home feed in 2 of
    * 5 runs). Done ends the run; anything else is handed back, the step not done again.
@@ -2324,6 +2441,12 @@ class Loop {
    * and its tag in that plan. False when the run ends here.
    */
   private async act(d: Decision, answer: ActResult, shot: Shot, step: Step, line: string, tag: { written: string; risk?: Risk }): Promise<boolean> {
+    if (d.kind === "done" && this.openDone) {
+      // The planner checked this very screen and found the goal done.
+      step.checked = true
+      this.end("done", this.answer ?? "done")
+      return false
+    }
     if (d.kind === "done") {
       // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
       // the planner not asked (on our test phone, two of every three planner calls were this check).
@@ -2373,7 +2496,8 @@ class Loop {
     // that the actor does not take for it (on the real phone, TikTok on its photo picker: opened six times, to
     // the step limit). Once a run the planner is told so, and writes the way on from this screen.
     // The name it was opened by may be the planner's (an app Manina has no list of): the step's text names it.
-    const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? this.lastOpen === app : d.kind === "open" && text.toLowerCase().includes(this.lastOpen.toLowerCase()))
+    // By any name it goes by: 相册 opened and "打开 Photos" asked for is the same app.
+    const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? sameApp(this.lastOpen, app) : d.kind === "open" && (text.toLowerCase().includes(this.lastOpen.toLowerCase()) || sameApp(namedApp(text), this.lastOpen)))
     if (app && d.kind !== "type" && !reopened) d = { kind: "open" }
     if (reopened && d.kind === "open" && this.auto && !this.toldOpen) {
       this.toldOpen = true
@@ -2545,6 +2669,12 @@ class Loop {
       if (kind === "open") {
         this.lastOpen = value
         this.openedAt = this.acted
+        // When the whole first plan was to open this app, ask for the rest from its screen. Asking the actor
+        // about the completed line first used a whole extra turn on our test phone.
+        if (this.acted === 1 && this.auto && this.brain.planner?.plansSeeing) {
+          const lines = planLines(this.plan.plan)
+          if (lines.length === 1 && sameApp(appFromStep(lines[0]!) || namedApp(lines[0]!), value)) this.opensFirst = value
+        }
       }
       return true
     }
@@ -2579,6 +2709,7 @@ class Loop {
           return false
         }
         const before = this.device.aim?.corrections ?? 0
+        this.lookAhead(shot)
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
         const moved = (this.device.aim?.corrections ?? 0) - before
         if (moved > 0) {
