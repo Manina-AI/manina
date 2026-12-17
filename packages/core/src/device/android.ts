@@ -406,9 +406,14 @@ class Android implements Device {
     await this.input(["swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
   }
 
+  /**
+   * Without a stream (on our Android 6 test phone, which has no `input draganddrop` either): `input swipe` from one
+   * place to the other, as slow as the hold and the move take, so that what it presses comes along (a time wheel's
+   * column, an icon) rather than being flung.
+   */
   async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal) {
     if (await this.gesture(moveSteps(x, y, toX, toY, 400, hold), signal)) return
-    throw new UnsupportedError()
+    await this.input(["swipe", ...[x, y, toX, toY].map((v) => String(Math.round(v))), String(hold + 400)], signal)
   }
 
   async swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
