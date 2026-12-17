@@ -2037,7 +2037,7 @@ export class IPhone implements Device {
       doubleTap: (x, y) => this.doubleTap(x, y),
       hover: (x, y, signal) => this.hover(x, y, signal),
       chord: (combo) => this.chord(combo),
-      stroke: (path, hold, duration, signal, carry) => this.stroke(path, hold, duration, signal, carry),
+      stroke: (path, hold, duration, signal, carry) => this.stroke(path, hold, duration, signal, carry, true),
       switcher: () => this.switcher(),
     }
   }
@@ -2076,14 +2076,21 @@ export class IPhone implements Device {
 
   /**
    * The pointer to the first place of `path` (pixels of the frame now), the button down for `hold` ms, the pointer
-   * moved through the other places in `duration` ms, and the button let go. The start is aimed without a look at
-   * the picture unless `carry` (a thing pressed there is to come along): a swipe's content moves wherever it starts.
+   * moved through the other places in at least `duration` ms, then released. Only a drag (`carry`) needs the
+   * start checked against the picture. A swipe moves the page wherever it starts.
    */
-  async stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false): Promise<void> {
+  async stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false, settle = false): Promise<void> {
     const [start] = path
     if (!start || path.length < 2) throw new InputError("a stroke goes through two places or more")
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
     const [, across, down] = this.travel()
+    // Skydive scrolls by both swiping and dragging. The run loop already sets its own pace.
+    // Match the 10-unit reports used to calibrate pointer travel and the local scroll pace (70 ms per 4%
+    // of the screen). Larger reports accelerate the pointer even at the slower pace.
+    const end = path.at(-1)!
+    const dy = Math.abs(end[1] - start[1])
+    const scroll = settle && dy > Math.abs(end[0] - start[0])
+    if (scroll) duration = Math.max(duration, 200 + (1750 * dy) / height)
     const nodes = path.map(([x, y]) => [Math.round(((x - start[0]) * across) / width), Math.round(((y - start[1]) * down) / height)] as const)
     let length = 0
     for (let i = 1; i < nodes.length; i++) length += Math.hypot(nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1])
@@ -2098,19 +2105,23 @@ export class IPhone implements Device {
       for (let i = 1; i < nodes.length; i++) {
         const [dx, dy] = [nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1]]
         const dist = Math.hypot(dx, dy)
-        const steps = Math.max(1, Math.ceil(dist / 26))
+        const steps = Math.max(1, Math.ceil(dist / (scroll ? 10 : 26)))
         let [px, py] = [0, 0]
         for (let j = 1; j <= steps; j++) {
           signal?.throwIfAborted()
           const [x, y] = [Math.round((dx * j) / steps), Math.round((dy * j) / steps)]
-          if (x !== px || y !== py) await this.input(`move ${x - px} ${y - py} 40`)
+          const at = gone + (dist * j) / steps
+          // iOS can still fling on a paused release. Slow the last few reports as well.
+          const brake = scroll && length - at < 25
+          if (x !== px || y !== py) await this.input(`move ${x - px} ${y - py} ${brake ? 1 : 40}`)
           ;[px, py] = [x, y]
-          const wait = began + ((gone + (dist * j) / steps) * duration) / length - performance.now()
+          const wait = began + (at * duration) / length - performance.now()
           if (wait > 1) await Bun.sleep(wait)
         }
         gone += dist
       }
-      if (carry) await Bun.sleep(90)
+      if (scroll) await Bun.sleep(180)
+      else if (carry) await Bun.sleep(90)
     } finally {
       await this.input("release")
     }

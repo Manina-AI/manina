@@ -4,6 +4,7 @@ import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
+import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
 import { codeOf, coded } from "../src/stats.ts"
 
@@ -20,6 +21,25 @@ test("a move adds up to what was asked, in steps", async () => {
   calls.length = 0
   await pointer.run("move", "5 -1 3")
   expect(calls.map(([, d]) => [signed(d[1]!), signed(d[2]!)])).toEqual([[3, -1], [2, 0]])
+})
+
+test.each([false, true])("vertical Skydive strokes on iPhone stop before release (drag: %s)", async (drag) => {
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const moves: number[] = []
+  let released = 0
+  Object.assign(phone, {
+    frame: async () => png(200, 400),
+    travel: () => [0, 500, 1000],
+    point: async () => {},
+    input: async (command: string) => {
+      if (command.startsWith("move ")) moves.push(performance.now())
+      if (command === "release") released = performance.now()
+    },
+  })
+  await phone.unaided().stroke!([[100, 240], [100, 160]], 22, 131, undefined, drag)
+  expect(moves).toHaveLength(20)
+  expect(moves.at(-1)! - moves[0]!).toBeGreaterThan(400)
+  expect(released - moves.at(-1)!).toBeGreaterThanOrEqual(175)
 })
 
 test("a press is released, keys are pressed and let go", async () => {

@@ -95,8 +95,8 @@ What a command comes to on the phone:
 |---|---|---|
 | click, double click | the pointer brought to the place and clicked ([cli.md](cli.md#how-the-iphone-is-driven)) | a tap |
 | right click, long press, a press held still | a long press | a long press |
-| press, move, release | the button held along the path | a finger along the path's ends |
-| scroll, swipe | a swipe, from where the pointer was put | a swipe |
+| press, move, release | the button held along the path, stopping before release on vertical drags | a finger along the path's ends |
+| scroll, swipe | a swipe from the pointer, with slower travel and a stop before release for vertical swipes | a swipe |
 | type | typed as `manina type` types it (Chinese through Pinyin) | as `manina type` |
 | Enter, Backspace; Esc, Tab, arrows, shortcuts (Cmd+C) | the Bluetooth keyboard's keys | Enter and Backspace; Esc is Back; the rest left out |
 | Cmd+Space | Home, then Spotlight there (iOS 26 opens it on the Home Screen only); when that shows no change, a pull down on the Home Screen | Home |
