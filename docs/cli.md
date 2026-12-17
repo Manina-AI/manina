@@ -468,6 +468,12 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   is written on the Home Screen, so what the app still holds from before is seen only then: it is kept when the goal
   goes on from it ("multiply that by 2"), and cleared first only when it would spoil the result (an unfinished sum
   under a new calculation).
+- Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
+  that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
+  it was, the run sends the model one locate for each such line after it, all at once on that same screen, while the
+  tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
+  screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
+  as it is.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
