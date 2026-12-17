@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina iphone pair` run by an agent (no terminal, or `--json`) stops after 10 s when this computer's Bluetooth
+  is off or not allowed for Manina, and says what the person has to do, instead of waiting out the three-minute window
+  that only the person can make work, which an agent would then run again.
+
 - iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
   where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
   measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
