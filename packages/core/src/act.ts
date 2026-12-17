@@ -72,6 +72,8 @@ export interface ActResult {
   /** ASK_CONFIRM: what the step would confirm, and the model's words for it. */
   confirmKind?: ConfirmKind
   confirmReason?: string
+  /** The beta model's one line of thinking before this answer, on the steps it thinks on (MANINA_ACT_MODEL=beta). */
+  think?: string
 }
 
 export type ConfirmKind = "payment" | "send" | "delete" | "auth"
@@ -123,6 +125,7 @@ export function readAct(body: string | object): ActResult {
     ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
     ...(gesture ? { gesture } : {}),
     ...(v2 ? { v2 } : {}),
+    ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
     ...v2Fields(r),
   }
 }
@@ -146,6 +149,29 @@ function v2Fields(r: any): Partial<ActResult> {
   if (typeof r.confirm_kind === "string" && CONFIRM_KINDS.has(r.confirm_kind.toLowerCase())) out.confirmKind = r.confirm_kind.toLowerCase() as ConfirmKind
   if (typeof r.confirm_reason === "string" && r.confirm_reason.trim()) out.confirmReason = r.confirm_reason.trim()
   return out
+}
+
+/**
+ * A test switch for Manina's beta model, which answers on routes of its own: MANINA_ACT_MODEL=beta asks it with the
+ * plan as before, MANINA_ACT_MODEL=beta-goal with no plan at all (the model plans for itself, no first plan is
+ * written). Unset, every call goes exactly as it went.
+ */
+export function actModel(): "beta" | "beta-goal" | undefined {
+  const model = process.env.MANINA_ACT_MODEL
+  return model === "beta" || model === "beta-goal" ? model : undefined
+}
+
+/**
+ * The beta's answer made one this client reads: an op it has no way to make (NOTE, or one it does not know) is a
+ * WAIT, which hands back as the model being unsure, instead of an answer that cannot be read; a FLICK is a swipe.
+ */
+export function fromBeta(r: any): any {
+  if (!r || typeof r.op !== "string") return r
+  const op = r.op.toUpperCase()
+  const flick = /^FLICK(?:_(UP|DOWN|LEFT|RIGHT))?$/.exec(op)
+  if (flick?.[1]) return { ...r, op: "SWIPE_" + flick[1] }
+  if (OPS.has(op) || GESTURE_OPS[op]) return op === r.op ? r : { ...r, op }
+  return { ...r, op: "WAIT", op_prob: 0, step: r.step || "step 1" }
 }
 
 /**

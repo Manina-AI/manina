@@ -36,6 +36,8 @@ export interface Step {
   replan_ms?: number
   /** Of the planner's time in this step, what its server says it spent itself, when it says so. */
   planner_server_ms?: number
+  /** The beta model's one line of thinking for this step, when it thought (MANINA_ACT_MODEL=beta). */
+  think?: string
   /** "you" when the person did it. */
   by?: string
   value?: string

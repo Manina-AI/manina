@@ -2,7 +2,7 @@
 // phone can make it, and given to the planner where it cannot.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { decide, DRAG_DWELL_MS, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { decide, DRAG_DWELL_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
@@ -185,4 +185,11 @@ test("a short goal is planned by the planner unless MANINA_ACT_PLAN=1 asks Manin
     process.env.MANINA_ACT_PLAN = "1"
   }
   expect(simpleGoal("Turn on dark mode.")).toBe(true)
+})
+
+test("the beta model's answer with an op this client cannot make hands back instead of failing", () => {
+  const note = readAct(fromBeta({ op: "NOTE", op_prob: 0.9, step: "step 2", note: "price is 4.99", think: "Step 2/3" }))
+  expect(decide(note)).toEqual({ kind: "handback", reason: "unsure" })
+  expect(note.think).toBe("Step 2/3")
+  expect(readAct(fromBeta({ op: "FLICK_UP", op_prob: 0.9, step: "step 1" })).op).toBe("SWIPE_UP")
 })

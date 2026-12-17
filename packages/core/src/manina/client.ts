@@ -1,5 +1,5 @@
 import type { Intent } from "@manina/contracts"
-import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
+import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { keep } from "../calls.ts"
@@ -319,11 +319,13 @@ export class Client {
    * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false): Promise<ActResult> {
-    const body = { image, goal, plan: plan || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
+    const model = actModel()
+    // The beta model with no plan (MANINA_ACT_MODEL=beta-goal) plans for itself: whatever plan a check wrote since is not sent.
+    const body = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text: string
     try {
-      text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+      text = await this.call("POST", model ? "/api/playground/act/beta" : "/api/playground/act", body, 15_000, signal)
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
       throw error
@@ -337,7 +339,7 @@ export class Client {
     const said = () => (out ?? {}) as { id?: unknown; balanceMicroUsd?: unknown; freeCreditMicroUsd?: unknown }
     let answer: ActResult
     try {
-      answer = readAct(out === undefined || typeof out === "string" ? {} : (out as object))
+      answer = readAct(out === undefined || typeof out === "string" ? {} : model ? fromBeta(out) : (out as object))
     } catch (error) {
       keep(error, said)
       throw error
