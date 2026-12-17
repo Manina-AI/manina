@@ -181,6 +181,9 @@ Then start a new Claude Code or Codex session and ask, “Open Settings on my iP
 
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
 
+In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
+agents in parallel worktrees: setup for each, and how agents share phones, in [Use Manina in your ADE](docs/ade.md).
+
 <details>
 <summary>Or add it as a Claude Code plugin</summary>
 
