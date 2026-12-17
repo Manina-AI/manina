@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Skydive on Android: an icon Skydive tapped twice on the same picture is tapped once when the first tap opens an app:
+  the second waits until the app can show (0.6 s after the first) and is left out once it does, where it landed in
+  the app. Skydive is told that a drag down from the top edge opens the notifications, which it did once to scroll.
+
 - `manina run` checks the screen before opening the same app twice in a row or pressing Home a third
   time under automatic planning. On our test phone a full-screen picture led to repeated launches.
 
