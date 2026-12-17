@@ -197,7 +197,7 @@ export const TOOLS: Tool[] = [
   {
     name: "drag",
     title: "Drag from one point to another",
-    description: `iPhone only (on Android it fails and does nothing): press at x, y, hold, move to to_x, to_y and let go. ${RECT} Use it to move one thing (a slider, a list row, an app icon, a floating button); to scroll the content use swipe. Returns \`ok PHONE\`.`,
+    description: `Press at x, y, hold, move to to_x, to_y and let go (on an Android phone with no live picture of its own, a slow swipe from one to the other). ${RECT} Use it to move one thing (a slider, a list row, an app icon, a floating button); to scroll the content use swipe. Returns \`ok PHONE\`.`,
     inputSchema: schema({
       ...XY,
       to_x: { type: "integer", minimum: 0, description: "Where to let go: pixels from the left edge of the last screen picture." },
