@@ -373,12 +373,13 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const usage = 'manina find "WHAT" [--tap] [--phone P]'
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
-  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone") })
+  const settle = a.flag("tap") && (out.aside || out.waitAfterTap)
+  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone"), ...(settle ? { settle } : {}) })
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: hit.tapped === true })
-  const { tapped, ...data } = hit
+  const { tapped, settled, ...data } = hit
   // After a tap, the screen's text comes with the answer: no `screen` is needed to see what the tap opened.
   const after = tapped && out.aside
-  if (after) await Bun.sleep(800) // the tapped control's page to come
+  if (tapped && settle && !settled) await Bun.sleep(800) // older server or a phone without a stream
   const screen = after ? await screenNow(api, a.value("phone")) : undefined
   // Not found: found again through the model, by other words, not tapped at a place read off a picture.
   const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, a.value("phone")))}` : ""

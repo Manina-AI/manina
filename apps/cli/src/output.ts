@@ -36,6 +36,8 @@ export class Output {
    * model. The MCP server says both itself, in its tools' words, and reads the screen once after all of find_tap's taps.
    */
   aside = true
+  /** MCP reads the screen itself after the last tap of find_tap. */
+  waitAfterTap = false
 
   constructor(readonly json: boolean) {}
 
