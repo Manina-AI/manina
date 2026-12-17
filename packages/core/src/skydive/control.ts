@@ -88,6 +88,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
   let hovering: Promise<void> | undefined
   /** When Skydive began checking an action for safety, while it does: the session waits for it, a minute at most. */
   let checking: number | undefined
+  let afterCheck = false
+  let request = options.text.trim()
 
   const safe = () => {
     if (signal.aborted) throw new Stopped()
@@ -167,6 +169,7 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
     refreshAt = undefined
     refreshes = 0
     since = performance.now()
+    afterCheck = false
     notify({ type: "done", step, op: action.op, effect, ms: Date.now() - started })
     return effect
   }
@@ -187,11 +190,15 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
 
   /** Once a frame newer than everything dropped has gone up, Skydive is told to look at it: commands that come by themselves need no telling. */
   const checkProgress = () => {
-    if (refreshAt === undefined || performance.now() - refreshAt < 600) return
+    if (checking !== undefined || refreshAt === undefined || performance.now() - refreshAt < 600) return
     const last = media.frames.at(-1)
     if (!last || last.at <= Math.max(boundary, discardedUntil)) return
     safe()
-    media.text(LOOK_AGAIN)
+    // A generic text can displace the spoken instruction. Voice carries audio without a transcript,
+    // so even the last typed message could describe a task the speaker has since changed.
+    if (afterCheck && options.live) {
+      notify({ type: "notice", text: "The screen changed after a safety check. Repeat your request if needed." })
+    } else media.text(afterCheck ? `${LOOK_AGAIN} The latest request was “${request}”` : LOOK_AGAIN)
     refreshAt = undefined
     refreshes++
     since = performance.now()
@@ -203,11 +210,12 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
     await media.open()
     safe()
     notify({ type: "ready" })
-    media.text(deviceContext(device) + (options.text.trim() || "Wait for my spoken instructions before taking any action."))
+    media.text(deviceContext(device) + (request || "Wait for my spoken instructions before taking any action."))
     since = performance.now()
     const live = options.live === true
     /** A voice session after something it leaves out, or once a task is done: what was under way is forgotten. */
     const fresh = () => {
+      afterCheck = false
       dec = new Decoder()
       hover = undefined
       refreshAt = undefined
@@ -224,7 +232,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         // A new text starts over: what was under way belonged to the old one.
         boundary = followupAt = SECONDS()
         fresh()
-        media.text(more.trim())
+        request = more.trim()
+        media.text(request)
         since = performance.now()
       }
       const event = await media.next(hover ? 65 : 100)
@@ -252,6 +261,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       }
       if (event.type === "safety") {
         // Skydive checks an action before it sends it, and goes on once it is allowed; it says what it does if not.
+        afterCheck = !event.checking && event.outcome === "allowed"
+        if (!event.checking && !afterCheck) refreshAt = undefined
         checking = event.checking ? performance.now() : undefined
         since = performance.now()
         if (event.checking) notify({ type: "notice", text: "Skydive is checking this action for safety." })
