@@ -56,7 +56,7 @@ test("adb's list is read, with the model as the name", async () => {
   ])
 })
 
-test("without a stream, taps, swipes and ASCII text go through `input`, and a drag is handed back", async () => {
+test("without a stream, taps, swipes, drags and ASCII text go through `input`", async () => {
   const { run, calls } = fake(one)
   const phone = await openAndroid("", run)
   expect([phone.id, phone.name, phone.source]).toEqual(["android-abc123", "Android Mi 14", "adb"])
@@ -64,14 +64,16 @@ test("without a stream, taps, swipes and ASCII text go through `input`, and a dr
   await phone.press(10, 20, 800)
   await phone.swipe("up", 1000, 2000)
   await phone.type("a b$c")
+  await phone.drag!(100.4, 200, 300, 400, 1000)
   expect(calls.slice(1)).toEqual([
     "-s abc123 shell getprop ro.build.version.sdk",
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1560 500 460 320",
     "-s abc123 shell input text a%sb\\$c",
+    // A drag is a swipe as slow as its hold and its move: what it presses comes along.
+    "-s abc123 shell input swipe 100 200 300 400 1400",
   ])
-  expect(phone.drag!(1, 2, 3, 4, 500)).rejects.toThrow(UnsupportedError)
 })
 
 test("without a stream, an app the table does not know is opened by its name in the phone's package names", async () => {

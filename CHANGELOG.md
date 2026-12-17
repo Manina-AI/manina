@@ -29,6 +29,8 @@
 - A new step after a change of plan no longer inherits the previous step's repeat count just because
   both steps have the same number.
 
+- On an Android phone with no live picture of its own (an older Android), a drag is made as a slow swipe from one place to
+  the other instead of failing, so a time wheel or an icon can be moved there too.
 - After starting a timer, a run checks the countdown before repeating the last step on another play button.
 
 - When tapping Search at the bottom of the screen leaves the page unchanged, a run no longer scrolls up
