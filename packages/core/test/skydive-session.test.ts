@@ -73,6 +73,12 @@ test("a session sends the screen as H.264 with each frame's time, takes commands
   expect(await session.next(2000)).toEqual({ type: "cmd", command: { type: "computer.click", x: 5, y: 6 }, ntp: first })
   expect(await session.next(200)).toBeUndefined()
   expect(there.got.texts).toEqual(["Open Settings"])
+  // A safety check on an action is waited for, as Codex does, not taken as the end.
+  await there.say({ type: "computer.safety.started" })
+  expect(await session.next(2000)).toEqual({ type: "safety", checking: true })
+  await there.say({ type: "computer.safety.finished", outcome: "allowed" })
+  expect(await session.next(2000)).toEqual({ type: "safety", checking: false, outcome: "allowed" })
+  expect(session.over).toBe(false)
 
   // The page's side: a microphone and a speaker, as a browser offers them.
   const page = async () => {
