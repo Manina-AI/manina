@@ -218,7 +218,8 @@ little-endian), the payload.
 from then on (the same lines and events); the socket or pipe is removed, and the next end of the input ends the receiver
 (`keep` is said again for each restart). First comes what the new server missed, as a new session would bring it: `P`
 with the owner, `D` and `M` of the last sender, then, while a phone mirrors, `B` and the access units since the last
-one with a sequence parameter set (at most 24 MB, else none: the picture then waits for the phone's next keyframe),
+keyframe, the first with the session's parameter sets put in front (the phone sends them only with a session's first
+keyframe; at most 24 MB, else none until the next keyframe; `native/airplay/gop.h`),
 and last `R` with the port it has listened on all along. The server that went writes `kept-IDENTITY.json` in the
 config dir (pid, socket, and the receiver program's path and SHA-256 when it started); the next one takes the
 receiver over only when its own receiver program is the same build (so also after an update that did not change it),

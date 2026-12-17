@@ -12,7 +12,7 @@ export const REPO = "https://github.com/Manina-AI/manina"
 export const RELEASES = `${REPO}/releases`
 /** The files of native/airplay, all of them: what the receiver is built from and how (README.md), what
  * native/receiver-source/ holds, and what the release's source bundle holds besides UxPlay's archive. */
-export const SOURCE_FILES = ["CMakeLists.txt", "LICENSE", "README.md", "peer.patch", "receiver.c"]
+export const SOURCE_FILES = ["CMakeLists.txt", "LICENSE", "README.md", "gop.h", "peer.patch", "receiver.c"]
 
 const root = resolve(import.meta.dir, "..")
 const airplay = join(root, "native", "airplay")

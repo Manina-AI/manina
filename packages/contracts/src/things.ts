@@ -78,9 +78,10 @@ export interface IPhoneStatus {
   /**
    * Why it does not mirror, when that is known: `restart`, the server started again since it last mirrored, and
    * the receiver is to be chosen again on the phone; `stopped`, it mirrored and stopped (the phone was locked, or
-   * mirroring was stopped on it).
+   * mirroring was stopped on it); `no_picture`, the phone mirrors here but no picture arrives that can be shown (it
+   * is to stop mirroring and choose the receiver again).
    */
-  mirroringLost?: "restart" | "stopped"
+  mirroringLost?: "restart" | "stopped" | "no_picture"
   /**
    * The server before this one kept its receiver running for this one (`manina serve --restart`): `taken`, it was
    * taken over and the mirroring went on; `replaced`, it was another build of the receiver (an update), so it was

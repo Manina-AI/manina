@@ -151,6 +151,16 @@ const MIRROR_AFTER_PAIR_MS = 120_000
  */
 const LOOK_MS = 5_000
 /**
+ * How long a mirroring session may go before its first picture a decoder can start at: the phone sends one at the
+ * session's start; after this long without one, no picture is coming.
+ */
+const PICTURE_WAIT_MS = 5_000
+/** Whether an H.264 access unit (Annex B) carries a sequence parameter set: a decoder can start there. */
+function hasParameterSets(unit: Uint8Array): boolean {
+  for (let i = 0; i + 3 < unit.length; i++) if (unit[i] === 0 && unit[i + 1] === 0 && unit[i + 2] === 1 && (unit[i + 3]! & 0x1f) === 7) return true
+  return false
+}
+/**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
  * units, measured on an iPhone 15 Pro Max at the default tracking speed. Each phone's own is measured on its
  * picture (`measure`); until then, and when that fails, this one: see `pointerTravel`.
@@ -499,6 +509,9 @@ export class IPhone implements Device {
   /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
   lastInput?: number
   private mirroring = false
+  /** When the mirroring session began, and whether a picture a decoder can start at (parameter sets) came in it. */
+  private mirrorSince = 0
+  private decodable = false
   private model = ""
   private pairingUntil = 0
   /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
@@ -830,16 +843,25 @@ export class IPhone implements Device {
       paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,
       stage: this.checkNote || radio.stage,
-      mirroring: this.mirroring,
+      mirroring: this.showing(),
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
-      // A mirroring session began and ended in this server; else one before it started (its address is known).
-      ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      // The phone mirrors, but no picture can be decoded; else a mirroring session began and ended in this server;
+      // else one before it started (its address is known).
+      ...(this.showing() ? {} : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: this.secondsLeft(),
       pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
     }
+  }
+
+  /**
+   * Whether the phone's picture arrives: it mirrors, and a picture a decoder can start at came (or the session only
+   * just began). A session whose picture never comes (a receiver taken over with no keyframe kept) is not mirroring.
+   */
+  private showing(): boolean {
+    return this.mirroring && (this.decodable || Date.now() - this.mirrorSince < PICTURE_WAIT_MS)
   }
 
   /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
@@ -1044,13 +1066,18 @@ export class IPhone implements Device {
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
       this.mirroring = event.on
+      this.mirrorSince = Date.now()
+      this.decodable = false
       this.session++
       this.video.reset()
       if (!event.on) {
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
-    } else if (event.type === "video") this.video.push(event.data)
+    } else if (event.type === "video") {
+      if (!this.decodable) this.decodable = hasParameterSets(event.data)
+      this.video.push(event.data)
+    }
     else if (event.type === "exit") {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false

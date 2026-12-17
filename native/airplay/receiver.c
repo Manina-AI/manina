@@ -30,19 +30,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include "raop.h"
+#include "gop.h"
 
 static _Atomic uint32_t owner;
 static FILE *media;
 static pthread_mutex_t output = PTHREAD_MUTEX_INITIALIZER;
 /* Kept for a server that takes this receiver over (`keep`): whether a phone mirrors, its id and model, and the
- * video since the last access unit with parameter sets, so the new server's decoder has a whole picture at once. */
+ * video since the last keyframe (gop.h). */
 static pthread_mutex_t kept = PTHREAD_MUTEX_INITIALIZER;
 static int mirror_on;
 static char sender_id[65], sender_model[51];
-#define GOP_MAX (24u << 20)
-static unsigned char *gop;
-static size_t gop_len, gop_cap;
-static int gop_whole;
+static gop_t gop;
 /* After `keep SECONDS PATH`: the server may go, and this receiver waits SECONDS for the next one on PATH. */
 static int keep_seconds;
 static char keep_path[104];
@@ -193,30 +191,6 @@ static void event(char type, const void *data, uint32_t n, uint32_t ts) {
     if (!ok && !keep_seconds) _exit(0);
 }
 
-/* Whether an Annex B access unit carries a sequence parameter set (NAL type 7): a decoder can start there. */
-static int starts_picture(const unsigned char *p, size_t n) {
-    for (size_t i = 0; i + 3 < n; i++)
-        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && (p[i + 3] & 0x1f) == 7) return 1;
-    return 0;
-}
-
-static void keep_video(const unsigned char *p, size_t n) {
-    if (starts_picture(p, n)) gop_len = 0, gop_whole = 1;
-    if (!gop_whole) return;
-    if (gop_len + n + 4 > GOP_MAX) { gop_whole = 0, gop_len = 0; return; }  // too long since the last one: none kept
-    if (gop_len + n + 4 > gop_cap) {
-        size_t cap = gop_cap ? gop_cap : 1 << 20;
-        while (cap < gop_len + n + 4) cap *= 2;
-        unsigned char *more = realloc(gop, cap);
-        if (!more) { gop_whole = 0, gop_len = 0; return; }
-        gop = more, gop_cap = cap;
-    }
-    uint32_t len = (uint32_t)n;
-    memcpy(gop + gop_len, &len, 4);
-    memcpy(gop + gop_len + 4, p, n);
-    gop_len += n + 4;
-}
-
 static int private_lan(uint32_t src) {
     uint32_t a = ntohl(src);
     return a >> 24 == 10 || a >> 20 == 0xAC1 || a >> 16 == 0xC0A8 || a >> 16 == 0xA9FE;
@@ -244,7 +218,7 @@ static void video(void *ctx, raop_ntp_t *ntp, video_decode_struct *d) {
     if (d->is_h265 || d->data_len <= 0) return;
     // Kept and sent under one lock: a server taking over gets each unit once, from the copy or from here.
     pthread_mutex_lock(&kept);
-    keep_video(d->data, d->data_len);
+    gop_keep(&gop, d->data, d->data_len);
     event('V', d->data, d->data_len, 0);
     pthread_mutex_unlock(&kept);
 }
@@ -252,7 +226,7 @@ static void audio(void *ctx, raop_ntp_t *ntp, audio_decode_struct *d) {}
 static void running(void *ctx, bool on) {
     pthread_mutex_lock(&kept);
     mirror_on = on;
-    gop_len = 0, gop_whole = 0;
+    gop_clear(&gop);
     event(on ? 'B' : 'E', NULL, 0, 0);
     pthread_mutex_unlock(&kept);
 }
@@ -326,10 +300,10 @@ static int replay(unsigned short port) {
     if (ok && *sender_model) ok = put('M', sender_model, strlen(sender_model), 0);
     if (ok && mirror_on) {
         ok = put('B', NULL, 0, 0);
-        for (size_t at = 0; ok && gop_whole && at < gop_len;) {
+        for (size_t at = 0; ok && gop.whole && at < gop.len;) {
             uint32_t n;
-            memcpy(&n, gop + at, 4);
-            ok = put('V', gop + at + 4, n, 0);
+            memcpy(&n, gop.data + at, 4);
+            ok = put('V', gop.data + at + 4, n, 0);
             at += 4 + n;
         }
     }

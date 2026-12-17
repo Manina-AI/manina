@@ -22,6 +22,12 @@
 - `manina iphone pair --json` that ends without the phone mirroring answers `"status":"error"` with a code
   (`bluetooth_permission`, `bluetooth_off`, `not_paired`, ...) and the words that say what to do, as the text does.
   It answered `"status":"ok"` with nothing to read, so an agent took it as paired.
+- After `manina serve --restart`, an iPhone that had mirrored for a while comes back with its picture: the receiver
+  kept only the video since the session's first keyframe (the one with the parameter sets), at most 24 MB, so after
+  24 MB of video it kept nothing and the new server had no picture to show. It now keeps the video since the last
+  keyframe, with the parameter sets put in front. And an iPhone that mirrors here with no picture arriving is no longer
+  said to mirror: `manina doctor` and `manina iphone status` say "off: the iPhone mirrors here, but no picture arrives"
+  and to stop mirroring and choose the receiver again (`mirroringLost: "no_picture"`).
 - Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
   once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;
   and a new page that comes only after the tap still keeps what Skydive decided on the old one from being done on it.

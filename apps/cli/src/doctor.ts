@@ -401,11 +401,13 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
 
 /** Why an iPhone's picture is not coming, as far as this Mac can tell. */
 export const mirroringOff = (s: IPhoneStatus) =>
-  s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture"
+  s.mirroringLost === "no_picture" ? "off: the iPhone mirrors here, but no picture arrives" : s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture"
 
 /** What brings an iPhone's picture back: its receiver chosen on the phone, which a locked phone cannot do. */
 export const mirrorAgain = (s: IPhoneStatus) =>
-  `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
+  s.mirroringLost === "no_picture"
+    ? `on the iPhone: Control Centre → Screen Mirroring → Stop Mirroring, then choose ${s.receiver ?? "Manina"} again`
+    : `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
 
 async function accountCheck(api: Connection): Promise<Check> {
   const optional = true
