@@ -48,7 +48,10 @@ function scripted(): SkydiveMedia & { texts: string[] } {
     },
     text(text) {
       this.texts.push(text)
-      if (this.texts.length === 1) queue.push({ type: "cmd", command: { type: "computer.click", button: "left", x: 100, y: 200 }, ntp: ntp() })
+      if (this.texts.length === 1) {
+        queue.push({ type: "cmd", command: { type: "computer.label", origin: { x: 20, y: 40 }, text: "Opening Settings" }, ntp: ntp() })
+        queue.push({ type: "cmd", command: { type: "computer.click", button: "left", x: 100, y: 200 }, ntp: ntp() })
+      }
       if (text === "done?") queue.push({ type: "cmd", command: { type: "computer.finish" }, ntp: ntp() })
     },
     fail() {},
@@ -82,6 +85,8 @@ test("a Skydive session does the task on the phone, holds it meanwhile, takes a 
   let progress = await api.get<SkydiveProgress>(`/skydive/${started.id}?after=0&wait=5`)
   for (let n = 0; n < 50 && !progress.events.some((event) => event.type === "done"); n++) progress = await api.get<SkydiveProgress>(`/skydive/${started.id}?after=0&wait=1`)
   expect(did).toEqual(["tap 100 200"])
+  // Skydive's marks reach a page that reads the session, for it to show its words and draw the rest.
+  expect(progress.events.find((event) => event.type === "drawing")).toMatchObject({ drawing: { shape: "label", x: 20, y: 40, text: "Opening Settings" } })
   expect(media!.texts[0]).toEndWith("Open Settings")
   expect((await api.get(`/skydive`)).sessions.map((s: { id: string }) => s.id)).toEqual([started.id])
   expect(await api.post(`/skydive/${started.id}/message`, { text: "done?" })).toEqual({ taken: true })
