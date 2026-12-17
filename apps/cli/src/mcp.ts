@@ -375,8 +375,13 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
   let code = 0
   for (const [i, what] of targets.entries()) {
     const argv = ["find", "--tap", ...phone(given), "--", what]
-    const before = await readSeen(given, command)
-    out = new Kept()
+    const before = keypadKey(what) ? undefined : await readSeen(given, command)
+    const output = () => {
+      const kept = new Kept()
+      kept.waitAfterTap = i === targets.length - 1
+      return kept
+    }
+    out = output()
     code = await command(argv, out)
     let scrolled = 0
     // With scroll: what is not on the screen is looked for further down, by the model again.
@@ -387,21 +392,21 @@ async function findTaps(given: Input, command: Command): Promise<{ code: number;
         out.text += " · the page did not move: the end of it"
         break
       }
-      out = new Kept()
+      out = output()
       code = await command(argv, out)
     }
     // Tapped at the bottom edge and nothing changed: the thing is under a bar that floats over the page (on our test
     // phone, General in iOS Settings under its Search bar). The page is scrolled up once and the model finds it again.
     // Not for a key of a keypad (=, 7): a calculator does not scroll.
     const at = out.data as { y?: number; on_screen?: boolean } | undefined
-    if (!scrolled && !keypadKey(what) && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
+    if (!scrolled && code === 0 && out.error === undefined && at?.on_screen !== false && before && (at?.y ?? 0) >= before.height * 0.85) {
       await Bun.sleep(1000)
       if (alike((await readSeen(given, command))?.text, before.text)) {
         // A quarter of the screen: a whole swipe takes it up under the title bar, where the model finds it less well.
         const [x, from, to] = [String(Math.round(before.width / 2)), String(Math.round(before.height * 0.6)), String(Math.round(before.height * 0.35))]
         await command(["drag", x, from, x, to, ...phone(given)], quiet())
         await Bun.sleep(2000) // the page glides on after the drag: found while it moves, the place is not where it stops
-        out = new Kept()
+        out = output()
         code = await command(argv, out)
         out.text += " · the tap at the bottom edge changed nothing: scrolled up a little and tapped it again"
       }
@@ -489,7 +494,6 @@ function watch(given: Input, command: Command, started: () => boolean): { stop: 
  * picture too, for a run that ended short: the agent judges that screen, and would ask screen for it otherwise.
  */
 async function screenText(given: Input, command: Command, keep = false): Promise<{ text: string; image?: Content }> {
-  if (get(given, "what", "string") !== undefined) await Bun.sleep(800) // the tapped control's page to come
   if (given.text !== undefined && get(given, "what", "string") === undefined) await Bun.sleep(500) // typed text to show
   const seen = await readSeen(given, command, keep)
   const text = seen?.text.length ? `\n\nThe screen now (read just now: no screen call is needed${seen.image ? "; its picture follows" : ""}), top to bottom: ${seen.text.join(" · ")}` : ""

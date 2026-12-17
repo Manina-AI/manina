@@ -555,6 +555,13 @@ test("find returns picture coordinates that match screen and tap, while --tap ta
   expect(did.at(-1)).toBe("tap 540 1170")
   await api.post("/phones/act", { op: "tap", x: bigHit.x, y: bigHit.y, phone: "android:big" })
   expect(did.at(-1)).toBe("tap 540 1171")
+  device.settle = async () => void did.push("still")
+  try {
+    expect((await api.post("/find", { what: "the button", tap: true, settle: true })).settled).toBe(true)
+    expect(did.slice(-2)).toEqual(["tap 270 585", "still"])
+  } finally {
+    delete device.settle
+  }
 })
 
 test("a provider that is signed in to: the sign-in gives the page to open, the browser comes back to this computer, and the provider is connected", async () => {
