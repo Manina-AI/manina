@@ -84,6 +84,20 @@ export function notMirroring(receiver: string): string {
   return `the iPhone is not mirroring: on the iPhone, open Control Centre > Screen Mirroring and choose “${receiver}” (the iPhone on the same Wi-Fi as ${THIS_COMPUTER}). Not listed there: \`manina doctor\` says why`
 }
 
+/**
+ * Why no Android phone can be used, when adb or the phone says so: the code of adb's own failure to list them (adb
+ * missing, its server not started, another adb in the way), else a phone that has not allowed this computer or is
+ * offline, else another adb seen lately; undefined when none is plugged in.
+ */
+export function androidKept(devices: DeviceInfo[], failed?: unknown, otherAdb = otherAdbLately()): FailureCode | undefined {
+  const code = failed === undefined ? undefined : codeOf(failed)?.code
+  if (code && code !== "adb_failed") return code
+  const state = (s: string) => devices.some((d) => d.platform === "android" && d.state === s)
+  if (state("unauthorized") || state("no permissions")) return "unauthorized"
+  if (state("offline")) return "offline"
+  return otherAdb ? "adb_version_mismatch" : undefined
+}
+
 /** What an iPhone still lacked, as a kind. */
 export function missing(s: IPhoneStatus): Missing {
   if (s.bluetooth !== "powered on") {
@@ -590,11 +604,22 @@ export class Phones {
   }
 
   async list(): Promise<DeviceList> {
+    return (await this.listed()).list
+  }
+
+  /**
+   * `list`, and why no Android phone can be used when it is adb's or the phone's to say, for the usage stats: adb
+   * missing, its server not started, another adb in the way, the computer not allowed, the phone offline.
+   */
+  private async listed(): Promise<{ list: DeviceList; android?: FailureCode }> {
     const problems: string[] = []
+    let failed: unknown
     const devices = await androidDevices().catch((error) => {
       problems.push("android: " + (error as Error).message)
+      failed = error
       return [] as DeviceInfo[]
     })
+    const android = androidKept(devices, failed)
     // Listed all the same, but another adb keeps stopping this one's server: the phone's link drops each time.
     if (otherAdbLately() && !problems.some((p) => p.includes(ADB_TWO_VERSIONS))) problems.push("android: " + ADB_TWO_VERSIONS)
     devices.push(...(await simulators()))
@@ -619,9 +644,9 @@ export class Phones {
           problems.push(`${id}: ` + (error as Error).message)
         }
       }
-      return { devices, problems, mac: await this.mac(statuses) }
+      return { list: { devices, problems, mac: await this.mac(statuses) }, android }
     }
-    return { devices, problems }
+    return { list: { devices, problems }, android }
   }
 
   /**
@@ -679,10 +704,11 @@ export class Phones {
     if (spec !== undefined) oneMeant(spec)
     let chosen = spec
     if (chosen === undefined) {
-      const { devices, problems } = await this.list()
+      const { list: { devices, problems }, android } = await this.listed()
       const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
       if (names.length > 1) throw new SeveralError(names)
-      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
+      // No phone: counted as what kept the Android phone out when adb or the phone said so (adb missing, not allowed…).
+      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), android ?? "no_phone", "phones.pick")
       chosen = names[0]!
     }
     const [kind, id] = phoneSpec(chosen)

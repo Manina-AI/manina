@@ -713,7 +713,8 @@ export function createApp(options: AppOptions) {
       if (aim && was && aim.notFound + aim.gaveUp !== was.notFound + was.gaveUp) {
         // For the usage stats: how this tap missed, a word (where it aimed is never sent).
         const pointer = aim.nowhere !== was.nowhere ? "nowhere" : aim.notFound !== was.notFound ? "not_seen" : "still_off"
-        stat("tap_unconfirmed", { pointer, calibrated: device instanceof IPhone && calibrated(device).calibrated })
+        const travel = device instanceof IPhone ? calibrated(device) : undefined
+        stat("tap_unconfirmed", { pointer, calibrated: Boolean(travel?.calibrated), ...(travel ? { calibration: travel.calibration } : {}) })
         return c.json({ ok: true, phone, note: "Click sent without a confirmed pointer position. Check the screen before trying again." })
       }
     } else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
