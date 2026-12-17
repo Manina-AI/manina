@@ -330,6 +330,7 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   expect(["Tap WLAN", "打开支付宝", "Open Settings", "Open Order history", "打开我的订阅", "Go to checkout", "Set an alarm for 7 AM"].filter(isFinalStep)).toEqual([])
   // "Empty" naming where to tap, as a plan on our test phone wrote it to close a menu: no final step; emptying still is.
   expect(["Tap the empty area above the keypad to dismiss the AssistiveTouch menu", "Tap an empty space to close the popup"].filter(isFinalStep)).toEqual([])
+  expect(["Scroll down a little so General is clear of the Search bar", "Scroll until the row is clear"].filter(isFinalStep)).toEqual([])
   expect(["Empty the trash", "Tap Empty", "Empty Recently Deleted"].filter((step) => !isFinalStep(step))).toEqual([])
 })
 

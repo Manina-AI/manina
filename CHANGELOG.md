@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Run: a step that says where something should be ("Scroll down a little so General is clear of the Search bar")
+  is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing.
+
 ## 0.2.23 · 2026-12-18
 
 - Skydive on the iPhone: vertical swipes and drags slow down at the end and hold still for 180 ms before the pointer
