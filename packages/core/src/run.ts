@@ -1927,7 +1927,7 @@ class Loop {
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
     // of either end (each locate is another call and another second before the drag).
-    const direct = !gestureDone && decision.kind === "tap" && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
+    const direct = !gestureDone && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
     let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step) : gesture ? await this.gesture(gesture, shot, step) : undefined
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") {
@@ -2787,7 +2787,7 @@ class Loop {
       // 3 of 3 runs handed back).
       let value = kind === "open" ? app || namedApp(text) : ""
       // The text or the app the model gave with its TYPE or OPEN, for a step it chose itself: no planner call for it.
-      if (!value && !answer.fromPlan) value = (kind === "type" ? answer.text : answer.app) ?? ""
+      if (!value && !answer.fromPlan && process.env.MANINA_ACT_PLAN !== "0") value = (kind === "type" ? answer.text : answer.app) ?? ""
       if (!value) value = await this.askPlanner(shot, { kind, plan: this.plan.plan, history: historyText(this.history), step: text })
       if (!value) return this.handBack(`${kind === "type" ? "type the text" : "open the app"} (${text})`, step)
       step.value = value

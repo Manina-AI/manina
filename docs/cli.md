@@ -507,7 +507,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   drag with both of its ends on the screen goes from one to the other with no further look; a scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
   click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
-  Simulator; and the text it gives to type and the app to open, without asking the planner for them. A pinch or a
+  Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with
+  `MANINA_ACT_PLAN=0`). An answer of the older set is taken exactly as before. A pinch or a
   hover, and anything else the phone cannot make (keys on Android), goes to the planner, which writes that step
   another way.
 - Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure

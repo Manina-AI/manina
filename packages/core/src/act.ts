@@ -44,6 +44,11 @@ export interface ActResult {
   stepFromPlan?: boolean
   /** The model's op was a long press or a drag (GESTURE_OPS): `op` is TAP, and a plain tap must not be made for it. */
   gesture?: "press" | "drag"
+  /**
+   * The op is one of Action Space V2 (V2_OPS, HOLD_DRAG), given only to a client that says "act-v2": what is new is
+   * done only for these, and an answer of the ops before them goes exactly as it went.
+   */
+  v2?: true
   /** A drag's end (to_point) and how sure the model is it is on the screen (to_present_prob), when it gives one. */
   to?: Point
   toPresentProb?: number
@@ -89,6 +94,7 @@ export function readAct(body: string | object): ActResult {
   }
   const step = typeof r?.step === "string" ? r.step : ""
   const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
+  const v2 = typeof r?.op === "string" && (V2_OPS.includes(r.op) || r.op === "HOLD_DRAG")
   if (gesture) r = { ...r, op: "TAP" }
   if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
   if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
@@ -111,6 +117,7 @@ export function readAct(body: string | object): ActResult {
     freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
     ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
     ...(gesture ? { gesture } : {}),
+    ...(v2 ? { v2 } : {}),
     ...v2Fields(r),
   }
 }
@@ -125,7 +132,8 @@ function v2Fields(r: any): Partial<ActResult> {
   if (DIRECTIONS.has(direction)) out.direction = direction as Direction
   if (typeof r.amount === "number" && r.amount > 0) out.amount = Math.min(20, Math.max(1, Math.round(r.amount)))
   if (typeof r.scale === "number" && r.scale > 0) out.scale = r.scale
-  const combo = keyCombo(typeof r.combo === "string" && r.combo.trim() ? r.combo : (r.op === "KEY" || r.op === "HOTKEY") && typeof r.key === "string" ? r.key : "")
+  // Only a HOTKEY's keys are read: a KEY goes as it always went, by the step's words.
+  const combo = r.op === "HOTKEY" ? keyCombo(typeof r.combo === "string" && r.combo.trim() ? r.combo : typeof r.key === "string" ? r.key : "") : ""
   if (combo) out.combo = combo
   if (r.op === "TYPE" && typeof r.text === "string" && r.text) out.text = r.text
   if (r.op === "OPEN" && typeof r.app === "string" && r.app.trim()) out.app = r.app.trim()
@@ -219,9 +227,9 @@ export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
   if (r.step === "other") return { kind: "handback", reason: "lost" }
   if (r.op === "TYPE") return { kind: "type" }
   if (r.op === "OPEN") return { kind: "open" }
-  // A KEY or HOTKEY that names keys pressed together (Cmd+Space for Spotlight): those keys. A plain Return or delete
-  // stays a key, pressed the way the phone presses it.
-  if ((r.op === "KEY" || r.op === "HOTKEY") && r.combo && !plainKey(r.combo)) return { kind: "hotkey", combo: r.combo }
+  // A HOTKEY's keys pressed together (Cmd+Space for Spotlight); one that is a plain Return or delete is a key, pressed
+  // the way the phone presses it.
+  if (r.op === "HOTKEY" && r.combo && !plainKey(r.combo)) return { kind: "hotkey", combo: r.combo }
   if (r.op === "KEY" || r.op === "HOTKEY") return { kind: "key" }
   if (r.opProb < threshold) return { kind: "handback", reason: "unsure" }
   if (r.op === "HOME") return { kind: "handback", reason: "home" }

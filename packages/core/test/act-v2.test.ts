@@ -47,9 +47,9 @@ test("each V2 op is read with its own fields, and an old answer reads as before"
   expect(drag).toMatchObject({ op: "TAP", gesture: "drag", to: { x: 490, y: 310 }, toPresentProb: 0.97, durationMs: 600 })
   expect(decide(answer({ op: "SCROLL", point: { x: 620, y: 1150 }, present_prob: 0.96, direction: "down", amount: 4 }))).toEqual({ kind: "scroll", x: 620, y: 1150, direction: "down", amount: 4 })
   expect(decide(answer({ op: "HOTKEY", combo: "Cmd+Space" }))).toEqual({ kind: "hotkey", combo: "cmd+space" })
-  // A KEY that names keys pressed together is those keys; Return is still the phone's own Return.
-  expect(decide(answer({ op: "KEY", key: "cmd+space" }))).toEqual({ kind: "hotkey", combo: "cmd+space" })
-  expect(decide(answer({ op: "KEY", key: "return" }))).toEqual({ kind: "key" })
+  // A HOTKEY of Return is the phone's own Return; a KEY goes as before, whatever key it names.
+  expect(decide(answer({ op: "HOTKEY", combo: "return" }))).toEqual({ kind: "key" })
+  expect(decide(answer({ op: "KEY", key: "cmd+space" }))).toEqual({ kind: "key" })
   // However unsure: a stop before paying is never an unsure step guessed again.
   expect(decide(answer({ op: "ASK_CONFIRM", op_prob: 0.1, step: "", confirm_kind: "payment", confirm_reason: "Confirm payment $12.00" }))).toEqual({ kind: "confirm", confirmKind: "payment", reason: "Confirm payment $12.00" })
   expect(decide(answer({ op: "DOUBLE_TAP", point: { x: 5, y: 6 }, present_prob: 0.9 }))).toEqual({ kind: "double", x: 5, y: 6 })
@@ -62,6 +62,13 @@ test("a drag with both of its ends on the screen is made from one to the other, 
   await run({ actor }, device, { goal: "g", steps: 'Drag "Maps" onto "Health"', mode: "auto", maxSteps: 2 })
   expect(did[0]).toBe(`drag 100 200 400 600 ${DRAG_HOLD_MS} ${DRAG_DWELL_MS}`)
   expect(located).toEqual([])
+})
+
+test("a server with no V2 ops is answered as before: its DRAG, even with a to_point, finds its ends with locate", async () => {
+  const { device } = phone()
+  const { actor, located } = scripted([answer({ op: "DRAG", step_text: 'Drag "Maps" onto "Health"', point: { x: 100, y: 200 }, present_prob: 0.99, to_point: { x: 400, y: 600 }, to_present_prob: 0.99 })])
+  await run({ actor }, device, { goal: "g", steps: 'Drag "Maps" onto "Health"', mode: "auto", maxSteps: 2 })
+  expect(located.length).toBeGreaterThan(0)
 })
 
 test("a drag whose end the model is unsure of finds its ends with locate, as before", async () => {
