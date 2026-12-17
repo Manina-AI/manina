@@ -2564,6 +2564,12 @@ class Loop {
       if (kind === "open") {
         this.lastOpen = value
         this.openedAt = this.acted
+        // When the whole first plan was to open this app, ask for the rest from its screen. Asking the actor
+        // about the completed line first used a whole extra turn on our test phone.
+        if (this.acted === 1 && this.auto && this.brain.planner?.plansSeeing) {
+          const lines = planLines(this.plan.plan)
+          if (lines.length === 1 && sameApp(appFromStep(lines[0]!) || namedApp(lines[0]!), value)) this.opensFirst = value
+        }
       }
       return true
     }
