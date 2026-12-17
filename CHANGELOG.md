@@ -6,6 +6,9 @@
   is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing.
 - Run with your own steps: an app asked for again right after it was opened is checked against the goal once, and
   asked for again after that, the run hands back. It used to open the app again until the step limit.
+- Run on the iPhone: a row under a bar at the bottom of the screen (General under the Search bar in iOS Settings)
+  is scrolled clear with a quarter-screen scroll that is held still before it is let go. A whole swipe sent the
+  row past the top. On our test 13 Pro, Settings > General > About took 6 steps in 4 of 4 runs, against 6 to 10.
 
 ## 0.2.23 · 2026-12-18
 

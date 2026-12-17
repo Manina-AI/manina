@@ -123,9 +123,10 @@ export interface Device {
   /**
    * A finger down at the first place of `path` for `hold` ms, moved through the others in `duration` ms, and lifted:
    * a swipe as long and as fast as asked. With `carry`, it presses on a thing that is to come along (a slider, an
-   * icon), so the place it presses is aimed at as a tap's is.
+   * icon), so the place it presses is aimed at as a tap's is. With `settle`, a vertical stroke on an iPhone is slowed at
+   * its end and held still before it is lifted, so the page stops where it ends instead of coasting on.
    */
-  stroke?(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry?: boolean): Promise<void>
+  stroke?(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry?: boolean, settle?: boolean): Promise<void>
   /** The cards of the apps that are open (the App Switcher, Recents). */
   switcher?(signal?: AbortSignal): Promise<void>
   /**
