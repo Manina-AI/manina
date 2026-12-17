@@ -94,7 +94,8 @@ function exactPackages(name: string): string[] {
 
 /** What an app name may stand for: itself, its English name on an iPhone, and the packages that go by it. */
 function appForms(name: string): string[] {
-  const n = name.trim()
+  // "the Calculator app", as a plan of the model's says it, is Calculator.
+  const n = name.trim().replace(/^the\s+/i, "").replace(/\s+app$/i, "")
   return [clean(n), clean(IOS_APPS[n] ?? ""), clean(IOS_ENGLISH[n] ?? ""), ...exactPackages(n)].filter(Boolean)
 }
 
@@ -137,7 +138,7 @@ export function appPackages(name: string): string[] {
  */
 export function appFromStep(step: string): string {
   const first = step.trim().split(/[，,。;；!！\n]/)[0]!.trim()
-  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*[「"“]?(.+?)[」"”]?(?:\s*app)?$/i.exec(first)
+  const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*(?:the\s+)?[「"“]?(.+?)[」"”]?(?:\s*app)?[.!]?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
   const own = Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
   return name && (name in IOS_APPS || name in IOS_ENGLISH || own || appPackages(name).length > 0) ? name : ""

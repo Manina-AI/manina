@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina run`: an app opened from a plan Manina's model wrote ("Open the Calculator app") is not opened a second time
+  when the model's plan from the app's screen only opens it again ("Open Calculator"): the planner writes the plan
+  from that screen then, as before the model wrote plans. On our test iPhone each such second open took 7 to 9 s.
+
 - Skydive on Android: an icon Skydive tapped twice on the same picture is tapped once when the first tap opens an app:
   the second waits until the app can show (0.6 s after the first) and is left out once it does, where it landed in
   the app. Skydive is told that a drag down from the top edge opens the notifications, which it did once to scroll.
