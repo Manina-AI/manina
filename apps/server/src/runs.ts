@@ -6,7 +6,7 @@ import {
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
 import { stepWords } from "./logfile.ts"
-import { isAny, NotReadyError } from "./phones.ts"
+import { isAny, NotReadyError, notPaired } from "./phones.ts"
 
 /** Where a run came from, for the usage stats: the way in, and the coding agent the client runs under. */
 export interface Origin {
@@ -194,7 +194,7 @@ export class Runs {
         why.push(`${phone}: ${(error as Error).message}`)
       }
     }
-    if (!offered.length) throw new NotReadyError("not_paired", "no iPhone has paired with this computer: run `manina iphone pair`")
+    if (!offered.length) throw new NotReadyError("not_paired", notPaired())
     throw coded(new Error(`no iPhone is free for iphone:any: ${why.join("; ")}. Wait for one (\`manina runs\`), or name one with --phone`), busy ? "busy" : "no_phone", "run.start")
   }
 
@@ -473,8 +473,9 @@ export const REFUSALS: readonly FailureCode[] = [
   // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
   // phone could be meant
   "mirroring_lost", "bluetooth_lost", "several_phones",
-  // Android: adb is missing, the phone has not allowed this computer, or it is offline
-  "adb_not_found", "unauthorized", "offline",
+  // Android: adb is missing, its server did not start or another adb stops it, the phone has not allowed this
+  // computer, or it is offline
+  "adb_not_found", "adb_server_failed", "adb_version_mismatch", "unauthorized", "offline",
 ]
 
 /** The server's own error classes, as the usage stats name them. */

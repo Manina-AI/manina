@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -69,6 +69,33 @@ export class NotReadyError extends Error {
     super(message)
     coded(this, why, "phones.ready")
   }
+}
+
+/**
+ * No iPhone paired yet: the command that pairs one, and what it will ask on the iPhone, so that a first try knows
+ * what is coming.
+ */
+export function notPaired(pair = "manina iphone pair"): string {
+  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${BLUETOOTH_NAME}”, then Screen Mirroring), about a minute in all`
+}
+
+/** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
+export function notMirroring(receiver: string): string {
+  return `the iPhone is not mirroring: on the iPhone, open Control Centre > Screen Mirroring and choose “${receiver}” (the iPhone on the same Wi-Fi as ${THIS_COMPUTER}). Not listed there: \`manina doctor\` says why`
+}
+
+/**
+ * Why no Android phone can be used, when adb or the phone says so: the code of adb's own failure to list them (adb
+ * missing, its server not started, another adb in the way), else a phone that has not allowed this computer or is
+ * offline, else another adb seen lately; undefined when none is plugged in.
+ */
+export function androidKept(devices: DeviceInfo[], failed?: unknown, otherAdb = otherAdbLately()): FailureCode | undefined {
+  const code = failed === undefined ? undefined : codeOf(failed)?.code
+  if (code && code !== "adb_failed") return code
+  const state = (s: string) => devices.some((d) => d.platform === "android" && d.state === s)
+  if (state("unauthorized") || state("no permissions")) return "unauthorized"
+  if (state("offline")) return "offline"
+  return otherAdb ? "adb_version_mismatch" : undefined
 }
 
 /** What an iPhone still lacked, as a kind. */
@@ -577,11 +604,22 @@ export class Phones {
   }
 
   async list(): Promise<DeviceList> {
+    return (await this.listed()).list
+  }
+
+  /**
+   * `list`, and why no Android phone can be used when it is adb's or the phone's to say, for the usage stats: adb
+   * missing, its server not started, another adb in the way, the computer not allowed, the phone offline.
+   */
+  private async listed(): Promise<{ list: DeviceList; android?: FailureCode }> {
     const problems: string[] = []
+    let failed: unknown
     const devices = await androidDevices().catch((error) => {
       problems.push("android: " + (error as Error).message)
+      failed = error
       return [] as DeviceInfo[]
     })
+    const android = androidKept(devices, failed)
     // Listed all the same, but another adb keeps stopping this one's server: the phone's link drops each time.
     if (otherAdbLately() && !problems.some((p) => p.includes(ADB_TWO_VERSIONS))) problems.push("android: " + ADB_TWO_VERSIONS)
     devices.push(...(await simulators()))
@@ -606,9 +644,9 @@ export class Phones {
           problems.push(`${id}: ` + (error as Error).message)
         }
       }
-      return { devices, problems, mac: await this.mac(statuses) }
+      return { list: { devices, problems, mac: await this.mac(statuses) }, android }
     }
-    return { devices, problems }
+    return { list: { devices, problems }, android }
   }
 
   /**
@@ -618,7 +656,7 @@ export class Phones {
    */
   anyIphones(): { phone: string; device?: Device; why?: string }[] {
     const paired = iphoneHost() ? pairedIphones() : []
-    if (!paired.length) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`manina iphone pair\``)
+    if (!paired.length) throw new NotReadyError("not_paired", notPaired())
     return paired.map((name) => {
       const phone = paired.length === 1 ? "iphone" : `iphone:${name}`
       try {
@@ -646,12 +684,13 @@ export class Phones {
     if (kind === "iphone") return this.ready(id ? iphoneName(id) : undefined)
     if (kind === "simulator") return openSimulator(id)
     if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
-    const android = await androidDevices().catch(() => [] as DeviceInfo[])
+    let noAdb = false
+    const android = await androidDevices().catch((error: unknown) => ((noAdb = codeOf(error)?.code === "adb_not_found"), [] as DeviceInfo[]))
     if (android.some((phone) => phone.state === "device")) return openAndroid("")
     if (!hostsIphone() && (await simulators()).length) return openSimulator("")
     // A Mac or PC with no iPhone paired yet and no Android phone plugged in: an iPhone user is not sent to set up adb.
     if (!hostsIphone() && iphoneHost() !== undefined && !android.length) {
-      throw new NotReadyError("not_paired", `no phone: pair an iPhone with \`manina iphone pair\`, or plug in an Android phone with USB debugging on`)
+      throw new NotReadyError("not_paired", `no phone: pair an iPhone with \`manina iphone pair\`, or ${noAdb ? "for an Android phone run `manina android setup` (adb is not installed here), then plug it in with USB debugging on" : "plug in an Android phone with USB debugging on"}`)
     }
     if (!hostsIphone()) return openAndroid("")
     return this.ready()
@@ -665,10 +704,11 @@ export class Phones {
     if (spec !== undefined) oneMeant(spec)
     let chosen = spec
     if (chosen === undefined) {
-      const { devices, problems } = await this.list()
+      const { list: { devices, problems }, android } = await this.listed()
       const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
       if (names.length > 1) throw new SeveralError(names)
-      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
+      // No phone: counted as what kept the Android phone out when adb or the phone said so (adb missing, not allowed…).
+      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), android ?? "no_phone", "phones.pick")
       chosen = names[0]!
     }
     const [kind, id] = phoneSpec(chosen)
@@ -718,10 +758,10 @@ export class Phones {
     if (status.keyboard) this.notConnected.delete(named)
     else this.notConnected.set(named, Date.now())
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
-    if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\``)
+    if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair))
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
     if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). This needs the person: they unlock the iPhone near ${THIS_COMPUTER} and it links again by itself. Trying again before that fails the same way: ask them, then check with \`manina iphone status\``)
-    if (!status.mirroring) throw new NotReadyError("not_mirroring", `the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > ${status.receiver}`)
+    if (!status.mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
     return phone
