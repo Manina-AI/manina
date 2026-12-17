@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `manina run` checks the screen before opening the same app twice in a row or pressing Home a third
+  time under automatic planning. On our test phone a full-screen picture led to repeated launches.
+
 - `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
   text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
   mode. [Setup](README.md#skydive).

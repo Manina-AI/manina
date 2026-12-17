@@ -568,6 +568,28 @@ test("a first plan that only opens the app just opened is checked against the sc
   expect(asked).toEqual(["plan", "check reopen"])
 })
 
+test("a check that keeps asking for the app in front cannot send the phone back through the launcher", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => answer({ op: "OPEN", step_text: "Open Calendar" }) }
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async () => "1. Open Calendar" }
+  const result = await run({ actor, planner }, device, { goal: "Open Calendar and view the next event", maxSteps: 10 })
+  expect(did).toEqual(["home", "open Calendar"])
+  expect(result.status).toBe("needs")
+})
+
+test("when the actor keeps pressing Home, the planner can give a way on from that screen", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", locate: nowhere, act: async ({ plan }) => plan.includes("Calendar")
+    ? answer({ op: "OPEN", step_text: "Open Calendar" })
+    : answer({ op: "HOME", step_text: "Press Home" }) }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check"
+    ? did.includes("open Calendar") ? "DONE" : "1. Open Calendar"
+    : "1. Press Home" }
+  const result = await run({ actor, planner }, device, { goal: "Show my schedule", maxSteps: 10 })
+  expect(did).toEqual(["home", "home", "open Calendar"])
+  expect(result.status).toBe("done")
+})
+
 // On our test Android phone, an app not on the phone was opened, planned again and opened again for six steps.
 test("an app the phone says it does not have ends the run at once, with nothing planned again", async () => {
   const { device } = phone(true)
