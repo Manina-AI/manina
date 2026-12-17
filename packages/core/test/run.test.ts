@@ -1325,3 +1325,16 @@ test("own steps: nothing to tap before the last line, on a screen that shows the
   const result = await run({ actor, planner }, device, { goal: "Go to the Instagram Home feed", steps: lines, maxSteps: 4 })
   expect([result.status, did]).toEqual(["done", ["open Instagram"]])
 })
+
+test("when the first plan only opens an app, plan the next action from its screen", async () => {
+  const { device } = phone(true)
+  const shown: string[] = []
+  const script = [answer({ op: "OPEN", step_text: "Open Calculator" }), answer({ step_text: "Tap 3", point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), script.shift()!), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : asked.length === 1 ? "1. Open Calculator" : "1. Tap 3") }
+  const result = await run({ actor, planner }, device, { goal: "Work out 3 in the Calculator app", mode: "auto", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(asked).toEqual(["plan", "plan", "check"])
+  expect(shown).toEqual(["1. Open Calculator", "1. Tap 3", "1. Tap 3"])
+})
