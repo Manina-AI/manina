@@ -154,8 +154,10 @@ function v2Fields(r: any): Partial<ActResult> {
  */
 export function simpleGoal(goal: string): boolean {
   const g = goal.trim()
-  return process.env.MANINA_ACT_PLAN !== "0" && g.length > 0 && g.length <= 100 && !g.includes("\n")
+  return process.env.MANINA_ACT_PLAN !== "0" && g.length > 0 && g.length <= 100 && !g.includes("\n") && !ONLY_OPENS.test(g)
 }
+/** A goal that only opens an app ("Open Clock"): one step, which the model does not plan (it plans 2-6 steps). */
+const ONLY_OPENS = /^(?:open|launch|start|打开|启动)\s*[^\s,，.。]+(?:\s+app)?[.。!！]?$/i
 
 /** The bars a DONE must clear to end a run without the planner's check: how sure the model is of the step and that the screen shows the goal. */
 export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }

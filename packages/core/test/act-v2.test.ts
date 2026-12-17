@@ -2,7 +2,7 @@
 // phone can make it, and given to the planner where it cannot.
 
 import { expect, test } from "bun:test"
-import { decide, DRAG_DWELL_MS, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { decide, DRAG_DWELL_MS, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
@@ -137,6 +137,12 @@ test("Manina's model writes the first plan with its first action: no planner cal
   expect(asked).not.toContain("plan")
   // One ask for the plan and its first tap, then the next step's.
   expect(acts.slice(0, 2)).toEqual([true, false])
+})
+
+test("a goal that only opens an app is not given to the model to plan: it plans two steps or more", () => {
+  expect(simpleGoal("Open Clock")).toBe(false)
+  expect(simpleGoal("打开设置")).toBe(false)
+  expect(simpleGoal("Open Settings and scroll down to Privacy")).toBe(true)
 })
 
 test("a goal the model takes for too hard to plan (no `planned`, its plan only the goal) is planned by the planner, and the next run asks the model again", async () => {
