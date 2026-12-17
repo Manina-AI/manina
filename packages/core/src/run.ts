@@ -864,7 +864,7 @@ class Loop {
    * A plan with the same key twice (the keys of a sum on a calculator, four of them "+"; see KEY): its steps
    * are done in order, one at a time. The actor is shown only the step that is due, `at` (0 the first), and its
    * history from when that step became due; the step after it is due once something was done for this one
-   * (`acted`) and the screen changed. The actor cannot tell such steps apart to choose among them: on the real
+   * (`acted`) and the screen changed, except for a clear key. The actor cannot tell such steps apart: on the real
    * phone, shown twelve keys, it tapped "2", "+", "3", then "5" with no "+", went back to the "3" and the "2", and
    * tapped those two in turn until max_steps; shown the plan from the step it had reached, it left every "+" out.
    */
@@ -1346,7 +1346,7 @@ class Loop {
 
   /**
    * Whether `shown` is a plan done in order (see `due`), and the step of it that is due now: the first of a plan not
-   * seen before; the one after, when something was done for the step that was due and the screen changed.
+   * seen before; the one after, when the action changed the screen or cleared an empty display.
    */
   private dueIn(shown: Tagged): boolean {
     const all = planLines(shown.plan)
@@ -1369,12 +1369,15 @@ class Loop {
     // Or every line after the one that opens the app is a key, none twice ("12 × 34": left to the actor, it tapped
     // "×" before the "2" on the real phone, each time, and the sum was done twice over).
     const keys = all.filter((line) => !/^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i.test(line))
-    const ordered = all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || (keys.length >= 3 && keys.every((line) => KEY.test(line)))
+    const keypad = keys.length >= 3 && keys.every((line) => KEY.test(line))
+    const ordered = all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || keypad
+    // An empty calculator stays empty when cleared. Waiting for a change here taps AC until the run gives up.
+    const cleared = keypad && this.previous === "tap" && /^(?:tap|press|click|hit|点击?|按)\s*["“「']?(?:AC|C)["”」']?$/i.test(all[this.due.at] ?? "")
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
       this.backward = 0
-    } else if (ordered && this.due.acted && this.changed) {
+    } else if (ordered && this.due.acted && (this.changed || cleared)) {
       this.due.at++
       this.actorFrom = this.history.length
     }

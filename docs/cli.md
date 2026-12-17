@@ -461,7 +461,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   `--max-steps 0`.
 - A plan with the same key twice (the keys of a sum on a calculator, a number with a digit twice) is done
   in order, one step at a time: the actor is shown only the step that is due, and the next is due once the screen
-  changed after it. When every step is done, the planner looks at the screen and writes the steps that come after,
+  changed after it. Clearing an empty calculator with AC or C can leave the screen unchanged, so the next key
+  is due after one tap. When every step is done, the planner looks at the screen and writes the steps that come after,
   or says the goal is done: this is how a task longer than one plan (12 steps) goes on, and these looks are not
   among the three checks. Such a plan is also written again once, when the app it opens is in front: the first plan
   is written on the Home Screen, so what the app still holds from before is seen only then: it is kept when the goal

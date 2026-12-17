@@ -958,6 +958,24 @@ test("iPhone: a plan with two steps of the same words is done in order, one step
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "TAP", "TAP", "DONE"])
 })
 
+test("clearing an already empty calculator advances to the first digit", async () => {
+  const { device, did } = phone(true)
+  const tap = device.tap
+  device.tap = async (x, y) => {
+    if (x === 100) did.push("clear")
+    else await tap(x, y)
+  }
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: plan.includes("AC") ? 100 : 320, y: 520 }, present_prob: 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : '1. Tap "AC"\n2. Tap 3\n3. Tap =' }
+  const result = await run({ actor, planner }, device, { goal: "Calculate 3", maxSteps: 6 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["clear", "tap 320 520", "tap 320 520"])
+})
+
 // On our test phone: the planner wrote "Tap 1, 2, 3, ×, 4, 5, then =" as one line, or each key bare ("Tap 1"), and
 // the actor, free to choose among them, tapped "2" then "1": the sum was not the one asked for.
 test("keys written several to a line, or bare, are done one key at a time in order", async () => {
