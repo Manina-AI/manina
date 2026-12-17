@@ -523,6 +523,12 @@ const SAME_PLACE = 30
 /** Where the bottom edge starts (thousandths of the height): a tab bar or a floating search bar can lie over the page there. */
 const BOTTOM_BAND = 850
 /**
+ * The scroll for a row under such a bar: the page moved up by a quarter of the screen, from below its middle, and held
+ * still before it is let go so that it does not coast on. A whole swipe, or this one made fast, moved the row past the
+ * top (on our test 13 Pro, General in iOS Settings went off the screen, and the actor tapped other rows).
+ */
+const COVERED_SCROLL: readonly [number, number] = [0.62, 0.37]
+/**
  * Checks of the screen against the goal, at most, in one run: each is one planner call. Not counted: the check at
  * the end of a plan done in order (see `due`), which is how a task longer than one plan goes on. The account's
  * planner writes 12 steps at most, and each such check comes after a plan's steps were done, so the run's step
@@ -820,6 +826,8 @@ class Loop {
   private spot?: { x: number; y: number }
   /** The last tap was at the bottom edge and left the page as it was: the next action scrolls the page up. */
   private covered = false
+  /** That scroll is the one about to be made: a short one (COVERED_SCROLL) where the phone can make it. */
+  private nudging = false
   /** The steps of the plan the page was scrolled up for, after a tap at the bottom edge that changed nothing. */
   private coveredFor = new Set<string>()
   /**
@@ -1817,8 +1825,10 @@ class Loop {
       step.text = target
     }
     this.ownAhead = this.ownPlan(shown) && no - 1 > this.ownAt
+    this.nudging = false
     if (this.covered) {
       this.covered = false
+      this.nudging = true
       this.coveredStill = "swiped"
       this.coveredFor.add(this.forLine)
       this.tried.swipe = true
@@ -2903,7 +2913,12 @@ class Loop {
         this.adding = adding
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
-        await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
+        const nudge = this.nudging && d.direction === "up" && this.device.stroke
+        this.nudging = false
+        if (nudge) {
+          const [x, from, to] = [Math.round(shot.frameWidth / 2), ...COVERED_SCROLL.map((f) => Math.round(f * shot.frameHeight))]
+          await this.device.stroke!([[x, from!], [x, to!]], SCROLL_HOLD_MS, scrollMs(6), signal, false, true)
+        } else await this.device.swipe(d.direction, shot.frameWidth, shot.frameHeight, signal)
         this.record({ action: "swipe", direction: d.direction })
       } else {
         await this.device.back(signal)

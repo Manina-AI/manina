@@ -1238,6 +1238,17 @@ test("a tap at the bottom edge that changes nothing is followed by a scroll up, 
   expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
 })
 
+// On our test 13 Pro: Settings opened scrolled, General under the Search bar; a whole swipe up sent it past the top, and
+// General was tapped for nine steps until the run was handed back.
+test("the scroll for a row under a bar at the bottom edge is a short one where the phone can make it", async () => {
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 2 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap General", point: { x: 270, y: 1100 }, present_prob: 0.99 })), locate: nowhere }
+  const { device, did } = phone()
+  device.stroke = async (path, _hold, _ms, _signal, _carry, settle) => void did.push(`stroke ${path.map(([x, y]) => `${x},${y}`).join(" ")}${settle ? " settled" : ""}`)
+  await run({ actor }, device, { goal: "Open General", steps: "Tap General", maxSteps: 3 })
+  expect(did).toEqual(["tap 270 1100", "stroke 270,725 270,433 settled", "tap 270 1100"])
+})
+
 // On our test iPhone: Safari's reload button on an error page changed nothing at each tap, the scroll moved the page, and
 // the run went round reload and scroll until it was handed back.
 test("a step whose tap at the bottom edge changes nothing is scrolled for once, not at every other step", async () => {
