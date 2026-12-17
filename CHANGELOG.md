@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
+  text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
+  mode. [Setup](README.md#skydive).
+
+- `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
+  and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
+  clicked late made the iPhone give up ("pairing took too long").
+
+- `manina iphone pair` run by an agent (no terminal, or `--json`) stops after 10 s when this computer's Bluetooth
+  is off or not allowed for Manina, and says what the person has to do, instead of waiting out the three-minute window
+  that only the person can make work, which an agent would then run again.
+
+- iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
+  where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
+  measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
+  not get there: it does not start unmeasured.
+
+- iPhone pairing: only the newest pairing counts. A pairing made now on the iPhone is taken in place of an old
+  pairing of this computer's that only listens, and even when the device was another phone's before that phone was
+  forgotten; it was ignored or refused, and the wrong phone could be taken. An old pairing that only listens takes
+  no part, and the note says how to pair that iPhone afresh. The Bluetooth helpers say which pairing was made now.
+
 ## 0.2.21 · 2026-12-17
 
 - A new step after a change of plan no longer inherits the previous step's repeat count just because

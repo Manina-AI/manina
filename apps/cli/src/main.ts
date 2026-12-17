@@ -17,7 +17,7 @@ import { skillCommand } from "./skill.ts"
 import { skydive } from "./skydive.ts"
 import { serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
-import { hasPage, openPage } from "./web.ts"
+import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
@@ -74,6 +74,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
+  skydive [--no-open]              open the local phone page for text and voice (--no-open gives its private file)
   skydive "TASK" [--phone P] [--most N]   the task given to Skydive, ChatGPT's model that watches the screen as video and
                                    acts on it itself: no plan and no model of Manina's. On a ChatGPT account: \`manina login
                                    openai-codex\`, or the Codex CLI's sign-in on this computer. Experimental (docs: skydive.md)
@@ -250,6 +251,14 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           return 0
         }
         await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate })
+        return 0
+      }
+      case "skydive": {
+        if (args.length && !(args.length === 1 && args[0] === "--no-open")) break
+        const info = await ensureServer(connectTo)
+        if (!(await hasPage(info))) throw new Error("Restart Manina with `manina serve --restart` to load the Skydive page.")
+        const { file, opened } = await openSkydivePage(info, args.length > 0)
+        out.print({ file, opened }, opened === "yes" ? "Opened Skydive in your browser." : `Open ${file} in your browser. Keep this file private. It gives access to Manina.`)
         return 0
       }
       case "web": {

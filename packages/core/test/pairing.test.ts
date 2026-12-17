@@ -122,6 +122,28 @@ test("forgetting one of two: it leaves the file, its receiver stops, and its dev
   expect([main.log.gone, raw().identity, raw().owner, pairedIphones()]).toEqual([1, MAIN.identity, undefined, ["twelve"]])
 })
 
+test("only the newest pairing counts: one made now on the iPhone is taken over an old pairing that listens or was forgotten", () => {
+  // twelve was forgotten; its device B, still bonded with this Mac, listens while work's window is open.
+  write({ ...MAIN, phones: [TWELVE] })
+  phone("twelve").fake.forget()
+  write({ ...raw(), phones: [{ name: "work", identity: "02:00:00:00:00:03" }] })
+  const work = phone("work", { listening: "B" })
+  // Only listening, it takes no part.
+  ;(work.fake as any).offered("B")
+  expect(work.fake.saved.pending).toBeUndefined()
+  // Paired afresh on the iPhone, it is work's, and no longer remembered as twelve's.
+  ;(work.fake as any).offered("B", true)
+  expect(work.fake.saved.pending).toBe("B")
+  expect(raw().former).toBeUndefined()
+  // A phone whose old device only listens takes a new pairing made now in its place (until it mirrors, as any).
+  write({ ...MAIN, owner: "A" })
+  const main = phone("main", { listening: "A" })
+  ;(main.fake as any).offered("C")
+  expect(main.fake.saved.pending).toBeUndefined()
+  ;(main.fake as any).offered("C", true)
+  expect(main.fake.saved.pending).toBe("C")
+})
+
 test("pairing a phone that is paired and works: its device keeps its place, its address is kept, and the timed check leaves it alone", async () => {
   write(MAIN)
   const main = phone("main")
