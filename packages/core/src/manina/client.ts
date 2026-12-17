@@ -4,7 +4,7 @@ import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
-import { ModelSocket, modelSocket, SocketLost } from "./socket.ts"
+import { CAPABILITIES, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
@@ -35,12 +35,7 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
- * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
- * write one (an iPhone Home Screen folder is made by them).
- */
-export const CAPABILITIES = "gestures"
+export { CAPABILITIES }
 
 /** A planner's NEEDS answer that came as the 422 planner_needs: why the run cannot go on. */
 export class PlannerNeeds extends Error {
@@ -323,8 +318,8 @@ export class Client {
    * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
    * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
-    const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false): Promise<ActResult> {
+    const body = { image, goal, plan: plan || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text: string
     try {

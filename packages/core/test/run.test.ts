@@ -830,43 +830,45 @@ function screens(source = "adb") {
   return { device: { ...device, frame } as Device, did, screen }
 }
 
-test("a busy model's step asks again about its own screenshot, and is one step: same steps, plan, events and step limit", async () => {
-  const runOf = async (acts: ((image: string) => Response)[]) => {
-    const { api, brain, calls, bodies } = account(acts)
-    const { busy, waits } = clock()
-    const events: RunEvent[] = []
-    const asked: string[] = []
-    const live: string[] = []
-    const { device, did, screen } = screens()
-    let stats: RunStats | undefined
-    try {
-      const result = await run({ actor: brain, planner: brain }, device, {
-        goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), onStats: (s) => (stats = s), onShot: (shot) => live.push(shot.base64), busy,
-      })
-      const steps = result.steps.map((s) => [s.n, s.op])
-      return { status: result.status, steps, events: JSON.stringify(events), did, plans: calls.plan, acts: calls.act, waits, asked, frames: screen.frames, bodies, live, stats }
-    } finally {
-      api.stop(true)
+test("a busy model's step asks again about its own screenshot, and is one step: same steps, plan, events and step limit", () =>
+  // The planner writes the plan here: the fake model writes none when asked.
+  withoutModelPlans(async () => {
+    const runOf = async (acts: ((image: string) => Response)[]) => {
+      const { api, brain, calls, bodies } = account(acts)
+      const { busy, waits } = clock()
+      const events: RunEvent[] = []
+      const asked: string[] = []
+      const live: string[] = []
+      const { device, did, screen } = screens()
+      let stats: RunStats | undefined
+      try {
+        const result = await run({ actor: brain, planner: brain }, device, {
+          goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), onStats: (s) => (stats = s), onShot: (shot) => live.push(shot.base64), busy,
+        })
+        const steps = result.steps.map((s) => [s.n, s.op])
+        return { status: result.status, steps, events: JSON.stringify(events), did, plans: calls.plan, acts: calls.act, waits, asked, frames: screen.frames, bodies, live, stats }
+      } finally {
+        api.stop(true)
+      }
     }
-  }
-  const plain = await runOf([() => tapAt(270, 100), finished])
-  const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
-  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 4, did: ["tap 270 100"] })
-  const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
-  expect(same(busier)).toEqual(same(plain))
-  // Two of the frames are the looks that the page holds still before the done check.
-  expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 7 })
-  // Each ask again is the same request, byte for byte, about the step's own screenshot.
-  expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
-  expect(new Set(busier.bodies.slice(3)).size).toBe(1)
-  // The screenshots taken to see whether the screen looks the same are published nowhere: the live picture is each
-  // step's own, once; events hold no picture of them.
-  expect(busier.live).toHaveLength(2)
-  expect(busier.live).toEqual([JSON.parse(busier.bodies[0]!).image, JSON.parse(busier.bodies[3]!).image])
-  for (const body of busier.bodies) expect(busier.events).not.toContain(JSON.parse(body).image.slice(0, 64))
-  // Counted as one step each; the asks again are not steps, taps or replans.
-  expect(busier.stats).toMatchObject({ steps: 2, taps: 1, replans: 0, steps_done: 2 })
-})
+    const plain = await runOf([() => tapAt(270, 100), finished])
+    const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
+    expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 4, did: ["tap 270 100"] })
+    const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
+    expect(same(busier)).toEqual(same(plain))
+    // Two of the frames are the looks that the page holds still before the done check.
+    expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 7 })
+    // Each ask again is the same request, byte for byte, about the step's own screenshot.
+    expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
+    expect(new Set(busier.bodies.slice(3)).size).toBe(1)
+    // The screenshots taken to see whether the screen looks the same are published nowhere: the live picture is each
+    // step's own, once; events hold no picture of them.
+    expect(busier.live).toHaveLength(2)
+    expect(busier.live).toEqual([JSON.parse(busier.bodies[0]!).image, JSON.parse(busier.bodies[3]!).image])
+    for (const body of busier.bodies) expect(busier.events).not.toContain(JSON.parse(body).image.slice(0, 64))
+    // Counted as one step each; the asks again are not steps, taps or replans.
+    expect(busier.stats).toMatchObject({ steps: 2, taps: 1, replans: 0, steps_done: 2 })
+  }))
 
 /**
  * A fake mail screen on an iPhone: Subject (y 300) has the focus, Body (y 600) gets it when tapped; typing goes into
@@ -1440,3 +1442,13 @@ test("a new first step after scrolling can tap the row without another check", a
   await run({ actor, planner }, device, { goal: "Find the theme", maxSteps: 9 })
   expect(did.at(-1)).toBe("tap 200 300")
 })
+
+/** `f` with every plan left to the planner (MANINA_ACT_PLAN=0), put back after it. */
+async function withoutModelPlans(f: () => Promise<void>) {
+  process.env.MANINA_ACT_PLAN = "0"
+  try {
+    await f()
+  } finally {
+    delete process.env.MANINA_ACT_PLAN
+  }
+}

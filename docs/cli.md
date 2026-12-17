@@ -228,7 +228,9 @@ manina run "Open Settings and go to Wi-Fi"
 ```
 
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
-the current screen, and the phone does it. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
+the current screen, and the phone does it. For a goal of one line of 100 characters at most, the actor writes the
+plan itself together with its first action, and the planner is asked only when it gives none (`MANINA_ACT_PLAN=0`
+leaves every plan to the planner). Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
 long and the run's id, when it was not done, what to do next, and the text on the screen at the end; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
@@ -450,7 +452,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   Reporting completion again without acting on a disputed result leads to a hand-back.
 - A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Manina's
-  model opens the app first, and the planner writes the first plan once, from the app's own screen. If a different goal
+  model opens the app first, and the first plan is written once, from the app's own screen (by the actor, as above, or
+  else the planner). If a different goal
   gets a plan that only opens an app, the planner writes the rest as soon as the app opens. Your own steps (`--steps`)
   start where the phone is.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
@@ -500,6 +503,17 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
   screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
   when it checks counts only for the plan it writes then.)
+- The actor's own gestures and keys are made as it gives them (`MANINA_ACT_V2=0` asks it for the older set only): a
+  drag with both of its ends on the screen goes from one to the other with no further look; a scroll at a place (a
+  time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
+  click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
+  Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with
+  `MANINA_ACT_PLAN=0`). An answer of the older set is taken exactly as before. A pinch or a
+  hover, and anything else the phone cannot make (keys on Android), goes to the planner, which writes that step
+  another way.
+- Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure
+  step to guess again. A send or a delete the goal itself asks for is found and tapped under the rules above; anything
+  else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
