@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `manina run` checks the screen before opening the same app twice in a row or pressing Home a third
+  time under automatic planning. On our test phone a full-screen picture led to repeated launches.
+
 - Skydive on iPhone: a click Skydive sends while the pointer is still on its way to where it moved it is made once
   the pointer gets there. It was looked at only after the pointer's second or two of travel, taken as outdated, and
   left out: on our test iPhone 13 Pro, a task changed half-way to "open Calculator" stopped in Spotlight with the
