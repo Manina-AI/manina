@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.23 · 2026-12-18
+
+- Skydive on the iPhone: vertical swipes and drags slow down at the end and hold still for 180 ms before the pointer
+  is released, so the page stops where the stroke ends instead of coasting several screens past it (#500). On our test
+  iPhone a one-screen scroll in Safari had moved about 3,900 px with 1,600 px of coast; it now moves about 790 px
+  with none. Horizontal strokes, runs and Android keep their timing.
+- Skydive: after a safety check, a request to look again carries the latest typed request, so Skydive goes on with it
+  instead of asking what is left to do (#502). In a voice session it keeps listening and says the request can be
+  repeated.
+
 ## 0.2.22 · 2026-12-17
 
 - iPhone: a command that finds the iPhone not connected over Bluetooth again and again waits longer each time (8, 16,
