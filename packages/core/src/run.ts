@@ -1676,7 +1676,11 @@ class Loop {
       this.note("the app is open: checking what it holds from before")
       const rest = formatPlan(planLines(shown.plan).slice(after))
       // A first plan of Manina's model is written again by it from the app's screen; the planner only when it gives none.
-      const next = (this.modelPlanned ? await this.planByModel(shot) : undefined) ?? (await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) }))
+      // Not when it only opens the app just opened again (on our test iPhone, "Open Calculator" with Calculator in
+      // front: it was opened a second time, 7 to 9 s): the planner writes it then.
+      let next = this.modelPlanned ? await this.planByModel(shot) : undefined
+      if (next && this.lastOpen && planLines(next.plan).every((each) => sameApp(appFromStep(each) || namedApp(each), this.lastOpen))) next = this.modelAnswer = undefined
+      next ??= await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) })
       if (next && !isDonePlan(next.plan) && next.plan !== rest) {
         this.plan = next
         this.emit({ type: "plan", plan: next.plan, why: "written again from the app's screen" })

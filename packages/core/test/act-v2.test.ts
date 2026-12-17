@@ -157,3 +157,18 @@ test("a goal the model takes for too hard to plan (no `planned`, its plan only t
   // Nothing was done for the answer given with the goal as its plan.
   expect(did).not.toContain("tap 1 2")
 })
+
+test("an app opened from the model's first plan is not opened again when the model's plan from its screen only opens it", async () => {
+  const { device, did } = phone()
+  const goal = "Work out 37 × 48 in the Calculator app and tell me the result."
+  const script = [
+    answer({ op: "OPEN", step_text: "Open the Calculator app", planned: "1. Open the Calculator app\n2. Calculate 37 × 48\n3. Report the result", plan: "1. Open the Calculator app\n2. Calculate 37 × 48\n3. Report the result" }),
+    answer({ op: "OPEN", step_text: "Open Calculator", planned: "1. Open Calculator", plan: "1. Open Calculator" }),
+  ]
+  const actor: Actor = { id: "manina", plans: true, act: async () => script.shift() ?? done(), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const asked: string[] = []
+  const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" && ask.why === "opened" ? '1. Tap "AC"' : "DONE") }
+  await run({ actor, planner }, device, { goal, mode: "auto", maxSteps: 6 })
+  expect(did.filter((what) => what.startsWith("open"))).toEqual(["open Calculator"])
+  expect(asked).toContain("check")
+})
