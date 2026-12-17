@@ -312,3 +312,25 @@ test("a click Skydive makes once it saw the iPhone's pointer get there is made, 
   stop.abort()
   expect((await running).reason).toBe("stopped")
 })
+
+test("a click that comes while the iPhone's pointer is on its way is made once it gets there, not left as outdated", async () => {
+  const { device, did } = phone()
+  device.hover = async (x, y) => {
+    await Bun.sleep(300)
+    did.push(`hover ${x} ${y}`)
+  }
+  const media = new FakeMedia(() => device.frame())
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open Settings", notify: () => {}, signal: stop.signal })
+  await Bun.sleep(20)
+  // Both decided on a frame 3.55 s old: in time when the click comes, too old once a 0.3 s aim was waited out.
+  const then = Date.now() / 1000 - 3.55
+  media.frames.unshift({ at: then, picture: media.frames[0]!.picture })
+  media.command("move", { x: { absolute: 100 }, y: { absolute: 200 } }, then)
+  await Bun.sleep(100)
+  media.command("click", { button: "left" }, then)
+  await Bun.sleep(400)
+  expect(did).toEqual(["hover 100 200", "tap 100 200"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})

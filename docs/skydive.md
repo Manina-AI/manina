@@ -105,7 +105,9 @@ What a command comes to on the phone:
 An iPhone's pointer takes a second or two to reach a place, where Skydive expects a computer's to be there at once.
 It is told so with the task, and a command it sent meanwhile on the old screen is dropped as above. When Skydive
 moves the pointer and nothing follows within 60 ms, the iPhone's pointer is taken there meanwhile, so the click
-that comes after is made at once, the pointer seen there or not, and however long Skydive watched it get there. A
+that comes after is made at once, the pointer seen there or not, and however long Skydive watched it get there.
+What Skydive sends while the pointer is on its way is taken as it comes (so it is not outdated by the wait), and
+the action after it waits for the pointer to arrive. A
 click whose place was decided more than 3.2 s before, with no pointer taken there, is not made: Skydive is told to
 look again, where the session ended ("No recent target").
 

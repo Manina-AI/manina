@@ -76,6 +76,11 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
   let hover: { at: number; x: number; y: number } | undefined
   /** The place (as the decoder keeps it) the phone's pointer was taken to by the last hover: it is there still. */
   let hovered: unknown
+  /**
+   * The pointer on its way there (a second or two on an iPhone): what Skydive sends meanwhile is taken as it comes,
+   * so it is not outdated by the time it is looked at, and the next action waits for the pointer to arrive.
+   */
+  let hovering: Promise<void> | undefined
 
   const safe = () => {
     if (signal.aborted) throw new Stopped()
@@ -95,6 +100,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
   const perform = async (action: Action, frame: Uint8Array, seen?: number): Promise<boolean> => {
     safe()
     const { width: w, height: h } = await new Bun.Image(frame).metadata()
+    await hovering
+    safe()
     const before = await source()
     if (!(await matches(frame, before, action))) throw new Stale()
     safe()
@@ -217,15 +224,11 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
         if (hover && device.hover && !options.confirm && !dec.drag && performance.now() - hover.at >= 60) {
           // Nothing came after the move: the pointer goes there now, and is there when the click comes.
           const { x, y } = hover
+          const take = device.hover.bind(device)
           hover = undefined
-          const place = dec.last
-          await device.hover(x, y, signal).then(
-            () => void (hovered = place),
-            (error) => {
-              if (signal.aborted) throw new Stopped()
-              if (!(error instanceof InputError || error instanceof UnsupportedError)) throw error
-            },
-          )
+          hovered = dec.last
+          // Only a way to be quicker: when it fails, the tap after it aims as it always does.
+          hovering = (hovering ?? Promise.resolve()).then(() => take(x, y, signal)).catch(() => {})
         }
         checkProgress()
         continue
@@ -374,6 +377,9 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
     if (error instanceof Stopped || signal.aborted) return end("stopped")
     const message = error instanceof Error && error.message ? error.message : "the session failed"
     return end("failed", { error: message, code: codeOf(error)?.code })
+  } finally {
+    // The phone is let go once the pointer is no longer on its way.
+    await hovering
   }
 }
 
