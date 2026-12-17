@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
+  text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
+  mode. [Setup](README.md#skydive).
+
 - `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
   and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
   clicked late made the iPhone give up ("pairing took too long").
