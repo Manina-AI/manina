@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
+  and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
+  clicked late made the iPhone give up ("pairing took too long").
+
 - `manina iphone pair` run by an agent (no terminal, or `--json`) stops after 10 s when this computer's Bluetooth
   is off or not allowed for Manina, and says what the person has to do, instead of waiting out the three-minute window
   that only the person can make work, which an agent would then run again.
