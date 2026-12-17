@@ -9,6 +9,9 @@
 - Skydive: a safety check Skydive makes on an action is waited for, and the session goes on once it is allowed. It
   ended the session at once: on our test Android phone, a search in a map app stopped before anything was typed.
 
+- `manina iphone pair` run by an agent also stops after 10 s, with the setting to turn on, when the iPhone was
+  paired before and is not connected while this computer's Bluetooth is off or not allowed for Manina. It waited out
+  the whole window (up to ten minutes) with nothing said.
 - Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
   once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;
   and a new page that comes only after the tap still keeps what Skydive decided on the old one from being done on it.
