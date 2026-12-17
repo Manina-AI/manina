@@ -301,12 +301,13 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     if single {
       guard !owners.contains(peer.identifier.uuidString) else { return }
       owners = [peer.identifier.uuidString]
-      emit(["event": "paired", "id": peer.identifier.uuidString])
+      emit(["event": "paired", "id": peer.identifier.uuidString, "fresh": true])
       return
     }
     guard owners.insert(peer.identifier.uuidString).inserted else { return }
     offered.insert(peer.identifier)
-    emit(["event": "paired", "id": peer.identifier.uuidString])
+    // Paired now, on the iPhone: the newest pairing, taken before any device that only began to listen (`adopt`).
+    emit(["event": "paired", "id": peer.identifier.uuidString, "fresh": true])
   }
   @objc(pairingAgent:peerDidFailToCompletePairing:error:)
   func pairingAgent(_ a: NSObject, peerDidFailToCompletePairing peer: CBPeer, error: NSError?) {
