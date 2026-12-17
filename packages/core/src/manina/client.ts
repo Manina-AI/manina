@@ -339,7 +339,10 @@ export class Client {
     const said = () => (out ?? {}) as { id?: unknown; balanceMicroUsd?: unknown; freeCreditMicroUsd?: unknown }
     let answer: ActResult
     try {
-      answer = readAct(out === undefined || typeof out === "string" ? {} : model ? fromBeta(out) : (out as object))
+      // With no plan, the beta's step_text is the goal itself, no step of a plan: read as one (on our test 13 Pro), "Clock and show the
+      // Timer tab" was taken for the app to open.
+      const beta = model && out && typeof out === "object" ? { ...fromBeta(out), ...(model === "beta-goal" ? { step_text: null } : {}) } : out
+      answer = readAct(out === undefined || typeof out === "string" ? {} : (beta as object))
     } catch (error) {
       keep(error, said)
       throw error
