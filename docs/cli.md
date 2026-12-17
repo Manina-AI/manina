@@ -446,8 +446,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   Reporting completion again without acting on a disputed result leads to a hand-back.
 - A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Manina's
-  model opens the app first, and the planner writes the first plan once, from the app's own screen. Your own
-  steps (`--steps`) start where the phone is.
+  model opens the app first, and the planner writes the first plan once, from the app's own screen. If a different goal
+  gets a plan that only opens an app, the planner writes the rest as soon as the app opens. Your own steps (`--steps`)
+  start where the phone is.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (on an iPhone,
   `back` as above), else it plans again from the screen, else it asks you (with nobody to ask it ends as

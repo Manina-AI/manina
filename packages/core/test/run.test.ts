@@ -1326,9 +1326,7 @@ test("own steps: nothing to tap before the last line, on a screen that shows the
   expect([result.status, did]).toEqual(["done", ["open Instagram"]])
 })
 
-// On our test Android phone: for "Work out 37 × 48 in the Calculator app" the first plan, written on the Home Screen,
-// was "Open Calculator" alone; once it was open the actor was asked, said done, and a check wrote the keys.
-test("a first plan that only opens an app: once it is open the planner writes the rest from its screen, the actor not asked first", async () => {
+test("when the first plan only opens an app, plan the next action from its screen", async () => {
   const { device } = phone(true)
   const shown: string[] = []
   const script = [answer({ op: "OPEN", step_text: "Open Calculator" }), answer({ step_text: "Tap 3", point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
