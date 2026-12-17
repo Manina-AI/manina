@@ -869,7 +869,13 @@ export function createApp(options: AppOptions) {
     const tapped = Boolean(body.tap && onScreen)
     if (tapped) aimedUncalibrated(device)
     if (tapped) await device.tap(frameX, frameY)
-    return c.json({ x, y, on_screen: onScreen, present_prob: missing ? 0 : hit.present_prob, tapped })
+    // Wait only for a caller about to read the screen. A phone with a stream can see the page stop moving.
+    let settled = false
+    if (tapped && body.settle && device.settle) {
+      // A failed look after a successful tap must never turn the tap into a failure that could be repeated.
+      settled = await device.settle(800, c.req.raw.signal).then(() => true, () => false)
+    }
+    return c.json({ x, y, on_screen: onScreen, present_prob: missing ? 0 : hit.present_prob, tapped, ...(settled ? { settled: true } : {}) })
   })
 
   // Whether the screen shows a page: the planner's check of a run's goal ("is it done on this screen?") with the goal
