@@ -550,6 +550,16 @@ export function keysApart(plan: Tagged): Tagged {
     risks: Object.freeze(at.map((i) => plan.risks[i])),
   })
 }
+
+/** Keep each remaining line together with its original wording and risk tag. */
+function afterLine(shown: Tagged, start: number): Tagged {
+  return Object.freeze({
+    plan: formatPlan(planLines(shown.plan).slice(start)),
+    written: Object.freeze(shown.written.slice(start)),
+    risks: Object.freeze(shown.risks.slice(start)),
+  })
+}
+
 /** A step that taps the keyboard's key that searches, goes or makes a new line (not one that sends, which is asked about first, nor one that hides the keyboard). */
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
 /** A step that is a swipe. */
@@ -1502,6 +1512,14 @@ class Loop {
         this.openDone = checked === "done"
       }
     }
+    // Once a tap opens search, show the actor the query to type next. With the field still in the plan it
+    // can keep tapping the field even after the keyboard appears. Leave the choice of action to the actor.
+    if (!this.own && this.previous === "tap" && this.changed && this.due.plan === this.plan &&
+        /^(?:tap|click|点击?|轻点).*(?:search.*(?:field|bar|box)|搜索框|搜索栏)/i.test(this.forLine)) {
+      const lines = planLines(this.plan.plan)
+      const next = lines.indexOf(this.forLine) + 1
+      if (next > 0 && next === lines.lastIndexOf(this.forLine) + 1 && typedText(lines[next] ?? "")) this.plan = afterLine(this.plan, next)
+    }
     let shown = this.plan
     let ordered = this.dueIn(shown)
     // Such a plan, its app just opened: the plan was written on the Home Screen, and what the app holds from before
@@ -1771,8 +1789,7 @@ class Loop {
       this.gesturedLine = { plan: shown.plan, no }
       // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
       // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
-      const rest = this.own || shown !== this.plan || at < 0 ? [] : lines.slice(at + 1)
-      if (rest.length) this.plan = Object.freeze({ plan: formatPlan(rest), written: Object.freeze(shown.written.slice(at + 1)), risks: Object.freeze(shown.risks.slice(at + 1)) })
+      if (!this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
     }
     let more = false
     try {
