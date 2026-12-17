@@ -1383,3 +1383,19 @@ test("after the search field opens, the run moves on to typing the query", async
   expect(did).toEqual(["tap 200 120", "type brightness"])
   expect(result.status).toBe("done")
 })
+
+test("starting a timer checks the countdown before another play button can start a second timer", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step: "step 1", step_text: "Tap the green start button", point: { x: 850, y: did.length ? 440 : 550 }, present_prob: 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap the green start button",
+  }
+  const result = await run({ actor, planner }, device, { goal: "Start a two minute timer", mode: "auto", maxSteps: 4 })
+  expect(did.filter(action => action.startsWith("tap"))).toHaveLength(1)
+  expect(result.status).toBe("done")
+})

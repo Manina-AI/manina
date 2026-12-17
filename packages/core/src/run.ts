@@ -1767,7 +1767,9 @@ class Loop {
     // The last of the person's own steps, a tap that changed the screen, chosen again for the page it opened: the step
     // is done, and a button of the same name on the next page is another step (on our test iPhone, a plan of the one line "Tap
     // Next" tapped Next in a video editor, then Next on the caption page, which opened the sheet to publish).
-    const lastAgain = this.own && !ordered && decision.kind === "tap" && no >= lines.length && this.lastStep?.plan === shown.plan && this.lastStep.acted + 1 === this.acted && this.changed
+    // Starting a timer leaves another play button below the countdown. Check before starting a second timer.
+    const startsTimer = /\btimers?\b|倒计时|计时器/i.test(this.goal) && /\b(?:start|play)\b|开始|启动|播放/i.test(line)
+    const lastAgain = (this.own || startsTimer) && !ordered && decision.kind === "tap" && no >= lines.length && this.lastStep?.plan === shown.plan && this.lastStep.acted + 1 === this.acted && this.changed
     this.lastStep = decision.kind === "tap" && no >= lines.length ? { plan: shown.plan, acted: this.acted } : undefined
     const dead = this.deadEnd
     const reopening = Boolean(dead) && there?.action === "tap" && near(dead!.at, there) && this.acted > dead!.acted && (await this.sameWords(dead!.before, shot))
@@ -2111,7 +2113,7 @@ class Loop {
 
   /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
   /**
-   * The last of the person's own steps, tapped, chosen again on the page it opened: the screen is checked against the
+   * The last step, tapped and chosen again on the page it opened: the screen is checked against the
    * goal. Found not done, it is looked at once more, after a moment, and checked again: the page the tap opened may
    * still have been coming up (on our test iPhone 15, Instagram's Home tab: the check said no to the Home feed in 2 of
    * 5 runs). Done ends the run; anything else is handed back, the step not done again.
