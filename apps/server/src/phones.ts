@@ -777,7 +777,7 @@ export class Phones {
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
     if (!status.keyboard) {
       const wait = Math.round(this.backoff(times) / 1000)
-      throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). ${THIS_COMPUTER} keeps reaching for it, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
+      throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
     }
     if (!status.mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
