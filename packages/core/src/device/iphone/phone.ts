@@ -1945,7 +1945,8 @@ export class IPhone implements Device {
   private async tapAt(x: number, y: number): Promise<void> {
     const last = this.unseenTap
     this.unseenTap = undefined
-    const measured = !this.calibrating && !this.drifted && this.calibration() === "auto"
+    // Approximate measurements work too. Only a confirmed aim can use the shortcut.
+    const measured = !this.calibrating && !this.drifted && this.travelNow().from === "measured"
     if (measured && last && last.moves === this.moves && last.session === this.session && Date.now() - last.time < 10_000) {
       // A relative move can save the trip home after opening an app. Only try it when the old
       // position is clear of the new one: even a repeat tap must never click on an estimate.
@@ -1972,6 +1973,10 @@ export class IPhone implements Device {
    */
   async tap(x: number, y: number): Promise<void> {
     const at = await this.thousandths(x, y)
+    // Taken there by `hover` just before, with nothing moved since: where its aim ended is where this one would end.
+    const hovered = this.hovered
+    this.hovered = undefined
+    if (hovered && hovered.moves === this.moves && Date.now() - hovered.time < 10_000 && Math.abs(hovered.at[0] - at[0]) <= 2 && Math.abs(hovered.at[1] - at[1]) <= 2 && this.calibration() !== "failed") return this.input("click")
     if (!this.inCheck && !this.calibrating) await this.measureIfDue()
     if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at)
     if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
@@ -2030,10 +2035,25 @@ export class IPhone implements Device {
       paste: (text) => this.paste(text),
       pressKey: (key) => this.pressKey(key),
       doubleTap: (x, y) => this.doubleTap(x, y),
+      hover: (x, y, signal) => this.hover(x, y, signal),
       chord: (combo) => this.chord(combo),
       stroke: (path, hold, duration, signal, carry) => this.stroke(path, hold, duration, signal, carry),
       switcher: () => this.switcher(),
     }
+  }
+
+  /** Where `hover` was asked to take the pointer (thousandths), with the moves made then. */
+  private hovered?: { at: [number, number]; moves: number; time: number }
+
+  /**
+   * The pointer taken to (x, y) and left there: a tap at the same place after it clicks at once, the pointer seen
+   * there or not (over an icon it may not show), as a tap clicks where its own aim ends.
+   */
+  async hover(x: number, y: number, signal?: AbortSignal): Promise<void> {
+    const at = await this.thousandths(x, y)
+    this.hovered = undefined
+    await this.point(...at, { signal })
+    this.hovered = { at, moves: this.moves, time: Date.now() }
   }
 
   async doubleTap(x: number, y: number): Promise<void> {

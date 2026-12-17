@@ -1,6 +1,8 @@
 // What Skydive says to do, as it says it for a computer (move, click, drag, press, hotkey, scroll), turned into
 // what is done on a phone. Nothing here touches a phone.
 
+import type { SkydiveDrawing } from "@manina/contracts"
+
 /** The session cannot go on, with why, in words for the person. */
 export class Halt extends Error {}
 
@@ -17,8 +19,8 @@ export type Action =
   | { op: "pause"; ms: number }
   /** Skydive ended the task. */
   | { op: "end" }
-  /** A drawing over the screen, which a phone has no place for. */
-  | { op: "overlay" }
+  /** A mark drawn over the screen for the person to see, on a page that shows it; none when it could not be read. */
+  | { op: "overlay"; drawing?: SkydiveDrawing }
   /** Something of the computer's own (a window, a confirmation), by its name. */
   | { op: "system"; name: string }
 
@@ -45,6 +47,44 @@ export function valid(test: unknown, why = "Unsupported action. No input sent.")
 function number(x: unknown, low: number, high: number): number {
   valid(typeof x === "number" && Number.isFinite(x) && low <= x && x <= high)
   return x
+}
+
+/** A mark Skydive draws, as it says it on the video, on the phone's frame. */
+function drawing(c: Command, shape: string, size: Size, original: Size): SkydiveDrawing {
+  const [sx, sy] = [original[0] / size[0], original[1] / size[1]]
+  const val = (n: unknown) => number(n && typeof n === "object" ? ((n as { absolute?: unknown }).absolute ?? 0) : (n ?? 0), -20000, 20000)
+  const pos = (d: unknown): Point => {
+    if (Array.isArray(d) && d.length === 2) return [val(d[0]), val(d[1])]
+    if (!d || typeof d !== "object") return [0, 0]
+    const o = d as Command
+    return [val(o.x ?? 0), val(o.y ?? 0)]
+  }
+  const points = c.points || c.path || []
+  valid(Array.isArray(points))
+  const rect = c.rect && typeof c.rect === "object" ? (c.rect as Command) : c
+  const [x, y] = pos(c.origin || c.from || c.center || rect)
+  const wh = c.size && typeof c.size === "object" ? (c.size as Command) : rect
+  let [w, h] = [val(wh.width ?? 0), val(wh.height ?? 0)]
+  if (c.to != null) {
+    const [toX, toY] = pos(c.to)
+    ;[w, h] = [toX - x, toY - y]
+  }
+  const [X, Y] = [(n: number) => Math.round(n * sx), (n: number) => Math.round(n * sy)]
+  return {
+    shape,
+    x: X(x),
+    y: Y(y),
+    width: X(w),
+    height: Y(h),
+    radius: X(val(c.radius ?? 0)),
+    start: val(c.start_degrees ?? 0),
+    end: val(c.end_degrees ?? 360),
+    points: points.slice(0, 256).map((p: unknown) => {
+      const [px, py] = pos(p)
+      return [X(px), Y(py)] as [number, number]
+    }),
+    text: String(c.text || c.title || "").slice(0, 140),
+  }
 }
 
 /** A place a command names outright, on the video. */
@@ -163,7 +203,14 @@ export class Decoder {
 
     const kind = k.split(".").at(-1)!
     if (["finish", "stop", "hangup"].includes(kind)) return { op: "end" }
-    if (DRAW.has(kind) || ["drawing.", "annotation.", "canvas.", "draw."].some((prefix) => k.startsWith(prefix))) return { op: "overlay" }
+    if (DRAW.has(kind) || ["drawing.", "annotation.", "canvas.", "draw."].some((prefix) => k.startsWith(prefix))) {
+      // A mark that cannot be read is only not shown: nothing is done on the phone for it either way.
+      try {
+        return { op: "overlay", drawing: drawing(c, kind, size, original) }
+      } catch {
+        return { op: "overlay" }
+      }
+    }
     if (SYSTEM.has(kind)) {
       if (kind === "dismiss") return { op: "key", key: "esc" }
       // A window of the computer's names no app on a phone: the app cards are shown, and the next frame says which.

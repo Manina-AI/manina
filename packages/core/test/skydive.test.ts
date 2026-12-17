@@ -190,7 +190,7 @@ test("a click decided on a screen that has moved on since is not made: Skydive i
   await Bun.sleep(650)
   await media.look()
   await Bun.sleep(150)
-  expect(media.texts.at(-1)).toStartWith("The phone's screen changed.")
+  expect(media.texts.at(-1)).toStartWith("The phone's screen changed")
   stop.abort()
   expect((await running).reason).toBe("stopped")
 })
@@ -213,6 +213,124 @@ test("a voice session goes on after Skydive says it is done, and leaves out what
   await Bun.sleep(60)
   expect(did).toEqual(["tap 100 200"])
   expect(events.map((e) => e.type).filter((type) => ["done", "listening", "notice", "end"].includes(type))).toEqual(["done", "listening", "notice"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
+
+test("on a phone that shows a tap a moment later, what was decided before the new page came is not done on it", async () => {
+  const did: string[] = []
+  const pages = { home: png(240, 520, () => 0), sheet: png(240, 520, (_, y) => (y < 260 ? 255 : 0)) }
+  let shown = pages.home
+  // An Android phone takes the tap at once, and its picture shows it 0.2 s later.
+  const device: DirectDevice = {
+    name: "test phone",
+    id: "test",
+    source: "android",
+    frame: async () => shown,
+    tap: async (x, y) => {
+      did.push(`tap ${x} ${y}`)
+      setTimeout(() => (shown = pages.sheet), 200)
+    },
+    press: async () => {},
+    swipe: async () => {},
+    back: async () => {},
+    home: async () => {},
+    type: async () => {},
+  }
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open the menu", notify: (event) => events.push(event), signal: stop.signal })
+  await Bun.sleep(20)
+  // Two taps decided on the same frame: the second's place looks the same on the new page, which came of the first.
+  media.command("click", { button: "left", x: 100, y: 100 })
+  media.command("click", { button: "left", x: 200, y: 450 })
+  await Bun.sleep(700)
+  expect(did).toEqual(["tap 100 100"])
+  expect(events.find((e) => e.type === "done")).toMatchObject({ effect: true })
+  expect(events.some((e) => e.type === "refresh")).toBe(true)
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
+
+test("an iPhone's pointer goes where Skydive put it before the click comes, and the click is made there", async () => {
+  const { device, did } = phone()
+  device.hover = async (x, y) => void did.push(`hover ${x} ${y}`)
+  const media = new FakeMedia(() => device.frame())
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open Settings", notify: () => {}, signal: stop.signal })
+  await Bun.sleep(20)
+  media.command("move", { x: { absolute: 100 }, y: { absolute: 200 } })
+  await Bun.sleep(150)
+  media.command("click", { button: "left" })
+  await Bun.sleep(60)
+  expect(did).toEqual(["hover 100 200", "tap 100 200"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
+
+test("with confirm, an action waits for the person to confirm its step, and Skydive's marks are passed on to show", async () => {
+  const { device, did } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  let confirmed: string | undefined
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open Settings", confirm: true, confirmed: () => confirmed, notify: (event) => events.push(event), signal: stop.signal })
+  await Bun.sleep(20)
+  media.command("circle", { center: { x: 240, y: 520 }, radius: 40, text: "Settings" })
+  media.command("click", { button: "left", x: 100, y: 200 })
+  await Bun.sleep(200)
+  expect(did).toEqual([])
+  expect(events.find((e) => e.type === "drawing")).toMatchObject({ drawing: { shape: "circle", x: 240, y: 520, radius: 40, text: "Settings" } })
+  const asked = events.find((e) => e.type === "confirm")
+  expect(asked).toMatchObject({ type: "confirm", step: 1, label: "Tap (100, 200)" })
+  confirmed = asked?.type === "confirm" ? asked.code : undefined
+  await Bun.sleep(200)
+  expect(did).toEqual(["tap 100 200"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
+
+test("a click Skydive makes once it saw the iPhone's pointer get there is made, however long before the move was", async () => {
+  const { device, did } = phone()
+  device.hover = async (x, y) => void did.push(`hover ${x} ${y}`)
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Move to Settings, wait, then open it", notify: (event) => events.push(event), signal: stop.signal })
+  await Bun.sleep(20)
+  // The move was decided on a frame 3.5 s ago; the click on one now, with the pointer seen there.
+  const now = Date.now() / 1000
+  media.frames.unshift({ at: now - 3.5, picture: media.frames[0]!.picture })
+  media.command("move", { x: { absolute: 100 }, y: { absolute: 200 } }, now - 3.5)
+  await Bun.sleep(150)
+  await media.look()
+  media.command("click", { button: "left" })
+  await Bun.sleep(60)
+  expect(did).toEqual(["hover 100 200", "tap 100 200"])
+  expect(events.some((e) => e.type === "end")).toBe(false)
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
+
+test("a click that comes while the iPhone's pointer is on its way is made once it gets there, not left as outdated", async () => {
+  const { device, did } = phone()
+  device.hover = async (x, y) => {
+    await Bun.sleep(300)
+    did.push(`hover ${x} ${y}`)
+  }
+  const media = new FakeMedia(() => device.frame())
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open Settings", notify: () => {}, signal: stop.signal })
+  await Bun.sleep(20)
+  // Both decided on a frame 3.55 s old: in time when the click comes, too old once a 0.3 s aim was waited out.
+  const then = Date.now() / 1000 - 3.55
+  media.frames.unshift({ at: then, picture: media.frames[0]!.picture })
+  media.command("move", { x: { absolute: 100 }, y: { absolute: 200 } }, then)
+  await Bun.sleep(100)
+  media.command("click", { button: "left" }, then)
+  await Bun.sleep(400)
+  expect(did).toEqual(["hover 100 200", "tap 100 200"])
   stop.abort()
   expect((await running).reason).toBe("stopped")
 })

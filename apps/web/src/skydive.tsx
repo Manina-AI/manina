@@ -32,10 +32,26 @@ function Mascot() {
 }
 
 type Point = Extract<SkydiveEvent, { type: "move" }>
+type Drawing = Extract<SkydiveEvent, { type: "drawing" }>["drawing"]
+type Stage = "idle" | "permission" | "connecting" | "acting" | "listening" | "stopping"
+const CLEAR = new Set(["clear", "clear_annotations"])
 
 const spec = (p: DeviceInfo) => p.platform === "android" ? "android:" + p.id : p.phone ?? p.id
 
-function Mirror({ api, path, phone, point, t }: { api: Server; path?: string; phone?: DeviceInfo; point?: Point; t: Words }) {
+/** One of Skydive's marks, on the phone's frame. */
+function Mark({ mark: m }: { mark: Drawing }) {
+  if (m.points.length > 1) return <polyline points={m.points.join(" ")} />
+  if (m.radius && m.shape === "arc" && Math.abs(m.end - m.start) < 360) {
+    const at = (deg: number) => [m.x + m.radius * Math.cos(deg * Math.PI / 180), m.y + m.radius * Math.sin(deg * Math.PI / 180)].join(" ")
+    return <path d={`M${at(m.start)}A${m.radius} ${m.radius} 0 ${Math.abs(m.end - m.start) > 180 ? 1 : 0} ${m.end > m.start ? 1 : 0} ${at(m.end)}`} />
+  }
+  if (m.radius) return <circle cx={m.x} cy={m.y} r={m.radius} />
+  if (m.shape === "line" || m.shape === "angle") return <line x1={m.x} y1={m.y} x2={m.x + m.width} y2={m.y + m.height} />
+  if (m.width || m.height) return <rect x={Math.min(m.x, m.x + m.width)} y={Math.min(m.y, m.y + m.height)} width={Math.abs(m.width)} height={Math.abs(m.height)} data-fill={m.shape === "fill" || undefined} />
+  return null
+}
+
+function Mirror({ api, path, phone, point, marks, t }: { api: Server; path?: string; phone?: DeviceInfo; point?: Point; marks: Drawing[]; t: Words }) {
   const [picture, setPicture] = useState<string>()
   const [size, resize] = useState<[number, number]>()
   const preview = phone && isReady(phone) && !path ? (phone.platform === "android" ? "/phones/screen" : "/iphone/screen") + "?phone=" + encodeURIComponent(spec(phone)) : undefined
@@ -61,8 +77,9 @@ function Mirror({ api, path, phone, point, t }: { api: Server; path?: string; ph
   return picture ? <div className="sd-picture">
     <img alt={t("Live phone screen", "手机实时画面")} src={picture} draggable={false}
       onLoad={({ currentTarget: img }) => resize((old) => old?.[0] === img.naturalWidth && old[1] === img.naturalHeight ? old : [img.naturalWidth, img.naturalHeight])} />
-    {point && size && <svg aria-hidden="true" viewBox={`0 0 ${size[0]} ${size[1]}`}>
-      <circle cx={point.x} cy={point.y} r={Math.min(...size) * .032} />
+    {(point || marks.length > 0) && size && <svg aria-hidden="true" viewBox={`0 0 ${size[0]} ${size[1]}`}>
+      <g className="sd-marks">{marks.map((mark, i) => <Mark key={i} mark={mark} />)}</g>
+      {point && <circle className="sd-point" cx={point.x} cy={point.y} r={Math.min(...size) * .032} />}
     </svg>}
   </div> :
     <div className="sd-off"><Icon name="mirror" />{t("Waiting for screen", "等待屏幕镜像")}</div>
@@ -71,6 +88,8 @@ function Mirror({ api, path, phone, point, t }: { api: Server; path?: string; ph
 function describe(event: Entry, t: Words) {
   switch (event.type) {
     case "text": case "notice": return event.text
+    // Skydive answers in words it draws: a label's, or any mark's that has some.
+    case "drawing": return event.drawing.text.trim() || undefined
     case "voice": return t("Voice session", "语音会话")
     case "ready": return t("Screen sharing started", "开始向 ChatGPT 共享屏幕")
     case "refresh": return t("Screen changed, looking again", "屏幕已变化，正在重新查看")
@@ -89,6 +108,43 @@ function describe(event: Entry, t: Words) {
       }[event.reason]
     }
   }
+}
+
+const english: Words = (en) => en
+
+/** The transcript with some more events: marks without words are drawn, not told, and words said again right after show once. */
+export function told(entries: Entry[], events: SkydiveEvent[]): Entry[] {
+  const out = [...entries]
+  for (const event of events) {
+    if (event.type === "move" || event.type === "accepted" || event.type === "path") continue
+    if (event.type === "drawing") {
+      const text = describe(event, english)
+      if (!text) continue
+      let last: Entry | undefined
+      for (let i = out.length - 1; i >= 0 && !last; i--) if (describe(out[i]!, english)) last = out[i]
+      if (last?.type === "drawing" && describe(last, english) === text) continue
+    }
+    out.push(event)
+  }
+  return out
+}
+
+/** The marks on the preview after some events: a label is told, not drawn, and a "clear" takes them all away. */
+export function drawn(marks: Drawing[], events: SkydiveEvent[]): Drawing[] {
+  let out = marks
+  for (const event of events) {
+    if (event.type !== "drawing") continue
+    if (CLEAR.has(event.drawing.shape)) out = []
+    else if (event.drawing.shape !== "label") out = [...out, event.drawing]
+  }
+  return out
+}
+
+/** What the session is doing after an event: a voice session listens again once an action is done. */
+export function staged(stage: Stage, event: SkydiveEvent, voice: boolean): Stage {
+  if (event.type === "acting" || (event.type === "ready" && !voice)) return "acting"
+  if (event.type === "listening" || (event.type === "done" && voice)) return "listening"
+  return stage
 }
 
 function Transcript({ entries, t }: { entries: Entry[]; t: Words }) {
@@ -112,13 +168,14 @@ export function Skydive({ api }: { api: Server }) {
   const t: Words = (en, cn) => zh ? cn : en
   const [phones, list] = useState<DeviceInfo[]>([])
   const [point, aim] = useState<Point>()
+  const [marks, mark] = useState<Drawing[]>([])
   const [name, select] = useState("")
   const [issue, warn] = useState<string>()
   const [error, fail] = useState("")
   const [draft, edit] = useState("")
   const [entries, show] = useState<Entry[]>([])
   const [path, session] = useState<string>()
-  const [stage, status] = useState<"idle" | "permission" | "connecting" | "acting" | "listening" | "stopping">("idle")
+  const [stage, status] = useState<Stage>("idle")
   const [muted, mute] = useState(false)
   const call = useRef<Call | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -155,6 +212,7 @@ export function Skydive({ api }: { api: Server }) {
       live?.voice?.close()
       if (live?.path) api.stopOnLeave(live.path)
       aim(undefined)
+      mark([])
       session(undefined)
       status("idle")
     }
@@ -199,6 +257,7 @@ export function Skydive({ api }: { api: Server }) {
     call.current = live
     fail("")
     mute(false)
+    mark([])
     status(byVoice ? "permission" : "connecting")
     try {
       if (byVoice) {
@@ -226,17 +285,19 @@ export function Skydive({ api }: { api: Server }) {
           if (event.type === "move") aim(event)
           if (event.type === "done" || event.type === "refresh") aim(undefined)
         }
-        const lines = data.events.filter((e) => e.type !== "move" && e.type !== "accepted")
-        if (lines.length) show((old) => old.concat(lines))
+        if (data.events.length) {
+          show((old) => told(old, data.events))
+          mark((old) => drawn(old, data.events))
+        }
         if (data.end) break
         if (live.stopping) continue
-        for (const e of lines) {
+        for (const e of data.events) {
           if (e.type === "ready" && live.voice) {
             void live.voice.connect(api, live.path, () => {
               if (call.current === live) status((s) => s === "connecting" ? "listening" : s)
             }, audioFailed).catch(audioFailed)
-          } else if (e.type === "ready" || e.type === "acting") status("acting")
-          else if (e.type === "listening") status("listening")
+          }
+          status((s) => staged(s, e, !!live.voice))
         }
       }
     } catch (e) {
@@ -253,6 +314,7 @@ export function Skydive({ api }: { api: Server }) {
         call.current = null
         status("idle")
         aim(undefined)
+        mark([])
         session(undefined)
       }
     }
@@ -286,7 +348,7 @@ export function Skydive({ api }: { api: Server }) {
     </header>
     <div className="sd-body">
       <section className="sd-view">
-        <Mirror key={name} api={api} path={path} phone={phone} point={point} t={t} />
+        <Mirror key={name} api={api} path={path} phone={phone} point={point} marks={marks} t={t} />
         <div className="sd-device">
           {phones.length > 1 || (!phone && phones.length) ? <select disabled={busy} aria-label={t("Phone", "手机")} value={name} onChange={(e) => { select(e.target.value); show([]); fail("") }}>
             <option value="" disabled>{t("Choose phone", "选择手机")}</option>

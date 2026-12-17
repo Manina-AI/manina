@@ -29,7 +29,9 @@
 .sd-picture { position: relative; overflow: hidden; background: #101110; }
 .sd-picture img { display: block; height: 100%; max-width: 100%; object-fit: contain; }
 .sd-picture svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.sd-picture circle { fill: #ef561dcc; stroke: white; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.sd-picture .sd-point { fill: #ef561dcc; stroke: white; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.sd-marks * { fill: none; stroke: #ef561d; stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sd-marks [data-fill] { fill: #ef561d55; }
 .sd-off {
   aspect-ratio: 9 / 19.5; display: flex; align-items: center; justify-content: center; gap: 14px; flex-direction: column;
   color: var(--muted); background: var(--paper); border-color: var(--line); font-size: 13px; text-align: center;

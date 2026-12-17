@@ -177,8 +177,8 @@ test("the first aim far off three taps in a row measures the travel again at the
 /** A tap's aim: corrected on the picture, the way `tap` and `tap --text` aim. */
 const aim = (fake: IPhone) => (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point(500, 500)
 
-test("a tap after a hidden pointer aims directly, but falls back to home if the new aim is unseen", async () => {
-  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+test.each([false, true])("after a hidden pointer, confirm the next aim or go home (approximate travel %s)", async (approximate) => {
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X, approximate }))
   const { fake, sent, state, at } = phone(X, "sheet")
   Object.assign(fake, { thousandths: async (x: number, y: number) => [x, y] })
   await fake.tap(200, 200)
