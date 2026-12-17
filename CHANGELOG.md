@@ -4,6 +4,8 @@
 
 - `find --tap` and MCP `find_tap` read the screen as soon as it settles on phones with a live picture, saving
   part of the 800 ms wait after a tap.
+- MCP: with several phones connected, a tool call that names no `phone` no longer goes to the Android phone. It goes
+  to the phone the session used last, or, when none was used yet, fails with `several_phones` and the list of phones.
 - When tapping a search field opens it, the model sees the query to type next so it can go on without tapping the field again.
 - Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
 - In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
