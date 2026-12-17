@@ -9,7 +9,7 @@ import {
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
-import { iphoneOf, Phones } from "./phones.ts"
+import { iphoneOf, NotReadyError, Phones } from "./phones.ts"
 import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, calibrated, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
@@ -270,7 +270,9 @@ export function createApp(options: AppOptions) {
     const { code, stage, adb } = describeFailure(error, { code: "other", stage: "server" }, SERVER_ERRORS)
     // A refusal that is the person's to see to (busy, no model, no phone ready, signed out) is not the server's fault: never 500.
     const status = error instanceof NoRunError || error instanceof NoSkydiveError || error instanceof NoProviderError ? 404 : error instanceof EndedError || REFUSALS.includes(code) ? 409 : error instanceof TooManyError ? 429 : error instanceof InputError || error instanceof NoEffectError || error instanceof TooLongError ? 422 : 500
-    return c.json({ error: error.message, code, stage, ...(adb ? { adb } : {}) }, status)
+    // A phone not ready says when asking again is worth it (Bluetooth not connected), as a field and as Retry-After.
+    const retryAfter = error instanceof NotReadyError ? error.retryAfter : undefined
+    return c.json({ error: error.message, code, stage, ...(adb ? { adb } : {}), ...(retryAfter ? { retry_after: retryAfter } : {}) }, status, retryAfter ? { "Retry-After": String(retryAfter) } : {})
   })
 
   app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true, started: options.started, idle: options.idle?.() }))
