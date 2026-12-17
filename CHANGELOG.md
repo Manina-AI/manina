@@ -86,8 +86,10 @@
   test Mac + iPhone 13 Pro, `manina screen --text` in a loop across 5 server restarts: 3 refused before (4 and 3 in
   earlier rounds), none in two rounds after (99 and 93 calls, all answered).
 - iPhone: a command that finds the phone not connected over Bluetooth again within a minute of the last one waits
-  up to 8 s for it before it fails, and the error says only the person can fix it (unlock the iPhone near the
-  computer) and that trying again before that fails the same way; the phone skill says to stop and ask. Each failure
+  for it before it fails, 8 s the first time and twice as long each time after, up to 32 s, and the error says only
+  the person can fix it (unlock the iPhone near the computer), that the computer keeps reaching for it meanwhile, and
+  to retry after that many seconds (`retry_after` in the server's answer, and its `Retry-After`); the phone skill
+  says to stop and ask. Each failure
   came back in about 0.1 s, so a script or an agent that tried again at once failed hundreds of times a minute. On
   our test Mac, `manina screen --text` in a loop against a paired iPhone that is not connected: 405 failures in a
   minute before, 9 after.
