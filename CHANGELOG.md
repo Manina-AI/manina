@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
+  text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
+  mode. [Setup](README.md#skydive).
+
 - `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
   and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
   clicked late made the iPhone give up ("pairing took too long").
@@ -46,8 +50,6 @@
 - When tapping a search field opens it, the model sees the query to type next so it can go on without tapping the field again.
 - Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
 - In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
-- `manina skydive` opens a local iPhone page with a live preview, text and voice instructions, and an action
-  transcript. Switch between English and Chinese or light and dark mode. [Setup](README.md#skydive).
 - Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
   goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
   server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the

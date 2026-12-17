@@ -74,7 +74,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
-  skydive [--no-open]              open the local iPhone page for text and voice (--no-open gives its private file)
+  skydive [--no-open]              open the local phone page for text and voice (--no-open gives its private file)
   skydive "TASK" [--phone P] [--most N]   the task given to Skydive, ChatGPT's model that watches the screen as video and
                                    acts on it itself: no plan and no model of Manina's. On a ChatGPT account: \`manina login
                                    openai-codex\`, or the Codex CLI's sign-in on this computer. Experimental (docs: skydive.md)

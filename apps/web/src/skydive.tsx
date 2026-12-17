@@ -1,5 +1,5 @@
-import { ServerError } from "@manina/client"
-import { MAX_SKYDIVE_TEXT, type IPhoneStatus, type SkydiveEvent, type SkydiveProgress, type SkydiveStarted } from "@manina/contracts"
+import { isReady, ServerError } from "@manina/client"
+import { MAX_SKYDIVE_TEXT, type DeviceInfo, type DeviceList, type Screen, type SkydiveEvent, type SkydiveProgress, type SkydiveStarted } from "@manina/contracts"
 import { useEffect, useRef, useState } from "react"
 import type { browserApi } from "./api.ts"
 import { Voice } from "./voice.ts"
@@ -31,23 +31,40 @@ function Mascot() {
   </svg>
 }
 
-function Mirror({ api, path, phone, t }: { api: Server; path?: string; phone?: IPhoneStatus; t: Words }) {
+type Point = Extract<SkydiveEvent, { type: "move" }>
+
+const spec = (p: DeviceInfo) => p.platform === "android" ? "android:" + p.id : p.phone ?? p.id
+
+function Mirror({ api, path, phone, point, t }: { api: Server; path?: string; phone?: DeviceInfo; point?: Point; t: Words }) {
   const [picture, setPicture] = useState<string>()
-  const preview = phone?.mirroring ? "/iphone/screen?phone=" + encodeURIComponent("iphone:" + phone.name) : undefined
+  const [size, resize] = useState<[number, number]>()
+  const preview = phone && isReady(phone) && !path ? (phone.platform === "android" ? "/phones/screen" : "/iphone/screen") + "?phone=" + encodeURIComponent(spec(phone)) : undefined
   useEffect(() => {
     let left = false
     let timer: ReturnType<typeof setTimeout>
     async function look() {
       if (!document.hidden) {
-        const frame = (path && await api.frame(path + "/frame")) || (preview && await api.frame(preview))
-        if (!left) setPicture(frame)
+        let frame: string | undefined
+        if (path) frame = await api.frame(path + "/frame")
+        else if (preview?.startsWith("/phones/")) {
+          const screen = await api.get<Screen>(preview).catch(() => undefined)
+          if (screen) frame = "data:image/jpeg;base64," + screen.picture
+        } else if (preview) frame = await api.frame(preview)
+        // Keep the last preview until the session has its first full-resolution frame.
+        if (!left && (frame || !path)) setPicture(frame)
       }
       if (!left) timer = setTimeout(look, path ? 100 : 350)
     }
     void look()
     return () => { left = true; clearTimeout(timer) }
   }, [api, path, preview])
-  return picture ? <img alt={t("Live iPhone screen", "iPhone 实时画面")} src={picture} draggable={false} /> :
+  return picture ? <div className="sd-picture">
+    <img alt={t("Live phone screen", "手机实时画面")} src={picture} draggable={false}
+      onLoad={({ currentTarget: img }) => resize((old) => old?.[0] === img.naturalWidth && old[1] === img.naturalHeight ? old : [img.naturalWidth, img.naturalHeight])} />
+    {point && size && <svg aria-hidden="true" viewBox={`0 0 ${size[0]} ${size[1]}`}>
+      <circle cx={point.x} cy={point.y} r={Math.min(...size) * .032} />
+    </svg>}
+  </div> :
     <div className="sd-off"><Icon name="mirror" />{t("Waiting for screen", "等待屏幕镜像")}</div>
 }
 
@@ -93,9 +110,10 @@ export function Skydive({ api }: { api: Server }) {
   const [zh, language] = useState(() => navigator.language.startsWith("zh"))
   const [dark, theme] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches)
   const t: Words = (en, cn) => zh ? cn : en
-  const [phones, list] = useState<IPhoneStatus[]>([])
+  const [phones, list] = useState<DeviceInfo[]>([])
+  const [point, aim] = useState<Point>()
   const [name, select] = useState("")
-  const [issue, warn] = useState("")
+  const [issue, warn] = useState<string>()
   const [error, fail] = useState("")
   const [draft, edit] = useState("")
   const [entries, show] = useState<Entry[]>([])
@@ -104,10 +122,10 @@ export function Skydive({ api }: { api: Server }) {
   const [muted, mute] = useState(false)
   const call = useRef<Call | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const phone = phones.find((p) => p.name === name)
+  const phone = phones.find((p) => spec(p) === name)
   const busy = stage !== "idle"
   const voice = call.current?.voice
-  const ready = phone?.paired && phone.keyboard && phone.mirroring
+  const ready = phone && isReady(phone)
   const canSend = !busy ? ready : path && stage !== "stopping"
   const label = {
     idle: ready ? t("Ready", "就绪") : t("Setup", "连接设备"), permission: t("Allow microphone access", "请允许使用麦克风"),
@@ -121,10 +139,11 @@ export function Skydive({ api }: { api: Server }) {
     let timer: ReturnType<typeof setTimeout>
     async function check() {
       try {
-        const { phones } = await api.get<{ phones: IPhoneStatus[] }>("/iphones")
+        const { devices } = await api.get<DeviceList>("/devices")
+        const phones = devices.filter((p) => p.platform === "iphone" || p.platform === "android")
         if (left) return
         list(phones)
-        if (phones.length === 1) select((old) => old || phones[0]!.name)
+        if (phones.length === 1) select((old) => old || spec(phones[0]!))
         warn("")
       } catch (e) { if (!left) warn((e as Error).message) }
       if (!left) timer = setTimeout(check, 2500)
@@ -135,6 +154,7 @@ export function Skydive({ api }: { api: Server }) {
       call.current = null
       live?.voice?.close()
       if (live?.path) api.stopOnLeave(live.path)
+      aim(undefined)
       session(undefined)
       status("idle")
     }
@@ -187,7 +207,7 @@ export function Skydive({ api }: { api: Server }) {
         if (call.current !== live) return
         status("connecting")
       }
-      const { id } = await api.post<SkydiveStarted>("/skydive", { phone: "iphone:" + phone.name, ...(byVoice ? { voice: true } : { text }) })
+      const { id } = await api.post<SkydiveStarted>("/skydive", { phone: spec(phone), ...(byVoice ? { voice: true } : { text }) })
       live.path = "/skydive/" + id
       if (call.current !== live) { await api.post(live.path + "/stop"); return }
       session(live.path)
@@ -202,6 +222,10 @@ export function Skydive({ api }: { api: Server }) {
         const data = await api.get<SkydiveProgress>(live.path + "?after=" + after + "&wait=15")
         if (call.current !== live) return
         after = data.next
+        for (const event of data.events) {
+          if (event.type === "move") aim(event)
+          if (event.type === "done" || event.type === "refresh") aim(undefined)
+        }
         const lines = data.events.filter((e) => e.type !== "move" && e.type !== "accepted")
         if (lines.length) show((old) => old.concat(lines))
         if (data.end) break
@@ -228,6 +252,7 @@ export function Skydive({ api }: { api: Server }) {
       if (call.current === live) {
         call.current = null
         status("idle")
+        aim(undefined)
         session(undefined)
       }
     }
@@ -245,10 +270,14 @@ export function Skydive({ api }: { api: Server }) {
     } catch (e) { fail((e as Error).message); edit((now) => now || text) }
   }
 
-  const setup = issue || (!phones.length ? t("Checking iPhone…", "正在检查 iPhone…") : !phone && phones.length > 1 ? t("Choose an iPhone", "请选择 iPhone") :
-    !phone?.paired ? t("Pair your iPhone with manina iphone pair", "请运行 manina iphone pair 配对 iPhone") :
-    !phone.keyboard ? t("Reconnect your iPhone in Bluetooth settings.", "请在蓝牙设置中重新连接 iPhone。") :
-    !phone.mirroring ? t("Control Center → Screen Mirroring → ", "控制中心 → 屏幕镜像 → ") + phone.receiver : "")
+  const iphone = phone?.iphone
+  const setup = issue ?? t("Checking phones…", "正在检查手机…")
+  const guide = setup || (!phones.length ? t("Connect Android with USB debugging, or run manina iphone pair.", "请连接开启 USB 调试的安卓手机，或运行 manina iphone pair。") :
+    !phone ? t("Choose a phone", "请选择手机") :
+    phone.platform === "android" ? (ready ? "" : t("Reconnect Android and allow USB debugging.", "请重新连接安卓手机并允许 USB 调试。")) :
+    !iphone?.paired ? t("Pair your iPhone with manina iphone pair", "请运行 manina iphone pair 配对 iPhone") :
+    !iphone.keyboard ? t("Reconnect your iPhone in Bluetooth settings.", "请在蓝牙设置中重新连接 iPhone。") :
+    !iphone.mirroring ? t("Control Center → Screen Mirroring → ", "控制中心 → 屏幕镜像 → ") + iphone.receiver : "")
   const switchTheme = t(dark ? "Light mode" : "Dark mode", dark ? "浅色模式" : "深色模式")
   return <main className={"sd" + (dark ? " sd-dark" : "")}>
     <header><Mascot /><b>Manina</b><span>/</span>Skydive
@@ -257,24 +286,26 @@ export function Skydive({ api }: { api: Server }) {
     </header>
     <div className="sd-body">
       <section className="sd-view">
-        <Mirror key={name} api={api} path={path} phone={phone} t={t} />
+        <Mirror key={name} api={api} path={path} phone={phone} point={point} t={t} />
         <div className="sd-device">
-          {phones.length > 1 || (!phone && phones.length) ? <select disabled={busy} aria-label="iPhone" value={name} onChange={(e) => { select(e.target.value); show([]); fail("") }}>
-            <option value="" disabled>{t("Choose iPhone", "选择 iPhone")}</option>
-            {phones.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select> : "iPhone"}
-          <span data-on={!!phone?.keyboard}>{t("Bluetooth", "蓝牙")}</span><span data-on={!!phone?.mirroring}>AirPlay</span>
+          {phones.length > 1 || (!phone && phones.length) ? <select disabled={busy} aria-label={t("Phone", "手机")} value={name} onChange={(e) => { select(e.target.value); show([]); fail("") }}>
+            <option value="" disabled>{t("Choose phone", "选择手机")}</option>
+            {phones.map((p) => <option key={spec(p)} value={spec(p)}>{p.iphone?.name ?? [p.name, p.id].filter(Boolean).join(" · ")}</option>)}
+          </select> : phone?.platform === "android" ? phone.name || "Android" : phone && "iPhone"}
+          {phone?.platform === "android" ? <span data-on={!!ready}>ADB</span> : iphone && <>
+            <span data-on={iphone.keyboard}>{t("Bluetooth", "蓝牙")}</span><span data-on={iphone.mirroring}>AirPlay</span>
+          </>}
         </div>
       </section>
       <section className="sd-panel">
         <div className="sd-state"><h1>{t("Session", "会话")}</h1><span data-on={!!ready} role="status">{label}</span></div>
         {entries.length ? <Transcript entries={entries} t={t} /> :
           <div className="sd-welcome">
-            <h2>{t("What should your iPhone do?", "想让 iPhone 做什么？")}</h2>
+            <h2>{t("What should your phone do?", "想让手机做什么？")}</h2>
             {[t("Open Settings", "打开设置"), t("Calculate 12 + 34", "用计算器算 12 + 34")].map((task) =>
               <button key={task} onClick={() => { edit(task); input.current?.focus() }}>{task}<span>↗</span></button>)}
           </div>}
-        {setup && <p className="sd-hint">{setup}</p>}
+        {guide && <p className="sd-hint">{guide}</p>}
         {error && <p role="alert" className="sd-error">{error}</p>}
         <div className="sd-box">
           <textarea rows={2} ref={input} maxLength={MAX_SKYDIVE_TEXT} aria-label={t("Instruction", "指令")} placeholder={busy ? t("Add an instruction…", "追加指令…") : t("Type an instruction…", "输入指令…")} value={draft}

@@ -158,12 +158,12 @@ manina run "打开设置，进入 WLAN"
 
 ## Skydive
 
-用**你自己的 ChatGPT 账号**，通过文字或语音操作 iPhone。Skydive 是实验功能，需要有访问权限的 ChatGPT 套餐。
+用**你自己的 ChatGPT 账号**，通过文字或语音操作 iPhone 或安卓手机。Skydive 是实验功能，需要有访问权限的 ChatGPT 套餐。
 Manina 内置音视频支持，无需安装 Python 或 uv。只有 Skydive 命令会使用这条连接，`run`、`find`、`find --tap` 和 MCP 的默认模型保持不变。
 
-1. 首次运行 `manina iphone pair`，按 [iPhone 设置步骤](#iphone)配对。打开辅助触控，在「控制中心 → 屏幕镜像」选择 Manina 接收端。运行 `manina devices` 检查连接。
+1. [安卓手机](#android)请开启 USB 调试并连接电脑。iPhone 首次运行 `manina iphone pair`，按 [iPhone 设置步骤](#iphone)配对。打开辅助触控，在「控制中心 → 屏幕镜像」选择 Manina 接收端。运行 `manina devices` 检查连接。
 2. 如果尚未登录，在终端运行 `codex login` 并选择用 ChatGPT 登录。运行 `manina skydive check` 查看会使用哪个登录。如果已通过 `manina login openai-codex` 登录，Manina 会优先使用它。
-3. 运行 `manina skydive`，在 `127.0.0.1` 的本地页面按提示选择 iPhone。输入**打开设置**并按回车，在屏幕旁查看操作记录。也可以直接运行 `manina skydive "打开设置" --phone iphone`。
+3. 运行 `manina skydive`，在 `127.0.0.1` 的本地页面按提示选择手机。输入**打开设置**并按回车，在屏幕旁查看操作记录。也可以直接运行 `manina skydive "打开设置" --phone iphone`。
 4. 点击**语音**，允许使用麦克风，看到**正在听**后说出指令。点击**静音**暂停麦克风，点击**停止**结束会话。
 
 **会话期间，OpenAI 会收到实时屏幕、指令以及语音模式下的麦克风音频。**
