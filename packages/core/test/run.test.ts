@@ -1423,3 +1423,20 @@ test("starting a timer checks the countdown before another play button can start
   expect(did.filter(action => action.startsWith("tap"))).toHaveLength(1)
   expect(result.status).toBe("done")
 })
+
+test("a new first step after scrolling can tap the row without another check", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => plan.includes("Tap Appearance")
+      ? answer({ step_text: "Tap Appearance", point: { x: 200, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+      : answer({ op: "SWIPE_DOWN", step_text: "Swipe down", confidence: did.length === 7 ? 0.001 : 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? "1. Tap Appearance" : "1. Swipe down",
+  }
+  await run({ actor, planner }, device, { goal: "Find the theme", maxSteps: 9 })
+  expect(did.at(-1)).toBe("tap 200 300")
+})

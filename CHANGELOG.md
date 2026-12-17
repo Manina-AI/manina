@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A new step after a change of plan no longer inherits the previous step's repeat count just because
+  both steps have the same number.
+
 - After starting a timer, a run checks the countdown before repeating the last step on another play button.
 
 - When tapping Search at the bottom of the screen leaves the page unchanged, a run no longer scrolls up
