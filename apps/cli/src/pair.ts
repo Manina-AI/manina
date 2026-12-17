@@ -140,13 +140,23 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
  */
 export function bluetoothBlocked(v: Pick<PairView, "status" | "mac" | "retry">): { code: "bluetooth_off" | "bluetooth_permission" | "bluetooth_error" | "helper_missing"; said: string } | undefined {
   const bt = v.status.bluetooth
-  if (v.status.paired || bt === "powered on") return undefined
+  if ((v.status.paired && v.status.keyboard) || bt === "powered on") return undefined
   const step = connectSteps(v.status, v.mac)[0]!
   const mac = here(v.mac) === "this PC" ? "This PC" : "This Mac"
-  if (bt === "powered off") return { code: "bluetooth_off", said: `${mac}'s Bluetooth is off, so no iPhone could pair. ${step.what}, then run \`${v.retry}\` again.` }
-  if (bt === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${here(v.mac)}'s Bluetooth, so no iPhone could pair. ${step.what}, then run \`manina serve --stop\` and \`${v.retry}\` again.` }
+  // A phone paired before cannot connect either: the same setting is what keeps it away.
+  const so = v.status.paired ? `so iphone:${v.status.name} cannot connect` : "so no iPhone could pair"
+  if (bt === "powered off") return { code: "bluetooth_off", said: `${mac}'s Bluetooth is off, ${so}. ${step.what}, then run \`${v.retry}\` again.` }
+  if (bt === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${here(v.mac)}'s Bluetooth, ${so}. ${step.what}, then run \`manina serve --stop\` and \`${v.retry}\` again.` }
   if (step.mark === "fail") return { code: "helper_missing", said: `${step.what[0]!.toUpperCase()}${step.what.slice(1)}.` }
-  return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not be used (${bt}), so no iPhone could pair. Run \`manina serve --stop\`, then \`${v.retry}\` again.` }
+  return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not be used (${bt}), ${so}. Run \`manina serve --stop\`, then \`${v.retry}\` again.` }
+}
+
+/**
+ * This computer's Bluetooth is off or not allowed for Manina while the phone is not connected (not paired yet, or
+ * paired before and not connected): only the person can change that, so a pairing run by an agent stops (`pair`).
+ */
+export function bluetoothOff(status: IPhoneStatus): boolean {
+  return !(status.paired && status.keyboard) && (status.bluetooth === "permission denied" || status.bluetooth === "powered off")
 }
 
 /** The status line: what is waited for now, and the pairing window. */
@@ -362,8 +372,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     }
     const view: PairView = { status, mac, otherPhones, connectedBefore: [...connectedBefore], notes, retry, clock: tty }
     const done = allDone(steps)
-    const off = !status.paired && (status.bluetooth === "permission denied" || status.bluetooth === "powered off")
-    blockedSince = off ? (blockedSince ?? Date.now()) : undefined
+    blockedSince = bluetoothOff(status) ? (blockedSince ?? Date.now()) : undefined
     gaveUp = Boolean((!tty0 || out.json) && blockedSince !== undefined && Date.now() - blockedSince >= BLOCKED_MS)
     const over = now?.mark === "fail" || status.pairingSeconds === 0 || gaveUp
     // Piped, the last line goes to stdout below: it is not said twice.

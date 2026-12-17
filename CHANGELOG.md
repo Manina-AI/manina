@@ -16,6 +16,9 @@
 - Skydive: a safety check Skydive makes on an action is waited for, and the session goes on once it is allowed. It
   ended the session at once: on our test Android phone, a search in a map app stopped before anything was typed.
 
+- `manina iphone pair` run by an agent also stops after 10 s, with the setting to turn on, when the iPhone was
+  paired before and is not connected while this computer's Bluetooth is off or not allowed for Manina. It waited out
+  the whole window (up to ten minutes) with nothing said.
 - `manina iphone pair --json` that ends without the phone mirroring answers `"status":"error"` with a code
   (`bluetooth_permission`, `bluetooth_off`, `not_paired`, ...) and the words that say what to do, as the text does.
   It answered `"status":"ok"` with nothing to read, so an agent took it as paired.

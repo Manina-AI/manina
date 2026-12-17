@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
-import { blockedScreen, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { blockedScreen, bluetoothBlocked, bluetoothOff, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
 import { CONFIRM_PAIRING_SCRIPT } from "../../../packages/core/src/device/iphone/macos.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
@@ -252,4 +252,12 @@ test("pair --json that ends without a phone is an error with its code and the wo
   expect(answer.code).toBe("bluetooth_permission")
   expect(answer.error).toContain("turn on Terminal")
   expect(answer.data.bluetooth).toBe("permission denied")
+})
+
+test("an iPhone paired before and not connected, with Bluetooth not allowed: the pairing stops and names the setting", () => {
+  const away = phone({ keyboard: false, bluetooth: "permission denied" })
+  expect(bluetoothOff(away)).toBe(true)
+  expect(bluetoothBlocked(view(away))?.said).toBe("Manina may not use this Mac's Bluetooth, so iphone:demo cannot connect. System Settings → Privacy & Security → Bluetooth → turn on Terminal, then run `manina serve --stop` and `manina iphone pair demo` again.")
+  // Connected, it is not in the way.
+  expect(bluetoothOff(phone({ bluetooth: "permission denied" }))).toBe(false)
 })
