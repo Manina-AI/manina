@@ -459,7 +459,8 @@ sealed class Radio
                 if (!owners.Add(id)) return;
                 offered.Add(id);
             }
-            Program.Emit(new JsonObject { ["event"] = "paired", ["id"] = id });
+            // Paired now, on the iPhone: the newest pairing, taken before any device that only began to listen (`Adopt`).
+            Program.Emit(new JsonObject { ["event"] = "paired", ["id"] = id, ["fresh"] = true });
             ReachPhones();
             ReportState();
         }

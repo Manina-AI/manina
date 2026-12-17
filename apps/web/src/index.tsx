@@ -2,14 +2,17 @@ import { Session } from "@manina/client"
 import { createRoot } from "react-dom/client"
 import { browserApi, takeToken, tokenIn } from "./api.ts"
 import { App, Closed } from "./app.tsx"
+import { Skydive } from "./skydive.tsx"
 import { tab } from "./tab.ts"
 
 const root = createRoot(document.getElementById("root")!)
+const skydive = location.search === "?skydive" && location.hostname === "127.0.0.1"
 const here = tab(
   (token, lost) => browserApi(location.origin, token, lost),
   (shown) =>
     root.render(
       // A provider's sign-in asks its own questions in a terminal (`manina login PROVIDER`); the Manina account's is here.
+      shown.is === "open" && skydive ? <Skydive key={shown.n} api={shown.api} /> :
       shown.is === "open" ? <App key={shown.n} session={new Session(shown.api, { version: shown.version, os: navigator.platform || "unknown OS", open: openTab })} api={shown.api} version={shown.version} frame={shown.api.frame} /> : <Closed connecting={shown.is === "connecting"} />,
     ),
 )
